@@ -43,7 +43,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/cmd/config"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/common"

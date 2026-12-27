@@ -19,7 +19,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/internal/backupclass"
 )
 

@@ -33,8 +33,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/server"
 )
 

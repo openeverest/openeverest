@@ -17,7 +17,6 @@ COPY internal/ internal/
 COPY pkg/ pkg/
 COPY api/ api/
 COPY backupstorageclasses/ backupstorageclasses/
-COPY contract/ contract/
 COPY client/ client/
 COPY data/ data/
 

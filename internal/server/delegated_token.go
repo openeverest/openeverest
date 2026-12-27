@@ -26,7 +26,7 @@ import (
 	"go.uber.org/zap"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"

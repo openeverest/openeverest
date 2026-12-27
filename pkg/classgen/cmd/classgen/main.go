@@ -57,7 +57,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/pkg/classgen"
 )
 

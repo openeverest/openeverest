@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // checkComponentFields checks a component's core fields against the

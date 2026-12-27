@@ -28,12 +28,12 @@ import (
 )
 
 // apiRoot is the import path of the API types.
-const apiRoot = "github.com/openeverest/openeverest/v2/api"
+const apiRoot = "github.com/openeverest/openeverest/api/v2"
 
 // TestAPIImportsOnlyTypes keeps the API types a thin dependency: every
 // extension links them, so they may import the standard library, each other,
-// Kubernetes API types and their encoding, and nothing that reaches the rest of
-// OpenEverest or a controller framework. Tests may import anything.
+// Kubernetes API types, a version and a JSON Schema library, and nothing that
+// reaches the rest of OpenEverest or a controller framework. Tests may import anything.
 func TestAPIImportsOnlyTypes(t *testing.T) {
 	t.Parallel()
 
@@ -68,6 +68,7 @@ func allowedImport(path string) bool {
 		"k8s.io/api",
 		"k8s.io/apimachinery",
 		"k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1",
+		"github.com/blang/semver/v4",
 		"github.com/xeipuuv/gojsonschema",
 	}
 	first, _, _ := strings.Cut(path, "/")

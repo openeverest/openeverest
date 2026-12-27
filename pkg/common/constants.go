@@ -17,7 +17,7 @@
 // Package common holds common constants used across Everest.
 package common
 
-import "github.com/openeverest/openeverest/v2/contract"
+import "github.com/openeverest/openeverest/api/v2/contract"
 
 const (
 	// Everest ...

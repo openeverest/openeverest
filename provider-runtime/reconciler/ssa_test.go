@@ -41,10 +41,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
-	"github.com/openeverest/openeverest/v2/contract"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
 	"github.com/openeverest/openeverest/v2/provider-runtime/summary"
@@ -59,7 +59,7 @@ func crdTypeConverter(t *testing.T, files ...string) managedfields.TypeConverter
 	t.Helper()
 	models := make(map[string]*spec.Schema)
 	for _, f := range files {
-		raw, err := bases.CRDs.ReadFile(f)
+		raw, err := crds.CRDs.ReadFile(f)
 		require.NoError(t, err)
 		crd := &apiextensionsv1.CustomResourceDefinition{}
 		require.NoError(t, yaml.Unmarshal(raw, crd))

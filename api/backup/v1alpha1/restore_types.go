@@ -18,7 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // RestoreSpec defines the desired state of Restore.
@@ -226,5 +226,5 @@ type RestoreList struct {
 }
 
 func init() {
-	objectTypes = append(objectTypes, &Restore{}, &RestoreList{})
+	objectTypes = append(objectTypes, new(Restore), new(RestoreList))
 }

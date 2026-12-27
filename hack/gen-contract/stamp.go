@@ -58,7 +58,7 @@ type stamp struct {
 //
 //nolint:gochecknoglobals // immutable list, the one place the stamped manifests are declared
 var stamps = []stamp{
-	{pattern: "config/crd/bases/*.yaml", window: true},
+	{pattern: "api/crds/*.openeverest.io_*.yaml", window: true},
 	{pattern: "config/backupstorageclasses/*.yaml"},
 	{pattern: "backupstorageclasses/*/class.yaml"},
 }

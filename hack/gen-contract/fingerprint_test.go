@@ -29,13 +29,13 @@ import (
 )
 
 const (
-	crdPath      = "config/crd/bases/test.openeverest.io_widgets.yaml"
+	crdPath      = "api/crds/test.openeverest.io_widgets.yaml"
 	httpAPIPath  = "api/openapi/http-api.yaml"
 	crdsGenPath  = "api/openapi/crds.gen.yaml"
 	classPath    = "config/backupstorageclasses/s3.yaml"
 	classGoPath  = "backupstorageclasses/s3/s3.go"
-	contractPath = "contract/keys.go"
-	vectorsPath  = "contract/vectors.json"
+	contractPath = "api/contract/keys.go"
+	vectorsPath  = "api/contract/vectors.json"
 )
 
 func testFingerprints(t *testing.T, files map[string]string) map[string]string {
@@ -91,7 +91,7 @@ func TestFingerprintNormalisation(t *testing.T) {
 		}},
 		{name: "CRD file name", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
-			f["config/crd/bases/widgets.yaml"] = f[crdPath]
+			f["api/crds/other.openeverest.io_widgets.yaml"] = f[crdPath]
 			delete(f, crdPath)
 		}},
 		{name: "CRD layout and line endings", mutate: func(t *testing.T, f map[string]string) {
@@ -139,7 +139,7 @@ func TestFingerprintNormalisation(t *testing.T) {
 		}},
 		{name: "CRD added", input: "crds", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
-			f["config/crd/bases/test.openeverest.io_gizmos.yaml"] = strings.NewReplacer("widget", "gizmo", "Widget", "Gizmo").Replace(f[crdPath])
+			f["api/crds/test.openeverest.io_gizmos.yaml"] = strings.NewReplacer("widget", "gizmo", "Widget", "Gizmo").Replace(f[crdPath])
 		}},
 
 		// The HTTP API.
@@ -203,8 +203,8 @@ func TestFingerprintNormalisation(t *testing.T) {
 			replace(t, f, contractPath, "func helper() {}", "func helper() int { return 1 }\n\nfunc other() {}")
 			replace(t, f, contractPath, "\tcache  string\n", "\tcache  int\n\tmore   bool\n")
 			replace(t, f, contractPath, `const internalKey = "x"`, `const internalKey = "y"`)
-			f["contract/more_test.go"] = "package contract\n\nfunc TestMore() {}\n"
-			f["contract/internal/x.go"] = "package internal\n\nfunc unexported() {}\n"
+			f["api/contract/more_test.go"] = "package contract\n\nfunc TestMore() {}\n"
+			f["api/contract/internal/x.go"] = "package internal\n\nfunc unexported() {}\n"
 		}},
 		{name: "Go generated window", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
@@ -212,7 +212,7 @@ func TestFingerprintNormalisation(t *testing.T) {
 		}},
 		{name: "Go test data", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
-			f["contract/testdata/x.go"] = "package x\n\nfunc Exported() {}\n"
+			f["api/contract/testdata/x.go"] = "package x\n\nfunc Exported() {}\n"
 		}},
 		{name: "Go signature", input: "go-api", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
@@ -240,7 +240,7 @@ func TestFingerprintNormalisation(t *testing.T) {
 		}},
 		{name: "Go module path", input: "go-api", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
-			replace(t, f, goModFile, "openeverest/v2", "openeverest/v3")
+			replace(t, f, apiGoMod, "api/v2", "api/v3")
 		}},
 		{name: "Go module requirements", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
@@ -248,11 +248,11 @@ func TestFingerprintNormalisation(t *testing.T) {
 		}},
 		{name: "Go package moved into a module of its own", input: "go-api", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
-			f["contract/go.mod"] = "module github.com/openeverest/openeverest/contract/v2\n\ngo 1.27\n"
+			f["api/contract/go.mod"] = "module github.com/openeverest/openeverest/contract/v2\n\ngo 1.27\n"
 		}},
 		{name: "Go subpackage", input: "go-api", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
-			f["contract/references/errors.go"] = "package references\n\nimport \"errors\"\n\nvar ErrNotFound = errors.New(\"not found\")\n"
+			f["api/contract/references/errors.go"] = "package references\n\nimport \"errors\"\n\nvar ErrNotFound = errors.New(\"not found\")\n"
 		}},
 
 		// The conformance vectors test the rules, which no artifact shows:
@@ -309,8 +309,8 @@ func TestFingerprintErrors(t *testing.T) {
 		mutate  func(files map[string]string)
 		wantErr string
 	}{
-		{name: "not a CRD", wantErr: "crds: config/crd/bases/*.yaml: config/crd/bases/cm.yaml: kind ConfigMap is not CustomResourceDefinition", mutate: func(f map[string]string) {
-			f["config/crd/bases/cm.yaml"] = "apiVersion: v1\nkind: ConfigMap\n"
+		{name: "not a CRD", wantErr: "crds: api/crds/*.openeverest.io_*.yaml: api/crds/cm.openeverest.io_maps.yaml: kind ConfigMap is not CustomResourceDefinition", mutate: func(f map[string]string) {
+			f["api/crds/cm.openeverest.io_maps.yaml"] = "apiVersion: v1\nkind: ConfigMap\n"
 		}},
 		{name: "two documents", wantErr: "holds more than one YAML document", mutate: func(f map[string]string) {
 			f[crdPath] += "---\n" + testCRD
@@ -319,22 +319,23 @@ func TestFingerprintErrors(t *testing.T) {
 			f[crdPath] = "---\n"
 		}},
 		{name: "same CRD twice", wantErr: "crds: two artifacts are named widgets.test.openeverest.io", mutate: func(f map[string]string) {
-			f["config/crd/bases/copy.yaml"] = testCRD
+			f["api/crds/copy.openeverest.io_widgets.yaml"] = testCRD
 		}},
 		{name: "not OpenAPI", wantErr: "not an OpenAPI document", mutate: func(f map[string]string) {
 			f[httpAPIPath] = "swagger: '2.0'\n"
 		}},
-		{name: "invalid Go", wantErr: "contract/keys.go:3:6: expected 'IDENT'", mutate: func(f map[string]string) {
+		{name: "invalid Go", wantErr: "api/contract/keys.go:3:6: expected 'IDENT'", mutate: func(f map[string]string) {
 			f[contractPath] = "package contract\n\nfunc {\n"
 		}},
-		{name: "CHANGES entry without its bullet", wantErr: `changes: contract/CHANGES: line 4 is neither a comment`, mutate: func(f map[string]string) {
+		{name: "CHANGES entry without its bullet", wantErr: `changes: api/contract/CHANGES: line 4 is neither a comment`, mutate: func(f map[string]string) {
 			f[changesFile] += "#1234: a change.\n"
 		}},
-		{name: "Go packages without a module", wantErr: "go-api: contract/...: the import path of contract: open ", mutate: func(f map[string]string) {
+		{name: "Go packages without a module", wantErr: "go-api: api/contract/...: the import path of api/contract: open ", mutate: func(f map[string]string) {
 			delete(f, goModFile)
+			delete(f, apiGoMod)
 		}},
-		{name: "go.mod without a module", wantErr: "the import path of contract: go.mod declares no module", mutate: func(f map[string]string) {
-			f[goModFile] = "go 1.27\n"
+		{name: "go.mod without a module", wantErr: "the import path of api/contract: go.mod declares no module", mutate: func(f map[string]string) {
+			f[apiGoMod] = "go 1.27\n"
 		}},
 	}
 	for _, tt := range tests {
@@ -360,7 +361,7 @@ func TestEntryKeys(t *testing.T) {
 	want := map[string][]string{
 		"crds":     {"widgets.test.openeverest.io"},
 		"http-api": {"crd-schemas", "http-api"},
-		"go-api":   {"github.com/openeverest/openeverest/v2/contract"},
+		"go-api":   {"github.com/openeverest/openeverest/api/v2/contract"},
 		"changes":  {changesKey},
 	}
 	for _, in := range inputs {
@@ -408,19 +409,19 @@ func TestGoAPIKeysFollowTheEnclosingModule(t *testing.T) {
 	t.Parallel()
 
 	files := testRepo()
-	files["contract/sub/go.mod"] = "module github.com/openeverest/openeverest/sub/v2\n\ngo 1.27\n"
-	files["contract/sub/gate/gate.go"] = "package gate\n\nfunc Allow() bool { return true }\n"
-	files["contract/sub/root.go"] = "package sub\n\nconst Name = \"sub\"\n"
-	files["contract/plain/plain.go"] = "package plain\n\nconst Name = \"plain\"\n"
-	entries, err := goAPIEntries(writeRepo(t, files), "contract/...")
+	files["api/contract/sub/go.mod"] = "module github.com/openeverest/openeverest/sub/v2\n\ngo 1.27\n"
+	files["api/contract/sub/gate/gate.go"] = "package gate\n\nfunc Allow() bool { return true }\n"
+	files["api/contract/sub/root.go"] = "package sub\n\nconst Name = \"sub\"\n"
+	files["api/contract/plain/plain.go"] = "package plain\n\nconst Name = \"plain\"\n"
+	entries, err := goAPIEntries(writeRepo(t, files), "api/contract/...")
 	require.NoError(t, err)
 	keys := make([]string, 0, len(entries))
 	for _, e := range entries {
 		keys = append(keys, e.key)
 	}
 	assert.Equal(t, []string{
-		"github.com/openeverest/openeverest/v2/contract",
-		"github.com/openeverest/openeverest/v2/contract/plain",
+		"github.com/openeverest/openeverest/api/v2/contract",
+		"github.com/openeverest/openeverest/api/v2/contract/plain",
 		"github.com/openeverest/openeverest/sub/v2",
 		"github.com/openeverest/openeverest/sub/v2/gate",
 	},
@@ -569,6 +570,9 @@ func TestInputsAreContractAdjacent(t *testing.T) {
 
 	paths := contractAdjacentPaths(t)
 	for _, prefix := range inputPrefixes() {
+		if isLegacyPrefix(prefix) {
+			continue // only the tags of earlier releases hold it
+		}
 		covered := false
 		for _, p := range paths {
 			covered = covered || prefix == p || strings.HasPrefix(prefix, p+"/")
@@ -616,6 +620,9 @@ func TestNoMarkdownIsContract(t *testing.T) {
 	}
 	files := testRepo()
 	for _, prefix := range inputPrefixes() {
+		if isLegacyPrefix(prefix) {
+			continue // the tree holds the contract where it is now
+		}
 		dir := prefix
 		if _, isFile := files[prefix]; isFile {
 			dir = path.Dir(prefix)
@@ -681,4 +688,15 @@ func embedPatterns(t *testing.T, file string) []string {
 		}
 	}
 	return patterns
+}
+
+// isLegacyPrefix reports whether prefix is where the contract was before it
+// moved into the api module, or below it.
+func isLegacyPrefix(prefix string) bool {
+	for _, legacy := range legacyContractDirs {
+		if prefix == legacy || strings.HasPrefix(prefix, legacy+"/") {
+			return true
+		}
+	}
+	return false
 }

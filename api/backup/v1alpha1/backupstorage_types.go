@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // BackupStorageSpec defines the desired state of a BackupStorage: an object
@@ -264,5 +264,5 @@ type BackupStorageList struct {
 }
 
 func init() {
-	objectTypes = append(objectTypes, &BackupStorage{}, &BackupStorageList{})
+	objectTypes = append(objectTypes, new(BackupStorage), new(BackupStorageList))
 }

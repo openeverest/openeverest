@@ -33,9 +33,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -57,7 +57,7 @@ func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint
 	scheme := runtime.NewScheme()
 	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "crd", "bases", "monitoring.openeverest.io_monitoringbindings.yaml"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "api", "crds", "monitoring.openeverest.io_monitoringbindings.yaml"))
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(raw, crd))

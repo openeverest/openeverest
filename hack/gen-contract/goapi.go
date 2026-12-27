@@ -38,7 +38,7 @@ import (
 const goModFile = "go.mod"
 
 // goAPIEntries returns the exported API of every Go package in a directory
-// pattern such as contract/...: one entry per package, keyed by its import
+// pattern such as api/contract/...: one entry per package, keyed by its import
 // path and holding one line per exported declaration. A declaration is
 // reduced to what a caller depends on, so documentation, layout, parameter
 // names, function bodies and unexported identifiers do not count. The

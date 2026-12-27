@@ -65,9 +65,17 @@ func requireTag(root, tag string) error {
 
 // showFile returns the content of the file at path, relative to the
 // repository root, in the tree of ref, and false when there is none.
+//
+// A file of the contract that ref lacks is read from where it was before
+// the contract moved into the api module, as the tags of earlier releases
+// hold it.
 func showFile(root, ref, file string) ([]byte, bool, error) {
 	if _, err := git(root, "cat-file", "-e", ref+":"+file); err != nil {
-		return nil, false, nil //nolint:nilerr // no such file
+		legacy, ok := legacyPath(file)
+		if !ok {
+			return nil, false, nil
+		}
+		return showFile(root, ref, legacy)
 	}
 	data, err := git(root, "cat-file", "blob", ref+":"+file)
 	if err != nil {
@@ -148,6 +156,32 @@ func enclosingGoMods(prefixes []string) []string {
 	}
 	slices.Sort(mods)
 	return slices.Compact(mods)
+}
+
+// contractDir holds the contract: its Go packages and the files that
+// version it. legacyContractDirs maps a directory of the contract to where
+// it was before the contract moved into the api module; the tags of the
+// releases before then hold it there.
+const contractDir = "api/contract"
+
+//nolint:gochecknoglobals // immutable map, the one place the old paths are declared
+var legacyContractDirs = map[string]string{
+	contractDir: "contract",
+	"api/crds":  "config/crd/bases",
+}
+
+// legacyPath returns where file, a path relative to the repository root,
+// was before the contract moved into the api module, if it moved.
+func legacyPath(file string) (string, bool) {
+	for dir, legacy := range legacyContractDirs {
+		if file == dir {
+			return legacy, true
+		}
+		if rest, ok := strings.CutPrefix(file, dir+"/"); ok {
+			return legacy + "/" + rest, true
+		}
+	}
+	return "", false
 }
 
 func underAny(file string, prefixes []string) bool {

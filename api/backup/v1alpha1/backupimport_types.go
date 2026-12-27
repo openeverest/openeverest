@@ -17,7 +17,7 @@ package v1alpha1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // BackupImportSpec defines the desired state of BackupImport.
@@ -118,5 +118,5 @@ type BackupImportList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	objectTypes = append(objectTypes, &BackupImport{}, &BackupImportList{})
+	objectTypes = append(objectTypes, new(BackupImport), new(BackupImportList))
 }
