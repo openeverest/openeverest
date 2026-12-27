@@ -1327,6 +1327,24 @@ func (e PluginSpecAccessWorkloadPermissionsVerb) Valid() bool {
 	}
 }
 
+// Defines values for PluginSpecState.
+const (
+	PluginSpecStateDisabled PluginSpecState = "Disabled"
+	PluginSpecStateEnabled  PluginSpecState = "Enabled"
+)
+
+// Valid indicates whether the value is a known member of the PluginSpecState enum.
+func (e PluginSpecState) Valid() bool {
+	switch e {
+	case PluginSpecStateDisabled:
+		return true
+	case PluginSpecStateEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginStatusConditionsStatus.
 const (
 	PluginStatusConditionsStatusFalse   PluginStatusConditionsStatus = "False"
@@ -7671,10 +7689,6 @@ type Plugin struct {
 		// DisplayName DisplayName is the human-readable name shown in the UI sidebar.
 		DisplayName string `json:"displayName"`
 
-		// Enabled Enabled controls whether the plugin is active. A disabled plugin
-		// is not returned by the list endpoint and its proxy routes are inactive.
-		Enabled *bool `json:"enabled,omitempty"`
-
 		// Frontend Frontend defines the optional frontend contribution of the plugin.
 		Frontend *struct {
 			// BundleIntegrity BundleIntegrity is an optional SRI hash for verifying the bundle.
@@ -7716,6 +7730,12 @@ type Plugin struct {
 
 		// Icon Icon is a URL to the plugin's icon image.
 		Icon *string `json:"icon,omitempty"`
+
+		// State State controls whether the plugin is active. A Disabled plugin is
+		// not returned by the list endpoint, its proxy routes are inactive and
+		// it is issued no API tokens. More states may be added, so a client
+		// that meets one it does not know treats the plugin as not Enabled.
+		State *PluginSpecState `json:"state,omitempty"`
 
 		// Vendor Vendor is the name of the plugin author or organisation.
 		Vendor *string `json:"vendor,omitempty"`
@@ -7761,6 +7781,12 @@ type PluginSpecAccessDelegatedPermissionsVerb string
 
 // PluginSpecAccessWorkloadPermissionsVerb Verb is the exact RBAC action.
 type PluginSpecAccessWorkloadPermissionsVerb string
+
+// PluginSpecState State controls whether the plugin is active. A Disabled plugin is
+// not returned by the list endpoint, its proxy routes are inactive and
+// it is issued no API tokens. More states may be added, so a client
+// that meets one it does not know treats the plugin as not Enabled.
+type PluginSpecState string
 
 // PluginStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type PluginStatusConditionsStatus string

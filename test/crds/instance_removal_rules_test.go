@@ -45,6 +45,7 @@ import (
 
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/crds"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 )
 
 // crdDir holds the CRDs controller-gen writes, in the api module.
@@ -717,6 +718,7 @@ func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn //
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, extensionsv1alpha1.AddToScheme(scheme))
 	c, err := client.New(s.cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "test-"}}

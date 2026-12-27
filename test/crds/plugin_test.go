@@ -1,0 +1,86 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package crds_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+)
+
+// TestPluginState checks the state a Plugin is stored with, and that a
+// typed Go client can disable a plugin: with the bool this replaced, the
+// client omitted false and the API server defaulted it back to true.
+func TestPluginState(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		state  any
+		stored string
+		denied string
+	}{
+		{name: "omitted", stored: "Enabled"},
+		{name: "Enabled", state: "Enabled", stored: "Enabled"},
+		{name: "Disabled", state: "Disabled", stored: "Disabled"},
+		{name: "an unknown state", state: "Suspended", denied: `spec.state: Unsupported value: "Suspended"`},
+	}
+
+	c, _ := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := pluginObject(map[string]any{"displayName": "SQL Explorer"})
+			if tt.state != nil {
+				set(tt.state, "state")(specOf(t, obj))
+			}
+			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+			if tt.denied != "" {
+				return
+			}
+			got, _, err := unstructured.NestedString(specOf(t, obj), "state")
+			require.NoError(t, err)
+			assert.Equal(t, tt.stored, got)
+		})
+	}
+
+	t.Run("disabled by a typed client", func(t *testing.T) {
+		t.Parallel()
+
+		obj := pluginObject(map[string]any{"displayName": "SQL Explorer"})
+		require.NoError(t, c.Create(t.Context(), obj))
+		typed := &extensionsv1alpha1.Plugin{}
+		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), typed))
+		require.True(t, typed.Spec.IsEnabled())
+
+		typed.Spec.State = extensionsv1alpha1.PluginStateDisabled
+		require.NoError(t, c.Update(t.Context(), typed))
+		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), typed))
+		assert.False(t, typed.Spec.IsEnabled())
+	})
+}
+
+func pluginObject(spec map[string]any) *unstructured.Unstructured {
+	obj := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+	obj.SetGroupVersionKind(extensionsv1alpha1.GroupVersion.WithKind("Plugin"))
+	obj.SetGenerateName("plugin-")
+	return obj
+}

@@ -75,7 +75,7 @@ func workloadPlugin(name, uid string, enabled bool, serviceAccount string) *plug
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(uid)},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: name,
-			Enabled:     enabled,
+			State:       pluginState(enabled),
 			Access: &pluginv1alpha1.PluginAccess{
 				// A delegated declaration that must never grant the workload anything.
 				Delegated: &pluginv1alpha1.PluginDelegatedAccess{
@@ -642,7 +642,7 @@ func TestWorkloadTokenAdmission_LivePluginChecks(t *testing.T) {
 	}{
 		{desc: "disabled", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
 			t.Helper()
-			p.Spec.Enabled = false
+			p.Spec.State = pluginv1alpha1.PluginStateDisabled
 			require.NoError(t, c.Update(t.Context(), p))
 		}},
 		{desc: "deleted", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {

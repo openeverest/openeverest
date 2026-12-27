@@ -39,7 +39,7 @@ func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.Plugi
 
 	descriptors := make(api.PluginDescriptorList, 0, len(plugins.Items))
 	for _, p := range plugins.Items {
-		if !p.Spec.Enabled {
+		if !p.Spec.IsEnabled() {
 			continue
 		}
 		var extPoints []api.PluginExtensionPoint

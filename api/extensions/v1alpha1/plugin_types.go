@@ -63,15 +63,36 @@ type PluginSpec struct {
 	// +optional
 	Backend *PluginBackend `json:"backend,omitempty"`
 
-	// Enabled controls whether the plugin is active. A disabled plugin
-	// is not returned by the list endpoint and its proxy routes are inactive.
+	// State controls whether the plugin is active. A Disabled plugin is
+	// not returned by the list endpoint, its proxy routes are inactive and
+	// it is issued no API tokens. More states may be added, so a client
+	// that meets one it does not know treats the plugin as not Enabled.
 	// +optional
-	// +kubebuilder:default=true
-	Enabled bool `json:"enabled,omitempty"`
+	// +kubebuilder:default=Enabled
+	State PluginState `json:"state,omitempty"`
 
 	// Access declares what the plugin may do through the OpenEverest API.
 	// +optional
 	Access *PluginAccess `json:"access,omitempty"`
+}
+
+// PluginState says whether a Plugin is active.
+//
+// +kubebuilder:validation:Enum=Enabled;Disabled
+type PluginState string
+
+const (
+	// PluginStateEnabled makes the plugin active. It is the default.
+	PluginStateEnabled PluginState = "Enabled"
+	// PluginStateDisabled turns the plugin off without uninstalling it.
+	PluginStateDisabled PluginState = "Disabled"
+)
+
+// IsEnabled reports whether the plugin is active: its state is Enabled, or
+// unset, which the CRD defaults to Enabled. A state this code does not know
+// is not Enabled.
+func (s *PluginSpec) IsEnabled() bool {
+	return s.State == "" || s.State == PluginStateEnabled
 }
 
 // PluginFrontend defines the frontend contribution of a plugin.
@@ -247,7 +268,7 @@ type PluginStatus struct {
 // +kubebuilder:printcolumn:name="Display Name",type="string",JSONPath=".spec.displayName"
 // +kubebuilder:printcolumn:name="Version",type="string",JSONPath=".spec.version"
 // +kubebuilder:printcolumn:name="Backend URL",type="string",JSONPath=".spec.backend.url"
-// +kubebuilder:printcolumn:name="Enabled",type="boolean",JSONPath=".spec.enabled"
+// +kubebuilder:printcolumn:name="State",type="string",JSONPath=".spec.state"
 
 // Plugin is the Schema for the plugins API. It registers an external plugin
 // with the Everest platform, enabling its UI bundle to be loaded dynamically

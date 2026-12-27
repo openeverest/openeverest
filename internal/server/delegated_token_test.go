@@ -74,12 +74,20 @@ func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1alpha
 	return &delegationFixture{key: key, tokens: plugintoken.NewServiceWithKey(key), kc: kc}
 }
 
+// pluginState returns the state of a plugin that is enabled or not.
+func pluginState(enabled bool) pluginv1alpha1.PluginState {
+	if enabled {
+		return pluginv1alpha1.PluginStateEnabled
+	}
+	return pluginv1alpha1.PluginStateDisabled
+}
+
 func testPlugin(name string, enabled bool, backendURL string) *pluginv1alpha1.Plugin {
 	return &pluginv1alpha1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid")},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: name,
-			Enabled:     enabled,
+			State:       pluginState(enabled),
 			Backend:     &pluginv1alpha1.PluginBackend{ExternalURL: backendURL},
 			Access: &pluginv1alpha1.PluginAccess{Delegated: &pluginv1alpha1.PluginDelegatedAccess{
 				Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "instances"}},
