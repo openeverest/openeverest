@@ -13,6 +13,8 @@ metadata:
 spec:
   group: core.openeverest.io
   names:
+    categories:
+      - openeverest
     kind: Instance
     listKind: InstanceList
     plural: instances

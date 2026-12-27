@@ -39,7 +39,10 @@ type InstancePresetStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=pre;preset
+// +kubebuilder:resource:shortName=pre;preset,categories=openeverest
+// +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerRef.name"
+// +kubebuilder:printcolumn:name="Topology",type="string",JSONPath=".spec.topology.type"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:selectablefield:JSONPath=".spec.providerRef.name"
 
 // InstancePreset is a namespace-scoped template for creating Instances

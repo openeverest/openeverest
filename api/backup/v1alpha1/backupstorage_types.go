@@ -229,8 +229,8 @@ const (
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=bstor
-// +kubebuilder:printcolumn:name="Type",type="string",JSONPath=".spec.backupStorageClassRef.name"
+// +kubebuilder:resource:shortName=bstor,categories=openeverest
+// +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.backupStorageClassRef.name"
 // +kubebuilder:printcolumn:name="Bucket",type="string",JSONPath=".spec.location.objectStore.bucket"
 // +kubebuilder:printcolumn:name="Auth",type="string",JSONPath=".spec.authentication.mode"
 // +kubebuilder:printcolumn:name="Accepted",type="string",JSONPath=".status.conditions[?(@.type==\"Accepted\")].reason"

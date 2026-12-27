@@ -207,9 +207,12 @@ type RestoreStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=rs;rst
+// +kubebuilder:resource:shortName=rst,categories=openeverest
 // +kubebuilder:printcolumn:name="Instance",type="string",JSONPath=".spec.instanceRef.name"
+// +kubebuilder:printcolumn:name="Type",type="string",JSONPath=".spec.dataSource.type"
+// +kubebuilder:printcolumn:name="Backup",type="string",JSONPath=".spec.dataSource.backup.backupRef.name"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.state"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // Restore is the Schema for the restores API.
 type Restore struct {

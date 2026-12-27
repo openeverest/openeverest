@@ -320,7 +320,11 @@ type ProviderStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=pr;prv;prov
+// +kubebuilder:resource:scope=Cluster,shortName=pr;prv;prov,categories=openeverest
+// +kubebuilder:printcolumn:name="Release",type="string",JSONPath=".spec.release.version"
+// +kubebuilder:printcolumn:name="Default Version",type="string",JSONPath=".spec.defaultVersion"
+// +kubebuilder:printcolumn:name="Default Topology",type="string",JSONPath=".spec.defaultTopology"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // Provider is the Schema for the providers API
 type Provider struct {

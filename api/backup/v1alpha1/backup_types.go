@@ -285,10 +285,13 @@ const (
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=bk;bak
+// +kubebuilder:resource:shortName=bk,categories=openeverest
+// +kubebuilder:printcolumn:name="Type",type="string",JSONPath=".spec.origin.type"
 // +kubebuilder:printcolumn:name="Instance",type="string",JSONPath=".spec.origin.instanceRef.name"
+// +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.classRef.name"
 // +kubebuilder:printcolumn:name="Storage",type="string",JSONPath=".spec.storageRef.name"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.state"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:selectablefield:JSONPath=".spec.classRef.name"
 // +kubebuilder:selectablefield:JSONPath=".spec.storageRef.name"
 // +kubebuilder:selectablefield:JSONPath=".spec.origin.type"

@@ -11,18 +11,25 @@ metadata:
 spec:
   group: backup.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Backup
     listKind: BackupList
     plural: backups
     shortNames:
     - bk
-    - bak
     singular: backup
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
+    - jsonPath: .spec.origin.type
+      name: Type
+      type: string
     - jsonPath: .spec.origin.instanceRef.name
       name: Instance
+      type: string
+    - jsonPath: .spec.classRef.name
+      name: Class
       type: string
     - jsonPath: .spec.storageRef.name
       name: Storage
@@ -30,6 +37,9 @@ spec:
     - jsonPath: .status.state
       name: State
       type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       openAPIV3Schema:

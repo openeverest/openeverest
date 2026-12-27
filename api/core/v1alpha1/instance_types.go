@@ -1640,7 +1640,7 @@ type ComponentStorageStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=in;inst
+// +kubebuilder:resource:shortName=in;inst,categories=openeverest
 // +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$')",message="an Instance name must be an RFC 1035 label: at most 63 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit"
 // +kubebuilder:selectablefield:JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerRef.name"

@@ -11,6 +11,8 @@ metadata:
 spec:
   group: core.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: InstancePreset
     listKind: InstancePresetList
     plural: instancepresets
@@ -20,7 +22,17 @@ spec:
     singular: instancepreset
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.providerRef.name
+      name: Provider
+      type: string
+    - jsonPath: .spec.topology.type
+      name: Topology
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: |-

@@ -11,6 +11,8 @@ metadata:
 spec:
   group: monitoring.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: MonitoringBinding
     listKind: MonitoringBindingList
     plural: monitoringbindings

@@ -13,6 +13,8 @@ metadata:
 spec:
   group: monitoring.openeverest.io
   names:
+    categories:
+      - openeverest
     kind: MonitoringDestination
     listKind: MonitoringDestinationList
     plural: monitoringdestinations
