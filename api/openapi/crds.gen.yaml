@@ -10550,6 +10550,9 @@ components:
           properties:
             componentTypes:
               additionalProperties:
+                description: |-
+                  ComponentType is a piece of software the provider runs and the versions
+                  of it the provider supports.
                 properties:
                   defaultVersion:
                     description: |-
@@ -10566,9 +10569,16 @@ components:
                     pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                     type: string
                   versions:
+                    description: |-
+                      Versions lists the versions of the type the provider supports, each
+                      with its container image. Versions are unique.
                     items:
+                      description: ComponentVersion is one supported version of a
+                        component type.
                       properties:
                         image:
+                          description: Image is the container image the provider runs
+                            for this version.
                           type: string
                         removedInVersion:
                           description: |-
@@ -10589,6 +10599,9 @@ components:
                           - Deprecated
                           type: string
                         version:
+                          description: |-
+                            Version is the version an Instance selects in
+                            spec.components[].version (e.g. "8.0.12-4").
                           minLength: 1
                           type: string
                       required:
@@ -10600,6 +10613,10 @@ components:
                     - version
                     x-kubernetes-list-type: map
                 type: object
+              description: |-
+                ComponentTypes is the catalog of the software the provider runs,
+                keyed by type name (e.g. "mongod", "pgbouncer"): each type's kind and
+                the versions, with their images, that the provider supports.
               maxProperties: 32
               type: object
               x-kubernetes-validations:
@@ -10609,6 +10626,8 @@ components:
                 rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             components:
               additionalProperties:
+                description: Component is a component an Instance of the provider
+                  can have.
                 properties:
                   parametersSchema:
                     description: |-
@@ -10622,8 +10641,15 @@ components:
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                   type:
+                    description: |-
+                      Type names the entry in ProviderSpec.ComponentTypes the component
+                      runs.
                     type: string
                 type: object
+              description: |-
+                Components are the components an Instance of this provider can have,
+                keyed by the name Instance.spec.components uses (e.g. "engine",
+                "proxy"), each with the type it runs.
               maxProperties: 32
               type: object
               x-kubernetes-validations:
@@ -10897,11 +10923,15 @@ components:
                 rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             topologies:
               additionalProperties:
+                description: Topology is a deployment shape the provider supports.
                 properties:
                   components:
                     additionalProperties:
+                      description: TopologyComponent is a component of a topology.
                       properties:
                         optional:
+                          description: Optional lets an Instance of the topology leave
+                            the component out.
                           type: boolean
                         supportedFields:
                           description: |-
@@ -10925,6 +10955,10 @@ components:
                               x-kubernetes-preserve-unknown-fields: true
                           type: object
                       type: object
+                    description: |-
+                      Components are the components the topology runs, keyed by their
+                      name in ProviderSpec.Components. An Instance of the topology must
+                      set every component that is not optional.
                     maxProperties: 32
                     type: object
                     x-kubernetes-validations:
@@ -10954,6 +10988,10 @@ components:
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                 type: object
+              description: |-
+                Topologies are the deployment shapes the provider supports, keyed by
+                the name Instance.spec.topology.type uses (e.g. "replicaSet",
+                "sharded"): which components each runs, and its parameters.
               maxProperties: 16
               type: object
               x-kubernetes-validations:
