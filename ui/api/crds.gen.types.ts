@@ -381,18 +381,6 @@ export interface components {
                  */
                 executionMode: "ProviderManaged";
                 /**
-                 * @description InstanceConstraints defines compatibility requirements that must be
-                 *     satisfied by an Instance before this backup class can be used with it.
-                 */
-                instanceConstraints?: {
-                    /**
-                     * @description RequiredFields contains a list of fields that must be set in the Instance spec.
-                     *     Each key is a JSON path expressions that points to a field in the Instance spec.
-                     *     For example, ".spec.engine.type" or ".spec.dataSource.dataImport.config.someField".
-                     */
-                    requiredFields?: string[];
-                };
-                /**
                  * @description ParametersSchema declares the OpenAPI v3 schema describing the
                  *     backup-time parameters accepted by this class. Backup.spec.parameters
                  *     and InstanceBackupSchedule.parameters are both validated against it.
