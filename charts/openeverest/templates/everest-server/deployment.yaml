@@ -114,8 +114,6 @@ spec:
         - name: API_REQUESTS_RATE_LIMIT
           value: "{{ .Values.server.apiRequestsRateLimit }}"
         {{- end }}
-        - name: VERSION_SERVICE_URL
-          value: {{ (include "everest.versionMetadataURL" .) }}
         - name: PORT
           value: {{ .Values.server.service.port | quote }}
         - name: REVIEW_REQUESTS_IN_FLIGHT_PER_USER

@@ -15,12 +15,7 @@
 import { fileURLToPath } from 'url';
 import path from 'path';
 
-const {
-  EVEREST_BUCKETS_NAMESPACES_MAP,
-  EVEREST_DIR,
-  TAG_FOR_UPGRADE,
-  FB_BUILD,
-} = process.env;
+const { EVEREST_BUCKETS_NAMESPACES_MAP, EVEREST_DIR } = process.env;
 
 type BucketsNamespaceMap = [string, string][];
 
@@ -54,8 +49,6 @@ export const getBucketNamespacesMap = (): BucketsNamespaceMap =>
   JSON.parse(EVEREST_BUCKETS_NAMESPACES_MAP);
 
 export const everestdir = EVEREST_DIR;
-export const everestTagForUpgrade = TAG_FOR_UPGRADE;
-export const everestFeatureBuildForUpgrade = FB_BUILD;
 
 const second = 1_000;
 const minute = 60 * second;

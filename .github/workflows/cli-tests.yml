@@ -20,7 +20,6 @@ jobs:
     runs-on: cncf-ubuntu-16-64-x86
     timeout-minutes: 60
     env:
-      PERCONA_VERSION_SERVICE_URL: https://check-dev.percona.com/versions/v1
       MAKE_TARGET: ${{ inputs.make_target }}
     steps:
       - name: Check out code into the Go module directory

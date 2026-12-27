@@ -23,7 +23,6 @@ import { getNamespacesFn } from './namespaces';
 import { DbType } from '@percona/types';
 import { execSync } from 'child_process';
 import { checkError } from '@e2e/utils/generic';
-import { getVersionServiceDBVersions } from '@e2e/utils/version-service';
 import { EVEREST_CI_CLUSTER, TIMEOUTS } from '@e2e/constants';
 
 const providerToEngineType = (providerName?: string): string => {
@@ -328,38 +327,4 @@ export const updateDbClusterAPI = async (
     }
   );
   await checkError(updatedCluster);
-};
-
-export const getDbAvailableUpgradeVersionK8S = async (
-  clusterName: string,
-  namespace: string,
-  request: APIRequestContext,
-  token: string
-) => {
-  const cluster = await getDbClusterAPI(clusterName, namespace, request, token);
-  const dbCurrentVersion = cluster.spec.engine.version;
-  const dbSplitVersion = dbCurrentVersion.split('.');
-  const dbType = cluster.spec.engine.type;
-  const crVersion = cluster.status.crVersion;
-
-  const dbMajorVersion =
-    dbType === 'postgresql'
-      ? dbSplitVersion[0]
-      : dbSplitVersion[0] + '.' + dbSplitVersion[1];
-
-  try {
-    const versions = await getVersionServiceDBVersions(
-      dbType,
-      crVersion,
-      request,
-      dbMajorVersion
-    );
-    const dbUpgradeVersion = versions[0];
-
-    // return latest version only if different than current one
-    return dbUpgradeVersion === dbCurrentVersion ? null : dbUpgradeVersion;
-  } catch (error) {
-    console.error('Error extracting database version:', error);
-    return null;
-  }
 };

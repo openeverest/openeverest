@@ -81,7 +81,7 @@ func newReviewServer(t *testing.T, policy string, objects ...ctrlclient.Object) 
 	authorizer, err := rbac.NewAuthorizer(t.Context(), kc, log)
 	require.NoError(t, err)
 
-	s := &EverestServer{l: log, handler: newHandlerChain(rbachandler.New(log, authorizer), valhandler.New(log, nil), k8shandler.New(log, kc, ""))}
+	s := &EverestServer{l: log, handler: newHandlerChain(rbachandler.New(log, authorizer), valhandler.New(log, nil), k8shandler.New(log, kc))}
 	e := echo.New()
 	e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
 	signedIn := func(next echo.HandlerFunc) echo.HandlerFunc {
