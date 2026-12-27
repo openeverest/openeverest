@@ -16,6 +16,8 @@ package main
 
 import (
 	"errors"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path"
@@ -644,6 +646,8 @@ func TestNoMarkdownIsContract(t *testing.T) {
 				return err
 			case d.IsDir() && (d.Name() == "testdata" || d.Name() == "vendor" || d.Name() == "node_modules"):
 				return filepath.SkipDir
+			case d.IsDir() && file != filepath.Join(root, filepath.FromSlash(adjacent)) && (strings.HasPrefix(d.Name(), "_") || strings.HasPrefix(d.Name(), ".")):
+				return filepath.SkipDir // the go command ignores it, as the templates of the scaffold
 			case d.IsDir() || !strings.HasSuffix(file, ".go"):
 				return nil
 			}
@@ -666,26 +670,39 @@ func TestNoMarkdownIsContract(t *testing.T) {
 }
 
 // embedPatterns returns the patterns of the //go:embed directives of a Go
-// file, without the all: prefix.
+// file, without the all: prefix. A directive is a comment, so text in a
+// string, such as code a generator writes, is none.
 func embedPatterns(t *testing.T, file string) []string {
 	t.Helper()
 
-	data, err := os.ReadFile(file) //nolint:gosec // a Go file of this repository
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
 	require.NoError(t, err)
 	var patterns []string
-	for line := range strings.Lines(string(data)) {
-		args, ok := strings.CutPrefix(strings.TrimSpace(line), "//go:embed")
-		if !ok || (args != "" && args[0] != ' ' && args[0] != '\t') {
-			continue
+	for _, group := range parsed.Comments {
+		for _, comment := range group.List {
+			patterns = append(patterns, embedDirectivePatterns(t, file, comment.Text)...)
 		}
-		for f := range strings.FieldsSeq(args) {
-			if f[0] == '"' || f[0] == '`' {
-				unquoted, err := strconv.Unquote(f)
-				require.NoError(t, err, "%s: //go:embed %s", file, args)
-				f = unquoted
-			}
-			patterns = append(patterns, strings.TrimPrefix(f, "all:"))
+	}
+	return patterns
+}
+
+// embedDirectivePatterns returns the patterns of comment, a comment of file,
+// when it is a //go:embed directive.
+func embedDirectivePatterns(t *testing.T, file, comment string) []string {
+	t.Helper()
+
+	args, ok := strings.CutPrefix(comment, "//go:embed")
+	if !ok || (args != "" && args[0] != ' ' && args[0] != '\t') {
+		return nil
+	}
+	var patterns []string
+	for f := range strings.FieldsSeq(args) {
+		if f[0] == '"' || f[0] == '`' {
+			unquoted, err := strconv.Unquote(f)
+			require.NoError(t, err, "%s: //go:embed %s", file, args)
+			f = unquoted
 		}
+		patterns = append(patterns, strings.TrimPrefix(f, "all:"))
 	}
 	return patterns
 }

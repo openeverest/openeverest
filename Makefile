@@ -35,11 +35,19 @@ TOOL = GOWORK=off go tool -modfile=$(CURDIR)/hack/tools/go.mod
 # root first. A pattern such as ./... stops at the boundary of a nested
 # module, even in workspace mode, so every target that covers the Go code
 # runs once in each of them. TOOL_MODULES hold only development tools.
-MODULES ?= . api backupstorageclasses client provider-runtime
+MODULES ?= . api backupstorageclasses client provider-runtime provider-sdk
 TOOL_MODULES = hack/tools
 # foreach_module runs the shell command $(1) in the directory of each module of
 # MODULES, with $$m set to that directory, and stops at the first failure.
 foreach_module = set -e; for m in $(MODULES); do (cd "$$m" && $(1)); done
+
+# LINT_MODULES are the modules the linters check. provider-sdk came from a
+# repository of its own that ran no linter, and joins once its backlog is
+# cleared.
+LINT_MODULES ?= $(filter-out provider-sdk,$(MODULES))
+
+# foreach_lint_module is foreach_module over LINT_MODULES.
+foreach_lint_module = set -e; for m in $(LINT_MODULES); do (cd "$$m" && $(1)); done
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 KUBECTL ?= kubectl
@@ -95,28 +103,36 @@ gen: gen-kubebuilder-fixups gen-crds-deepcopy gen-crds-manifests gen-backupstora
 	$(MAKE) format
 
 .PHONY: format
+# GO_FILES are the Go files of the repository the formatters rewrite: not
+# those in a directory the go command ignores, such as the provider-sdk
+# scaffold's templates, which are not Go until rendered.
+GO_FILES = $(shell git ls-files --cached --others --exclude-standard -- '*.go' | grep -v -E '(^|/)[_.]')
+# GO_HAND_WRITTEN_FILES are GO_FILES without generated code, which gofumpt
+# leaves alone when it walks a directory but not when a file is named.
+GO_HAND_WRITTEN_FILES = $(shell grep -L '^// Code generated .* DO NOT EDIT\.$$' $(GO_FILES))
+
 format:                 ## Format source code.
-	$(TOOL) gofumpt -l -w .
-	$(TOOL) goimports -local github.com/openeverest/openeverest -l -w .
-	$(TOOL) gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest)" .
+	$(TOOL) gofumpt -l -w $(GO_HAND_WRITTEN_FILES)
+	$(TOOL) goimports -local github.com/openeverest/openeverest -l -w $(GO_FILES)
+	$(TOOL) gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest)" $(GO_FILES)
 
 .PHONY: check
 check:                  ## Run checks/linters for the whole project.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	$(call foreach_module,$(TOOL) go-consistent -pedantic ./...)
-	$(call foreach_module,LOG_LEVEL=error $(TOOL) golangci-lint run)
+	$(call foreach_lint_module,$(TOOL) go-consistent -pedantic ./...)
+	$(call foreach_lint_module,LOG_LEVEL=error $(TOOL) golangci-lint run)
 
 .PHONY: check-pr
 check-pr: ## Run checks/linters against main branch.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	{ $(call foreach_module,$(TOOL) go-consistent -pedantic ./... | sed "s|^\./|$$m/|") ; } \
+	{ $(call foreach_lint_module,$(TOOL) go-consistent -pedantic ./... | sed "s|^\./|$$m/|") ; } \
 	| { grep -v '/zz_generated\.' || true; } \
 	| $(TOOL) reviewdog -efm="%f:%l:%c: %m" -diff="git diff main" -reporter=local -filter-mode=added
-	$(call foreach_module,LOG_LEVEL=error $(TOOL) golangci-lint run --new-from-rev=main)
+	$(call foreach_lint_module,LOG_LEVEL=error $(TOOL) golangci-lint run --new-from-rev=main)
 
 .PHONY: copyright-check
 copyright-check: COPYRIGHT_FLAGS=--check
@@ -322,6 +338,10 @@ vet: ## Run go vet against code.
 .PHONY: modules
 modules: ## Print the directories of the Go modules, for scripts that loop over them.
 	@echo $(MODULES)
+
+.PHONY: lint-modules
+lint-modules: ## Print the directories of the Go modules the linters check.
+	@echo $(LINT_MODULES)
 
 .PHONY: mod-tidy
 mod-tidy: ## Run go mod tidy in every module, the tool modules included.
