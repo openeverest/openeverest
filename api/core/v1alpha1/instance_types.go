@@ -60,8 +60,12 @@ type InstanceSpec struct {
 
 	// Components defines the component instances for this cluster.
 	// The keys are component names (e.g., "engine", "proxy", "backupAgent").
-	// Which components are valid depends on the selected topology.
+	// Which components are valid depends on the selected topology. A name
+	// becomes a label value and part of object names, so it is at most 63
+	// characters, starts with a lowercase letter, ends with a letter or digit,
+	// and holds only letters, digits and hyphens.
 	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
 	Components map[string]ComponentSpec `json:"components,omitempty"`
 
 	// Backup configures the backup feature for this Instance. When enabled,

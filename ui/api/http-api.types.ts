@@ -2407,7 +2407,10 @@ export interface components {
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -3886,7 +3889,10 @@ export interface components {
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -5761,7 +5767,10 @@ export interface components {
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
