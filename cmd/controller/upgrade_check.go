@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/pkg/upgrade"
 )
 

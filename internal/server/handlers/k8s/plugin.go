@@ -19,7 +19,7 @@ import (
 	"path"
 	"strings"
 
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"

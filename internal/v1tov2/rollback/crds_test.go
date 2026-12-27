@@ -44,7 +44,7 @@ func TestFreezeCRD(t *testing.T) {
 	ctx := t.Context()
 
 	started := time.Now()
-	files, err := filepath.Glob("../../../config/crd/bases/*.openeverest.io_*.yaml")
+	files, err := filepath.Glob("../../../api/crds/*.openeverest.io_*.yaml")
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 	crds := make([]*unstructured.Unstructured, 0, len(files))

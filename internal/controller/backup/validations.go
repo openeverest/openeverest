@@ -23,19 +23,19 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/v2/internal/classvalidation"
 )
 
-// backupStorageCRD is the file of the BackupStorage CRD in bases.CRDs.
+// backupStorageCRD is the file of the BackupStorage CRD in crds.CRDs.
 const backupStorageCRD = "backup.openeverest.io_backupstorages.yaml"
 
 // storageSpecSchema returns the schema self has in the validations of class:
 // BackupStorage.spec as the CRD declares it, with parameters typed by the
 // class's parametersSchema.
 func storageSpecSchema(class *backupv1alpha1.BackupStorageClass) (*apiextensionsv1.JSONSchemaProps, error) {
-	data, err := bases.CRDs.ReadFile(backupStorageCRD)
+	data, err := crds.CRDs.ReadFile(backupStorageCRD)
 	if err != nil {
 		return nil, err
 	}

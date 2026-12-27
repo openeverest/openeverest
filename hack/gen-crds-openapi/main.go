@@ -23,6 +23,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -40,7 +41,7 @@ func (f *goSourcesFlag) Set(v string) error {
 }
 
 func main() {
-	crdDir := flag.String("crd-dir", "config/crd/bases", "Directory containing CRD YAML manifests")
+	crdDir := flag.String("crd-dir", "api/crds", "Directory containing CRD YAML manifests")
 	outputFile := flag.String("output", "api/openapi/crds.gen.yaml", "Output OpenAPI YAML file")
 	var goSources goSourcesFlag
 	flag.Var(&goSources, "go-source", "Go source file to extract +openapi:export annotated types from (repeatable)")
@@ -61,6 +62,8 @@ func run(crdDir, outputFile string, goSources []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to find CRD files: %w", err)
 	}
+	// The kustomization that lists the CRDs for kustomize is no CRD.
+	crdFiles = slices.DeleteFunc(crdFiles, func(f string) bool { return filepath.Base(f) == "kustomization.yaml" })
 
 	if len(crdFiles) == 0 {
 		return fmt.Errorf("no CRD files found in %s", crdDir)

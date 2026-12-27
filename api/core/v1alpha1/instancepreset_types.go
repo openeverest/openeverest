@@ -74,5 +74,5 @@ type InstancePresetList struct {
 }
 
 func init() {
-	objectTypes = append(objectTypes, &InstancePreset{}, &InstancePresetList{})
+	objectTypes = append(objectTypes, new(InstancePreset), new(InstancePresetList))
 }

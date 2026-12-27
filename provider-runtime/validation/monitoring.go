@@ -14,7 +14,7 @@
 
 package validation
 
-import "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+import "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 
 // checkMonitoring warns when a source policy is Always but no component of
 // the Instance can serve that source. It is a warning, not an error, because

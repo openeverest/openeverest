@@ -16,8 +16,6 @@ package v1alpha1_test
 
 import (
 	"io/fs"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,7 +23,8 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 )
 
 func TestKindPatternMatchesCRDs(t *testing.T) {
@@ -79,7 +78,7 @@ func TestMonitoringComponentTypeHasNoKind(t *testing.T) {
 func crdSchemaAt(t *testing.T, crdFile string, path []string) apiextensionsv1.JSONSchemaProps {
 	t.Helper()
 
-	raw, err := fs.ReadFile(os.DirFS(filepath.Join("..", "..", "..", "config", "crd", "bases")), crdFile)
+	raw, err := fs.ReadFile(crds.CRDs, crdFile)
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(raw, crd))

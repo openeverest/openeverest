@@ -24,9 +24,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 func TestCanWriteTo(t *testing.T) {
@@ -56,12 +55,12 @@ func TestCanWriteTo(t *testing.T) {
 		}
 	}
 	s3AccessKey := backupv1alpha1.BackupStorageClassSupport{
-		Name:      s3.ClassName,
-		AuthModes: []string{s3.AuthModeAccessKey},
+		Name:      "s3",
+		AuthModes: []string{"AccessKey"},
 	}
 	s3Both := backupv1alpha1.BackupStorageClassSupport{
-		Name:      s3.ClassName,
-		AuthModes: []string{s3.AuthModeAccessKey, common.AuthModeWorkloadIdentity},
+		Name:      "s3",
+		AuthModes: []string{"AccessKey", common.AuthModeWorkloadIdentity},
 	}
 	thirdParty := backupv1alpha1.BackupStorageClassSupport{
 		Name:      "example.test.openeverest.io",
@@ -78,13 +77,13 @@ func TestCanWriteTo(t *testing.T) {
 		{
 			name:    "class and auth mode listed",
 			class:   backupClass(s3AccessKey),
-			storage: storage(s3.ClassName, s3.AuthModeAccessKey),
+			storage: storage("s3", "AccessKey"),
 			want:    backupv1alpha1.StorageCompatibility{Compatible: true},
 		},
 		{
 			name:    "auth mode among several listed",
 			class:   backupClass(thirdParty, s3Both),
-			storage: storage(s3.ClassName, common.AuthModeWorkloadIdentity),
+			storage: storage("s3", common.AuthModeWorkloadIdentity),
 			want:    backupv1alpha1.StorageCompatibility{Compatible: true},
 		},
 		{
@@ -97,21 +96,21 @@ func TestCanWriteTo(t *testing.T) {
 		{
 			name:        "auth mode not listed for the storage class",
 			class:       backupClass(s3AccessKey),
-			storage:     storage(s3.ClassName, common.AuthModeWorkloadIdentity),
+			storage:     storage("s3", common.AuthModeWorkloadIdentity),
 			want:        backupv1alpha1.StorageCompatibility{Reason: backupv1alpha1.ReasonAuthModeUnsupported},
 			wantMessage: `BackupClass "engine-native" supports BackupStorageClass "s3" only with authentication modes [AccessKey], not "WorkloadIdentity"`,
 		},
 		{
 			name:        "auth mode listed only for another storage class",
 			class:       backupClass(s3AccessKey, thirdParty),
-			storage:     storage(s3.ClassName, "Token"),
+			storage:     storage("s3", "Token"),
 			want:        backupv1alpha1.StorageCompatibility{Reason: backupv1alpha1.ReasonAuthModeUnsupported},
 			wantMessage: `BackupClass "engine-native" supports BackupStorageClass "s3" only with authentication modes [AccessKey], not "Token"`,
 		},
 		{
 			name:        "class lists no storage class",
 			class:       backupClass(),
-			storage:     storage(s3.ClassName, s3.AuthModeAccessKey),
+			storage:     storage("s3", "AccessKey"),
 			want:        backupv1alpha1.StorageCompatibility{Reason: backupv1alpha1.ReasonBackupStorageClassUnsupported},
 			wantMessage: `BackupClass "engine-native" cannot write to BackupStorageClass "s3"`,
 		},
@@ -237,7 +236,7 @@ func TestCurrentVerdict(t *testing.T) {
 	t.Parallel()
 
 	class := &backupv1alpha1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "pbm", UID: "class-1", Generation: 3}}
-	storageClass := &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: s3.ClassName, UID: "s3-1", Generation: 2}}
+	storageClass := &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-1", Generation: 2}}
 	current := backupv1alpha1.BackupClassVerdictInputs{
 		StorageGeneration: 5, ClassUID: "class-1", ClassGeneration: 3, StorageClassUID: "s3-1", StorageClassGeneration: 2,
 	}
@@ -248,7 +247,7 @@ func TestCurrentVerdict(t *testing.T) {
 	storage := func(verdicts ...backupv1alpha1.BackupClassVerdict) *backupv1alpha1.BackupStorage {
 		return &backupv1alpha1.BackupStorage{
 			ObjectMeta: metav1.ObjectMeta{Name: "store", Generation: 5},
-			Spec:       backupv1alpha1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: s3.ClassName}},
+			Spec:       backupv1alpha1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: "s3"}},
 			Status:     backupv1alpha1.BackupStorageStatus{BackupClasses: verdicts},
 		}
 	}
@@ -356,7 +355,7 @@ func TestCanWriteToNamesTheUnsupportedParameter(t *testing.T) {
 	class := &backupv1alpha1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pbm"},
 		Spec: backupv1alpha1.BackupClassSpec{BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{
-			Name: s3.ClassName, AuthModes: []string{s3.AuthModeAccessKey},
+			Name: "s3", AuthModes: []string{"AccessKey"},
 			ParametersSchema: &common.ParametersSchema{OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 				Type: "object",
 				Properties: map[string]apiextensionsv1.JSONSchemaProps{
@@ -366,9 +365,9 @@ func TestCanWriteToNamesTheUnsupportedParameter(t *testing.T) {
 		}}},
 	}
 	storage := &backupv1alpha1.BackupStorage{Spec: backupv1alpha1.BackupStorageSpec{
-		BackupStorageClassRef: common.ObjectRef{Name: s3.ClassName},
+		BackupStorageClassRef: common.ObjectRef{Name: "s3"},
 		Parameters:            &runtime.RawExtension{Raw: []byte(`{"implementation":"gcs"}`)},
-		Authentication:        common.Authentication{Mode: s3.AuthModeAccessKey},
+		Authentication:        common.Authentication{Mode: "AccessKey"},
 	}}
 	got := class.CanWriteTo(storage)
 	assert.Equal(t, backupv1alpha1.ReasonParameterUnsupported, got.Reason)

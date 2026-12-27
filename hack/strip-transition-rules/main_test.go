@@ -70,7 +70,7 @@ spec:
 func TestStripRendersLikeControllerGen(t *testing.T) {
 	t.Parallel()
 
-	data, err := os.ReadFile(filepath.Join("..", "..", "config", "crd", "bases", "core.openeverest.io_providers.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "api", "crds", "core.openeverest.io_providers.yaml"))
 	require.NoError(t, err)
 	// A top-level transition rule makes strip render the whole manifest.
 	withRule := append(append([]byte{}, data...), []byte("x-kubernetes-validations:\n- rule: self == oldSelf\n")...)

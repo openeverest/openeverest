@@ -4,11 +4,10 @@
 # Paths where a change can alter what core and its extensions rely on. While
 # the contract is unchanged since the last release, a pull request touching
 # any of them needs the label contract-change or no-contract-change: see
-# contract/MAINTAINING.md. .github/workflows/contract-decision.yaml reads this
+# api/contract/MAINTAINING.md. .github/workflows/contract-decision.yaml reads this
 # block; list one path per line, anchored at the root.
 #
-# The contract, and the artifacts its fingerprint covers.
-/contract/                                 @openeverest/maintainers
+# The contract, its Go types and CRDs, and the artifacts its fingerprint covers.
 /hack/gen-contract/                        @openeverest/maintainers
 /api/                                      @openeverest/maintainers
 /config/crd/                               @openeverest/maintainers

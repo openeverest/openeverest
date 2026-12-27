@@ -35,7 +35,7 @@ TOOL = GOWORK=off go tool -modfile=$(CURDIR)/hack/tools/go.mod
 # root first. A pattern such as ./... stops at the boundary of a nested
 # module, even in workspace mode, so every target that covers the Go code
 # runs once in each of them. TOOL_MODULES hold only development tools.
-MODULES ?= .
+MODULES ?= . api
 TOOL_MODULES = hack/tools
 # foreach_module runs the shell command $(1) in the directory of each module of
 # MODULES, with $$m set to that directory, and stops at the first failure.
@@ -68,13 +68,20 @@ gen-openapi-ts-types: ## Generate TypeScript types from all OpenAPI YAML files i
 	$(MAKE) -C ui generate-openapi-types
 	$(MAKE) -C api-tests gen-types
 
-# `make generate` is used by kubebuilder to create new API.
-# The presence of generate target is purely for kubebuilder succeed without an error.
+# Kubebuilder runs `make generate` after it scaffolds, which also applies
+# gen-kubebuilder-fixups.
 .PHONY: generate
 generate: gen
 
+.PHONY: gen-kubebuilder-fixups
+gen-kubebuilder-fixups: ## Undo the two things `kubebuilder create api` gets wrong about the api module (see api/README.md).
+	@# config/crd loads every CRD from api/crds, so a bases/ entry names a file that doesn't exist.
+	@perl -ni -e 'print unless m{^- bases/}' config/crd/kustomization.yaml
+	@# Kubebuilder builds a resource's path from PROJECT's repo, the core module.
+	@perl -pi -e 's{github\.com/openeverest/openeverest/v2/api/}{github.com/openeverest/openeverest/api/v2/}' PROJECT
+
 .PHONY: gen
-gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-openapi gen-openapi-ts-types gen-contract ## Generate code.
+gen: gen-kubebuilder-fixups gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-openapi gen-openapi-ts-types gen-contract ## Generate code.
 	$(call foreach_module,GOWORK=off go generate ./...)
 	python3 hack/add_copyright.py \
 		internal/server/api/everest-server.gen.go \
@@ -90,8 +97,8 @@ gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-open
 .PHONY: format
 format:                 ## Format source code.
 	$(TOOL) gofumpt -l -w .
-	$(TOOL) goimports -local github.com/openeverest/openeverest/v2 -l -w .
-	$(TOOL) gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest/v2)" .
+	$(TOOL) goimports -local github.com/openeverest/openeverest -l -w .
+	$(TOOL) gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest)" .
 
 .PHONY: check
 check:                  ## Run checks/linters for the whole project.
@@ -695,10 +702,15 @@ gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopy
 # that read oldSelf, since nothing reconciles from a preset.
 .PHONY: gen-crds-manifests
 gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
-	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd:allowDangerousTypes=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+	"$(CONTROLLER_GEN)" rbac:roleName=manager-role webhook paths="./..."
+	cd api && "$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=crds
 	go run ./hack/strip-transition-rules \
-		config/crd/bases/core.openeverest.io_instancepresets.yaml \
-		config/crd/bases/core.openeverest.io_clusterinstancepresets.yaml
+		api/crds/core.openeverest.io_instancepresets.yaml \
+		api/crds/core.openeverest.io_clusterinstancepresets.yaml
+	@# api/crds/kustomization.yaml lists exactly the CRDs controller-gen wrote:
+	@# before the api module, kubebuilder's bases/ entry did that.
+	@# One line: make hands a backslash-newline to the shell, and perl would read the backslash.
+	@cd api/crds && perl -i -e 'my %disk = map { $$_ => 1 } grep { $$_ ne "kustomization.yaml" } glob "*.yaml"; my %listed; while (<>) { my ($$f) = /^- (\S+)$$/; my $$keep = !defined $$f || $$disk{$$f}; $$listed{$$f} = 1 if defined $$f && $$keep; print if $$keep; print map { "- $$_\n" } grep { !$$listed{$$_} } sort keys %disk if eof }' kustomization.yaml
 	go run ./hack/gen-contract
 
 .PHONY: gen-backupstorageclasses
@@ -710,7 +722,7 @@ gen-backupstorageclasses: controller-gen ## Generate the built-in BackupStorageC
 
 # gen lists it after every generator whose output the contract fingerprint covers.
 .PHONY: gen-contract
-gen-contract: ## Work out the contract version from the contract artifacts and contract/releases, and stamp it on the manifests core ships.
+gen-contract: ## Work out the contract version from the contract artifacts and api/contract/releases, and stamp it on the manifests core ships.
 	go run ./hack/gen-contract
 
 # The branch a release would be cut from: CI passes the base branch of the

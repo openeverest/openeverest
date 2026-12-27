@@ -36,7 +36,7 @@ import (
 	goversion "github.com/hashicorp/go-version"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // UpgradeSeverity classifies an UpgradeIssue.

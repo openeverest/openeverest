@@ -24,7 +24,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 

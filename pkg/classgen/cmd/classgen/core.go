@@ -26,7 +26,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
 // coreModule is the module path of OpenEverest core, which classgen is

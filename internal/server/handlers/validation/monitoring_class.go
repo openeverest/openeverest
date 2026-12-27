@@ -17,7 +17,7 @@ package validation
 import (
 	"context"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 // ListMonitoringClasses proxies the request to the next handler.

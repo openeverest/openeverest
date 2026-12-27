@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	kstatus "sigs.k8s.io/cli-utils/pkg/kstatus/status"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	contractsummary "github.com/openeverest/openeverest/v2/contract/summary"
+	contractsummary "github.com/openeverest/openeverest/api/v2/contract/summary"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // t0 is when the stories below begin.

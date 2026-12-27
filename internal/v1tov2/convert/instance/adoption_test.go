@@ -38,9 +38,9 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller" //nolint:depguard // test oracle: the helpers the providers render images with
 	"github.com/openeverest/openeverest/v2/provider-runtime/validation" //nolint:depguard // test oracle: the checks the providers' admission runs
@@ -74,7 +74,7 @@ func admit(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider) {
 	assert.Empty(t, res.Errors, "provider admission: %s", validation.Summary(res.Errors))
 	assert.Empty(t, res.Warnings, "provider admission")
 
-	raw, err := bases.CRDs.ReadFile("core.openeverest.io_instances.yaml")
+	raw, err := crds.CRDs.ReadFile("core.openeverest.io_instances.yaml")
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(raw, crd))

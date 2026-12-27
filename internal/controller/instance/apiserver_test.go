@@ -36,9 +36,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -64,7 +64,7 @@ func TestMain(m *testing.M) {
 }
 
 // apiServerClient returns a client of the shared test API server, which
-// serves the CRDs of config/crd/bases, and a namespace of its own.
+// serves the CRDs of api/crds, and a namespace of its own.
 func apiServerClient(t *testing.T) (client.WithWatch, string) { //nolint:ireturn // the client interface is what tests use
 	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -73,7 +73,7 @@ func apiServerClient(t *testing.T) (client.WithWatch, string) { //nolint:ireturn
 	s := &sharedAPIServer
 	s.once.Do(func() {
 		s.env = &envtest.Environment{
-			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "..", "config", "crd", "bases")},
+			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "..", "api", "crds")},
 			ErrorIfCRDPathMissing: true,
 		}
 		s.cfg, s.err = s.env.Start()
