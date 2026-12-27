@@ -10531,11 +10531,24 @@ components:
                             an Instance still uses this engine version is a blocking error.
                           type: string
                         version:
+                          minLength: 1
                           type: string
+                      required:
+                      - version
                       type: object
+                    maxItems: 256
                     type: array
+                    x-kubernetes-list-map-keys:
+                    - version
+                    x-kubernetes-list-type: map
                 type: object
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: component type names must be at most 63 characters, start
+                  with a lowercase letter, end with a letter or digit, and contain
+                  only letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             components:
               additionalProperties:
                 properties:
@@ -10553,7 +10566,13 @@ components:
                   type:
                     type: string
                 type: object
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: component names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             configMaps:
               additionalProperties:
                 description: ConfigMapDefinition describes a ConfigMap type that a
@@ -10576,7 +10595,13 @@ components:
                     x-kubernetes-preserve-unknown-fields: true
                 type: object
               description: ConfigMaps defines ConfigMap types this provider supports.
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: ConfigMap type names must be at most 63 characters, start
+                  with a lowercase letter, end with a letter or digit, and contain
+                  only letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             defaultTopology:
               description: |-
                 DefaultTopology names the entry in Topologies that the provider runs
@@ -10805,7 +10830,13 @@ components:
                     x-kubernetes-preserve-unknown-fields: true
                 type: object
               description: Secrets defines Secret types this provider supports.
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: Secret type names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             topologies:
               additionalProperties:
                 properties:
@@ -10836,7 +10867,13 @@ components:
                               x-kubernetes-preserve-unknown-fields: true
                           type: object
                       type: object
+                    maxProperties: 32
                     type: object
+                    x-kubernetes-validations:
+                    - message: component names must be at most 63 characters, start
+                        with a lowercase letter, end with a letter or digit, and contain
+                        only letters, digits and hyphens
+                      rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
                   defaultPreset:
                     description: |-
                       DefaultPreset names the ClusterInstancePreset that clients such as
@@ -10859,7 +10896,13 @@ components:
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                 type: object
+              maxProperties: 16
               type: object
+              x-kubernetes-validations:
+              - message: topology names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             uiSchema:
               description: UISchema holds the UI rendering hints for each topology.
               type: object
@@ -10869,7 +10912,8 @@ components:
                 Versions defines curated version bundles — named sets of component
                 versions that are known to be mutually compatible. Users reference
                 a bundle via Instance.Spec.Version. If the user does not set a version,
-                the bundle named by DefaultVersion is used automatically.
+                the bundle named by DefaultVersion is used automatically. Bundle
+                names are unique.
               items:
                 description: |-
                   VersionBundle is a curated set of component versions known to be mutually
@@ -10881,16 +10925,27 @@ components:
                     description: |-
                       Components maps component names to their version strings for this bundle.
                       Keys must match component names defined in ProviderSpec.Components.
+                    maxProperties: 32
                     type: object
+                    x-kubernetes-validations:
+                    - message: component names must be at most 63 characters, start
+                        with a lowercase letter, end with a letter or digit, and contain
+                        only letters, digits and hyphens
+                      rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
                   name:
                     description: |-
                       Name is the unique identifier for this bundle (e.g. "8.0.12").
                       Users set Instance.Spec.Version to this value to select the bundle.
+                    minLength: 1
                     type: string
                 required:
                 - name
                 type: object
+              maxItems: 256
               type: array
+              x-kubernetes-list-map-keys:
+              - name
+              x-kubernetes-list-type: map
           type: object
           x-kubernetes-validations:
           - message: spec.defaultTopology must name one of spec.topologies

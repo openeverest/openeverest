@@ -25,9 +25,15 @@ import (
 // ProviderSpec defines the desired state of Provider
 // +kubebuilder:validation:XValidation:rule="!has(self.defaultTopology) || (has(self.topologies) && self.defaultTopology in self.topologies)",message="spec.defaultTopology must name one of spec.topologies"
 type ProviderSpec struct {
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component type names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
 	ComponentTypes map[string]ComponentType `json:"componentTypes,omitempty"`
-	Components     map[string]Component     `json:"components,omitempty"`
-	Topologies     map[string]Topology      `json:"topologies,omitempty"`
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
+	Components map[string]Component `json:"components,omitempty"`
+	// +kubebuilder:validation:MaxProperties=16
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="topology names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
+	Topologies map[string]Topology `json:"topologies,omitempty"`
 
 	// DefaultVersion names the bundle in Versions used when an Instance
 	// omits Spec.Version.
@@ -48,7 +54,12 @@ type ProviderSpec struct {
 	// Versions defines curated version bundles — named sets of component
 	// versions that are known to be mutually compatible. Users reference
 	// a bundle via Instance.Spec.Version. If the user does not set a version,
-	// the bundle named by DefaultVersion is used automatically.
+	// the bundle named by DefaultVersion is used automatically. Bundle
+	// names are unique.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=256
 	Versions []VersionBundle `json:"versions,omitempty"`
 
 	// ParametersSchema declares the OpenAPI v3 schema for the instance-wide
@@ -63,10 +74,14 @@ type ProviderSpec struct {
 
 	// Secrets defines Secret types this provider supports.
 	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="Secret type names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
 	Secrets map[string]SecretDefinition `json:"secrets,omitempty"`
 
 	// ConfigMaps defines ConfigMap types this provider supports.
 	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="ConfigMap type names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
 	ConfigMaps map[string]ConfigMapDefinition `json:"configMaps,omitempty"`
 
 	// Release identifies this provider release — the shipped unit of
@@ -119,10 +134,15 @@ type Release struct {
 type VersionBundle struct {
 	// Name is the unique identifier for this bundle (e.g. "8.0.12").
 	// Users set Instance.Spec.Version to this value to select the bundle.
+	// +required
+	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
 
 	// Components maps component names to their version strings for this bundle.
 	// Keys must match component names defined in ProviderSpec.Components.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
 	Components map[string]string `json:"components,omitempty"`
 }
 
@@ -147,11 +167,17 @@ type ComponentType struct {
 	// +optional
 	DefaultVersion string `json:"defaultVersion,omitempty"`
 
+	// +optional
+	// +listType=map
+	// +listMapKey=version
+	// +kubebuilder:validation:MaxItems=256
 	Versions []ComponentVersion `json:"versions,omitempty"`
 }
 
 type ComponentVersion struct {
-	Version string `json:"version,omitempty"`
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	Version string `json:"version"`
 	Image   string `json:"image,omitempty"`
 
 	// Deprecated marks a version as still supported but scheduled for
@@ -177,6 +203,8 @@ type Component struct {
 }
 
 type Topology struct {
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
 	Components map[string]TopologyComponent `json:"components,omitempty"`
 
 	// ParametersSchema declares the OpenAPI v3 schema for topology-specific
