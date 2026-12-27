@@ -99,6 +99,7 @@ spec:
                           - resource
                           - verb
                           type: object
+                        maxItems: 64
                         type: array
                         x-kubernetes-list-map-keys:
                         - verb
@@ -145,6 +146,7 @@ spec:
                           - resource
                           - verb
                           type: object
+                        maxItems: 64
                         type: array
                         x-kubernetes-list-map-keys:
                         - verb
@@ -272,7 +274,8 @@ spec:
                     description: |-
                       ExtensionPoints declares the UI extension points this plugin fills.
                       This enables the host to show/hide contributions before loading the bundle
-                      and enables RBAC-based filtering.
+                      and enables RBAC-based filtering. The list is replaced as a whole: its
+                      entries have no natural key, and the plugin's chart owns it.
                     items:
                       description: PluginExtensionPoint declares a single UI extension
                         point contribution.
@@ -298,7 +301,9 @@ spec:
                             When omitted or empty, the extension point is shown for all providers.
                           items:
                             type: string
+                          maxItems: 32
                           type: array
+                          x-kubernetes-list-type: set
                         type:
                           description: |-
                             Type is the kind of extension point (e.g. "route", "sidebarItem",
@@ -309,7 +314,9 @@ spec:
                       required:
                       - type
                       type: object
+                    maxItems: 64
                     type: array
+                    x-kubernetes-list-type: atomic
                 type: object
               icon:
                 description: Icon is a URL to the plugin's icon image.

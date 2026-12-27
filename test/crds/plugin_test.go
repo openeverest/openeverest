@@ -15,6 +15,7 @@
 package crds_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -146,6 +147,54 @@ func TestPluginReferences(t *testing.T) {
 		{name: "a Service in a bad namespace", spec: service("Everest", "sql-explorer"), denied: `spec.backend.serviceRef.namespace: Invalid value: "Everest"`},
 		{name: "a ServiceAccount", spec: serviceAccount("everest-system", "sql-explorer.daemon")},
 		{name: "a ServiceAccount without a name", spec: serviceAccount("everest-system", ""), denied: "spec.access.workload.serviceAccountRef.name: Invalid value"},
+	}
+
+	c, _ := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.spec["displayName"] = "SQL Explorer"
+			assertDenied(t, c.Create(t.Context(), pluginObject(tt.spec)), tt.denied)
+		})
+	}
+}
+
+// TestPluginLists checks the bounds of the Plugin's lists and that a
+// provider is listed once.
+func TestPluginLists(t *testing.T) {
+	t.Parallel()
+
+	points := func(n int) []any {
+		out := make([]any, 0, n)
+		for range n {
+			out = append(out, map[string]any{"type": "clusterDetailTab", "label": "SQL"})
+		}
+		return out
+	}
+	permissions := func(n int) []any {
+		out := make([]any, 0, n)
+		for i := range n {
+			out = append(out, map[string]any{"verb": "read", "resource": fmt.Sprintf("resource-%d", i)})
+		}
+		return out
+	}
+	tests := []struct {
+		name   string
+		spec   map[string]any
+		denied string
+	}{
+		{name: "64 extension points", spec: map[string]any{"frontend": map[string]any{"extensionPoints": points(64)}}},
+		{name: "65 extension points", spec: map[string]any{"frontend": map[string]any{"extensionPoints": points(65)}}, denied: "spec.frontend.extensionPoints: Too many"},
+		{
+			name: "a provider listed twice",
+			spec: map[string]any{"frontend": map[string]any{"extensionPoints": []any{map[string]any{
+				"type": "clusterDetailTab", "providers": []any{"percona-server-mongodb", "percona-server-mongodb"},
+			}}}},
+			denied: `spec.frontend.extensionPoints[0].providers[1]: Duplicate value: "percona-server-mongodb"`,
+		},
+		{name: "64 delegated permissions", spec: map[string]any{"access": map[string]any{"delegated": map[string]any{"permissions": permissions(64)}}}},
+		{name: "65 delegated permissions", spec: map[string]any{"access": map[string]any{"delegated": map[string]any{"permissions": permissions(65)}}}, denied: "spec.access.delegated.permissions: Too many"},
 	}
 
 	c, _ := apiServerClient(t)
