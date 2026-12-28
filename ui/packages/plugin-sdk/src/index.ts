@@ -23,7 +23,7 @@ export type {
   SettingsPanelExtension,
   InstanceCreateFormSectionExtension,
   InstanceEditFormSectionExtension,
-  ExtensionCatalogExtensionPoint,
+  ProviderCatalogExtensionPoint,
   PluginRouteProps,
   ClusterDetailTabProps,
   ClusterActionProps,

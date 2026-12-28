@@ -183,17 +183,20 @@ type PluginFrontend struct {
 }
 
 // PluginExtensionPoint declares a single UI extension point contribution.
+//
+// +kubebuilder:validation:XValidation:rule="self.type != 'providerCatalog' || !has(self.path) || self.path.startsWith('/')",message="a providerCatalog path must start with /"
 type PluginExtensionPoint struct {
 	// Type is the kind of extension point: one the UI implements. Types may
 	// be added, so a client ignores an extension point whose type it does
 	// not know.
 	//
-	// "extensionCatalog" is only declared here, never registered by the
-	// bundle: it names a page of the plugin listing extensions that aren't
+	// "providerCatalog" is only declared here, never registered by the
+	// bundle: it names a page of the plugin listing providers that aren't
 	// installed yet, and the UI links to it, using Label and Path, without
-	// loading the plugin, e.g. when no provider is installed.
+	// loading the plugin, e.g. when no provider is installed. A catalog of
+	// anything else would be a type of its own.
 	// +required
-	// +kubebuilder:validation:Enum=route;sidebarItem;clusterDetailTab;clusterAction;clusterCard;globalDashboardWidget;settingsPanel;instanceCreateFormSection;instanceEditFormSection;extensionCatalog
+	// +kubebuilder:validation:Enum=route;sidebarItem;clusterDetailTab;clusterAction;clusterCard;globalDashboardWidget;settingsPanel;instanceCreateFormSection;instanceEditFormSection;providerCatalog
 	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type"`
 
@@ -203,11 +206,12 @@ type PluginExtensionPoint struct {
 	Label string `json:"label,omitempty"`
 
 	// Path is an optional sub-path (used by "route", tab-type and
-	// "extensionCatalog" extension points): an absolute route (e.g.
+	// "providerCatalog" extension points): an absolute route (e.g.
 	// "/my-plugin") or a relative slug (e.g. "inspector" for a
 	// clusterDetailTab), with the segment rule of PluginSpec.Icon. For
-	// "extensionCatalog" it is relative to the plugin's page: "/providers"
-	// links to /plugins/<name>/providers.
+	// "providerCatalog" it is relative to the plugin's page, starts with "/"
+	// and does not repeat the plugin's name: "/providers" links to
+	// /plugins/<name>/providers, and no path links to the plugin's page.
 	// +optional
 	// +kubebuilder:validation:MaxLength=512
 	// +kubebuilder:validation:Pattern=`^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$`

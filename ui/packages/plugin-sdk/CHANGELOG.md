@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Added `ExtensionCatalogExtensionPoint`, the `extensionCatalog` extension
+- Added `ProviderCatalogExtensionPoint`, the `providerCatalog` extension
   point. A plugin declares it on its `Plugin` CR to have the host link to its
-  catalog of extensions that aren't installed, such as providers.
+  catalog of providers that aren't installed.
 
 ## 0.4.0
 
