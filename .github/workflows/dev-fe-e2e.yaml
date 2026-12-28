@@ -171,10 +171,8 @@ jobs:
       - name: Uninstall plugin-hub
         shell: bash
         run: |
-          # An upgrade of the dev chart fails the chart's CRD version check,
-          # which guards released upgrades, so this one skips it.
           make helm-install-dev DB_NAMESPACES= \
-          HELM_ARGS="--set server.apiRequestsRateLimit=200 --set plugins.hub.enabled=false --set upgrade.crdChecks=false"
+          HELM_ARGS="--set server.apiRequestsRateLimit=200 --set plugins.hub.enabled=false"
           # The upgrade puts the Service back to ClusterIP.
           make expose
           for i in $(seq 1 60); do
