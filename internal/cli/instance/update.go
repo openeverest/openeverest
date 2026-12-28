@@ -71,7 +71,7 @@ func (iu *Updater) Run(ctx context.Context, opts UpdateOptions, cfgPath string) 
 		return err
 	}
 
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: iu.config.Pretty}, iu.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: iu.config.Pretty}, iu.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}

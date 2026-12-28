@@ -237,9 +237,25 @@ release: build-server-helper	## Build Everest API server release version. (Use f
 release: build-controller-helper	## Build Everest controller release version. (Use for building release only!)
 
 # openeverest, the OpenEverest CLI.
+# The OpenEverest servers it supports, as the lowest and highest major.minor,
+# such as 2.0 and 2.1: set both or neither. Unset, the CLI derives them from
+# its own version, one minor either side, the rule while it is released with
+# core (#4144).
+CLI_SUPPORTED_SERVERS_LOWEST ?=
+CLI_SUPPORTED_SERVERS_HIGHEST ?=
+ifneq ($(CLI_SUPPORTED_SERVERS_LOWEST)$(CLI_SUPPORTED_SERVERS_HIGHEST),)
+ifeq ($(shell printf '%s %s' '$(CLI_SUPPORTED_SERVERS_LOWEST)' '$(CLI_SUPPORTED_SERVERS_HIGHEST)' | grep -Ex '[0-9]+[.][0-9]+ [0-9]+[.][0-9]+'),)
+$(error Set both CLI_SUPPORTED_SERVERS_LOWEST and CLI_SUPPORTED_SERVERS_HIGHEST to a major.minor such as 2.1, or neither)
+endif
+ifneq ($(shell printf '%s\n%s\n' '$(CLI_SUPPORTED_SERVERS_LOWEST)' '$(CLI_SUPPORTED_SERVERS_HIGHEST)' | sort -t. -k1,1n -k2,2n | head -1),$(CLI_SUPPORTED_SERVERS_LOWEST))
+$(error CLI_SUPPORTED_SERVERS_LOWEST is above CLI_SUPPORTED_SERVERS_HIGHEST)
+endif
+endif
 CLI_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
 	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=openeverest'
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=openeverest' \
+	-X 'github.com/openeverest/openeverest/v2/internal/cli/skew.Lowest=$(CLI_SUPPORTED_SERVERS_LOWEST)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/cli/skew.Highest=$(CLI_SUPPORTED_SERVERS_HIGHEST)'
 CLI_BUILD_TAGS =
 CLI_GC_FLAGS =
 # Where build-cli-helper writes the binary; release-cli sets it per platform.
