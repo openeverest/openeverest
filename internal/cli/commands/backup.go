@@ -23,10 +23,11 @@ import (
 )
 
 var backupCmd = &cobra.Command{
-	Use:   "backup <command> [flags]",
-	Args:  common.NoSubcommandArgs,
-	Short: "Manage Everest backups",
-	Long:  "Manage Everest backups",
+	Use:     "backup <command> [flags]",
+	GroupID: groupAPI,
+	Args:    common.NoSubcommandArgs,
+	Short:   "Manage OpenEverest backups",
+	Long:    "Manage OpenEverest backups",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -37,4 +38,5 @@ func init() {
 	backupCmd.AddCommand(backup.GetListCmd())
 	backupCmd.AddCommand(backup.GetCreateCmd())
 	backupCmd.AddCommand(backup.GetDeleteCmd())
+	markPreview(backupCmd)
 }

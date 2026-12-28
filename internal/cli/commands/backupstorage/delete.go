@@ -35,7 +35,7 @@ var (
 		Use:   "delete [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Delete a backup storage",
-		Long: `Delete a BackupStorage through the Everest API.
+		Long: `Delete a BackupStorage through the OpenEverest API.
 
 The name and namespace flags are required. The Secrets the backup storage
 references (credentials, CA bundle) are not deleted, whether 'backup-storage

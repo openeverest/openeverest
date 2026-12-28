@@ -25,10 +25,11 @@ import (
 )
 
 var accountsCmd = &cobra.Command{
-	Use:   "accounts <command> [flags]",
-	Args:  common.NoSubcommandArgs,
-	Long:  "Manage Everest accounts",
-	Short: "Manage Everest accounts",
+	Use:     "accounts <command> [flags]",
+	GroupID: groupAdmin,
+	Args:    common.NoSubcommandArgs,
+	Long:    "Manage OpenEverest accounts",
+	Short:   "Manage OpenEverest accounts",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},

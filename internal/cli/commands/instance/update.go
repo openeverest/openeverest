@@ -32,7 +32,7 @@ var (
 		Use:   "update [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Update an instance",
-		Long: `Patch an existing instance's spec through the Everest API.
+		Long: `Patch an existing instance's spec through the OpenEverest API.
 
 The name and namespace flags are required. Changes are expressed with --set
 dot-notation paths and/or a -f values file, using the same merge rules as

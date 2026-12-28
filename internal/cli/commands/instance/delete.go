@@ -35,7 +35,7 @@ var (
 		Use:   "delete [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Delete an instance",
-		Long: `Delete an instance through the Everest API.
+		Long: `Delete an instance through the OpenEverest API.
 
 The name and namespace flags are required. What happens to dependent Backup
 and Restore objects is governed by the instance's own spec.deletionPolicy

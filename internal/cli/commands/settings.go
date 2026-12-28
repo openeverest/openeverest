@@ -25,10 +25,11 @@ import (
 )
 
 var settingsCmd = &cobra.Command{
-	Use:   "settings <command> [flags]",
-	Args:  common.NoSubcommandArgs,
-	Long:  "Configure Everest settings",
-	Short: "Configure Everest settings",
+	Use:     "settings <command> [flags]",
+	GroupID: groupAdmin,
+	Args:    common.NoSubcommandArgs,
+	Long:    "Configure OpenEverest settings",
+	Short:   "Configure OpenEverest settings",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},

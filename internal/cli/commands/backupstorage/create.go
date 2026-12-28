@@ -33,7 +33,7 @@ var (
 		Use:   "create [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Create a backup storage",
-		Long: `Create a BackupStorage resource via the Everest API.
+		Long: `Create a BackupStorage resource via the OpenEverest API.
 
 A backup storage is a bucket, and optionally a --prefix within it, of a
 BackupStorageClass: the object storage technology, "s3" by default. The

@@ -40,7 +40,7 @@ var (
 		Use:   "create [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Create a new instance",
-		Long: `Provision a new instance through the Everest API.
+		Long: `Provision a new instance through the OpenEverest API.
 
 The provider, name, and namespace flags are required. Version and topology are
 resolved automatically from the provider's defaults if not specified. Use --set

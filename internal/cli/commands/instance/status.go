@@ -39,7 +39,7 @@ Shows the status in one line ("Up · Upgrading"), the message that explains it,
 the version and the per-component ready/total counts. Then, when there are
 any: the problems observed, the checks that pass, fail or are still pending,
 the operations in progress and the notices that want a decision. The
-Kubernetes conditions reported by the Everest API come last. Pass -o json /
+Kubernetes conditions reported by the OpenEverest API come last. Pass -o json /
 --verbose to get the raw API response instead of the formatted output.
 
 With --watch / -w the command polls continuously until Ctrl-C, token expiry,

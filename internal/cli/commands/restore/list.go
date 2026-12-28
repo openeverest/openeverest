@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List restores for an instance",
-		Long: `List Restore resources for an instance via the Everest API.
+		Long: `List Restore resources for an instance via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, INSTANCE, BACKUP, STATE, and AGE. Pass
 -o json / --verbose to get the raw API response instead of the formatted

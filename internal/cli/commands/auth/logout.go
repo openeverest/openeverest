@@ -32,8 +32,8 @@ var (
 		Use:     "logout",
 		Args:    cobra.NoArgs,
 		Example: "openeverest auth logout",
-		Short:   "Log out of the current Everest server",
-		Long: `Revoke the current session on the Everest server and remove its credentials
+		Short:   "Log out of the current OpenEverest server",
+		Long: `Revoke the current session on the OpenEverest server and remove its credentials
 from the local config (~/.config/everest/config.yaml).`,
 		PreRun: logoutPreRun,
 		Run:    logoutRun,

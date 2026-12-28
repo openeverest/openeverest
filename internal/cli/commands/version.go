@@ -31,11 +31,12 @@ import (
 
 var (
 	versionCmd = &cobra.Command{
-		Use:   "version [flags]",
-		Args:  cobra.NoArgs,
-		Long:  "Print Everest components version info",
-		Short: "Print Everest components version info",
-		RunE:  versionRunE,
+		Use:     "version [flags]",
+		GroupID: groupAdmin,
+		Args:    cobra.NoArgs,
+		Long:    "Print OpenEverest components version info",
+		Short:   "Print OpenEverest components version info",
+		RunE:    versionRunE,
 	}
 
 	// Command flag values.

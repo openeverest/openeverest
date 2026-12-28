@@ -32,7 +32,7 @@ var (
 		Use:   "update [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Update a backup storage",
-		Long: `Patch an existing BackupStorage via the Everest API.
+		Long: `Patch an existing BackupStorage via the OpenEverest API.
 
 The name and namespace flags are required, plus at least one of:
 

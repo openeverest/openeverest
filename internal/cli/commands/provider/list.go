@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List providers",
-		Long: `List Provider resources via the Everest API.
+		Long: `List Provider resources via the OpenEverest API.
 
 Displays a table with NAME and AGE. Details such as supported topologies,
 version catalog, and schemas remain available via -o json / --verbose.`,

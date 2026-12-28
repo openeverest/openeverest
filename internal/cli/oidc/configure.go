@@ -153,7 +153,7 @@ func (u *OIDC) getOIDCProviderConfigureSteps() []steps.Step {
 
 	stepList = append(
 		stepList, steps.Step{
-			Desc: "Updating Everest settings",
+			Desc: "Updating OpenEverest settings",
 			F: func(ctx context.Context) error {
 				oidcCfg := common.OIDCConfig{
 					IssuerURL: u.config.IssuerURL,
@@ -175,7 +175,7 @@ func (u *OIDC) getOIDCProviderConfigureSteps() []steps.Step {
 	// Restart Everest to apply the changes.
 	stepList = append(
 		stepList, steps.Step{
-			Desc: "Restarting Everest",
+			Desc: "Restarting OpenEverest",
 			F: func(ctx context.Context) error {
 				return u.kubeClient.RestartDeployment(ctx, types.NamespacedName{
 					Namespace: u.kubeClient.Namespace(),

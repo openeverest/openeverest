@@ -35,7 +35,7 @@ var (
 		Use:   "delete [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Delete a backup",
-		Long: `Delete a Backup through the Everest API.
+		Long: `Delete a Backup through the OpenEverest API.
 
 The name and namespace flags are required. What deletion means is governed by
 the backup's own spec.deletionPolicy: Delete (the default) removes both the
