@@ -109,7 +109,7 @@ func allLifecycleEvents() []eventsv1.Event {
 		lifecycleEvent("team-a", "db1"),
 		lifecycleEvent("team-b", "db2"),
 		provider,
-		lifecycleEvent("everest-system", "my-plugin"),
+		lifecycleEvent("openeverest-system", "my-plugin"),
 	}
 }
 
@@ -135,8 +135,8 @@ func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 			Regarding:  corev1.ObjectReference{APIVersion: "v1", Kind: "Namespace", Name: "team-a"},
 		},
 		{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "everest-system", Name: "alice.login"},
-			Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "everest-system", Name: "alice"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "openeverest-system", Name: "alice.login"},
+			Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "openeverest-system", Name: "alice"},
 		},
 		{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "widget.created"},

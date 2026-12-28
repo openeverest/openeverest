@@ -169,9 +169,9 @@ jobs:
       - name: Run debug commands on failure
         if: ${{ failure() }}
         run: |
-          kubectl -n everest-system describe pods
+          kubectl -n "${OPENEVEREST_NAMESPACE:-openeverest-system}" describe pods
           kubectl -n everest-monitoring describe pods
-          kubectl -n everest-system logs deploy/openeverest-server
+          kubectl -n "${OPENEVEREST_NAMESPACE:-openeverest-system}" logs deploy/openeverest-server
           kubectl -n dex logs deploy/dex
 
       - name: Archive report

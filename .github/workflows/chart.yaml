@@ -51,7 +51,8 @@ jobs:
         run: make -C charts/openeverest deps-build
 
       - name: Run helm lint
-        run: helm lint charts/openeverest --namespace everest-system
+        # A namespace that no example uses: the chart installs into any.
+        run: helm lint charts/openeverest --namespace oe-render-test
 
       - name: Run helm lint on everest-crds
         run: helm lint charts/openeverest/charts/everest-crds

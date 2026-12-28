@@ -17,6 +17,10 @@ import path from 'path';
 
 const { OPENEVEREST_BUCKETS_NAMESPACES_MAP, OPENEVEREST_DIR } = process.env;
 
+// The namespace core is installed into: `make deploy` uses the same variable.
+export const OPENEVEREST_NAMESPACE =
+  process.env.OPENEVEREST_NAMESPACE || 'openeverest-system';
+
 type BucketsNamespaceMap = [string, string][];
 
 export const CI_USER_STORAGE_STATE_FILE = path.join(

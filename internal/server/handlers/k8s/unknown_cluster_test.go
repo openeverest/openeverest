@@ -106,7 +106,7 @@ func TestServedCluster(t *testing.T) {
 		Build()
 	h := &k8sHandler{
 		log:           zap.NewNop().Sugar(),
-		kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").WithKubernetesClient(client),
+		kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "openeverest-system").WithKubernetesClient(client),
 	}
 
 	t.Run("cluster", func(t *testing.T) {

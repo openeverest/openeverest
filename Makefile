@@ -497,8 +497,9 @@ DB_NAMESPACES = everest
 # Comma- or space-separated; the list form is for kubectl.
 comma := ,
 DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
-# Namespace of the dev install.
-OPENEVEREST_NAMESPACE ?= everest-system
+# Namespace of the dev install. Fresh installs use openeverest-system;
+# installs migrated from v1 stay in everest-system.
+OPENEVEREST_NAMESPACE ?= openeverest-system
 # Helm release name of the dev install.
 OPENEVEREST_RELEASE ?= openeverest
 # The Helm chart of OpenEverest.
@@ -528,6 +529,7 @@ helm-install-dev: dev-chart ## Install the dev chart and image into OPENEVEREST_
 	--set telemetry=false \
 	--set upgrade.preflightChecks=false \
 	--set dbNamespace.enabled=false \
+	--set plugin-hub.everestAPIURL=http://openeverest-server.$(OPENEVEREST_NAMESPACE).svc.cluster.local:8080 \
 	$(HELM_ARGS)
 	kubectl rollout status deployment/openeverest-server --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
 	kubectl rollout status deployment/openeverest-controller --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m

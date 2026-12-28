@@ -108,6 +108,10 @@ export OPENEVEREST_CHART_DIR=<path to the chart directory>
 
 2. Set namespaces for the Everest components:
 
+Tilt installs core into `openeverest-system`. To install it into another
+namespace, set `OPENEVEREST_NAMESPACE` in dev/.env or in the terminal.
+
+
 Copy file dev/config.yaml.example to dev/config.yaml and:
 
 - Set the needed DB namespaces that will be created automatically.
@@ -173,7 +177,7 @@ When you need a provider to run against the core you are building from source,
 run two Tilt instances against the same cluster:
 
 1. Start this core dev environment as usual (`make dev-up`). It manages
-   `everest-system` and the core CRDs.
+   `openeverest-system` and the core CRDs.
 2. In the provider repo, start its Tilt instance on a different port with the
    core installation disabled:
 
@@ -182,7 +186,7 @@ run two Tilt instances against the same cluster:
    ```
 
 The two instances manage disjoint Kubernetes objects (core owns
-`everest-system` + the core CRDs; the provider owns its own namespace + the
+`openeverest-system` + the core CRDs; the provider owns its own namespace + the
 database operator), so they run side by side without conflicting.
 
 ## Troubleshooting

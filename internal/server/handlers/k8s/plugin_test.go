@@ -71,7 +71,7 @@ func TestGetPluginContext_Groups(t *testing.T) {
 				ctx = rbac.WithDelegation(ctx, *tc.delegation)
 			}
 			h := &k8sHandler{
-				kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").WithKubernetesClient(
+				kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "openeverest-system").WithKubernetesClient(
 					fake.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).Build(),
 				),
 			}

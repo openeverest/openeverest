@@ -4,7 +4,6 @@ def str2bool(v):
 
 # ===========================
 # CONSTANTS
-OPENEVEREST_NAMESPACE = 'everest-system'
 OPENEVEREST_MONITORING_NAMESPACE = 'everest-monitoring'
 UI_ADMIN_PASSWORD = 'admin'
 
@@ -31,6 +30,11 @@ if enable_plugin_hub:
 if os.path.exists(local_env_file):
     print ('Loading local .env file={0}'.format(local_env_file))
     dotenv(fn=local_env_file)
+
+# The namespace core is installed into. Fresh installs use
+# openeverest-system; set OPENEVEREST_NAMESPACE to try another.
+OPENEVEREST_NAMESPACE = os.getenv('OPENEVEREST_NAMESPACE', 'openeverest-system')
+print('Installing OpenEverest into namespace: {0}'.format(OPENEVEREST_NAMESPACE))
 
 k8s_context = os.getenv('K8S_CONTEXT', '')
 if k8s_context:
@@ -207,6 +211,7 @@ everest_helm_set = [
     'upgrade.preflightChecks=false',
     'monitoringNamespace={0}'.format(OPENEVEREST_MONITORING_NAMESPACE),
     'server.initialAdminPassword={0}'.format(UI_ADMIN_PASSWORD),
+    'plugin-hub.everestAPIURL=http://openeverest-server.{0}.svc.cluster.local:8080'.format(OPENEVEREST_NAMESPACE),
 ]
 if not enable_plugin_hub:
     everest_helm_set.append('plugins.hub.enabled=false')

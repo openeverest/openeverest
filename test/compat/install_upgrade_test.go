@@ -33,7 +33,7 @@ import (
 
 const (
 	// coreNamespace and coreReleaseName are those of the install docs.
-	coreNamespace   = "everest-system"
+	coreNamespace   = "openeverest-system"
 	coreReleaseName = "openeverest"
 	// crdsRelease is the release the upgrade docs install the everest-crds
 	// chart as, to upgrade the CRDs before the core.

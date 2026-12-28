@@ -41,7 +41,7 @@ import (
 func TestEnsureBootstrapSecrets(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	const namespace = "everest-system"
+	const namespace = "openeverest-system"
 	scheme := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
 	c := fake.NewClientBuilder().WithScheme(scheme).Build()
@@ -84,7 +84,7 @@ func TestEnsureBootstrapSecrets(t *testing.T) {
 
 func TestEnsureAccountsSecret(t *testing.T) {
 	t.Parallel()
-	const namespace = "everest-system"
+	const namespace = "openeverest-system"
 	initialSecret := func(pw string) *corev1.Secret {
 		return kubernetes.NewInitialAdminPasswordSecret(namespace, pw)
 	}
@@ -162,7 +162,7 @@ func TestEnsureAccountsSecret(t *testing.T) {
 
 func TestGetOrCreateSecretUsesConcurrentWinner(t *testing.T) {
 	t.Parallel()
-	const namespace = "everest-system"
+	const namespace = "openeverest-system"
 	winner := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace,

@@ -90,10 +90,20 @@ deps-build: add-repos
 docs-gen:
 	docker run --rm -v "$(PWD)/:/helm-docs" -u $(shell id -u) jnorwood/helm-docs:v1.14.2
 
+# The chart installs into any namespace. Its tests render it in one that no
+# example uses, so that a template that names a namespace fails them.
+RENDER_TEST_NAMESPACE ?= oe-render-test
+
 .PHONY: test
 test:
-	$(HELM) template test . --namespace everest-system
-	$(HELM) template test . --namespace everest-system -f test/test-values.yaml
+	@for values in values.yaml test/test-values.yaml; do \
+		echo "Rendering the chart in $(RENDER_TEST_NAMESPACE) with $$values"; \
+		out=$$($(HELM) template test . --namespace $(RENDER_TEST_NAMESPACE) -f $$values 2>/dev/null) || \
+			{ $(HELM) template test . --namespace $(RENDER_TEST_NAMESPACE) -f $$values >/dev/null; exit 1; }; \
+		if echo "$$out" | grep -nE '^[[:space:]]*namespace: "?(open)?everest-system"?$$'; then \
+			echo "The chart puts objects in a fixed namespace instead of the release's"; exit 1; \
+		fi; \
+	done
 
 HELM_UNITTEST_VERSION ?= v1.0.3
 HELM_PLUGINS_DIR ?= $(REPO_ROOT)/bin/helm-plugins

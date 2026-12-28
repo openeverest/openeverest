@@ -6,7 +6,7 @@
 # to http://localhost:5556, with OpenEverest installed in OPENEVEREST_NAMESPACE.
 set -euo pipefail
 
-OPENEVEREST_NAMESPACE="${OPENEVEREST_NAMESPACE:-everest-system}"
+OPENEVEREST_NAMESPACE="${OPENEVEREST_NAMESPACE:-openeverest-system}"
 ISSUER_URL="http://dex.localhost:5556/dex"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

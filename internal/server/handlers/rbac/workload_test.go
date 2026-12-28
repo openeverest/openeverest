@@ -264,8 +264,8 @@ func TestWorkload_GetInstanceDeclared(t *testing.T) {
 
 func userEvent(name string) eventsv1.Event {
 	return eventsv1.Event{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "everest-system", Name: name},
-		Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "everest-system", Name: "alice"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "openeverest-system", Name: name},
+		Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "openeverest-system", Name: "alice"},
 	}
 }
 

@@ -115,7 +115,7 @@ jobs:
           \`\`\`bash
           helm install [[ .ProjectName ]] \\
             oci://${REGISTRY}/${{ github.repository_owner }}/charts/[[ .ProjectName ]] \\
-            --version ${VERSION} -n everest-system
+            --version ${VERSION} -n openeverest-system
           \`\`\`
           EOF
 

@@ -65,14 +65,14 @@ helm repo update
 
 ```bash
 helm install openeverest openeverest/openeverest \
---namespace everest-system \
+--namespace openeverest-system \
 --create-namespace
 ```
 
 3. **Retrieve Admin Credentials:**
 
 ```bash
-kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonpath='{.data.password}' | base64 -d
+kubectl get secret openeverest-initial-admin-password -n openeverest-system -o jsonpath='{.data.password}' | base64 -d
 ```
 
 - Default username: **admin**
@@ -86,7 +86,7 @@ kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonp
 - Port Forwarding:
 
 ```bash
-kubectl port-forward svc/openeverest-server 8080:8080 -n everest-system
+kubectl port-forward svc/openeverest-server 8080:8080 -n openeverest-system
 ```
 
 Access the UI at http://127.0.0.1:8080.
@@ -179,7 +179,7 @@ Starting from version **1.4.0**, `everestctl` uses the Helm chart to install Ope
 
 5. **Access the OpenEverest UI:**
 
-   Use one of the following methods to access the UI:
+   `everestctl install` installs OpenEverest into `everest-system`. Use one of the following methods to access the UI:
 
 - Port Forwarding:
 

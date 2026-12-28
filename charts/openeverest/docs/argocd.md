@@ -49,7 +49,7 @@ spec:
     - /data
     kind: Secret
     name: openeverest-jwt
-    namespace: everest-system
+    namespace: openeverest-system
   # Unless `controller.webhook.certs` is set, the chart generates a new
   # webhook certificate and CA on each render. Ignore the Secret and the
   # webhooks' caBundle together, or they stop matching and the webhooks
@@ -60,7 +60,7 @@ spec:
     - /data
     kind: Secret
     name: openeverest-controller-webhook-tls
-    namespace: everest-system
+    namespace: openeverest-system
   - group: admissionregistration.k8s.io
     jqPathExpressions:
     - .webhooks[]?.clientConfig.caBundle
@@ -74,7 +74,7 @@ spec:
     - /data
     kind: Secret
     name: openeverest-server-tls
-    namespace: everest-system
+    namespace: openeverest-system
 ...
 ```
 

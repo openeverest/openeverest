@@ -10,7 +10,7 @@ Run the following command to install Everest with OpenShift compatibility enable
 
 ```sh
 helm install openeverest openeverest/openeverest \
-    --namespace everest-system \
+    --namespace openeverest-system \
     --create-namespace
 ```
 
