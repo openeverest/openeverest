@@ -89,6 +89,7 @@ components:
                         Path is the backup's path within the BackupStorage. The bucket is
                         already determined by storageRef, so it is not repeated here. The path
                         is unique within its storage and is used for restore.
+                      maxLength: 1024
                       minLength: 1
                       type: string
                     sourceMetadata:
@@ -100,6 +101,7 @@ components:
                           description: |-
                             BackupType is the backup method recorded (e.g. "logical" or "physical"
                             for PBM).
+                          maxLength: 63
                           type: string
                         engineVersion:
                           description: |-
@@ -108,12 +110,14 @@ components:
                             may be a full version (e.g. a MongoDB server version like "8.0.12-4",
                             a Percona XtraDB Cluster server version like "8.4.8-8.1") or only a
                             major version (e.g. a PostgreSQL version like "18").
+                          maxLength: 63
                           type: string
                         topology:
                           description: |-
                             Topology names the source Instance's topology (e.g. "replicaSet" or
                             "sharded" for PSMDB). Recorded only for backups taken by a
                             ProviderManaged backup class.
+                          maxLength: 63
                           type: string
                       type: object
                     startedAt:
@@ -177,6 +181,7 @@ components:
                 leave this field empty (on-demand). The provider's mirroring loop
                 sets it when surfacing operator-produced scheduled backups as Backup
                 CRs.
+              maxLength: 63
               type: string
               x-kubernetes-validations:
               - message: scheduleName is immutable
@@ -301,6 +306,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -314,6 +320,7 @@ components:
               type: string
             message:
               description: Message is a human-readable message about the current state.
+              maxLength: 32768
               type: string
             observedGeneration:
               description: |-
@@ -355,6 +362,7 @@ components:
                 Instance writes its backups to, recorded when the backup starts so
                 restores resolve after the Instance is gone. Empty for external
                 backups, whose path is spec.origin.external.path.
+              maxLength: 1024
               type: string
             size:
               anyOf:
@@ -376,6 +384,7 @@ components:
                   description: |-
                     BackupType is the backup method recorded (e.g. "logical" or "physical"
                     for PBM).
+                  maxLength: 63
                   type: string
                 engineVersion:
                   description: |-
@@ -384,12 +393,14 @@ components:
                     may be a full version (e.g. a MongoDB server version like "8.0.12-4",
                     a Percona XtraDB Cluster server version like "8.4.8-8.1") or only a
                     major version (e.g. a PostgreSQL version like "18").
+                  maxLength: 63
                   type: string
                 topology:
                   description: |-
                     Topology names the source Instance's topology (e.g. "replicaSet" or
                     "sharded" for PSMDB). Recorded only for backups taken by a
                     ProviderManaged backup class.
+                  maxLength: 63
                   type: string
               type: object
             startedAt:
@@ -464,6 +475,7 @@ components:
                       AuthModes are the authentication modes of that class the executor
                       supports.
                     items:
+                      maxLength: 63
                       pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                       type: string
                     maxItems: 16
@@ -774,6 +786,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -983,6 +996,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -1003,6 +1017,7 @@ components:
               type: integer
             message:
               description: Message is a human-readable message about the current state.
+              maxLength: 32768
               type: string
             observedGeneration:
               description: |-
@@ -1092,7 +1107,11 @@ components:
           type: object
       type: object
     BackupStorage:
-      description: BackupStorage is the Schema for the backupstorages API.
+      description: |-
+        BackupStorage is the Schema for the backupstorages API. Its name is at
+        most 63 characters: an Instance's providers use it as the storage key on
+        the engine (for example the PBM and XtraBackup storage names), and a
+        label value holds at most 63.
       properties:
         apiVersion:
           description: |-
@@ -1141,6 +1160,7 @@ components:
                   x-kubernetes-map-type: atomic
                 mode:
                   description: Mode names one of the class's authModes.
+                  maxLength: 63
                   pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                   type: string
               required:
@@ -1389,6 +1409,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -1397,6 +1418,9 @@ components:
       required:
       - spec
       type: object
+      x-kubernetes-validations:
+      - message: a BackupStorage name must be at most 63 characters
+        rule: size(self.metadata.name) <= 63
     BackupStorageClass:
       description: |-
         BackupStorageClass describes an object storage technology that
@@ -1466,6 +1490,7 @@ components:
                   name:
                     description: Name identifies the mode, in PascalCase (e.g. AccessKey,
                       BasicAuth).
+                    maxLength: 63
                     pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                     type: string
                 required:
@@ -1745,6 +1770,7 @@ components:
                               description: |-
                                 Cron is a standard 5-field cron expression. The provider may reject
                                 expressions the engine does not support.
+                              maxLength: 256
                               minLength: 1
                               type: string
                             enabled:
@@ -1788,6 +1814,7 @@ components:
                                     Duration is the recovery window when Type is Time, in the form
                                     <positive-integer><unit> where unit is d (days), w (weeks), or m
                                     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                  maxLength: 16
                                   pattern: ^[1-9][0-9]*[dwm]$
                                   type: string
                                 type:
@@ -1879,6 +1906,7 @@ components:
                             description: |-
                               Cron is a standard 5-field cron expression. The provider may reject
                               expressions the engine does not support.
+                            maxLength: 256
                             minLength: 1
                             type: string
                           enabled:
@@ -1911,6 +1939,7 @@ components:
                                   Duration is the recovery window when Type is Time, in the form
                                   <positive-integer><unit> where unit is d (days), w (weeks), or m
                                   (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                maxLength: 16
                                 pattern: ^[1-9][0-9]*[dwm]$
                                 type: string
                               type:
@@ -1982,6 +2011,7 @@ components:
                       Image specifies an override for the image to use.
                       When unspecified, it is autmatically set from the ComponentVersions
                       based on the Version specified.
+                    maxLength: 512
                     type: string
                   parameters:
                     description: |-
@@ -3055,6 +3085,7 @@ components:
                           type: object
                         maxItems: 32
                         type: array
+                        x-kubernetes-list-type: atomic
                       topologySpreadConstraints:
                         description: |-
                           TopologySpreadConstraints describe how the pods spread across topology
@@ -3248,6 +3279,10 @@ components:
                           (e.g., AWS ELB annotations, GCP load balancer settings).
                         maxProperties: 64
                         type: object
+                        x-kubernetes-validations:
+                        - message: annotation keys must be at most 317 characters
+                            and values at most 4096
+                          rule: self.all(k, size(k) <= 317 && size(self[k]) <= 4096)
                       loadBalancerSourceRanges:
                         description: |-
                           LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
@@ -3334,6 +3369,7 @@ components:
                     type: string
                   version:
                     description: Version of the component from ComponentVersions.
+                    maxLength: 63
                     type: string
                 type: object
               description: |-
@@ -3693,6 +3729,7 @@ components:
 
                     provider-runtime refuses a change to another topology unless the
                     provider supports it, and no provider supports one yet.
+                  maxLength: 63
                   type: string
               type: object
             userSecretRef:
@@ -3723,6 +3760,7 @@ components:
                 versions for all components automatically. Per-component versions set
                 in Components take precedence over the bundle.
                 If omitted and the provider defines a default bundle, that bundle is used.
+              maxLength: 63
               type: string
           required:
           - providerRef
@@ -3811,6 +3849,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -3961,6 +4000,7 @@ components:
                               description: |-
                                 Cron is a standard 5-field cron expression. The provider may reject
                                 expressions the engine does not support.
+                              maxLength: 256
                               minLength: 1
                               type: string
                             enabled:
@@ -4004,6 +4044,7 @@ components:
                                     Duration is the recovery window when Type is Time, in the form
                                     <positive-integer><unit> where unit is d (days), w (weeks), or m
                                     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                  maxLength: 16
                                   pattern: ^[1-9][0-9]*[dwm]$
                                   type: string
                                 type:
@@ -4096,6 +4137,7 @@ components:
                             description: |-
                               Cron is a standard 5-field cron expression. The provider may reject
                               expressions the engine does not support.
+                            maxLength: 256
                             minLength: 1
                             type: string
                           enabled:
@@ -4128,6 +4170,7 @@ components:
                                   Duration is the recovery window when Type is Time, in the form
                                   <positive-integer><unit> where unit is d (days), w (weeks), or m
                                   (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                maxLength: 16
                                 pattern: ^[1-9][0-9]*[dwm]$
                                 type: string
                               type:
@@ -4200,6 +4243,7 @@ components:
                       Image specifies an override for the image to use.
                       When unspecified, it is autmatically set from the ComponentVersions
                       based on the Version specified.
+                    maxLength: 512
                     type: string
                   parameters:
                     description: |-
@@ -5273,6 +5317,7 @@ components:
                           type: object
                         maxItems: 32
                         type: array
+                        x-kubernetes-list-type: atomic
                       topologySpreadConstraints:
                         description: |-
                           TopologySpreadConstraints describe how the pods spread across topology
@@ -5466,6 +5511,10 @@ components:
                           (e.g., AWS ELB annotations, GCP load balancer settings).
                         maxProperties: 64
                         type: object
+                        x-kubernetes-validations:
+                        - message: annotation keys must be at most 317 characters
+                            and values at most 4096
+                          rule: self.all(k, size(k) <= 317 && size(self[k]) <= 4096)
                       loadBalancerSourceRanges:
                         description: |-
                           LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
@@ -5554,6 +5603,7 @@ components:
                     type: string
                   version:
                     description: Version of the component from ComponentVersions.
+                    maxLength: 63
                     type: string
                 type: object
                 x-kubernetes-validations:
@@ -5940,6 +5990,7 @@ components:
 
                     provider-runtime refuses a change to another topology unless the
                     provider supports it, and no provider supports one yet.
+                  maxLength: 63
                   type: string
               type: object
             userSecretRef:
@@ -5970,6 +6021,7 @@ components:
                 versions for all components automatically. Per-component versions set
                 in Components take precedence over the bundle.
                 If omitted and the provider defines a default bundle, that bundle is used.
+              maxLength: 63
               type: string
           required:
           - providerRef
@@ -6014,14 +6066,17 @@ components:
                         description: |-
                           Location is the path in the storage's bucket under which the engine
                           writes this Instance's backups.
+                        maxLength: 1024
                         type: string
                       message:
                         description: Message explains Reason.
+                        maxLength: 32768
                         type: string
                       name:
                         description: |-
                           Name is the BackupStorage name (matches
                           spec.backup.storages[].storageRef.name).
+                        maxLength: 63
                         type: string
                       pitr:
                         description: |-
@@ -6044,10 +6099,12 @@ components:
                           message:
                             description: Message is a human-readable explanation of
                               State.
+                            maxLength: 32768
                             type: string
                           reason:
                             description: Reason is a CamelCase, machine-readable explanation
                               of State.
+                            maxLength: 1024
                             type: string
                           state:
                             description: State summarises whether a trustworthy window
@@ -6062,10 +6119,12 @@ components:
                           Reason is why the entry is not configured on the engine as specified,
                           empty when it is. An entry the engine already had keeps its last
                           configuration meanwhile.
+                        maxLength: 1024
                         type: string
                     required:
                     - name
                     type: object
+                  maxItems: 10
                   type: array
                   x-kubernetes-list-map-keys:
                   - name
@@ -6077,12 +6136,14 @@ components:
                   properties:
                     message:
                       description: Message explains Reason.
+                      maxLength: 32768
                       type: string
                     reason:
                       description: |-
                         Reason is why the volume snapshot configuration is not applied to the
                         engine as specified, empty when it is. The engine keeps its last
                         configuration meanwhile.
+                      maxLength: 1024
                       type: string
                   type: object
               type: object
@@ -6114,6 +6175,7 @@ components:
                     type: integer
                   name:
                     description: Name is a key of spec.components.
+                    maxLength: 63
                     type: string
                   readyReplicas:
                     description: ReadyReplicas is the number of those pods that are
@@ -6129,6 +6191,7 @@ components:
                     description: |-
                       Selector selects the component's pods in the Instance's namespace, in
                       the form kubectl get pods -l accepts.
+                    maxLength: 4096
                     type: string
                   storage:
                     description: |-
@@ -6174,10 +6237,12 @@ components:
                       may also change its storage type, so the runtime records both again
                       before it calls the provider. It is absent when no storage type is
                       recorded and when the spec set no type.
+                    maxLength: 63
                     type: string
                 required:
                 - name
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - name
@@ -6237,6 +6302,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -6351,10 +6417,12 @@ components:
                         type: string
                       name:
                         description: Name matches spec.monitoring.destinations[].name.
+                        maxLength: 63
                         type: string
                     required:
                     - name
                     type: object
+                  maxItems: 8
                   type: array
                   x-kubernetes-list-map-keys:
                   - name
@@ -6382,6 +6450,7 @@ components:
                             properties:
                               credentialProfile:
                                 description: CredentialProfile matches MonitoringSources.credentials[].profile.
+                                maxLength: 63
                                 type: string
                             required:
                             - credentialProfile
@@ -6389,11 +6458,13 @@ components:
                           component:
                             description: Component is the Instance component name
                               (e.g. "engine").
+                            maxLength: 63
                             type: string
                           container:
                             description: |-
                               Container is the name of the container serving the endpoint, for
                               agents that address containers (e.g. Datadog Autodiscovery).
+                            maxLength: 63
                             type: string
                           kind:
                             description: |-
@@ -6401,6 +6472,7 @@ components:
                               (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
                               A provider may leave it empty; an endpoint it computes with another
                               kind is not published.
+                            maxLength: 253
                             pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                             type: string
                           podSelector:
@@ -6408,6 +6480,7 @@ components:
                               type: string
                             description: PodSelector selects the pods serving the
                               endpoint.
+                            maxProperties: 32
                             minProperties: 1
                             type: object
                           port:
@@ -6498,6 +6571,7 @@ components:
                           profile:
                             description: Profile names the credential profile (e.g.
                               "metrics").
+                            maxLength: 63
                             type: string
                           secretRef:
                             description: |-
@@ -6518,6 +6592,7 @@ components:
                         - profile
                         - secretRef
                         type: object
+                      maxItems: 16
                       type: array
                       x-kubernetes-list-map-keys:
                       - profile
@@ -6530,6 +6605,7 @@ components:
                       properties:
                         clusterId:
                           description: ClusterID is the UID of the kube-system namespace.
+                          maxLength: 63
                           type: string
                         labels:
                           additionalProperties:
@@ -6537,6 +6613,7 @@ components:
                           description: |-
                             Labels are the identity labels (openeverest_instance,
                             openeverest_namespace, openeverest_provider, k8s_cluster_id).
+                          maxProperties: 32
                           type: object
                       type: object
                     logs:
@@ -6552,6 +6629,7 @@ components:
                           component:
                             description: Component is the Instance component name
                               (e.g. "engine", "proxy").
+                            maxLength: 63
                             type: string
                           container:
                             description: |-
@@ -6573,6 +6651,7 @@ components:
                               (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
                               A provider may leave it empty; a stream it computes with another kind
                               is not published.
+                            maxLength: 253
                             pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                             type: string
                           multilineStart:
@@ -6587,6 +6666,7 @@ components:
                               type: string
                             description: PodSelector selects the pods writing the
                               stream.
+                            maxProperties: 32
                             minProperties: 1
                             type: object
                           types:
@@ -6631,6 +6711,7 @@ components:
                             properties:
                               credentialProfile:
                                 description: CredentialProfile matches MonitoringSources.credentials[].profile.
+                                maxLength: 63
                                 type: string
                             required:
                             - credentialProfile
@@ -6638,6 +6719,7 @@ components:
                           component:
                             description: Component is the Instance component name
                               (e.g. "engine", "proxy").
+                            maxLength: 63
                             type: string
                           kind:
                             description: |-
@@ -6645,6 +6727,7 @@ components:
                               (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
                               A provider may leave it empty; an endpoint it computes with another
                               kind is not published.
+                            maxLength: 253
                             pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                             type: string
                           params:
@@ -6654,16 +6737,19 @@ components:
                               type: array
                             description: Params are extra scrape query parameters
                               (e.g. target for /probe).
+                            maxProperties: 16
                             type: object
                           path:
                             default: /metrics
                             description: Path is the HTTP path.
+                            maxLength: 1024
                             type: string
                           podSelector:
                             additionalProperties:
                               type: string
                             description: PodSelector selects the pods serving the
                               endpoint.
+                            maxProperties: 32
                             minProperties: 1
                             type: object
                           port:
@@ -6733,6 +6819,7 @@ components:
                               serverName:
                                 description: ServerName overrides the expected server
                                   name.
+                                maxLength: 253
                                 type: string
                             type: object
                             x-kubernetes-validations:
@@ -6794,6 +6881,7 @@ components:
                 - description
                 - severity
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-type: atomic
             phase:
@@ -6830,6 +6918,7 @@ components:
                   description: |-
                     Type is the name of the topology, one of the Provider's
                     spec.topologies.
+                  maxLength: 63
                   type: string
               type: object
             version:
@@ -6843,6 +6932,7 @@ components:
 
                 GitOps tools (ArgoCD, Flux) exclude status from diff calculations by
                 default, so this field does not cause spurious out-of-sync alerts.
+              maxLength: 63
               type: string
           type: object
       required:
@@ -7043,6 +7133,7 @@ components:
                               description: |-
                                 Cron is a standard 5-field cron expression. The provider may reject
                                 expressions the engine does not support.
+                              maxLength: 256
                               minLength: 1
                               type: string
                             enabled:
@@ -7086,6 +7177,7 @@ components:
                                     Duration is the recovery window when Type is Time, in the form
                                     <positive-integer><unit> where unit is d (days), w (weeks), or m
                                     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                  maxLength: 16
                                   pattern: ^[1-9][0-9]*[dwm]$
                                   type: string
                                 type:
@@ -7177,6 +7269,7 @@ components:
                             description: |-
                               Cron is a standard 5-field cron expression. The provider may reject
                               expressions the engine does not support.
+                            maxLength: 256
                             minLength: 1
                             type: string
                           enabled:
@@ -7209,6 +7302,7 @@ components:
                                   Duration is the recovery window when Type is Time, in the form
                                   <positive-integer><unit> where unit is d (days), w (weeks), or m
                                   (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                maxLength: 16
                                 pattern: ^[1-9][0-9]*[dwm]$
                                 type: string
                               type:
@@ -7280,6 +7374,7 @@ components:
                       Image specifies an override for the image to use.
                       When unspecified, it is autmatically set from the ComponentVersions
                       based on the Version specified.
+                    maxLength: 512
                     type: string
                   parameters:
                     description: |-
@@ -8353,6 +8448,7 @@ components:
                           type: object
                         maxItems: 32
                         type: array
+                        x-kubernetes-list-type: atomic
                       topologySpreadConstraints:
                         description: |-
                           TopologySpreadConstraints describe how the pods spread across topology
@@ -8546,6 +8642,10 @@ components:
                           (e.g., AWS ELB annotations, GCP load balancer settings).
                         maxProperties: 64
                         type: object
+                        x-kubernetes-validations:
+                        - message: annotation keys must be at most 317 characters
+                            and values at most 4096
+                          rule: self.all(k, size(k) <= 317 && size(self[k]) <= 4096)
                       loadBalancerSourceRanges:
                         description: |-
                           LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
@@ -8632,6 +8732,7 @@ components:
                     type: string
                   version:
                     description: Version of the component from ComponentVersions.
+                    maxLength: 63
                     type: string
                 type: object
               description: |-
@@ -8991,6 +9092,7 @@ components:
 
                     provider-runtime refuses a change to another topology unless the
                     provider supports it, and no provider supports one yet.
+                  maxLength: 63
                   type: string
               type: object
             userSecretRef:
@@ -9021,6 +9123,7 @@ components:
                 versions for all components automatically. Per-component versions set
                 in Components take precedence over the bundle.
                 If omitted and the provider defines a default bundle, that bundle is used.
+              maxLength: 63
               type: string
           required:
           - providerRef
@@ -9100,6 +9203,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -9319,6 +9423,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -9342,6 +9447,7 @@ components:
                     type: object
                   component:
                     description: Component is the Instance component name.
+                    maxLength: 63
                     type: string
                 required:
                 - component
@@ -9455,6 +9561,7 @@ components:
                   name:
                     description: Name identifies the mode, in PascalCase (e.g. AccessKey,
                       BasicAuth).
+                    maxLength: 63
                     pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                     type: string
                 required:
@@ -9553,6 +9660,7 @@ components:
                         (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
                         means any kind.
                       items:
+                        maxLength: 253
                         pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                         type: string
                       maxItems: 32
@@ -9724,6 +9832,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -9754,6 +9863,7 @@ components:
                     type: string
                   message:
                     description: Message is the human-readable detail for Reason.
+                    maxLength: 32768
                     type: string
                   mode:
                     description: |-
@@ -9765,13 +9875,16 @@ components:
                     type: string
                   name:
                     description: Name is the Provider name.
+                    maxLength: 253
                     type: string
                   reason:
                     description: Reason explains an empty Mode.
+                    maxLength: 1024
                     type: string
                 required:
                 - name
                 type: object
+              maxItems: 64
               type: array
               x-kubernetes-list-map-keys:
               - name
@@ -9864,6 +9977,7 @@ components:
                   x-kubernetes-map-type: atomic
                 mode:
                   description: Mode names one of the class's authModes.
+                  maxLength: 63
                   pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                   type: string
               required:
@@ -10019,6 +10133,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -10027,6 +10142,7 @@ components:
               description: |-
                 ServerVersion is the backend server version probed by the class
                 controller.
+              maxLength: 256
               type: string
           type: object
       required:
@@ -10176,6 +10292,7 @@ components:
                           resource:
                             description: Resource is the exact OpenEverest RBAC resource
                               (e.g. "instances").
+                            maxLength: 63
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                             type: string
                           verb:
@@ -10223,6 +10340,7 @@ components:
                           resource:
                             description: Resource is the exact OpenEverest RBAC resource
                               (e.g. "instances").
+                            maxLength: 63
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                             type: string
                           verb:
@@ -10333,6 +10451,7 @@ components:
                 OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
                 This is the API-compatibility gate: it guards the host application version,
                 which bumps for backend reasons unrelated to the UI runtime.
+              maxLength: 128
               type: string
             compatibleUiContractVersions:
               description: |-
@@ -10341,6 +10460,7 @@ components:
                 UI contract is the shared React major — the only runtime a bundled-MUI
                 plugin shares with the host (see issue #2661) — so this is checked
                 separately from CompatibleHostVersions at load time.
+              maxLength: 128
               type: string
             description:
               description: Description is a short human-readable description of what
@@ -10359,6 +10479,7 @@ components:
                 bundleIntegrity:
                   description: BundleIntegrity is an optional SRI hash for verifying
                     the bundle.
+                  maxLength: 128
                   type: string
                 bundlePath:
                   default: /main.js
@@ -10366,6 +10487,7 @@ components:
                     BundlePath is the path on the backend that serves the plugin's
                     frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
                     this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+                  maxLength: 512
                   type: string
                 extensionPoints:
                   description: |-
@@ -10389,10 +10511,12 @@ components:
                       label:
                         description: Label is the human-readable label displayed for
                           this contribution.
+                        maxLength: 63
                         type: string
                       path:
                         description: Path is an optional sub-path (used by "route"
                           and tab-type extension points).
+                        maxLength: 512
                         type: string
                       providers:
                         description: |-
@@ -10403,6 +10527,7 @@ components:
                           without the provider- prefix of its repository and chart.
                           When omitted or empty, the extension point is shown for all providers.
                         items:
+                          maxLength: 253
                           type: string
                         maxItems: 32
                         type: array
@@ -10413,6 +10538,7 @@ components:
                           "clusterDetailTab", "clusterAction", "clusterCard",
                           "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
                           "instanceEditFormSection", "themeOverride").
+                        maxLength: 63
                         type: string
                     required:
                     - type
@@ -10465,9 +10591,11 @@ components:
               type: string
             vendor:
               description: Vendor is the name of the plugin author or organisation.
+              maxLength: 63
               type: string
             version:
               description: Version is the SemVer version of the plugin.
+              maxLength: 63
               type: string
           required:
           - displayName
@@ -10530,6 +10658,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -10600,6 +10729,7 @@ components:
                     description: |-
                       DefaultVersion names the entry in Versions used when neither the
                       Instance nor a version bundle selects one.
+                    maxLength: 63
                     type: string
                   kind:
                     description: |-
@@ -10608,6 +10738,7 @@ components:
                       filters and set on the component's published monitoring endpoints.
                       Databases use OpenTelemetry db.system.name values; unknown kinds are
                       allowed. A type without a kind matches no kind filter.
+                    maxLength: 253
                     pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                     type: string
                   versions:
@@ -10621,12 +10752,14 @@ components:
                         image:
                           description: Image is the container image the provider runs
                             for this version.
+                          maxLength: 512
                           type: string
                         removedInVersion:
                           description: |-
                             RemovedInVersion is the provider version (P) in which this engine
                             version is dropped. Upgrading the provider to >= this version while
                             an Instance still uses this engine version is a blocking error.
+                          maxLength: 63
                           type: string
                         stage:
                           description: |-
@@ -10644,6 +10777,7 @@ components:
                           description: |-
                             Version is the version an Instance selects in
                             spec.components[].version (e.g. "8.0.12-4").
+                          maxLength: 63
                           minLength: 1
                           type: string
                       required:
@@ -10686,6 +10820,7 @@ components:
                     description: |-
                       Type names the entry in ProviderSpec.ComponentTypes the component
                       runs.
+                    maxLength: 63
                     type: string
                 type: object
               description: |-
@@ -10738,11 +10873,13 @@ components:
                 called, and hands the provider an Instance whose spec.topology.type is
                 filled in, so the provider needs no fallback of its own. Changing it
                 moves no Instance whose topology is recorded.
+              maxLength: 63
               type: string
             defaultVersion:
               description: |-
                 DefaultVersion names the bundle in Versions used when an Instance
                 omits Spec.Version.
+              maxLength: 63
               type: string
             description:
               description: Description is a short human-readable description of the
@@ -10869,6 +11006,7 @@ components:
                   description: |-
                     ComponentTypes declares what each component type exposes, keyed by
                     component type (the software), not by component name.
+                  maxProperties: 32
                   type: object
                 integrations:
                   additionalProperties:
@@ -10879,6 +11017,7 @@ components:
                         description: |-
                           AgentVersions is the semver range of agent versions the provider can
                           render (e.g. ">=3.0.0 <4.0.0").
+                        maxLength: 128
                         type: string
                       authModes:
                         description: |-
@@ -10886,6 +11025,7 @@ components:
                           MonitoringClass the provider can render. A destination whose mode is
                           not listed is not bound.
                         items:
+                          maxLength: 63
                           pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                           type: string
                         maxItems: 16
@@ -10922,6 +11062,7 @@ components:
                   description: |-
                     Integrations lists the operator-native monitoring integrations the
                     provider renders itself, keyed by integration name (e.g. "pmm").
+                  maxProperties: 16
                   type: object
               type: object
             parametersSchema:
@@ -10947,12 +11088,14 @@ components:
                     single-step upgrade to this release is permitted; a lower installed
                     version is blocked and must step through intermediate releases.
                     Empty means no floor.
+                  maxLength: 63
                   type: string
                 version:
                   description: |-
                     Version is the provider release version (P), populated from the chart
                     appVersion (e.g. "0.3"). Named distinctly from ProviderSpec.Versions
                     (the engine bundle catalog).
+                  maxLength: 63
                   type: string
               type: object
             secrets:
@@ -10976,6 +11119,9 @@ components:
                       Type is the Kubernetes Secret type of secrets created for this
                       definition. The clients use it to encode input into Secret data.
                     type: string
+                    x-kubernetes-validations:
+                    - message: must be at most 253 characters
+                      rule: size(self) <= 253
                   uiSchema:
                     description: UISchema holds UI rendering hints for the secret
                       creation form.
@@ -11101,10 +11247,13 @@ components:
                         with a lowercase letter, end with a letter or digit, and contain
                         only letters, digits and hyphens
                       rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
+                    - message: component versions must be at most 63 characters
+                      rule: self.all(k, size(self[k]) <= 63)
                   name:
                     description: |-
                       Name is the unique identifier for this bundle (e.g. "8.0.12").
                       Users set Instance.Spec.Version to this value to select the bundle.
+                    maxLength: 63
                     minLength: 1
                     type: string
                 required:
@@ -11178,6 +11327,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -11464,6 +11614,7 @@ components:
                 - status
                 - type
                 type: object
+              maxItems: 32
               type: array
               x-kubernetes-list-map-keys:
               - type
@@ -11477,6 +11628,7 @@ components:
               type: string
             message:
               description: Message is a human-readable message about the current state.
+              maxLength: 32768
               type: string
             observedGeneration:
               description: |-

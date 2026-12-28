@@ -197,6 +197,7 @@ type MonitoringBindingStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// PodMetadata is the pod metadata the class controller of an
 	// ExtensionManaged binding requests per component, written together
@@ -214,6 +215,7 @@ type MonitoringBindingStatus struct {
 type ComponentPodMetadata struct {
 	// Component is the Instance component name.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	Component string `json:"component"`
 	// Annotations to set on the component's pods.
 	// +kubebuilder:validation:MaxProperties=32

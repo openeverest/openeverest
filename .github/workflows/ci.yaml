@@ -293,6 +293,11 @@ jobs:
             (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false --path-prefix="$m")
           done | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
 
+      # The whole of api/, not only the diff: a CRD field is public API, and
+      # kube-api-linter has no backlog to ratchet.
+      - name: Run kube-api-linter on the CRD types
+        run: make check-api
+
       - name: Run go-consistent on changed code
         if: ${{ github.event_name == 'pull_request' }}
         env:

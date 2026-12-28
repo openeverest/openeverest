@@ -87,6 +87,7 @@ spec:
                           AuthModes are the authentication modes of that class the executor
                           supports.
                         items:
+                          maxLength: 63
                           pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                           type: string
                         maxItems: 16
@@ -387,6 +388,7 @@ spec:
                       - status
                       - type
                     type: object
+                  maxItems: 32
                   type: array
                   x-kubernetes-list-map-keys:
                     - type

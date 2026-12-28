@@ -69,6 +69,7 @@ type BackupSpec struct {
 	// CRs.
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="scheduleName is immutable"
+	// +kubebuilder:validation:MaxLength=63
 	ScheduleName string `json:"scheduleName,omitempty"`
 	// Parameters is the backup-time structured configuration validated
 	// against the BackupClass's .spec.parametersSchema. It is not used for
@@ -169,6 +170,7 @@ type BackupOriginExternal struct {
 	// is unique within its storage and is used for restore.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=1024
 	Path string `json:"path"`
 	// StartedAt is the time when the backup started.
 	// +kubebuilder:validation:Required
@@ -193,15 +195,18 @@ type BackupSourceMetadata struct {
 	// a Percona XtraDB Cluster server version like "8.4.8-8.1") or only a
 	// major version (e.g. a PostgreSQL version like "18").
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	EngineVersion string `json:"engineVersion,omitempty"`
 	// BackupType is the backup method recorded (e.g. "logical" or "physical"
 	// for PBM).
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	BackupType string `json:"backupType,omitempty"`
 	// Topology names the source Instance's topology (e.g. "replicaSet" or
 	// "sharded" for PSMDB). Recorded only for backups taken by a
 	// ProviderManaged backup class.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Topology string `json:"topology,omitempty"`
 }
 
@@ -221,6 +226,7 @@ type BackupStatus struct {
 	// restores resolve after the Instance is gone. Empty for external
 	// backups, whose path is spec.origin.external.path.
 	// +optional
+	// +kubebuilder:validation:MaxLength=1024
 	Path string `json:"path,omitempty"`
 	// OperatorBackupRef points at the operator-native backup resource the
 	// provider created (e.g., PerconaServerMongoDBBackup). Populated only
@@ -252,6 +258,7 @@ type BackupStatus struct {
 	State BackupState `json:"state,omitempty"`
 	// Message is a human-readable message about the current state.
 	// +optional
+	// +kubebuilder:validation:MaxLength=32768
 	Message string `json:"message,omitempty"`
 	// Conditions is reserved for conditions in the standard
 	// metav1.Condition shape. Nothing sets one yet: State is the primary
@@ -259,6 +266,7 @@ type BackupStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 

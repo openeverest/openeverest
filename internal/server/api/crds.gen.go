@@ -2387,7 +2387,10 @@ type BackupList struct {
 	} `json:"metadata,omitempty"`
 }
 
-// BackupStorage BackupStorage is the Schema for the backupstorages API.
+// BackupStorage BackupStorage is the Schema for the backupstorages API. Its name is at
+// most 63 characters: an Instance's providers use it as the storage key on
+// the engine (for example the PBM and XtraBackup storage names), and a
+// label value holds at most 63.
 type BackupStorage struct {
 	// ApiVersion APIVersion defines the versioned schema of this representation of an object.
 	// Servers should convert recognized schemas to the latest internal value, and

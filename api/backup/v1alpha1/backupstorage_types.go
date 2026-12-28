@@ -76,6 +76,7 @@ type BackupStorageStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// BackupClasses is whether each Accepted BackupClass can write to the
 	// storage. Read an entry through CurrentVerdict, which treats an entry
@@ -241,8 +242,12 @@ const (
 // +kubebuilder:selectablefield:JSONPath=".spec.backupStorageClassRef.name"
 // +kubebuilder:selectablefield:JSONPath=".spec.authentication.credentialsSecretRef.name"
 // +kubebuilder:selectablefield:JSONPath=".spec.tls.ca.secretKeyRef.name"
+// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="a BackupStorage name must be at most 63 characters"
 
-// BackupStorage is the Schema for the backupstorages API.
+// BackupStorage is the Schema for the backupstorages API. Its name is at
+// most 63 characters: an Instance's providers use it as the storage key on
+// the engine (for example the PBM and XtraBackup storage names), and a
+// label value holds at most 63.
 type BackupStorage struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional

@@ -99,6 +99,7 @@ spec:
                     name:
                       description: Name identifies the mode, in PascalCase (e.g. AccessKey,
                         BasicAuth).
+                      maxLength: 63
                       pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                       type: string
                   required:

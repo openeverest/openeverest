@@ -174,6 +174,7 @@ type InstanceMonitoringStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	// +optional
+	// +kubebuilder:validation:MaxItems=8
 	Destinations []InstanceMonitoringDestinationStatus `json:"destinations,omitempty"`
 }
 
@@ -196,6 +197,7 @@ const (
 type InstanceMonitoringDestinationStatus struct {
 	// Name matches spec.monitoring.destinations[].name.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 	// Mode is the resolved execution mode.
 	// +optional
@@ -273,11 +275,13 @@ type ProviderMonitoring struct {
 	// Integrations lists the operator-native monitoring integrations the
 	// provider renders itself, keyed by integration name (e.g. "pmm").
 	// +optional
-	Integrations map[string]MonitoringIntegration `json:"integrations,omitempty"`
+	// +kubebuilder:validation:MaxProperties=16
+	Integrations map[string]MonitoringIntegration `json:"integrations,omitempty"` //nolint:kubeapilinter // keyed by integration name, written only by provider-sdk
 	// ComponentTypes declares what each component type exposes, keyed by
 	// component type (the software), not by component name.
 	// +optional
-	ComponentTypes map[string]MonitoringComponentType `json:"componentTypes,omitempty"`
+	// +kubebuilder:validation:MaxProperties=32
+	ComponentTypes map[string]MonitoringComponentType `json:"componentTypes,omitempty"` //nolint:kubeapilinter // keyed by component type, as spec.componentTypes is
 }
 
 // MonitoringIntegration describes one operator-native integration.
@@ -285,6 +289,7 @@ type MonitoringIntegration struct {
 	// AgentVersions is the semver range of agent versions the provider can
 	// render (e.g. ">=3.0.0 <4.0.0").
 	// +optional
+	// +kubebuilder:validation:MaxLength=128
 	AgentVersions string `json:"agentVersions,omitempty"`
 	// AuthModes lists the authentication modes of the integration's
 	// MonitoringClass the provider can render. A destination whose mode is
@@ -293,6 +298,7 @@ type MonitoringIntegration struct {
 	// +kubebuilder:validation:items:Pattern=`^[A-Z][A-Za-z0-9]{0,62}$`
 	// +listType=set
 	// +optional
+	// +kubebuilder:validation:items:MaxLength=63
 	AuthModes []string `json:"authModes,omitempty"`
 	// DestinationParametersSchema is the schema of MonitoringDestination
 	// parameters in the integration contract version the provider was built
@@ -359,7 +365,7 @@ type MonitoringLogType struct {
 	Type string `json:"type"`
 	// Sensitive excludes this type from an unfiltered destination.
 	// +optional
-	Sensitive bool `json:"sensitive,omitempty"`
+	Sensitive bool `json:"sensitive,omitempty"` //nolint:kubeapilinter // a genuine binary
 }
 
 // MonitoringSources is the per-Instance publication of the monitoring
@@ -376,6 +382,7 @@ type MonitoringSources struct {
 	// +listType=map
 	// +listMapKey=profile
 	// +optional
+	// +kubebuilder:validation:MaxItems=16
 	Credentials []MonitoringCredential `json:"credentials,omitempty"`
 	// Metrics lists the OpenMetrics endpoints that are currently serving.
 	// +listType=atomic
@@ -400,10 +407,12 @@ type MonitoringSources struct {
 type MonitoringIdentity struct {
 	// ClusterID is the UID of the kube-system namespace.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	ClusterID string `json:"clusterId,omitempty"`
 	// Labels are the identity labels (openeverest_instance,
 	// openeverest_namespace, openeverest_provider, k8s_cluster_id).
 	// +optional
+	// +kubebuilder:validation:MaxProperties=32
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
@@ -413,6 +422,7 @@ type MonitoringIdentity struct {
 type MonitoringCredential struct {
 	// Profile names the credential profile (e.g. "metrics").
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	Profile string `json:"profile"`
 	// SecretRef references the Secret in the Instance's namespace holding
 	// the "username" and "password" keys.
@@ -426,6 +436,7 @@ type MonitoringCredential struct {
 type MetricsEndpoint struct {
 	// Component is the Instance component name (e.g. "engine", "proxy").
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	Component string `json:"component"`
 	// Kind is the kind of the component's type
 	// (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
@@ -433,10 +444,12 @@ type MetricsEndpoint struct {
 	// kind is not published.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=253
 	Kind string `json:"kind"`
 	// PodSelector selects the pods serving the endpoint.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=32
 	PodSelector map[string]string `json:"podSelector"`
 	// Port is the container port, by name or number.
 	// +kubebuilder:validation:Required
@@ -444,6 +457,7 @@ type MetricsEndpoint struct {
 	// Path is the HTTP path.
 	// +kubebuilder:default="/metrics"
 	// +optional
+	// +kubebuilder:validation:MaxLength=1024
 	Path string `json:"path,omitempty"`
 	// Scheme is "http" or "https".
 	// +kubebuilder:validation:Enum=http;https
@@ -458,7 +472,8 @@ type MetricsEndpoint struct {
 	Auth *MetricsEndpointAuth `json:"auth,omitempty"`
 	// Params are extra scrape query parameters (e.g. target for /probe).
 	// +optional
-	Params map[string][]string `json:"params,omitempty"`
+	// +kubebuilder:validation:MaxProperties=16
+	Params map[string][]string `json:"params,omitempty"` //nolint:kubeapilinter // mirrors the Prometheus Operator PodMetricsEndpoint params
 }
 
 // MetricsEndpointTLS describes how to verify an https endpoint and, for an
@@ -468,6 +483,7 @@ type MetricsEndpointTLS struct {
 
 	// ServerName overrides the expected server name.
 	// +optional
+	// +kubebuilder:validation:MaxLength=253
 	ServerName string `json:"serverName,omitempty"`
 	// ClientCertificateSecretRef references a kubernetes.io/tls Secret
 	// (keys tls.crt and tls.key) the scraper presents as a client
@@ -480,6 +496,7 @@ type MetricsEndpointTLS struct {
 type MetricsEndpointAuth struct {
 	// CredentialProfile matches MonitoringSources.credentials[].profile.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	CredentialProfile string `json:"credentialProfile"`
 }
 
@@ -489,6 +506,7 @@ type MetricsEndpointAuth struct {
 type ConnectionEndpoint struct {
 	// Component is the Instance component name (e.g. "engine").
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	Component string `json:"component"`
 	// Kind is the kind of the component's type
 	// (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
@@ -496,14 +514,17 @@ type ConnectionEndpoint struct {
 	// kind is not published.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=253
 	Kind string `json:"kind"`
 	// PodSelector selects the pods serving the endpoint.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=32
 	PodSelector map[string]string `json:"podSelector"`
 	// Container is the name of the container serving the endpoint, for
 	// agents that address containers (e.g. Datadog Autodiscovery).
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Container string `json:"container,omitempty"`
 	// Port is the container port, by name or number.
 	// +kubebuilder:validation:Required
@@ -562,6 +583,7 @@ const (
 type LogStream struct {
 	// Component is the Instance component name (e.g. "engine", "proxy").
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	Component string `json:"component"`
 	// Kind is the kind of the component's type
 	// (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
@@ -569,10 +591,12 @@ type LogStream struct {
 	// is not published.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=253
 	Kind string `json:"kind"`
 	// PodSelector selects the pods writing the stream.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinProperties=1
+	// +kubebuilder:validation:MaxProperties=32
 	PodSelector map[string]string `json:"podSelector"`
 	// Container is the name of the container whose stdout and stderr carry
 	// the stream.

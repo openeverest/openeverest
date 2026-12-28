@@ -125,6 +125,8 @@ func pendingVerdict(class, message string) BackupClassVerdict {
 // BackupStorage.
 //
 // +kubebuilder:object:generate=false
+//
+//nolint:kubeapilinter // a Go result, not part of any CRD
 type StorageCompatibility struct {
 	Compatible bool
 	// Reason and Message say why the class cannot write to the storage.

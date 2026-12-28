@@ -88,6 +88,7 @@ spec:
                             resource:
                               description: Resource is the exact OpenEverest RBAC
                                 resource (e.g. "instances").
+                              maxLength: 63
                               pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                               type: string
                             verb:
@@ -135,6 +136,7 @@ spec:
                             resource:
                               description: Resource is the exact OpenEverest RBAC
                                 resource (e.g. "instances").
+                              maxLength: 63
                               pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                               type: string
                             verb:
@@ -245,6 +247,7 @@ spec:
                   OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
                   This is the API-compatibility gate: it guards the host application version,
                   which bumps for backend reasons unrelated to the UI runtime.
+                maxLength: 128
                 type: string
               compatibleUiContractVersions:
                 description: |-
@@ -253,6 +256,7 @@ spec:
                   UI contract is the shared React major — the only runtime a bundled-MUI
                   plugin shares with the host (see issue #2661) — so this is checked
                   separately from CompatibleHostVersions at load time.
+                maxLength: 128
                 type: string
               description:
                 description: Description is a short human-readable description of
@@ -271,6 +275,7 @@ spec:
                   bundleIntegrity:
                     description: BundleIntegrity is an optional SRI hash for verifying
                       the bundle.
+                    maxLength: 128
                     type: string
                   bundlePath:
                     default: /main.js
@@ -278,6 +283,7 @@ spec:
                       BundlePath is the path on the backend that serves the plugin's
                       frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
                       this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+                    maxLength: 512
                     type: string
                   extensionPoints:
                     description: |-
@@ -301,10 +307,12 @@ spec:
                         label:
                           description: Label is the human-readable label displayed
                             for this contribution.
+                          maxLength: 63
                           type: string
                         path:
                           description: Path is an optional sub-path (used by "route"
                             and tab-type extension points).
+                          maxLength: 512
                           type: string
                         providers:
                           description: |-
@@ -315,6 +323,7 @@ spec:
                             without the provider- prefix of its repository and chart.
                             When omitted or empty, the extension point is shown for all providers.
                           items:
+                            maxLength: 253
                             type: string
                           maxItems: 32
                           type: array
@@ -325,6 +334,7 @@ spec:
                             "clusterDetailTab", "clusterAction", "clusterCard",
                             "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
                             "instanceEditFormSection", "themeOverride").
+                          maxLength: 63
                           type: string
                       required:
                       - type
@@ -377,9 +387,11 @@ spec:
                 type: string
               vendor:
                 description: Vendor is the name of the plugin author or organisation.
+                maxLength: 63
                 type: string
               version:
                 description: Version is the SemVer version of the plugin.
+                maxLength: 63
                 type: string
             required:
             - displayName
@@ -442,6 +454,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type

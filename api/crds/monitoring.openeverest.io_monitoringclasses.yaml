@@ -102,6 +102,7 @@ spec:
                     name:
                       description: Name identifies the mode, in PascalCase (e.g. AccessKey,
                         BasicAuth).
+                      maxLength: 63
                       pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                       type: string
                   required:
@@ -200,6 +201,7 @@ spec:
                           (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
                           means any kind.
                         items:
+                          maxLength: 253
                           pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                           type: string
                         maxItems: 32
@@ -371,6 +373,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -401,6 +404,7 @@ spec:
                       type: string
                     message:
                       description: Message is the human-readable detail for Reason.
+                      maxLength: 32768
                       type: string
                     mode:
                       description: |-
@@ -412,13 +416,16 @@ spec:
                       type: string
                     name:
                       description: Name is the Provider name.
+                      maxLength: 253
                       type: string
                     reason:
                       description: Reason explains an empty Mode.
+                      maxLength: 1024
                       type: string
                   required:
                   - name
                   type: object
+                maxItems: 64
                 type: array
                 x-kubernetes-list-map-keys:
                 - name

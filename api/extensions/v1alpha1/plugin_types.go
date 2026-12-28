@@ -34,10 +34,12 @@ type PluginSpec struct {
 
 	// Version is the SemVer version of the plugin.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Version string `json:"version,omitempty"`
 
 	// Vendor is the name of the plugin author or organisation.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Vendor string `json:"vendor,omitempty"`
 
 	// Icon is the path of the plugin's icon image on its backend (e.g.
@@ -65,6 +67,7 @@ type PluginSpec struct {
 	// This is the API-compatibility gate: it guards the host application version,
 	// which bumps for backend reasons unrelated to the UI runtime.
 	// +optional
+	// +kubebuilder:validation:MaxLength=128
 	CompatibleHostVersions string `json:"compatibleHostVersions,omitempty"`
 
 	// CompatibleUIContractVersions is a SemVer range expression specifying which
@@ -73,6 +76,7 @@ type PluginSpec struct {
 	// plugin shares with the host (see issue #2661) — so this is checked
 	// separately from CompatibleHostVersions at load time.
 	// +optional
+	// +kubebuilder:validation:MaxLength=128
 	CompatibleUIContractVersions string `json:"compatibleUiContractVersions,omitempty"`
 
 	// Frontend defines the optional frontend contribution of the plugin.
@@ -122,10 +126,12 @@ type PluginFrontend struct {
 	// this as /v1/plugins/<name>/<bundlePath> for the UI to import().
 	// +optional
 	// +kubebuilder:default="/main.js"
+	// +kubebuilder:validation:MaxLength=512
 	BundlePath string `json:"bundlePath,omitempty"`
 
 	// BundleIntegrity is an optional SRI hash for verifying the bundle.
 	// +optional
+	// +kubebuilder:validation:MaxLength=128
 	BundleIntegrity string `json:"bundleIntegrity,omitempty"`
 
 	// ExtensionPoints declares the UI extension points this plugin fills.
@@ -145,14 +151,17 @@ type PluginExtensionPoint struct {
 	// "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
 	// "instanceEditFormSection", "themeOverride").
 	// +required
+	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type"`
 
 	// Label is the human-readable label displayed for this contribution.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Label string `json:"label,omitempty"`
 
 	// Path is an optional sub-path (used by "route" and tab-type extension points).
 	// +optional
+	// +kubebuilder:validation:MaxLength=512
 	Path string `json:"path,omitempty"`
 
 	// Icon is the path of an image on the plugin's backend shown with the
@@ -173,6 +182,7 @@ type PluginExtensionPoint struct {
 	// +optional
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MaxLength=253
 	Providers []string `json:"providers,omitempty"`
 }
 
@@ -286,6 +296,7 @@ type PluginPermission struct {
 	// Resource is the exact OpenEverest RBAC resource (e.g. "instances").
 	// +required
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
 	Resource string `json:"resource"`
 }
 
@@ -294,6 +305,7 @@ type PluginStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 

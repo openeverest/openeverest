@@ -32,7 +32,7 @@ type TLSConfig struct {
 	CA *CABundleSource `json:"ca,omitempty"`
 	// InsecureSkipVerify disables verification of the server certificate.
 	// +optional
-	InsecureSkipVerify bool `json:"insecureSkipVerify,omitempty"`
+	InsecureSkipVerify bool `json:"insecureSkipVerify,omitempty"` //nolint:kubeapilinter // the name and meaning every Kubernetes and Go TLS client uses
 }
 
 // CABundleSource selects where a PEM CA bundle is read from.
