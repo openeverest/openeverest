@@ -135,7 +135,7 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].command
           value:
-            - /everest-controller
+            - /openeverest-controller
       - equal:
           path: spec.template.spec.containers[0].args
           value:

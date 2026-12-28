@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -219,7 +220,7 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	l := &state.Ledger{V2Releases: []state.ReleaseRecord{{Name: "percona-xtradb-cluster", Namespace: sysNS, Chart: "percona-xtradb-cluster"}}}
 	certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "pxc-webhook-ssl", UID: "certs", CreationTimestamp: metav1.NewTime(after)}}
 	v1Certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "pxc-webhook-ssl", UID: "v1-certs", CreationTimestamp: metav1.NewTime(after)}}
-	tokens := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-auth-tokens", UID: "tokens", CreationTimestamp: metav1.NewTime(after)}}
+	tokens := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: common.EverestAuthTokensSecretName, UID: "tokens", CreationTimestamp: metav1.NewTime(after)}}
 	lease := func(name, holder string, created time.Time) *coordinationv1.Lease {
 		return &coordinationv1.Lease{
 			ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: name, UID: types.UID(name), CreationTimestamp: metav1.NewTime(created)},

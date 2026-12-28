@@ -215,7 +215,7 @@ elif not enable_plugin_hub_installer:
 
 everest_yaml = helm(
     everest_chart_dir,
-    name='everest',
+    name='openeverest',
     namespace=EVEREST_NAMESPACE,
     skip_crds=True,
     values=['./helm-values/webhook-tls-cert-values.yaml'],
@@ -235,10 +235,10 @@ def patch_everest_debug(in_yaml):
   print('Patching Everest Server deployment for running with debugger')
   objects = decode_yaml_stream(in_yaml)
   for o in objects:
-    if o.get('kind') == 'Deployment' and o.get('metadata').get('name') == 'everest-server':
+    if o.get('kind') == 'Deployment' and o.get('metadata').get('name') == 'openeverest-server':
       o['spec']['template']['spec']['securityContext']= {'runAsNonRoot': False}
       for c in o['spec']['template']['spec']['containers']:
-        if c.get('name') == 'everest':
+        if c.get('name') == 'server':
           c['ports'] = [{'containerPort': 8080}, {'containerPort': 40000}]
           # In debugger mode the process may be in paused state, need to avoid pod restart
           c['readinessProbe'] = None
@@ -255,18 +255,18 @@ CONTROLLER_TILT_IMAGE = 'ghcr.io/openeverest/openeverest:tilt-controller'
 def patch_server_tilt_image(in_yaml):
   objects = decode_yaml_stream(in_yaml)
   for o in objects:
-    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'everest-server':
+    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'openeverest-server':
       for c in o['spec']['template']['spec']['containers']:
-        if c.get('name') == 'everest':
+        if c.get('name') == 'server':
           c['image'] = SERVER_TILT_IMAGE
   return encode_yaml_stream(objects)
 
 def patch_controller_tilt_image(in_yaml):
   objects = decode_yaml_stream(in_yaml)
   for o in objects:
-    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'everest-controller':
+    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'openeverest-controller':
       for c in o['spec']['template']['spec']['containers']:
-        if c.get('name') == 'manager':
+        if c.get('name') == 'controller':
           c['image'] = CONTROLLER_TILT_IMAGE
   return encode_yaml_stream(objects)
 
@@ -312,7 +312,7 @@ if enable_frontend:
 # Live update the Everest container without generating a new pod
 everest_build_target='build'
 everest_target='dev'
-everest_entrypoint=["/home/everest/everest-api"]
+everest_entrypoint=["/home/everest/openeverest-server"]
 everest_port_forwards=[
     port_forward(8080, 8080, 'Everest Server API'),
 ]
@@ -327,7 +327,7 @@ if everest_debug:
         "--continue=true",
         "--accept-multiclient=true",
         "exec",
-        "/home/everest/everest-api",
+        "/home/everest/openeverest-server",
         "--",
     ]
     everest_port_forwards=[
@@ -386,7 +386,7 @@ local_resource(
     labels=["everest"]
 )
 
-# Server image: restart wrapper runs ./everest-api.
+# Server image: restart wrapper runs ./openeverest-server.
 # Both binaries must be in the build context because the Dockerfile copies both.
 docker_build_with_restart(SERVER_TILT_IMAGE,
   context=backend_dir,
@@ -395,35 +395,35 @@ docker_build_with_restart(SERVER_TILT_IMAGE,
   entrypoint=everest_entrypoint,
   only=['{0}/bin/everest'.format(backend_dir), '{0}/bin/manager'.format(backend_dir)],
   live_update=[
-    sync('{0}/bin/everest'.format(backend_dir), '/home/everest/everest-api'),
+    sync('{0}/bin/everest'.format(backend_dir), '/home/everest/openeverest-server'),
   ]
 )
 
 # Controller image: separate Tilt-local image ref so the restart wrapper
-# uses /home/everest/everest-controller instead of /home/everest/everest-api.
+# uses /home/everest/openeverest-controller instead of /home/everest/openeverest-server.
 docker_build_with_restart(CONTROLLER_TILT_IMAGE,
   context=backend_dir,
   dockerfile='./everest.Dockerfile',
   target=everest_target,
-  entrypoint=['/home/everest/everest-controller'],
+  entrypoint=['/home/everest/openeverest-controller'],
   only=['{0}/bin/everest'.format(backend_dir), '{0}/bin/manager'.format(backend_dir)],
   live_update=[
-    sync('{0}/bin/manager'.format(backend_dir), '/home/everest/everest-controller'),
+    sync('{0}/bin/manager'.format(backend_dir), '/home/everest/openeverest-controller'),
   ]
 )
 
 k8s_resource(
-    workload='everest-server',
+    workload='openeverest-server',
     objects=[
     'openeverest-initial-admin-password:secret:{0}'.format(EVEREST_NAMESPACE),
-    'everest-jwt:secret:{0}'.format(EVEREST_NAMESPACE),
-    'everest-rbac:configmap:{0}'.format(EVEREST_NAMESPACE),
-    'everest-settings:configmap:{0}'.format(EVEREST_NAMESPACE),
-    'everest-admin-role:role:{0}'.format(EVEREST_NAMESPACE),
-    'everest-admin-cluster-role:clusterrole',
-    'everest-admin-cluster-role-binding:clusterrolebinding',
-    'everest-admin:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
-    'everest-admin-role-binding:rolebinding'
+    'openeverest-jwt:secret:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-rbac:configmap:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-settings:configmap:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-server:role:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-server:clusterrole',
+    'openeverest-server:clusterrolebinding',
+    'openeverest-server:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-server:rolebinding'
     ],
     resource_deps = [
       'everest-namespace',
@@ -436,14 +436,14 @@ k8s_resource(
 )
 
 k8s_resource(
-    workload='everest-controller',
+    workload='openeverest-controller',
     objects=[
-    'everest-controller-manager:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
-    'everest-controller-leader-election-role:role:{0}'.format(EVEREST_NAMESPACE),
-    'everest-controller-manager-role:clusterrole',
-    'everest-controller-leader-election-rolebinding:rolebinding:{0}'.format(EVEREST_NAMESPACE),
-    'everest-controller-manager-rolebinding:clusterrolebinding',
-    'everest-controller-webhook-server-cert:secret:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller-leader-election:role:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller:clusterrole',
+    'openeverest-controller-leader-election:rolebinding:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller:clusterrolebinding',
+    'openeverest-controller-webhook-tls:secret:{0}'.format(EVEREST_NAMESPACE),
     ],
     resource_deps = [
       'everest-namespace',

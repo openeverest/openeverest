@@ -512,11 +512,11 @@ func TestUpgrade_checkLegacyMonitoring(t *testing.T) {
 					"  p,role:dev,monitoring-configs,read,dev/*/*\n"),
 			},
 			wantInUse: []string{
-				`ConfigMap everest/everest-rbac policy line "p, role:ops, monitoring-configs, *, */*/*" (use "monitoring-destinations" instead)`,
-				`ConfigMap everest/everest-rbac policy line "p,role:dev,monitoring-configs,read,dev/*/*" (use "monitoring-destinations" instead)`,
+				`ConfigMap everest/openeverest-rbac policy line "p, role:ops, monitoring-configs, *, */*/*" (use "monitoring-destinations" instead)`,
+				`ConfigMap everest/openeverest-rbac policy line "p,role:dev,monitoring-configs,read,dev/*/*" (use "monitoring-destinations" instead)`,
 			},
 			wantCommands: []string{
-				`kubectl edit configmap -n everest everest-rbac  # in policy.csv, replace "monitoring-configs" with "monitoring-destinations"`,
+				`kubectl edit configmap -n everest openeverest-rbac  # in policy.csv, replace "monitoring-configs" with "monitoring-destinations"`,
 			},
 		},
 		{
@@ -535,14 +535,14 @@ func TestUpgrade_checkLegacyMonitoring(t *testing.T) {
 				"MonitoringConfig db/pmm-db",
 				`Instance db/mongo (component "monitoring" of type "pmm")`,
 				`Instance other/mysql (component "monitoring" of type "pmm")`,
-				`ConfigMap everest/everest-rbac policy line "p, role:ops, monitoring-configs, read, */*/*" (use "monitoring-destinations" instead)`,
+				`ConfigMap everest/openeverest-rbac policy line "p, role:ops, monitoring-configs, read, */*/*" (use "monitoring-destinations" instead)`,
 			},
 			wantCommands: []string{
 				`kubectl patch instance -n db mongo --type=json -p '[{"op":"remove","path":"/spec/components/monitoring"}]'`,
 				`kubectl patch instance -n other mysql --type=json -p '[{"op":"remove","path":"/spec/components/monitoring"}]'`,
 				"kubectl delete monitoringconfig -n everest-monitoring pmm",
 				"kubectl delete monitoringconfig -n db pmm-db",
-				`kubectl edit configmap -n everest everest-rbac  # in policy.csv, replace "monitoring-configs" with "monitoring-destinations"`,
+				`kubectl edit configmap -n everest openeverest-rbac  # in policy.csv, replace "monitoring-configs" with "monitoring-destinations"`,
 			},
 		},
 	}

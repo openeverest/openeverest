@@ -3,13 +3,13 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: everest-controller
+  name: openeverest-controller
   namespace: {{ include "everest.namespace" . }}
   labels:
-    app: everest-controller
+    {{- include "openeverest.labels" "controller" | nindent 4 }}
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app: everest-controller
+      {{- include "openeverest.selectorLabels" "controller" | nindent 6 }}
 {{- end }}

@@ -64,7 +64,7 @@ helm repo update
 2. **Install the OpenEverest Helm Chart:**
 
 ```bash
-helm install everest-core openeverest/openeverest \
+helm install openeverest openeverest/openeverest \
 --namespace everest-system \
 --create-namespace
 ```
@@ -86,7 +86,7 @@ kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonp
 - Port Forwarding:
 
 ```bash
-kubectl port-forward svc/everest 8080:8080 -n everest-system
+kubectl port-forward svc/openeverest-server 8080:8080 -n everest-system
 ```
 
 Access the UI at http://127.0.0.1:8080.
@@ -184,7 +184,7 @@ Starting from version **1.4.0**, `everestctl` uses the Helm chart to install Ope
 - Port Forwarding:
 
   ```bash
-  kubectl port-forward svc/everest 8080:8080 -n everest-system
+  kubectl port-forward svc/openeverest-server 8080:8080 -n everest-system
   ```
 
   Open the UI at http://127.0.0.1:8080.
@@ -192,7 +192,7 @@ Starting from version **1.4.0**, `everestctl` uses the Helm chart to install Ope
 - LoadBalancer (Optional):
 
   ```bash
-  kubectl patch svc/everest -n everest-system -p '{"spec": {"type": "LoadBalancer"}}'
+  kubectl patch svc/openeverest-server -n everest-system -p '{"spec": {"type": "LoadBalancer"}}'
   ```
 
 # Need help?

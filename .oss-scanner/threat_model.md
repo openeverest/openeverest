@@ -38,13 +38,13 @@ Project security policy: `SECURITY.md`.
     corresponding create/update permission, or that leaks responses or credentials, is in scope.
 - **Authentication** (`internal/session`, `internal/accounts`, `internal/kubernetes/accounts.go`, `internal/oidc`,
   `internal/server/auth.go`, `internal/server/session_failures_storage.go`). Built-in accounts are stored in
-  the `everest-accounts` Secret with PBKDF2-SHA256 password hashes. Sessions are RS256 JWTs signed with the key
-  in the `everest-jwt` Secret (`/etc/jwt/id_rsa`). Revoked tokens live in the `everest-blocklist` Secret;
+  the `openeverest-accounts` Secret with PBKDF2-SHA256 password hashes. Sessions are RS256 JWTs signed with the key
+  in the `openeverest-jwt` Secret (`/etc/jwt/id_rsa`). Revoked tokens live in the `openeverest-session-blocklist` Secret;
   tokens issued before a password change must be rejected. OIDC validates tokens from an
   administrator-configured issuer. Login brute-force protection is an in-memory, per-process limiter. Token
   forgery, algorithm confusion, accepting expired, revoked or wrong-audience tokens, username/subject confusion
   between built-in, OIDC and `plugin:` subjects, and limiter bypass are all in scope.
-- **Authorization** (`internal/rbac`, `data/rbac/model.conf`). Casbin policies come from the `everest-rbac`
+- **Authorization** (`internal/rbac`, `data/rbac/model.conf`). Casbin policies come from the `openeverest-rbac`
   ConfigMap. Objects are scoped as `cluster/namespace/name`. **The core security boundary is RBAC plus
   namespace scoping**: a user must only see or change the resources, namespaces and secrets their policy
   grants, and only in namespaces OpenEverest manages. The server acts with its own privileged ServiceAccount,
@@ -90,8 +90,8 @@ Project security policy: `SECURITY.md`.
 ## Trusted / out of scope
 
 - OpenEverest administrators (`role:admin` or equivalent policy). So is anyone who can change the
-  `everest-rbac` ConfigMap, the `everest-settings` ConfigMap, the `everest-accounts`, `everest-jwt` or
-  `everest-blocklist` Secrets, or anything in the OpenEverest system namespace.
+  `openeverest-rbac` ConfigMap, the `openeverest-settings` ConfigMap, the `openeverest-accounts`, `openeverest-jwt` or
+  `openeverest-session-blocklist` Secrets, or anything in the OpenEverest system namespace.
 - Anyone with direct Kubernetes API access to create or modify OpenEverest CRDs. Kubernetes RBAC is their
   boundary, not ours. Reports must start from the OpenEverest API or from a lower-privileged position.
 - Installing a plugin or provider is an administrator action, and plugin UI bundles run as trusted code in the

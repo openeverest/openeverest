@@ -23,8 +23,8 @@
 //     (everest.percona.com/crd and openeverest.io/version, set to the
 //     everest-crds chart's appVersion). crds/ links to every one of them.
 //   - the controller's ServiceAccount, Roles and bindings go to
-//     templates/everest-controller, renamed everest-controller-*, in the
-//     release namespace and behind controller.enabled.
+//     templates/everest-controller, renamed openeverest-controller[-*], in
+//     the release namespace and behind controller.enabled.
 //   - each BackupStorageClass goes to templates/backupstorageclasses.
 //
 // Files a previous run wrote for an object that is gone are removed.
@@ -251,23 +251,24 @@ func controllerTemplates() []controllerTemplate {
 // renames returns the replacements made on every line of an RBAC manifest,
 // in order: each replaces the first match on the line, and an old string
 // that ends in "$" matches only at the end of the line. config/rbac names
-// its objects for kustomize's namePrefix in config/default; the chart
-// prefixes them with everest-controller- and puts them in the release
-// namespace.
+// its objects for kustomize's namePrefix in config/default; the chart gives
+// them the fixed names openeverest-controller[-<purpose>], a role and its
+// binding alike, and puts them in the release namespace.
 func renames() []struct{ old, new string } {
+	const controller = "name: openeverest-controller"
 	return []struct{ old, new string }{
-		{"name: manager-role", "name: everest-controller-manager-role"},
-		{"name: manager-rolebinding", "name: everest-controller-manager-rolebinding"},
-		{"name: controller-manager", "name: everest-controller-manager"},
-		{"name: leader-election-role$", "name: everest-controller-leader-election-role"},
-		{"name: leader-election-role-binding$", "name: everest-controller-leader-election-rolebinding"},
-		{"name: bootstrap-role$", "name: everest-controller-bootstrap-role"},
-		{"name: bootstrap-rolebinding$", "name: everest-controller-bootstrap-rolebinding"},
-		{"name: builtin-manifests-role$", "name: everest-controller-builtin-manifests-role"},
-		{"name: builtin-manifests-rolebinding$", "name: everest-controller-builtin-manifests-rolebinding"},
-		{"name: metrics-auth-role$", "name: everest-controller-metrics-auth-role"},
-		{"name: metrics-auth-rolebinding$", "name: everest-controller-metrics-auth-rolebinding"},
-		{"name: metrics-reader$", "name: everest-controller-metrics-reader"},
+		{"name: manager-role$", controller},
+		{"name: manager-rolebinding$", controller},
+		{"name: controller-manager$", controller},
+		{"name: leader-election-role$", "name: openeverest-controller-leader-election"},
+		{"name: leader-election-role-binding$", "name: openeverest-controller-leader-election"},
+		{"name: bootstrap-role$", "name: openeverest-controller-bootstrap"},
+		{"name: bootstrap-rolebinding$", "name: openeverest-controller-bootstrap"},
+		{"name: builtin-manifests-role$", "name: openeverest-controller-builtin-manifests"},
+		{"name: builtin-manifests-rolebinding$", "name: openeverest-controller-builtin-manifests"},
+		{"name: metrics-auth-role$", "name: openeverest-controller-metrics-auth"},
+		{"name: metrics-auth-rolebinding$", "name: openeverest-controller-metrics-auth"},
+		{"name: metrics-reader$", "name: openeverest-metrics-reader"},
 		{"namespace: system", `namespace: {{ include "everest.namespace" . }}`},
 	}
 }

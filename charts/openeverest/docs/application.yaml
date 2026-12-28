@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: everest
+  name: openeverest
   namespace: argocd
 spec:
   destination:
@@ -14,7 +14,7 @@ spec:
     jsonPointers:
     - /data
     kind: Secret
-    name: everest-jwt
+    name: openeverest-jwt
     namespace: everest-system
   # Unless `controller.webhook.certs` is set, the webhook certificate and
   # its CA are regenerated on every sync. Ignore the Secret and the
@@ -23,13 +23,13 @@ spec:
     jsonPointers:
     - /data
     kind: Secret
-    name: everest-controller-webhook-server-cert
+    name: openeverest-controller-webhook-tls
     namespace: everest-system
   - group: admissionregistration.k8s.io
     jqPathExpressions:
     - .webhooks[]?.clientConfig.caBundle
     kind: ValidatingWebhookConfiguration
-    name: everest-controller-validating-webhook-configuration
+    name: openeverest-controller-webhook
   # If `server.tls.enabled=true` without `server.tls.secret.certs` or
   # `server.tls.certificate.create`, the server certificate is
   # regenerated on every sync.
@@ -37,7 +37,7 @@ spec:
     jsonPointers:
     - /data
     kind: Secret
-    name: everest-server-tls
+    name: openeverest-server-tls
     namespace: everest-system
   project: default
   source:

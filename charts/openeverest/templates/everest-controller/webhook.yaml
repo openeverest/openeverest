@@ -4,14 +4,14 @@
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
-  name: everest-controller-validating-webhook-configuration
+  name: openeverest-controller-webhook
 webhooks:
 - admissionReviewVersions:
   - v1
   clientConfig:
     caBundle: {{ index $tls "ca.crt" }}
     service:
-      name: everest-controller-webhook-service
+      name: openeverest-controller-webhook
       namespace: {{ include "everest.namespace" . }}
       path: /validate-backup-openeverest-io-v1alpha1-backup
   failurePolicy: Fail
@@ -32,7 +32,7 @@ webhooks:
   clientConfig:
     caBundle: {{ index $tls "ca.crt" }}
     service:
-      name: everest-controller-webhook-service
+      name: openeverest-controller-webhook
       namespace: {{ include "everest.namespace" . }}
       path: /validate-backup-openeverest-io-v1alpha1-backupimport
   failurePolicy: Fail
@@ -53,7 +53,7 @@ webhooks:
   clientConfig:
     caBundle: {{ index $tls "ca.crt" }}
     service:
-      name: everest-controller-webhook-service
+      name: openeverest-controller-webhook
       namespace: {{ include "everest.namespace" . }}
       path: /validate-backup-openeverest-io-v1alpha1-restore
   failurePolicy: Fail
@@ -73,7 +73,7 @@ webhooks:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-controller-webhook-server-cert
+  name: openeverest-controller-webhook-tls
   namespace: {{ include "everest.namespace" . }}
 type: kubernetes.io/tls
 data:

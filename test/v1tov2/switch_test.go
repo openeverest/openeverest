@@ -46,8 +46,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
+	v1platform "github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -257,13 +257,13 @@ func systemNamespaceChanges() []framework.Allow {
 			Why: "the server's Service, handed over to v2's release",
 		},
 	}
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName} {
+	for _, name := range []string{v1platform.V1AccountsSecretName, v1platform.V1JWTSecretName, v1platform.V1BlocklistSecretName} {
 		allow = append(allow, framework.Allow{
 			Kind: "Secret", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations},
 			Why: "a platform Secret, handed over to v2's release",
 		})
 	}
-	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
+	for _, name := range []string{v1platform.V1RBACConfigMapName, v1platform.V1SettingsConfigMapName} {
 		allow = append(allow, framework.Allow{
 			Kind: "ConfigMap", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartSpec},
 			Why: "the RBAC policy and the settings, handed over to v2's release, translated",
@@ -427,7 +427,7 @@ func capturePlatform(ctx context.Context, t *testing.T) platformState {
 	t.Helper()
 	ns := framework.SystemNamespace
 	out := platformState{Secrets: make(map[string]secretState)}
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName} {
+	for _, name := range []string{v1platform.V1AccountsSecretName, v1platform.V1JWTSecretName, v1platform.V1BlocklistSecretName} {
 		var s corev1.Secret
 		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
 		if apierrors.IsNotFound(err) {
@@ -436,7 +436,7 @@ func capturePlatform(ctx context.Context, t *testing.T) platformState {
 		require.NoError(t, err)
 		out.Secrets[name] = secretState{UID: s.UID, Data: s.Data}
 	}
-	require.Contains(t, out.Secrets, common.EverestAccountsSecretName)
+	require.Contains(t, out.Secrets, v1platform.V1AccountsSecretName)
 	var svc corev1.Service
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: "everest"}, &svc))
 	out.Service = serviceState{UID: svc.UID, ClusterIPs: svc.Spec.ClusterIPs, Ports: svc.Spec.Ports, LoadBalancer: svc.Status.LoadBalancer}

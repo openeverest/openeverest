@@ -44,8 +44,8 @@ const (
 	DefaultDBNamespaceName = "everest"
 	// MonitoringNamespace is the namespace the Helm chart creates for monitoring components.
 	MonitoringNamespace = "everest-monitoring"
-	// PerconaEverestDeploymentName stores the name of everest API Server deployment.
-	PerconaEverestDeploymentName = "everest-server"
+	// PerconaEverestDeploymentName is the name of the API server's Deployment.
+	PerconaEverestDeploymentName = "openeverest-server"
 	// PerconaEverestDeploymentNameLegacy stores the legacy name (> 1.4.0) of everest API Server deployment.
 	// This is kept only for backward compatibility.
 	PerconaEverestDeploymentNameLegacy = "percona-everest"
@@ -53,8 +53,8 @@ const (
 	PerconaEverestCatalogName = "everest-catalog"
 	// PerconaEverestOperatorDeploymentName stores the name of everest operator deployment.
 	PerconaEverestOperatorDeploymentName = "everest-operator"
-	// EverestContainerNameInDeployment is the name of the Everest container in the deployment.
-	EverestContainerNameInDeployment = "everest"
+	// EverestContainerNameInDeployment is the name of the API server's container in its Deployment.
+	EverestContainerNameInDeployment = "server"
 	// PerconaEverestCRDLabel is the label used to identify Everest CRDs.
 	PerconaEverestCRDLabel = "everest.percona.com/crd"
 
@@ -62,13 +62,13 @@ const (
 	EverestOperatorName = "everest-operator"
 
 	// EverestAccountsSecretName is the name of the secret that holds accounts.
-	EverestAccountsSecretName = "everest-accounts"
+	EverestAccountsSecretName = "openeverest-accounts"
 	// EverestJWTSecretName is the name of the secret that holds JWT secret.
-	EverestJWTSecretName = "everest-jwt"
+	EverestJWTSecretName = "openeverest-jwt"
 	// EverestBlocklistSecretName is the name of the secret that holds JWT blocklist.
-	EverestBlocklistSecretName = "everest-blocklist"
+	EverestBlocklistSecretName = "openeverest-session-blocklist"
 	// EverestAuthTokensSecretName is the name of the secret that holds the auth token registry
-	EverestAuthTokensSecretName = "everest-auth-tokens"
+	EverestAuthTokensSecretName = "openeverest-auth-tokens"
 	// EverestJWTPrivateKeyFile is the path to the JWT private key.
 	EverestJWTPrivateKeyFile = "/etc/jwt/id_rsa"
 	// EverestJWTPublicKeyFile is the path to the JWT public key.
@@ -80,7 +80,7 @@ const (
 	EverestAdminUser = "admin"
 	// EverestAdminRole is the name of the admin role.
 	EverestAdminRole = EverestRBACRolePrefix + "admin"
-	// EverestAccountsFileName is the key used in everest-accounts secret.
+	// EverestAccountsFileName is the key used in the accounts Secret.
 	EverestAccountsFileName = "users.yaml"
 	// InitialAdminPasswordSecretName is the name of the Secret that holds the
 	// initial password of the admin user, until it is changed.
@@ -88,10 +88,10 @@ const (
 	// InitialAdminPasswordKey is the key of the password in that Secret.
 	InitialAdminPasswordKey = "password"
 
-	// EverestSettingsConfigMapName is the name of the Everest settings ConfigMap.
-	EverestSettingsConfigMapName = "everest-settings"
-	// EverestRBACConfigMapName is the name of the Everest RBAC ConfigMap.
-	EverestRBACConfigMapName = "everest-rbac"
+	// EverestSettingsConfigMapName is the name of the settings ConfigMap.
+	EverestSettingsConfigMapName = "openeverest-settings"
+	// EverestRBACConfigMapName is the name of the RBAC ConfigMap.
+	EverestRBACConfigMapName = "openeverest-rbac"
 	// KubernetesManagedByLabel is the label used to identify resources managed by Everest.
 	KubernetesManagedByLabel = "app.kubernetes.io/managed-by"
 	// DatabaseClusterNameLabel is the label used to identify resources by DB cluster name.

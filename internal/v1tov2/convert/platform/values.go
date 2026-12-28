@@ -15,6 +15,7 @@
 package platform
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -45,6 +46,41 @@ func CarriedValues() [][]string {
 	}
 }
 
+// keptNames are the values that name what a migrated install keeps from
+// v1, with v1's defaults: the server's Service, which switch hands over in
+// place, and its TLS Secret, which it hands over with the platform
+// objects. v2's chart defaults to openeverest-server and
+// openeverest-server-tls, so CoreValues sets v1's names when v1's values
+// don't.
+func keptNames() []struct {
+	path []string
+	v1   string
+} {
+	return []struct {
+		path []string
+		v1   string
+	}{
+		{[]string{keyServer, "service", "name"}, DefaultServerServiceName},
+		{[]string{keyServer, "tls", "secret", "name"}, DefaultServerTLSSecretName},
+	}
+}
+
+// defaultServerPort is the port of the server's Service in v1's chart and
+// v2's alike.
+const defaultServerPort = 8080
+
+// serverURL returns the in-cluster URL of the server's Service that values
+// name: the chart's default URL for the Plugin Hub names v2's Service, which
+// a migrated install doesn't have.
+func serverURL(values map[string]any) string {
+	name, _ := lookupValue(values, []string{keyServer, "service", "name"})
+	port, ok := lookupValue(values, []string{keyServer, "service", "port"})
+	if !ok {
+		port = defaultServerPort
+	}
+	return fmt.Sprintf("http://%v.%s.svc.cluster.local:%v", name, SystemNamespace, port)
+}
+
 // CoreValues returns the values to install the v2 core chart with, from
 // the values v1 was installed with (as given, not merged with the chart's),
 // and the paths of the v1 values it leaves out, sorted. plan notes those,
@@ -58,6 +94,12 @@ func CoreValues(v1 map[string]any) (map[string]any, []string) {
 		}
 		setValue(out, path, v)
 	}
+	for _, k := range keptNames() {
+		if _, ok := lookupValue(v1, k.path); !ok {
+			setOwnValue(out, k.path, k.v1)
+		}
+	}
+	setValue(out, []string{"plugin-hub", "everestAPIURL"}, serverURL(out))
 	// v1's telemetry is a switch, v2's an object.
 	if t, ok := v1["telemetry"].(bool); ok {
 		setValue(out, []string{"telemetry", "enabled"}, t)
@@ -141,6 +183,21 @@ func setValue(m map[string]any, path []string, v any) {
 			next = make(map[string]any)
 			m[p] = next
 		}
+		m = next
+	}
+	m[path[len(path)-1]] = v
+}
+
+// setOwnValue sets path in m to v like setValue, but copies the objects on
+// the way, which may be v1's own: CoreValues carries them over as they are.
+func setOwnValue(m map[string]any, path []string, v any) {
+	for _, p := range path[:len(path)-1] {
+		cur, _ := asValues(m[p])
+		next := maps.Clone(cur)
+		if next == nil {
+			next = make(map[string]any)
+		}
+		m[p] = next
 		m = next
 	}
 	m[path[len(path)-1]] = v

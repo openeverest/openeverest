@@ -112,8 +112,8 @@ func main() {
 	flag.BoolVar(&applyBuiltinManifests, "apply-builtin-manifests", true,
 		"At start and periodically, apply the admission policies and built-in BackupStorageClasses. "+
 			"Turn this off when the installer owns these objects.")
-	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "everest-admin",
-		"The name of the ServiceAccount running the Everest API server.",
+	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "openeverest-server",
+		"The name of the ServiceAccount running the OpenEverest API server.",
 	)
 	opts := zap.Options{
 		Development: true,

@@ -6,16 +6,16 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: everest-controller
+  name: openeverest-controller
   namespace: {{ include "everest.namespace" . }}
   labels:
-    app: everest-controller
+    {{- include "openeverest.labels" "controller" | nindent 4 }}
 spec:
   replicas: {{ $replicas }}
   revisionHistoryLimit: 1
   selector:
     matchLabels:
-      app: everest-controller
+      {{- include "openeverest.selectorLabels" "controller" | nindent 6 }}
   strategy:
     rollingUpdate:
       maxSurge: 25%
@@ -24,7 +24,7 @@ spec:
   template:
     metadata:
       labels:
-        app: everest-controller
+        {{- include "openeverest.labels" "controller" | nindent 8 }}
     spec:
       {{- with .Values.controller.affinity }}
       affinity:
@@ -38,12 +38,12 @@ spec:
             podAffinityTerm:
               labelSelector:
                 matchLabels:
-                  app: everest-controller
+                  {{- include "openeverest.selectorLabels" "controller" | nindent 18 }}
               topologyKey: kubernetes.io/hostname
       {{- end }}
       {{- end }}
       containers:
-      - name: manager
+      - name: controller
         {{- $repo := default .Values.server.image.repository .Values.controller.image.repository }}
         {{- $tag := default .Values.server.image.tag .Values.controller.image.tag | default .Chart.AppVersion }}
         {{- $pullPolicy := default .Values.server.image.pullPolicy .Values.controller.image.pullPolicy }}
@@ -104,7 +104,7 @@ spec:
           readOnlyRootFilesystem: true
         volumeMounts:
         - mountPath: /tmp/k8s-webhook-server/serving-certs
-          name: everest-controller-webhook-server-cert
+          name: webhook-tls
           readOnly: true
       dnsPolicy: ClusterFirst
       restartPolicy: Always
@@ -113,10 +113,10 @@ spec:
         {{- include "everest.podRunAsUser" . | nindent 8 }}
         seccompProfile:
           type: RuntimeDefault
-      serviceAccountName: everest-controller-manager
+      serviceAccountName: openeverest-controller
       terminationGracePeriodSeconds: 10
       volumes:
-      - name: everest-controller-webhook-server-cert
+      - name: webhook-tls
         secret:
-          secretName: everest-controller-webhook-server-cert
+          secretName: openeverest-controller-webhook-tls
 {{- end }}

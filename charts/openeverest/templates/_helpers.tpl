@@ -90,6 +90,23 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+The labels of the server's and the controller's objects, given the
+component: server, controller or one of their parts. Their names are
+fixed, openeverest-<component>[-<purpose>], whatever the release is called.
+openeverest.selectorLabels are the ones the Deployments select their pods
+by, which can't change once a Deployment exists.
+*/}}
+{{- define "openeverest.selectorLabels" -}}
+app.kubernetes.io/name: openeverest
+app.kubernetes.io/component: {{ . }}
+{{- end }}
+
+{{- define "openeverest.labels" -}}
+{{ include "openeverest.selectorLabels" . }}
+app.kubernetes.io/part-of: openeverest
+{{- end }}
+
+{{/*
 Create the name of the service account to use
 */}}
 {{- define "chart.serviceAccountName" -}}
@@ -130,7 +147,8 @@ The port of the controller's metrics endpoint, or "" when it is off.
 {{- end }}
 
 {{- define "everest.tlsCerts" -}}
-{{- $svcName := printf "everest" }}
+{{- /* The server Service's default name: until its SANs follow the rendered Service, a renamed Service needs certificates of its own. */}}
+{{- $svcName := printf "openeverest-server" }}
 {{- $svcNameWithNS := ( printf "%s.%s" $svcName (include "everest.namespace" .) ) }}
 {{- $fullName := ( printf "%s.svc" $svcNameWithNS ) }}
 {{- $altNames := list $svcName $svcNameWithNS $fullName }}
@@ -142,11 +160,11 @@ tls.crt: {{ index $tlsCerts "tls.crt" | default $cert.Cert | b64enc }}
 {{- end }}
 
 {{/*
-TLS certs for everest-controller
+TLS certs for the controller's webhooks
 */}}
 
 {{- define "everestController.tlsCerts" -}}
-{{- $currentSecret := lookup "v1" "Secret" (include "everest.namespace" .) "everest-controller-webhook-server-cert" -}}
+{{- $currentSecret := lookup "v1" "Secret" (include "everest.namespace" .) "openeverest-controller-webhook-tls" -}}
 {{- $tlsCerts := .Values.controller.webhook.certs }}
 
 {{- if (and (get $tlsCerts "tls.key" ) (get $tlsCerts "tls.crt") (get $tlsCerts "ca.crt") )}}
@@ -160,7 +178,7 @@ tls.crt: {{ index $currentSecret.data "tls.crt" }}
 ca.crt: {{ index $currentSecret.data "ca.crt" }}
 
 {{- else }}
-{{- $svcName := printf "everest-controller-webhook-service" }}
+{{- $svcName := printf "openeverest-controller-webhook" }}
 {{- $svcNameWithNS := ( printf "%s.%s" $svcName (include "everest.namespace" .) ) }}
 {{- $fullName := ( printf "%s.svc" $svcNameWithNS ) }}
 {{- $altNames := list $svcName $svcNameWithNS $fullName }}
