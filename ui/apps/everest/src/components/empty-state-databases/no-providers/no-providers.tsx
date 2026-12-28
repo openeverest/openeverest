@@ -31,13 +31,13 @@ import {
 // question Plugin Hub asks too: createPlugin on every plugin of the cluster.
 export const NoProviders = () => {
   const cluster = useClusterName();
-  const { extensionCatalogs } = usePlugins();
+  const { providerCatalogs } = usePlugins();
   const installReview = useOperationReview({
     operation: 'createPlugin',
     params: { cluster },
   });
   const canInstall = installReview.scope === 'all';
-  const hasActions = canInstall || extensionCatalogs.length > 0;
+  const hasActions = canInstall || providerCatalogs.length > 0;
 
   return (
     <>
@@ -72,14 +72,14 @@ export const NoProviders = () => {
                   {Messages.howToInstall}
                 </Button>
               )}
-              {extensionCatalogs.map((catalog) => (
+              {providerCatalogs.map((catalog) => (
                 <Button
                   key={catalog.to}
                   variant="outlined"
                   component={Link}
                   to={catalog.to}
                   endIcon={<ArrowForwardIcon />}
-                  data-testid={`extension-catalog-link-${catalog.pluginName}`}
+                  data-testid={`provider-catalog-link-${catalog.pluginName}`}
                 >
                   {Messages.browseCatalog(catalog.label)}
                 </Button>

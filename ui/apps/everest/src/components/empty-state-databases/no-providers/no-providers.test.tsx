@@ -24,7 +24,7 @@ import { NoProviders } from './no-providers';
 import { INSTALL_PROVIDERS_DOCS_URL } from './no-providers.constants';
 
 const mocks = vi.hoisted(() => ({
-  extensionCatalogs: [] as { pluginName: string; label: string; to: string }[],
+  providerCatalogs: [] as { pluginName: string; label: string; to: string }[],
   review: undefined as OperationReview | undefined,
   request: vi.fn(),
 }));
@@ -33,7 +33,7 @@ vi.mock('contexts/plugins', () => ({
   usePlugins: () => ({
     plugins: [],
     loading: true,
-    extensionCatalogs: mocks.extensionCatalogs,
+    providerCatalogs: mocks.providerCatalogs,
   }),
 }));
 vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
@@ -53,7 +53,7 @@ const renderNoProviders = () =>
 
 describe('NoProviders', () => {
   beforeEach(() => {
-    mocks.extensionCatalogs = [];
+    mocks.providerCatalogs = [];
     mocks.review = scopeReview('all');
     mocks.request.mockReset();
   });
@@ -94,7 +94,7 @@ describe('NoProviders', () => {
   });
 
   it('shows no next step and no button while the review loads', () => {
-    mocks.extensionCatalogs = [
+    mocks.providerCatalogs = [
       { pluginName: 'hub', label: 'Plugin Hub', to: '/plugins/hub/providers' },
     ];
     mocks.review = loadingReview();
@@ -120,7 +120,7 @@ describe('NoProviders', () => {
   });
 
   it('links to every catalog plugins declare, to admins and other users', () => {
-    mocks.extensionCatalogs = [
+    mocks.providerCatalogs = [
       { pluginName: 'hub', label: 'Plugin Hub', to: '/plugins/hub/providers' },
       { pluginName: 'other', label: 'Other Catalog', to: '/plugins/other' },
     ];
@@ -128,12 +128,13 @@ describe('NoProviders', () => {
       mocks.review = review;
       const { unmount } = renderNoProviders();
 
-      const hub = screen.getByTestId('extension-catalog-link-hub');
+      const hub = screen.getByTestId('provider-catalog-link-hub');
       expect(hub).toHaveAttribute('href', '/plugins/hub/providers');
       expect(hub).toHaveTextContent('Browse Plugin Hub');
-      expect(
-        screen.getByTestId('extension-catalog-link-other')
-      ).toHaveAttribute('href', '/plugins/other');
+      expect(screen.getByTestId('provider-catalog-link-other')).toHaveAttribute(
+        'href',
+        '/plugins/other'
+      );
       unmount();
     }
   });
@@ -141,7 +142,7 @@ describe('NoProviders', () => {
   it('shows no catalog link when no plugin declares one', () => {
     renderNoProviders();
     expect(
-      screen.queryByTestId(/^extension-catalog-link-/)
+      screen.queryByTestId(/^provider-catalog-link-/)
     ).not.toBeInTheDocument();
   });
 });

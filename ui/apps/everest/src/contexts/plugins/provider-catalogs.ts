@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { ExtensionCatalogExtensionPoint } from '@openeverest/plugin-sdk';
+import type { ProviderCatalogExtensionPoint } from '@openeverest/plugin-sdk';
 
-// A link to a catalog a plugin declares with an `extensionCatalog` extension
-// point on its Plugin CR, such as Plugin Hub's list of providers.
-export interface ExtensionCatalogLink {
+// A link to a catalog of providers a plugin declares with a `providerCatalog`
+// extension point on its Plugin CR, such as Plugin Hub's.
+export interface ProviderCatalogLink {
   pluginName: string;
   // The extension point's label, e.g. "Plugin Hub".
   label: string;
@@ -30,8 +30,8 @@ interface CatalogDescriptor {
   extensionPoints?: { type: string; label?: string; path?: string }[];
 }
 
-const EXTENSION_CATALOG: ExtensionCatalogExtensionPoint['type'] =
-  'extensionCatalog';
+const PROVIDER_CATALOG: ProviderCatalogExtensionPoint['type'] =
+  'providerCatalog';
 
 // The declared path is relative to the plugin's page, /plugins/<name>.
 export const pluginPagePath = (pluginName: string, path = ''): string => {
@@ -42,12 +42,12 @@ export const pluginPagePath = (pluginName: string, path = ''): string => {
 
 // Reads the catalog links from the plugin list alone: the plugins' bundles
 // are never needed, so the links show while they load, or if one fails to.
-export const extensionCatalogLinks = (
+export const providerCatalogLinks = (
   descriptors: CatalogDescriptor[]
-): ExtensionCatalogLink[] =>
+): ProviderCatalogLink[] =>
   descriptors.flatMap((descriptor) =>
     (descriptor.extensionPoints ?? [])
-      .filter((point) => point.type === EXTENSION_CATALOG)
+      .filter((point) => point.type === PROVIDER_CATALOG)
       .map((point) => ({
         pluginName: descriptor.name,
         label: point.label?.trim() || descriptor.displayName || descriptor.name,

@@ -78,7 +78,7 @@ test.describe('Without plugin-hub and internet access', () => {
     await expect(
       page.getByTestId('install-provider-docs-button')
     ).toHaveAttribute('href', INSTALL_PROVIDERS_DOCS_URL);
-    await expect(page.getByTestId(/^extension-catalog-link-/)).toHaveCount(0);
+    await expect(page.getByTestId(/^provider-catalog-link-/)).toHaveCount(0);
 
     expect(pluginRequests, 'requests to a plugin').toEqual([]);
     expect(outbound, 'requests outside OpenEverest').toEqual([]);

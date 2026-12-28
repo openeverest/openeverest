@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { extensionCatalogLinks, pluginPagePath } from './extension-catalogs';
+import { providerCatalogLinks, pluginPagePath } from './provider-catalogs';
 
 describe('pluginPagePath', () => {
   it('appends the declared path to the plugin page', () => {
@@ -26,16 +26,16 @@ describe('pluginPagePath', () => {
   });
 });
 
-describe('extensionCatalogLinks', () => {
-  it('links to every extensionCatalog extension point, with its label', () => {
-    const links = extensionCatalogLinks([
+describe('providerCatalogLinks', () => {
+  it('links to every providerCatalog extension point, with its label', () => {
+    const links = providerCatalogLinks([
       {
         name: 'catalog',
         displayName: 'Catalog Plugin',
         extensionPoints: [
           { type: 'sidebarItem', label: 'Catalog' },
           {
-            type: 'extensionCatalog',
+            type: 'providerCatalog',
             label: 'The Catalog',
             path: '/providers',
           },
@@ -45,7 +45,7 @@ describe('extensionCatalogLinks', () => {
       {
         name: 'unlabelled',
         displayName: 'Unlabelled Catalog',
-        extensionPoints: [{ type: 'extensionCatalog' }],
+        extensionPoints: [{ type: 'providerCatalog' }],
       },
     ]);
 

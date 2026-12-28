@@ -6785,11 +6785,12 @@ export interface components {
                         label?: string;
                         /**
                          * @description Path is an optional sub-path (used by "route", tab-type and
-                         *     "extensionCatalog" extension points): an absolute route (e.g.
+                         *     "providerCatalog" extension points): an absolute route (e.g.
                          *     "/my-plugin") or a relative slug (e.g. "inspector" for a
                          *     clusterDetailTab), with the segment rule of PluginSpec.Icon. For
-                         *     "extensionCatalog" it is relative to the plugin's page: "/providers"
-                         *     links to /plugins/<name>/providers.
+                         *     "providerCatalog" it is relative to the plugin's page, starts with "/"
+                         *     and does not repeat the plugin's name: "/providers" links to
+                         *     /plugins/<name>/providers, and no path links to the plugin's page.
                          */
                         path?: string;
                         /**
@@ -6806,13 +6807,14 @@ export interface components {
                          *     be added, so a client ignores an extension point whose type it does
                          *     not know.
                          *
-                         *     "extensionCatalog" is only declared here, never registered by the
-                         *     bundle: it names a page of the plugin listing extensions that aren't
+                         *     "providerCatalog" is only declared here, never registered by the
+                         *     bundle: it names a page of the plugin listing providers that aren't
                          *     installed yet, and the UI links to it, using Label and Path, without
-                         *     loading the plugin, e.g. when no provider is installed.
+                         *     loading the plugin, e.g. when no provider is installed. A catalog of
+                         *     anything else would be a type of its own.
                          * @enum {string}
                          */
-                        type: "route" | "sidebarItem" | "clusterDetailTab" | "clusterAction" | "clusterCard" | "globalDashboardWidget" | "settingsPanel" | "instanceCreateFormSection" | "instanceEditFormSection" | "extensionCatalog";
+                        type: "route" | "sidebarItem" | "clusterDetailTab" | "clusterAction" | "clusterCard" | "globalDashboardWidget" | "settingsPanel" | "instanceCreateFormSection" | "instanceEditFormSection" | "providerCatalog";
                     }[];
                 };
                 /**

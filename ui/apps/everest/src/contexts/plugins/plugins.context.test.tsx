@@ -31,7 +31,7 @@ const auth: AuthContextProps = {
 };
 
 const catalog = (label: string) => [
-  { type: 'extensionCatalog', label, path: 'providers' },
+  { type: 'providerCatalog', label, path: 'providers' },
 ];
 
 const descriptors = [
@@ -51,11 +51,11 @@ const descriptors = [
 ];
 
 const Probe = () => {
-  const { loading, extensionCatalogs } = usePlugins();
+  const { loading, providerCatalogs } = usePlugins();
   return (
     <>
       <span data-testid="loading">{String(loading)}</span>
-      {extensionCatalogs.map((link) => (
+      {providerCatalogs.map((link) => (
         <span key={link.pluginName} data-testid={`catalog-${link.pluginName}`}>
           {link.to}
         </span>

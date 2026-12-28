@@ -28,9 +28,9 @@ import AuthContext from 'contexts/auth/auth.context';
 import { getAuthToken } from 'api/session-token';
 import { satisfiesHostVersion, satisfiesUiContract } from './plugin-version';
 import {
-  extensionCatalogLinks,
-  type ExtensionCatalogLink,
-} from './extension-catalogs';
+  providerCatalogLinks,
+  type ProviderCatalogLink,
+} from './provider-catalogs';
 import { useClusterName } from 'hooks/api/useClusterName';
 
 export interface PluginRegistration {
@@ -63,13 +63,13 @@ interface PluginContextValue {
   // Catalogs declared by compatible plugins, read from the plugin list without
   // loading any bundle: available as soon as the list is, never waiting on
   // a plugin.
-  extensionCatalogs: ExtensionCatalogLink[];
+  providerCatalogs: ProviderCatalogLink[];
 }
 
 const PluginContext = createContext<PluginContextValue>({
   plugins: [],
   loading: true,
-  extensionCatalogs: [],
+  providerCatalogs: [],
 });
 
 export const usePlugins = () => useContext(PluginContext);
@@ -177,8 +177,8 @@ async function loadPluginDescriptors(
 export const PluginProvider = ({ children }: { children: ReactNode }) => {
   const [plugins, setPlugins] = useState<PluginRegistration[]>([]);
   const [loading, setLoading] = useState(true);
-  const [extensionCatalogs, setExtensionCatalogs] = useState<
-    ExtensionCatalogLink[]
+  const [providerCatalogs, setProviderCatalogs] = useState<
+    ProviderCatalogLink[]
   >([]);
   const { authStatus } = useContext(AuthContext);
   const clusterName = useClusterName();
@@ -195,8 +195,8 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
       if (cancelled) {
         return;
       }
-      setExtensionCatalogs(
-        extensionCatalogLinks(
+      setProviderCatalogs(
+        providerCatalogLinks(
           descriptors.filter((descriptor) => !incompatibility(descriptor))
         )
       );
@@ -263,7 +263,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
   }, [authStatus, clusterName]);
 
   return (
-    <PluginContext.Provider value={{ plugins, loading, extensionCatalogs }}>
+    <PluginContext.Provider value={{ plugins, loading, providerCatalogs }}>
       {children}
     </PluginContext.Provider>
   );

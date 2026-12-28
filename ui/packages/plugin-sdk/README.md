@@ -46,24 +46,26 @@ an OpenEverest host v2.0.0-dev.4 or later.
 
 ## Declared extension points
 
-`extensionCatalog` (`ExtensionCatalogExtensionPoint`) is declared on the
+`providerCatalog` (`ProviderCatalogExtensionPoint`) is declared on the
 `Plugin` CR only and never passed to `registerExtension`. It points at a page
-of the plugin that lists extensions not installed yet, such as providers. The
-host links to it without loading the plugin's bundle, for example from the
-Instances page when no provider is installed:
+of the plugin that lists providers not installed yet. The host links to it
+without loading the plugin's bundle, from the Instances page when no provider
+is installed:
 
 ```yaml
 spec:
   frontend:
     extensionPoints:
       - type: route
-      - type: extensionCatalog
+      - type: providerCatalog
         label: Plugin Hub   # a name: the host shows "Browse Plugin Hub"
         path: /providers    # relative to /plugins/<pluginName>
 ```
 
 The link goes to `/plugins/<pluginName><path>`, so the plugin's `route`
-component gets the path, without its leading `/`, as `subPath`. Declare the
+component gets the path, without its leading `/`, as `subPath`. The path must
+start with `/` and doesn't repeat the plugin's name; leave it out to link to
+the plugin's page. Declare the
 plugin's other extension types too: when `extensionPoints` is set, the host
 registers only the types it lists.
 

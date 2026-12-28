@@ -22,7 +22,7 @@ const sessionLifecycle = {
 };
 
 // Core never names a plugin (#4012): it reaches a plugin's pages only through
-// what the plugin declares, such as an `extensionCatalog` extension point, so
+// what the plugin declares, such as a `providerCatalog` extension point, so
 // a path like '/plugins/plugin-hub' must not be written into the UI, nor the
 // name alone, which a template such as `/plugins/${name}` would hide. Module
 // paths, such as 'hooks/api/plugins/...', are not plugin paths. esquery

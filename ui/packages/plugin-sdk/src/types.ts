@@ -146,12 +146,12 @@ export interface InstanceEditFormSectionExtension {
 }
 
 /**
- * A catalog of extensions that aren't installed yet, such as providers, on one
- * of the plugin's pages. Unlike the other types, it is only declared on the
- * Plugin CR, in `spec.frontend.extensionPoints`, and never registered: the host
- * reads it from the plugin list without loading the plugin's bundle, and links
- * to it where something isn't installed, such as the Instances page when no
- * provider is installed.
+ * A catalog of providers that aren't installed yet, on one of the plugin's
+ * pages. Unlike the other types, it is only declared on the Plugin CR, in
+ * `spec.frontend.extensionPoints`, and never registered: the host reads it from
+ * the plugin list without loading the plugin's bundle, and links to it from the
+ * Instances page when no provider is installed. A catalog of anything else
+ * would be a type of its own.
  *
  * @example
  * ```yaml
@@ -159,13 +159,13 @@ export interface InstanceEditFormSectionExtension {
  *   frontend:
  *     extensionPoints:
  *       - type: route
- *       - type: extensionCatalog
+ *       - type: providerCatalog
  *         label: Plugin Hub
  *         path: /providers
  * ```
  */
-export interface ExtensionCatalogExtensionPoint {
-  type: "extensionCatalog";
+export interface ProviderCatalogExtensionPoint {
+  type: "providerCatalog";
   /**
    * The catalog's name, e.g. "Plugin Hub". The host shows it inside its own
    * copy, such as a "Browse Plugin Hub" button, so give a name, not a
@@ -176,7 +176,8 @@ export interface ExtensionCatalogExtensionPoint {
    * Path of the catalog page relative to the plugin's page, which is
    * `/plugins/<pluginName>`: "/providers" links to
    * `/plugins/<pluginName>/providers`, and the plugin's route gets
-   * "providers" as `subPath`. Defaults to the plugin's page.
+   * "providers" as `subPath`. It must start with "/" and doesn't repeat the
+   * plugin's name. Defaults to the plugin's page.
    */
   path?: string;
 }
