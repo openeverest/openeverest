@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { APIRequestContext, Locator, Page } from '@playwright/test';
+import { Locator, Page } from '@playwright/test';
 import { expect, test } from '@e2e/fixtures/auth';
 import {
   EVEREST_CI_CLUSTER,
@@ -21,9 +21,19 @@ import {
   TIMEOUTS,
 } from '@e2e/constants';
 import { getCITokenFromLocalStorage } from '@e2e/utils/localStorage';
-import { openDbCreationForm } from '@e2e/utils/db-wizard';
 import { prepareTestDB } from '@e2e/utils/db-cmd-line';
 import { clickOnDemandBackup } from '@e2e/pr/db-cluster-details/utils';
+import {
+  deleteInstance,
+  expectOverviewRow,
+  getInstance,
+} from '@e2e/utils/instances';
+import {
+  customCard,
+  openPresetList,
+  openPresetWizard,
+  selectNamespace,
+} from '@e2e/utils/preset-wizard';
 import { waitForInstanceStatus, waitForStatus } from '@e2e/utils/table';
 import {
   applyClusterInstancePreset,
@@ -64,8 +74,6 @@ const SCHEDULE_TEXT = 'Monthly on day 1 at 12:00 AM';
 const DEMAND_BACKUP = 'e2e-preset-backup';
 
 const clusterUrl = `/v1/clusters/${EVEREST_CI_CLUSTER}`;
-const instanceUrl = (name: string) =>
-  `${clusterUrl}/namespaces/${NAMESPACE}/instances/${name}`;
 const authHeaders = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 const presetSpec = (version: string, extra: PresetSpec = {}): PresetSpec => ({
@@ -90,24 +98,9 @@ const getBackupStorage = () =>
     ([, namespace]) => namespace === NAMESPACE
   )?.[0];
 
-const customCard = (page: Page) =>
-  page.getByRole('button', { name: /^Custom configuration/ });
-
 type Scope = 'Cluster-wide' | 'Namespace';
 const presetCard = (list: Locator, scope: Scope) =>
   list.getByRole('button', { name: new RegExp(`^${PRESET}\\s*${scope}`) });
-
-// Cards that do not fit the row move behind "Browse all", so the cards are
-// looked up in its dialog when it is offered (a stand may hold other presets).
-const openPresetList = async (page: Page): Promise<Locator> => {
-  await expect(customCard(page)).toBeVisible();
-  const browse = page.getByRole('button', { name: /^Browse all \d+ presets$/ });
-  if (await browse.isVisible()) {
-    await browse.click();
-    return page.getByRole('dialog');
-  }
-  return page.locator('form');
-};
 
 const pickPreset = async (page: Page, scope: Scope) => {
   const list = await openPresetList(page);
@@ -119,20 +112,8 @@ const pickPreset = async (page: Page, scope: Scope) => {
   );
 };
 
-const selectNamespace = async (page: Page, namespace: string) => {
-  await page.getByTestId('k8s-namespace-autocomplete').click();
-  await page.getByRole('option', { name: namespace, exact: true }).click();
-  await expect(page.getByTestId('text-input-k8s-namespace')).toHaveValue(
-    namespace
-  );
-};
-
-const openWizard = async (page: Page, namespace = NAMESPACE) => {
-  await page.goto('/instances');
-  await openDbCreationForm(page, PROVIDER);
-  await expect(page.getByTestId('step-header')).toBeVisible();
-  await selectNamespace(page, namespace);
-};
+const openWizard = (page: Page, namespace = NAMESPACE) =>
+  openPresetWizard(page, PROVIDER, namespace);
 
 const droppedPresetNotice = (page: Page) =>
   page.getByRole('status').filter({ hasText: `Preset “${PRESET}”` });
@@ -149,60 +130,10 @@ const createFromPreset = async (page: Page, scope: Scope, name: string) => {
   await waitForInstanceStatus(page, name, 'Ready', TIMEOUTS.FifteenMinutes);
 };
 
-const getInstance = async (
-  request: APIRequestContext,
-  token: string,
-  name: string
-) => {
-  const response = await request.get(instanceUrl(name), {
-    headers: authHeaders(token),
-  });
-  expect(response.status(), await response.text()).toBe(200);
-  return response.json();
-};
-
-const deleteInstance = async (
-  request: APIRequestContext,
-  token: string,
-  name: string
-) => {
-  const response = await request.delete(instanceUrl(name), {
-    headers: authHeaders(token),
-  });
-  expect([204, 404], await response.text()).toContain(response.status());
-  // A leftover instance would take resources from the goldens of this lane.
-  await expect
-    .poll(
-      async () =>
-        (
-          await request.get(instanceUrl(name), { headers: authHeaders(token) })
-        ).status(),
-      { timeout: TIMEOUTS.TenMinutes, intervals: [5000] }
-    )
-    .toBe(404);
-};
-
 const openOverview = async (page: Page, name: string) => {
   await page.goto(`/instances/${NAMESPACE}/${name}/overview`);
   await expect(page.getByTestId(`${name}-status`)).toHaveText('Ready');
 };
-
-const escapeRegExp = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// A row of the overview reads "<label><value>". Some labels are kept on one
-// line with a non-breaking space, so any white space matches a space.
-const expectOverviewRow = (
-  scope: Page | Locator,
-  row: string,
-  label: string,
-  value: string | number
-) =>
-  expect(scope.getByTestId(`${row}-overview-section-row`)).toHaveText(
-    new RegExp(
-      `^${escapeRegExp(label).replace(/ /g, '\\s')}\\s*${escapeRegExp(String(value))}$`
-    )
-  );
 
 // The overview and the edit dialogs read the instance back from the server, so
 // they show what was really applied, not what the wizard sent.
@@ -302,7 +233,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
     expect(otherNamespaceVersion, 'three provider versions').toBeTruthy();
 
     for (const name of INSTANCES) {
-      await deleteInstance(request, token, name);
+      await deleteInstance(request, token, NAMESPACE, name);
     }
 
     clusterPresetSpec = presetSpec(clusterVersion);
@@ -342,7 +273,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
     // The goldens outlive the token taken in beforeAll.
     const cleanupToken = await getCITokenFromLocalStorage();
     for (const name of INSTANCES) {
-      await deleteInstance(request, cleanupToken, name);
+      await deleteInstance(request, cleanupToken, NAMESPACE, name);
     }
     deleteClusterInstancePreset(PRESET);
     await deleteInstancePreset(request, cleanupToken, NAMESPACE, PRESET);
@@ -487,7 +418,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
     }) => {
       await createFromPreset(page, 'Namespace', name);
 
-      const instance = await getInstance(request, token, name);
+      const instance = await getInstance(request, token, NAMESPACE, name);
       expect(instance.metadata.annotations).toMatchObject({
         [NAMESPACE_PRESET_ANNOTATION]: PRESET,
       });
@@ -565,6 +496,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
             const instance = await getInstance(
               request,
               await getCITokenFromLocalStorage(),
+              NAMESPACE,
               name
             );
             return instance.status?.backup?.storages?.find(
@@ -590,7 +522,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
     }) => {
       await createFromPreset(page, 'Cluster-wide', name);
 
-      const instance = await getInstance(request, token, name);
+      const instance = await getInstance(request, token, NAMESPACE, name);
       expect(instance.metadata.annotations).toMatchObject({
         [CLUSTER_PRESET_ANNOTATION]: PRESET,
       });
