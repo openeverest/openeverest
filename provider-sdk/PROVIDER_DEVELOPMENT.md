@@ -162,7 +162,7 @@ while it is running a bad spec is rejected before it is stored, whoever writes i
 
 ```
 definition/                          # ← YOU EDIT THESE
-  provider.yaml                      # Provider name, component→type mapping, type kinds, lifecycle support
+  provider.yaml                      # Provider name and identity, component→type mapping, type kinds, lifecycle support
   versions.yaml                      # Component type version/image catalog
   monitoring.yaml                    # Monitoring contract (optional)
   types.go                           # Shared Go types (e.g. TopologyType)
@@ -286,6 +286,32 @@ The provider name appears in three files, which must always agree:
 
 The runtime looks its own `Provider` CR up by `common.ProviderName`, so if they
 disagree the provider silently reconciles nothing.
+
+### Display name, description, vendor and icon
+
+`definition/provider.yaml` also says how OpenEverest shows the provider. The
+fields are published on the `Provider` CR, so the UI can show the provider's
+name and icon without plugin-hub or internet access:
+
+```yaml
+name: my-database
+displayName: My Database               # spec.displayName, at most 63 characters
+description: Deploys and manages My Database clusters.  # spec.description, at most 1024
+vendor: My Company                     # spec.vendor, at most 63 characters
+icon: icon.png                         # inlined as spec.iconData
+```
+
+All four are optional, and a field you leave out stays out of the `Provider`;
+clients fall back to `name`.
+
+`icon` is a path to an image file in the provider repository, relative to the
+definition directory: `icon.png` is `definition/icon.png`, and
+`../assets/icon.png` is `assets/icon.png` at the repository root. The image
+must be a **square PNG or WebP of at most 16 KiB** (16384 bytes); SVG is not
+accepted, as an SVG can carry script. `provider-sdk generate` inlines it as a
+`data:image/png;base64,…` or `data:image/webp;base64,…` URL, the format of
+the hub catalog's `iconData`. It never resizes or converts an icon: one that
+does not fit fails `generate` with an error naming the file and the problem.
 
 ---
 
@@ -3532,7 +3558,9 @@ renders the chart; `--api-versions` adds API versions the cluster serves then
 The generator also validates version bundles at build time — it ensures every
 component name and version referenced in a bundle exists in `provider.yaml` and
 the `componentTypes` catalog. An invalid bundle produces a fatal error rather
-than silently emitting a broken Provider CR. It validates
+than silently emitting a broken Provider CR. It checks the provider's icon
+the same way, failing on one that is not a square PNG or WebP of at most
+16 KiB (see [Display name, description, vendor and icon](#display-name-description-vendor-and-icon)). It validates
 `definition/monitoring.yaml` the same way, when present (see
 [Declare monitoring support](#declare-monitoring-support)).
 
