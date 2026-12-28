@@ -28,21 +28,6 @@ import (
 	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
-// Compatibility is whether a class can be used with what it is judged
-// against. Pending may still become Compatible without a change of either
-// object, such as when a late object appears or a controller catches up;
-// Incompatible needs one.
-//
-// +kubebuilder:validation:Enum=Compatible;Pending;Incompatible
-type Compatibility string
-
-// Compatibility levels.
-const (
-	CompatibilityCompatible   = Compatibility("Compatible")
-	CompatibilityPending      = Compatibility("Pending")
-	CompatibilityIncompatible = Compatibility("Incompatible")
-)
-
 // CurrentVerdict returns the storage's verdict for class, or a Pending one
 // with ReasonVerdictPending when there is none or it was computed from other
 // objects than storage, class and storageClass, the storage's
@@ -82,9 +67,9 @@ func CurrentVerdict(storage *BackupStorage, class *BackupClass, storageClass *Ba
 // generation yet. A provider absent from a current list is Incompatible with
 // ReasonProviderUnsupported: the class does not run on it. Read
 // status.providers only through it.
-func CurrentProviderVerdict(class *BackupClass, provider string) BackupClassProviderCompatibility {
-	current := func(e BackupClassProviderCompatibility) bool { return e.ClassGeneration == class.Generation }
-	i := slices.IndexFunc(class.Status.Providers, func(e BackupClassProviderCompatibility) bool { return e.Name == provider })
+func CurrentProviderVerdict(class *BackupClass, provider string) common.ProviderVerdict {
+	current := func(e common.ProviderVerdict) bool { return e.ClassGeneration == class.Generation }
+	i := slices.IndexFunc(class.Status.Providers, func(e common.ProviderVerdict) bool { return e.Name == provider })
 	switch {
 	case i >= 0 && current(class.Status.Providers[i]):
 		return class.Status.Providers[i]
@@ -94,9 +79,9 @@ func CurrentProviderVerdict(class *BackupClass, provider string) BackupClassProv
 			class.Name, provider, class.Generation,
 		))
 	case slices.ContainsFunc(class.Status.Providers, current):
-		return BackupClassProviderCompatibility{
+		return common.ProviderVerdict{
 			Name:            provider,
-			Compatibility:   CompatibilityIncompatible,
+			Compatibility:   common.CompatibilityIncompatible,
 			Reason:          ReasonProviderUnsupported,
 			Message:         fmt.Sprintf("BackupClass %q does not run on Provider %q", class.Name, provider),
 			ClassGeneration: class.Generation,
@@ -107,10 +92,10 @@ func CurrentProviderVerdict(class *BackupClass, provider string) BackupClassProv
 	))
 }
 
-func pendingProviderVerdict(class *BackupClass, provider, message string) BackupClassProviderCompatibility {
-	return BackupClassProviderCompatibility{
+func pendingProviderVerdict(class *BackupClass, provider, message string) common.ProviderVerdict {
+	return common.ProviderVerdict{
 		Name:            provider,
-		Compatibility:   CompatibilityPending,
+		Compatibility:   common.CompatibilityPending,
 		Reason:          ReasonVerdictPending,
 		Message:         message,
 		ClassGeneration: class.Generation,
@@ -118,7 +103,7 @@ func pendingProviderVerdict(class *BackupClass, provider, message string) Backup
 }
 
 func pendingVerdict(class, message string) BackupClassVerdict {
-	return BackupClassVerdict{Name: class, Compatibility: CompatibilityPending, Reason: ReasonVerdictPending, Message: message}
+	return BackupClassVerdict{Name: class, Compatibility: common.CompatibilityPending, Reason: ReasonVerdictPending, Message: message}
 }
 
 // StorageCompatibility is whether a BackupClass can write to a

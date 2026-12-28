@@ -282,38 +282,30 @@ const (
 )
 
 // ProviderCompatibility is the class's compatibility with one Provider,
-// computed by core from Provider.spec.monitoring and the kinds of
-// Provider.spec.componentTypes.
+// computed by core from Provider.spec.monitoring, the kinds of
+// Provider.spec.componentTypes and the class's Accepted condition. It is
+// the verdict every class kind publishes, plus how a Compatible class runs
+// for the Provider's Instances.
+//
+// +kubebuilder:validation:XValidation:rule="self.compatibility == 'Compatible' ? (has(self.mode) && has(self.disruption)) : (!has(self.mode) && !has(self.disruption))",message="mode and disruption are set when, and only when, compatibility is Compatible"
 type ProviderCompatibility struct {
-	// Name is the Provider name.
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MaxLength=253
-	Name string `json:"name"`
+	common.ProviderVerdict `json:",inline"`
+
 	// Mode is the execution mode a binding of this class gets for the
-	// Provider's Instances. Empty when the Provider is incompatible.
+	// Provider's Instances. Set when, and only when, Compatibility is
+	// Compatible.
 	// +optional
 	Mode corev1alpha1.MonitoringExecutionMode `json:"mode,omitempty"`
 	// Disruption is the worst that enabling the class does to the pods of
-	// one of the Provider's Instances. Set when Mode is set.
+	// one of the Provider's Instances. Set when, and only when,
+	// Compatibility is Compatible.
 	// +optional
 	Disruption Disruption `json:"disruption,omitempty"`
-	// Reason explains an empty Mode.
-	// +optional
-	// +kubebuilder:validation:MaxLength=1024
-	Reason string `json:"reason,omitempty"`
-	// Message is the human-readable detail for Reason.
-	// +optional
-	// +kubebuilder:validation:MaxLength=32768
-	Message string `json:"message,omitempty"`
-	// ClassGeneration is the class's metadata.generation the entry was
-	// computed for. An entry computed for another generation is stale.
-	// +optional
-	ClassGeneration int64 `json:"classGeneration,omitempty"`
 }
 
 // CurrentProviderCompatibility returns the status.providers entry for the
 // Provider called name, or nil when there is none or it was computed for
-// another generation of the class.
+// another generation of the class, which a client treats as Pending.
 func (c *MonitoringClass) CurrentProviderCompatibility(name string) *ProviderCompatibility {
 	i := slices.IndexFunc(c.Status.Providers, func(p ProviderCompatibility) bool { return p.Name == name })
 	if i < 0 || c.Status.Providers[i].ClassGeneration != c.Generation {
@@ -337,7 +329,7 @@ type MonitoringClassStatus struct {
 	// +listMapKey=name
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
-	Providers []ProviderCompatibility `json:"providers,omitempty"`
+	Providers []ProviderCompatibility `json:"providers,omitempty"` //nolint:kubeapilinter // the required name key is in the inlined common.ProviderVerdict, which the linter does not follow
 }
 
 // +kubebuilder:object:root=true

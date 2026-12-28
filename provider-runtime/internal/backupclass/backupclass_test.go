@@ -67,33 +67,33 @@ func TestProviderVerdict(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
-		entry  backupv1alpha1.BackupClassProviderCompatibility
-		want   backupv1alpha1.Compatibility
+		entry  apicommon.ProviderVerdict
+		want   apicommon.Compatibility
 		detail string
 	}{
 		{
 			name:  "compatible",
-			entry: backupv1alpha1.BackupClassProviderCompatibility{Compatibility: backupv1alpha1.CompatibilityCompatible},
-			want:  backupv1alpha1.CompatibilityCompatible,
+			entry: apicommon.ProviderVerdict{Compatibility: apicommon.CompatibilityCompatible},
+			want:  apicommon.CompatibilityCompatible,
 		},
 		{
 			name: "incompatible",
-			entry: backupv1alpha1.BackupClassProviderCompatibility{
-				Compatibility: backupv1alpha1.CompatibilityIncompatible, Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.backupImport",
+			entry: apicommon.ProviderVerdict{
+				Compatibility: apicommon.CompatibilityIncompatible, Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.backupImport",
 			},
-			want:   backupv1alpha1.CompatibilityIncompatible,
+			want:   apicommon.CompatibilityIncompatible,
 			detail: "SpecDrift: spec.backupImport",
 		},
 		{
 			name:   "pending",
-			entry:  backupv1alpha1.BackupClassProviderCompatibility{Compatibility: backupv1alpha1.CompatibilityPending, Reason: backupv1alpha1.ReasonClassNotAccepted},
-			want:   backupv1alpha1.CompatibilityPending,
+			entry:  apicommon.ProviderVerdict{Compatibility: apicommon.CompatibilityPending, Reason: backupv1alpha1.ReasonClassNotAccepted},
+			want:   apicommon.CompatibilityPending,
 			detail: backupv1alpha1.ReasonClassNotAccepted,
 		},
 		{
 			name:   "a level this release does not know",
-			entry:  backupv1alpha1.BackupClassProviderCompatibility{Compatibility: "BackupOnly", Reason: "RestoreUnsupported"},
-			want:   backupv1alpha1.CompatibilityPending,
+			entry:  apicommon.ProviderVerdict{Compatibility: "BackupOnly", Reason: "RestoreUnsupported"},
+			want:   apicommon.CompatibilityPending,
 			detail: "RestoreUnsupported",
 		},
 	}
@@ -103,7 +103,7 @@ func TestProviderVerdict(t *testing.T) {
 			bc := class(nil)
 			bc.Generation = 3
 			tc.entry.Name, tc.entry.ClassGeneration = "mongo", 3
-			bc.Status.Providers = []backupv1alpha1.BackupClassProviderCompatibility{tc.entry}
+			bc.Status.Providers = []apicommon.ProviderVerdict{tc.entry}
 			v := ProviderVerdict(bc, "mongo")
 			assert.Equal(t, tc.want, v.Compatibility)
 			assert.Equal(t, tc.detail, VerdictDetail(v))

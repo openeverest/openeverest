@@ -25,6 +25,7 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -41,18 +42,18 @@ func TestK8s_ListMonitoringClasses_ProviderFilter(t *testing.T) {
 	}
 	objs := []ctrlclient.Object{
 		class("pmm",
-			monitoringv1alpha1.ProviderCompatibility{Name: "percona-xtradb-cluster", Mode: corev1alpha1.MonitoringExecutionModeProviderManaged},
-			monitoringv1alpha1.ProviderCompatibility{Name: "percona-postgresql", Mode: corev1alpha1.MonitoringExecutionModeProviderManaged},
+			monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{Name: "percona-xtradb-cluster", Compatibility: common.CompatibilityCompatible}, Mode: corev1alpha1.MonitoringExecutionModeProviderManaged},
+			monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{Name: "percona-postgresql", Compatibility: common.CompatibilityCompatible}, Mode: corev1alpha1.MonitoringExecutionModeProviderManaged},
 		),
 		class("prometheus",
-			monitoringv1alpha1.ProviderCompatibility{Name: "percona-xtradb-cluster", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
-			monitoringv1alpha1.ProviderCompatibility{Name: "percona-postgresql", Reason: monitoringv1alpha1.ReasonIncompatible},
+			monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{Name: "percona-xtradb-cluster", Compatibility: common.CompatibilityCompatible}, Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
+			monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{Name: "percona-postgresql", Compatibility: common.CompatibilityIncompatible, Reason: monitoringv1alpha1.ReasonIncompatible}},
 		),
 		class("unassessed"),
 	}
 	// Its only verdict was computed before the class's last spec change.
 	stale := class("stale",
-		monitoringv1alpha1.ProviderCompatibility{Name: "percona-xtradb-cluster", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, ClassGeneration: 1},
+		monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{Name: "percona-xtradb-cluster", Compatibility: common.CompatibilityCompatible, ClassGeneration: 1}, Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
 	)
 	stale.SetGeneration(2)
 	objs = append(objs, stale)

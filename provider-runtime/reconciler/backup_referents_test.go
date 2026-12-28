@@ -84,8 +84,8 @@ func testBackupClass(mode backupv1alpha1.BackupExecutionMode, provider ...string
 
 // judged returns bc with core's verdict for provider published at bc's
 // generation.
-func judged(bc *backupv1alpha1.BackupClass, provider string, c backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
-	bc.Status.Providers = append(bc.Status.Providers, backupv1alpha1.BackupClassProviderCompatibility{
+func judged(bc *backupv1alpha1.BackupClass, provider string, c common.Compatibility, reason string) *backupv1alpha1.BackupClass {
+	bc.Status.Providers = append(bc.Status.Providers, common.ProviderVerdict{
 		Name: provider, Compatibility: c, Reason: reason, ClassGeneration: bc.Generation,
 	})
 	return bc
@@ -96,7 +96,7 @@ func judged(bc *backupv1alpha1.BackupClass, provider string, c backupv1alpha1.Co
 func compatibleBackupClass() *backupv1alpha1.BackupClass {
 	return judged(
 		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
-		"test-provider", backupv1alpha1.CompatibilityCompatible, "",
+		"test-provider", common.CompatibilityCompatible, "",
 	)
 }
 
@@ -108,7 +108,7 @@ func testBackupStorageClass() *backupv1alpha1.BackupStorageClass {
 // withStorageVerdict returns bs with core's verdict for the class of
 // testBackupClass, computed from the current storage, class and storage
 // class.
-func withStorageVerdict(bs *backupv1alpha1.BackupStorage, c backupv1alpha1.Compatibility, reason, message string) *backupv1alpha1.BackupStorage {
+func withStorageVerdict(bs *backupv1alpha1.BackupStorage, c common.Compatibility, reason, message string) *backupv1alpha1.BackupStorage {
 	bs.Status.BackupClasses = []backupv1alpha1.BackupClassVerdict{{
 		Name: "pbm", Compatibility: c, Reason: reason, Message: message,
 		Observed: backupv1alpha1.BackupClassVerdictInputs{
@@ -147,7 +147,7 @@ func testBackupStorage(name, secret string, accepted metav1.ConditionStatus) *ba
 		}}
 	}
 	if accepted == metav1.ConditionTrue {
-		return withStorageVerdict(bs, backupv1alpha1.CompatibilityCompatible, "", "")
+		return withStorageVerdict(bs, common.CompatibilityCompatible, "", "")
 	}
 	return bs
 }
@@ -220,7 +220,7 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 			objs: func() []client.Object {
 				return []client.Object{judged(
 					testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
-					"test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted,
+					"test-provider", common.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted,
 				), storage()}
 			},
 			wantReason:  v1alpha1.ReasonBackupClassPending,
@@ -242,7 +242,7 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 			objs: func() []client.Object {
 				return []client.Object{judged(
 					testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
-					"test-provider", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift,
+					"test-provider", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift,
 				), storage()}
 			},
 			wantReason:  v1alpha1.ReasonBackupClassIncompatible,
@@ -253,7 +253,7 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 			objs: func() []client.Object {
 				return []client.Object{judged(
 					testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "other"),
-					"other", backupv1alpha1.CompatibilityCompatible, "",
+					"other", common.CompatibilityCompatible, "",
 				), storage()}
 			},
 			wantReason: v1alpha1.ReasonBackupClassIncompatible,
@@ -294,7 +294,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 	storage := func(name string, accepted metav1.ConditionStatus) func() client.Object {
 		return func() client.Object { return testBackupStorage(name, name+"-keys", accepted) }
 	}
-	judgedStorage := func(c backupv1alpha1.Compatibility, reason, message string) func() client.Object {
+	judgedStorage := func(c common.Compatibility, reason, message string) func() client.Object {
 		return func() client.Object {
 			return withStorageVerdict(testBackupStorage("s3-prod", "s3-prod-keys", metav1.ConditionTrue), c, reason, message)
 		}
@@ -360,7 +360,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 			name:     "backup class cannot write to the storage",
 			instance: withBackup(true, "s3-prod"),
 			objs: []func() client.Object{compatible, judgedStorage(
-				backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonAuthModeUnsupported, "only AccessKey",
+				common.CompatibilityIncompatible, backupv1alpha1.ReasonAuthModeUnsupported, "only AccessKey",
 			)},
 			want: map[string]want{"s3-prod": {
 				reason:  v1alpha1.ReasonBackupStorageIncompatible,
@@ -372,7 +372,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 			name:     "storage verdict pending",
 			instance: withBackup(true, "s3-prod"),
 			objs: []func() client.Object{compatible, judgedStorage(
-				backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonStorageNotAccepted, "not yet",
+				common.CompatibilityPending, backupv1alpha1.ReasonStorageNotAccepted, "not yet",
 			)},
 			want: map[string]want{"s3-prod": {
 				reason:  v1alpha1.ReasonBackupStorageVerdictPending,

@@ -6373,27 +6373,34 @@ export interface components {
                 providers?: {
                     /**
                      * Format: int64
-                     * @description ClassGeneration is the class's metadata.generation the entry was
-                     *     computed for. An entry computed for another generation is stale.
+                     * @description ClassGeneration is the generation of the class the entry was computed
+                     *     for. An entry for another generation counts as Pending.
                      */
                     classGeneration?: number;
                     /**
+                     * @description Compatibility is whether Instances of the Provider can use the class.
+                     * @enum {string}
+                     */
+                    compatibility: "Compatible" | "Pending" | "Incompatible";
+                    /**
                      * @description Disruption is the worst that enabling the class does to the pods of
-                     *     one of the Provider's Instances. Set when Mode is set.
+                     *     one of the Provider's Instances. Set when, and only when,
+                     *     Compatibility is Compatible.
                      * @enum {string}
                      */
                     disruption?: "None" | "RollingRestart";
-                    /** @description Message is the human-readable detail for Reason. */
+                    /** @description Message is the human-readable detail of Reason. */
                     message?: string;
                     /**
                      * @description Mode is the execution mode a binding of this class gets for the
-                     *     Provider's Instances. Empty when the Provider is incompatible.
+                     *     Provider's Instances. Set when, and only when, Compatibility is
+                     *     Compatible.
                      * @enum {string}
                      */
                     mode?: "ProviderManaged" | "ExtensionManaged";
                     /** @description Name is the Provider name. */
                     name: string;
-                    /** @description Reason explains an empty Mode. */
+                    /** @description Reason is why the class is not Compatible. */
                     reason?: string;
                 }[];
             };

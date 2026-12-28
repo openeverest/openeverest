@@ -23,6 +23,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // maxVerdicts is the MaxItems of BackupClassStatus.providers and
@@ -50,18 +51,18 @@ func storageVerdict(
 		v.Observed.StorageClassGeneration = storageClass.Generation
 	}
 	if accepted.Status != metav1.ConditionTrue {
-		v.Compatibility = backupv1alpha1.CompatibilityPending
+		v.Compatibility = common.CompatibilityPending
 		v.Reason = backupv1alpha1.ReasonStorageNotAccepted
 		v.Message = fmt.Sprintf("BackupStorage %q is not Accepted (%s)", storage.Name, accepted.Reason)
 		return v
 	}
 	c := class.CanWriteTo(storage)
 	if !c.Compatible {
-		v.Compatibility = backupv1alpha1.CompatibilityIncompatible
+		v.Compatibility = common.CompatibilityIncompatible
 		v.Reason, v.Message = c.Reason, c.Message
 		return v
 	}
-	v.Compatibility = backupv1alpha1.CompatibilityCompatible
+	v.Compatibility = common.CompatibilityCompatible
 	return v
 }
 
@@ -93,32 +94,32 @@ func terminalClaimReason(reason string) bool {
 // providerCompatibilities judges class for the Provider that executes it:
 // one entry for a ProviderManaged class, none for a mode without an executor
 // Provider. providerFound reports whether that Provider exists.
-func providerCompatibilities(class *backupv1alpha1.BackupClass, providerFound bool) []backupv1alpha1.BackupClassProviderCompatibility {
+func providerCompatibilities(class *backupv1alpha1.BackupClass, providerFound bool) []common.ProviderVerdict {
 	name := class.Spec.ExecutorProvider()
 	if name == "" {
-		return []backupv1alpha1.BackupClassProviderCompatibility{}
+		return []common.ProviderVerdict{}
 	}
-	e := backupv1alpha1.BackupClassProviderCompatibility{Name: name, ClassGeneration: class.Generation}
+	e := common.ProviderVerdict{Name: name, ClassGeneration: class.Generation}
 	cond := meta.FindStatusCondition(class.Status.Conditions, backupv1alpha1.BackupClassConditionAccepted)
 	current := cond != nil && cond.ObservedGeneration == class.Generation
 	switch {
 	case !providerFound:
-		e.Compatibility = backupv1alpha1.CompatibilityPending
+		e.Compatibility = common.CompatibilityPending
 		e.Reason = backupv1alpha1.ReasonProviderNotFound
 		e.Message = fmt.Sprintf("Provider %q does not exist", name)
 	case current && cond.Status == metav1.ConditionTrue:
-		e.Compatibility = backupv1alpha1.CompatibilityCompatible
+		e.Compatibility = common.CompatibilityCompatible
 	case current && cond.Status == metav1.ConditionFalse && terminalClaimReason(cond.Reason):
-		e.Compatibility = backupv1alpha1.CompatibilityIncompatible
+		e.Compatibility = common.CompatibilityIncompatible
 		e.Reason = cond.Reason
 		e.Message = cond.Message
 	default:
-		e.Compatibility = backupv1alpha1.CompatibilityPending
+		e.Compatibility = common.CompatibilityPending
 		e.Reason = backupv1alpha1.ReasonClassNotAccepted
 		e.Message = fmt.Sprintf("Provider %q has not accepted BackupClass %q at generation %d", name, class.Name, class.Generation)
 		if cond != nil && cond.Reason != "" {
 			e.Message += fmt.Sprintf(" (%s: %s)", cond.Reason, cond.Message)
 		}
 	}
-	return []backupv1alpha1.BackupClassProviderCompatibility{e}
+	return []common.ProviderVerdict{e}
 }

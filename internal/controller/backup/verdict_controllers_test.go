@@ -107,7 +107,7 @@ func TestBackupClassReconcile(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, c.Get(t.Context(), req.NamespacedName, got))
 	require.Len(t, got.Status.Providers, 1)
-	assert.Equal(t, backupv1alpha1.CompatibilityCompatible, got.Status.Providers[0].Compatibility)
+	assert.Equal(t, common.CompatibilityCompatible, got.Status.Providers[0].Compatibility)
 	assert.True(t, got.IsAccepted())
 }
 
@@ -141,13 +141,13 @@ func TestBackupStorageReconcile_Verdicts(t *testing.T) {
 	require.Equal(t, metav1.ConditionTrue, cond.Status, cond.Message)
 	require.Len(t, got.Status.BackupClasses, 2)
 	assert.Equal(t, "pbm", got.Status.BackupClasses[0].Name)
-	assert.Equal(t, backupv1alpha1.CompatibilityCompatible, got.Status.BackupClasses[0].Compatibility)
+	assert.Equal(t, common.CompatibilityCompatible, got.Status.BackupClasses[0].Compatibility)
 	assert.Equal(t, "swift", got.Status.BackupClasses[1].Name)
 	assert.Equal(t, backupv1alpha1.ReasonBackupStorageClassUnsupported, got.Status.BackupClasses[1].Reason)
 
 	pbm := &backupv1alpha1.BackupClass{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: "pbm"}, pbm))
-	assert.Equal(t, backupv1alpha1.CompatibilityCompatible, backupv1alpha1.CurrentVerdict(got, pbm, storageClassFrom(t, c)).Compatibility,
+	assert.Equal(t, common.CompatibilityCompatible, backupv1alpha1.CurrentVerdict(got, pbm, storageClassFrom(t, c)).Compatibility,
 		"the published verdict is current",
 	)
 

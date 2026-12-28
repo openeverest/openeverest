@@ -22,6 +22,8 @@ import (
 
 	"github.com/blang/semver/v4"
 
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
@@ -77,7 +79,11 @@ func (f fulfilment) preferred() (corev1alpha1.MonitoringExecutionMode, string, s
 
 // providerCompatibility is the MonitoringClass.status.providers entry for
 // one Provider at the class's current generation: every component type the
-// Provider declares is considered.
+// Provider declares is considered. A class that fits the Provider is
+// Pending until its controller accepts the current generation, as a
+// BackupClass is until its executor does; one that does not fit is
+// Incompatible, since only a change of the class or the Provider can make
+// it fit.
 func providerCompatibility(provider *corev1alpha1.Provider, class *monitoringv1alpha1.MonitoringClass) monitoringv1alpha1.ProviderCompatibility {
 	componentTypes := make(map[string]struct{})
 	for t := range provider.Spec.ComponentTypes {
@@ -90,13 +96,24 @@ func providerCompatibility(provider *corev1alpha1.Provider, class *monitoringv1a
 	}
 	f := assess(provider, class, "", slices.Sorted(maps.Keys(componentTypes)))
 	mode, reason, message := f.preferred()
-	pc := monitoringv1alpha1.ProviderCompatibility{
+	pc := monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{
 		Name:            provider.Name,
-		Mode:            mode,
+		Compatibility:   common.CompatibilityCompatible,
 		Reason:          reason,
 		Message:         message,
 		ClassGeneration: class.Generation,
+	}}
+	switch {
+	case mode == "":
+		pc.Compatibility = common.CompatibilityIncompatible
+		return pc
+	case !contractmonitoring.ClassIsAccepted(class):
+		pc.Compatibility = common.CompatibilityPending
+		pc.Reason = monitoringv1alpha1.ReasonClassNotAccepted
+		pc.Message = fmt.Sprintf("no controller has accepted generation %d of MonitoringClass %q", class.Generation, class.Name)
+		return pc
 	}
+	pc.Mode = mode
 	switch mode {
 	case corev1alpha1.MonitoringExecutionModeProviderManaged:
 		// A native integration is an agent the operator injects into the pods.

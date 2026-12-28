@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
@@ -305,14 +306,14 @@ func (j *judge) restoreSource(ctx context.Context, rs *backupv1alpha1.Restore) (
 func (j *judge) classFor(class *backupv1alpha1.BackupClass, provider string) {
 	v := backupv1alpha1.CurrentProviderVerdict(class, provider)
 	switch v.Compatibility {
-	case backupv1alpha1.CompatibilityCompatible:
+	case common.CompatibilityCompatible:
 		return
-	case backupv1alpha1.CompatibilityIncompatible:
+	case common.CompatibilityIncompatible:
 		j.deny(fmt.Errorf("%w: BackupClass %q is Incompatible with Provider %q (%s): %s",
 			referents.ErrBackupClassIncompatible, class.Name, provider, v.Reason, v.Message,
 		))
 		return
-	case backupv1alpha1.CompatibilityPending:
+	case common.CompatibilityPending:
 	}
 	// Pending, or a level this build does not know: only what is known to be
 	// Incompatible is rejected.
@@ -333,14 +334,14 @@ func (j *judge) storageFor(ctx context.Context, storage *backupv1alpha1.BackupSt
 	}
 	v := backupv1alpha1.CurrentVerdict(storage, class, storageClass)
 	switch v.Compatibility {
-	case backupv1alpha1.CompatibilityCompatible:
+	case common.CompatibilityCompatible:
 		return nil
-	case backupv1alpha1.CompatibilityIncompatible:
+	case common.CompatibilityIncompatible:
 		j.deny(fmt.Errorf("%w: BackupStorage %q is Incompatible with BackupClass %q (%s): %s",
 			referents.ErrBackupStorageIncompatible, storage.Name, class.Name, v.Reason, v.Message,
 		))
 		return nil
-	case backupv1alpha1.CompatibilityPending:
+	case common.CompatibilityPending:
 	}
 	j.d.Pending = append(j.d.Pending, fmt.Sprintf("BackupStorage %q is %s for BackupClass %q (%s): %s",
 		storage.Name, v.Compatibility, class.Name, v.Reason, v.Message,

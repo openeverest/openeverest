@@ -171,7 +171,11 @@ const pmm: MonitoringClass = {
       },
     ],
     providers: [
-      { name: 'percona-server-mongodb', disruption: 'RollingRestart' },
+      {
+        name: 'percona-server-mongodb',
+        compatibility: 'Compatible',
+        disruption: 'RollingRestart',
+      },
     ],
   },
 };

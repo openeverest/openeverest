@@ -96,7 +96,7 @@ type BackupClassVerdict struct {
 	Name string `json:"name"`
 	// Compatibility is whether the class can write to the storage.
 	// +kubebuilder:validation:Required
-	Compatibility Compatibility `json:"compatibility"`
+	Compatibility common.Compatibility `json:"compatibility"`
 	// Reason is why the class cannot write to the storage, or not yet.
 	// +kubebuilder:validation:MaxLength=1024
 	// +optional

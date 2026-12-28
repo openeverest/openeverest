@@ -54,7 +54,7 @@ func newScheme(t *testing.T) *runtime.Scheme {
 // "mongo" runs on psmdb.
 func objects() []client.Object {
 	storageClass := &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-uid", Generation: 1}}
-	class := func(name string, c backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
+	class := func(name string, c common.Compatibility, reason string) *backupv1alpha1.BackupClass {
 		return &backupv1alpha1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID("uid-" + name), Generation: 1},
 			Spec: backupv1alpha1.BackupClassSpec{
@@ -63,13 +63,13 @@ func objects() []client.Object {
 				BackupImport:         backupv1alpha1.BackupCapabilitySupported,
 				BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: "s3"}},
 			},
-			Status: backupv1alpha1.BackupClassStatus{Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
+			Status: backupv1alpha1.BackupClassStatus{Providers: []common.ProviderVerdict{{
 				Name: "psmdb", Compatibility: c, Reason: reason, Message: "detail", ClassGeneration: 1,
 			}}},
 		}
 	}
-	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
-	storage := func(name string, c backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupStorage {
+	pbm := class("pbm", common.CompatibilityCompatible, "")
+	storage := func(name string, c common.Compatibility, reason string) *backupv1alpha1.BackupStorage {
 		return &backupv1alpha1.BackupStorage{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Generation: 1},
 			Spec:       backupv1alpha1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: "s3"}},
@@ -83,10 +83,10 @@ func objects() []client.Object {
 	}
 	return []client.Object{
 		storageClass, pbm,
-		class("drift", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift),
-		class("pending", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted),
-		storage("aws", backupv1alpha1.CompatibilityCompatible, ""),
-		storage("gcs", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonParameterUnsupported),
+		class("drift", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift),
+		class("pending", common.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted),
+		storage("aws", common.CompatibilityCompatible, ""),
+		storage("gcs", common.CompatibilityIncompatible, backupv1alpha1.ReasonParameterUnsupported),
 		&corev1alpha1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: "mongo", Namespace: ns},
 			Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "psmdb"}},

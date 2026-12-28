@@ -42,6 +42,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/crds"
@@ -171,8 +172,8 @@ func TestBackupClassClaim(t *testing.T) {
 			class := tc.class()
 			class.Generation = 3
 			// Core's verdict, which the claim must not touch.
-			class.Status.Providers = []backupv1alpha1.BackupClassProviderCompatibility{{
-				Name: "test-provider", Compatibility: backupv1alpha1.CompatibilityPending,
+			class.Status.Providers = []common.ProviderVerdict{{
+				Name: "test-provider", Compatibility: common.CompatibilityPending,
 				Reason: backupv1alpha1.ReasonClassNotAccepted, ClassGeneration: 3,
 			}}
 			c := newSSATestClient(t, class)

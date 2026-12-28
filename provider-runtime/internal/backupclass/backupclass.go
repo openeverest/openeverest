@@ -31,16 +31,16 @@ import (
 // publishes in bc's status.providers for bc's current generation. A level
 // other than Compatible and Incompatible, such as one a later release adds,
 // is reported as Pending: only a terminal verdict rejects.
-func ProviderVerdict(bc *backupv1alpha1.BackupClass, provider string) backupv1alpha1.BackupClassProviderCompatibility {
+func ProviderVerdict(bc *backupv1alpha1.BackupClass, provider string) apicommon.ProviderVerdict {
 	v := backupv1alpha1.CurrentProviderVerdict(bc, provider)
-	if v.Compatibility != backupv1alpha1.CompatibilityCompatible && v.Compatibility != backupv1alpha1.CompatibilityIncompatible {
-		v.Compatibility = backupv1alpha1.CompatibilityPending
+	if v.Compatibility != apicommon.CompatibilityCompatible && v.Compatibility != apicommon.CompatibilityIncompatible {
+		v.Compatibility = apicommon.CompatibilityPending
 	}
 	return v
 }
 
 // VerdictDetail returns the reason and message of a verdict for messages.
-func VerdictDetail(v backupv1alpha1.BackupClassProviderCompatibility) string {
+func VerdictDetail(v apicommon.ProviderVerdict) string {
 	if v.Message == "" {
 		return v.Reason
 	}

@@ -113,7 +113,7 @@ func TestBackupStorages_Verdicts(t *testing.T) {
 	current := backupv1alpha1.BackupClassVerdictInputs{
 		ClassUID: "pbm-uid", ClassGeneration: 3, StorageClassUID: "s3-uid", StorageClassGeneration: 2,
 	}
-	verdict := func(c backupv1alpha1.Compatibility, reason, message string, mutate ...func(*backupv1alpha1.BackupClassVerdictInputs)) backupv1alpha1.BackupClassVerdict {
+	verdict := func(c common.Compatibility, reason, message string, mutate ...func(*backupv1alpha1.BackupClassVerdictInputs)) backupv1alpha1.BackupClassVerdict {
 		v := backupv1alpha1.BackupClassVerdict{Name: "pbm", Compatibility: c, Reason: reason, Message: message, Observed: current}
 		for _, m := range mutate {
 			m(&v.Observed)
@@ -134,12 +134,12 @@ func TestBackupStorages_Verdicts(t *testing.T) {
 	}{
 		{
 			name: "compatible",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", ""))},
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", ""))},
 		},
 		{
 			name: "incompatible",
 			objs: []client.Object{class, storageClass, storage(verdict(
-				backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonParameterUnsupported, "implementation: gcs is not allowed",
+				common.CompatibilityIncompatible, backupv1alpha1.ReasonParameterUnsupported, "implementation: gcs is not allowed",
 			))},
 			wantReason:  v1alpha1.ReasonBackupStorageIncompatible,
 			wantMessage: "backup class pbm cannot write to backup storage s3-prod: ParameterUnsupported: implementation: gcs is not allowed",
@@ -147,7 +147,7 @@ func TestBackupStorages_Verdicts(t *testing.T) {
 		{
 			name: "pending",
 			objs: []client.Object{class, storageClass, storage(verdict(
-				backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonStorageNotAccepted, "not accepted yet",
+				common.CompatibilityPending, backupv1alpha1.ReasonStorageNotAccepted, "not accepted yet",
 			))},
 			wantReason:  v1alpha1.ReasonBackupStorageVerdictPending,
 			wantMessage: "backup storage s3-prod is Pending for backup class pbm: StorageNotAccepted: not accepted yet",
@@ -159,28 +159,28 @@ func TestBackupStorages_Verdicts(t *testing.T) {
 		},
 		{
 			name: "verdict for an older generation of the class",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", "",
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", "",
 				func(o *backupv1alpha1.BackupClassVerdictInputs) { o.ClassGeneration = 2 },
 			))},
 			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name: "verdict for a class recreated under the same name",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", "",
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", "",
 				func(o *backupv1alpha1.BackupClassVerdictInputs) { o.ClassUID = "old-uid" },
 			))},
 			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name: "verdict for an older generation of the storage class",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", "",
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", "",
 				func(o *backupv1alpha1.BackupClassVerdictInputs) { o.StorageClassGeneration = 1 },
 			))},
 			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name:       "missing storage class",
-			objs:       []client.Object{class, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", ""))},
+			objs:       []client.Object{class, storage(verdict(common.CompatibilityCompatible, "", ""))},
 			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
 		},
 		{

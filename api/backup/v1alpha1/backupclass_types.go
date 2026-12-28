@@ -335,7 +335,7 @@ type BackupClassStatus struct {
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=64
 	// +optional
-	Providers []BackupClassProviderCompatibility `json:"providers,omitempty"`
+	Providers []common.ProviderVerdict `json:"providers,omitempty"`
 }
 
 // BackupClass conditions and their reasons.
@@ -378,31 +378,6 @@ const (
 // before comparing capabilities, so a class from another release is pending
 // during an upgrade rather than drifted.
 const ProviderVersionAnnotation = "openeverest.io/provider-version"
-
-// BackupClassProviderCompatibility is the compatibility of a BackupClass
-// with a Provider.
-type BackupClassProviderCompatibility struct {
-	// Name is the Provider name.
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MaxLength=253
-	Name string `json:"name"`
-	// Compatibility is whether Instances of the Provider can use the class.
-	// +kubebuilder:validation:Required
-	Compatibility Compatibility `json:"compatibility"`
-	// Reason is why the class is not Compatible.
-	// +kubebuilder:validation:MaxLength=1024
-	// +optional
-	Reason string `json:"reason,omitempty"`
-	// Message is the human-readable detail of Reason.
-	// +kubebuilder:validation:MaxLength=32768
-	// +optional
-	Message string `json:"message,omitempty"`
-	// ClassGeneration is the generation of the class the entry was computed
-	// for. An entry for another generation counts as Pending.
-	// +kubebuilder:validation:Minimum=0
-	// +optional
-	ClassGeneration int64 `json:"classGeneration,omitempty"`
-}
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status

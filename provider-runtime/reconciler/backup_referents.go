@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
@@ -69,13 +70,13 @@ func (r *ProviderReconciler) unusableBackupClass(ctx context.Context, className,
 		}, nil
 	}
 	v := backupclass.ProviderVerdict(class, providerName)
-	if v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
+	if v.Compatibility == common.CompatibilityIncompatible {
 		return blocker{
 			reason:  v1alpha1.ReasonBackupClassIncompatible,
 			message: fmt.Sprintf("backup class %s is incompatible with provider %s: %s", className, providerName, backupclass.VerdictDetail(v)),
 		}, nil
 	}
-	if v.Compatibility == backupv1alpha1.CompatibilityPending {
+	if v.Compatibility == common.CompatibilityPending {
 		return blocker{
 			reason:  v1alpha1.ReasonBackupClassPending,
 			message: fmt.Sprintf("backup class %s is pending for provider %s: %s", className, providerName, backupclass.VerdictDetail(v)),

@@ -289,7 +289,7 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 	t.Parallel()
 
 	// The verdict is what core publishes; the class's spec is not consulted.
-	class := func(mode backupv1alpha1.BackupExecutionMode, verdicts ...backupv1alpha1.BackupClassProviderCompatibility) *backupv1alpha1.BackupClass {
+	class := func(mode backupv1alpha1.BackupExecutionMode, verdicts ...common.ProviderVerdict) *backupv1alpha1.BackupClass {
 		bc := &backupv1alpha1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "bc", Generation: 2},
 			Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: mode},
@@ -300,8 +300,8 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 		}
 		return bc
 	}
-	verdict := func(provider string, c backupv1alpha1.Compatibility, reason string) backupv1alpha1.BackupClassProviderCompatibility {
-		return backupv1alpha1.BackupClassProviderCompatibility{
+	verdict := func(provider string, c common.Compatibility, reason string) common.ProviderVerdict {
+		return common.ProviderVerdict{
 			Name: provider, Compatibility: c, Reason: reason, ClassGeneration: 2,
 		}
 	}
@@ -315,7 +315,7 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 	}{
 		{
 			name:     "compatible passes",
-			bc:       class(managed, verdict("postgresql", backupv1alpha1.CompatibilityCompatible, "")),
+			bc:       class(managed, verdict("postgresql", common.CompatibilityCompatible, "")),
 			provider: "postgresql",
 		},
 		{
@@ -326,7 +326,7 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 		{
 			name: "a verdict for another generation is pending and passes",
 			bc: func() *backupv1alpha1.BackupClass {
-				bc := class(managed, verdict("postgresql", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift))
+				bc := class(managed, verdict("postgresql", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift))
 				bc.Status.Providers[0].ClassGeneration = 1
 				return bc
 			}(),
@@ -334,20 +334,20 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 		},
 		{
 			name:     "a provider absent from a current list fails",
-			bc:       class(managed, verdict("postgresql", backupv1alpha1.CompatibilityCompatible, "")),
+			bc:       class(managed, verdict("postgresql", common.CompatibilityCompatible, "")),
 			provider: "mongodb",
 			wantText: backupv1alpha1.ReasonProviderUnsupported,
 		},
 		{
 			name:     "the executor's own incompatible verdict fails",
-			bc:       class(managed, verdict("postgresql", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)),
+			bc:       class(managed, verdict("postgresql", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)),
 			provider: "postgresql",
 			wantText: backupv1alpha1.ReasonSpecDrift,
 		},
 		{
 			// Only the verdict decides, so a later execution mode is additive.
 			name:     "an execution mode this build does not know passes on a compatible verdict",
-			bc:       class("Job", verdict("postgresql", backupv1alpha1.CompatibilityCompatible, "")),
+			bc:       class("Job", verdict("postgresql", common.CompatibilityCompatible, "")),
 			provider: "postgresql",
 		},
 	}

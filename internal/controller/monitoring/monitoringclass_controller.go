@@ -20,10 +20,13 @@ import (
 	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -47,7 +50,10 @@ type ClassCompatibilityReconciler struct {
 func (r *ClassCompatibilityReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("MonitoringClassCompatibility").
-		For(&monitoringv1alpha1.MonitoringClass{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		For(&monitoringv1alpha1.MonitoringClass{}, builder.WithPredicates(predicate.Or(
+			predicate.GenerationChangedPredicate{},
+			acceptedChanged(),
+		))).
 		Watches(&corev1alpha1.Provider{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueAllClasses),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
@@ -83,6 +89,31 @@ func (r *ClassCompatibilityReconciler) Reconcile(ctx context.Context, req ctrl.R
 	return ctrl.Result{}, ssa.ApplyStatus(ctx, r.Client, class, contractmonitoring.CompatibilityFieldOwner,
 		map[string]any{"providers": entries},
 	)
+}
+
+// acceptedChanged passes an update that changes the class's Accepted
+// condition, which turns a fitting class from Pending to Compatible and
+// back.
+func acceptedChanged() predicate.Funcs {
+	return predicate.Funcs{
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			accepted := func(obj client.Object) *metav1.Condition {
+				class, ok := obj.(*monitoringv1alpha1.MonitoringClass)
+				if !ok {
+					return nil
+				}
+				return meta.FindStatusCondition(class.Status.Conditions, monitoringv1alpha1.MonitoringClassConditionAccepted)
+			}
+			before, after := accepted(e.ObjectOld), accepted(e.ObjectNew)
+			if before == nil || after == nil {
+				return before != after
+			}
+			return before.Status != after.Status || before.ObservedGeneration != after.ObservedGeneration
+		},
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
 }
 
 func (r *ClassCompatibilityReconciler) enqueueAllClasses(ctx context.Context, obj client.Object) []reconcile.Request {

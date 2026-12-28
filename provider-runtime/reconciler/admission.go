@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
@@ -169,12 +170,12 @@ func (a *instanceAdmission) check(
 		return errs, append(warnings, fmt.Sprintf("backup class %s not found", name)), nil
 	}
 	v := backupclass.ProviderVerdict(class, a.provider.Name())
-	if v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
+	if v.Compatibility == common.CompatibilityIncompatible {
 		return append(errs, field.Invalid(field.NewPath("spec", "backup", "classRef", "name"), name,
 			fmt.Sprintf("is incompatible with provider %s: %s", a.provider.Name(), backupclass.VerdictDetail(v)),
 		)), warnings, nil
 	}
-	if v.Compatibility == backupv1alpha1.CompatibilityPending {
+	if v.Compatibility == common.CompatibilityPending {
 		warnings = append(warnings, fmt.Sprintf("backup class %s is pending for provider %s, which holds the instance until it is compatible: %s",
 			name, a.provider.Name(), backupclass.VerdictDetail(v),
 		))

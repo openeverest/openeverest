@@ -401,8 +401,11 @@ spec:
                     incompatible. Written by core.
                   items:
                     description: |-
-                      BackupClassProviderCompatibility is the compatibility of a BackupClass
-                      with a Provider.
+                      ProviderVerdict is a class's verdict on one Provider: whether Instances of
+                      the Provider can use the class. Every class kind publishes its verdicts in
+                      status.providers with this shape, embedding it when it adds fields of its
+                      own, so a client decides whether it can use a class with a Provider from
+                      Compatibility alone, whatever the kind of the class.
                     properties:
                       classGeneration:
                         description: |-

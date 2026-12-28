@@ -61,7 +61,7 @@ func TestClaimKeepsCoreCompatibilityMatrix(t *testing.T) {
 	ours := &monitoringv1alpha1.MonitoringClass{}
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: testClassName}, ours))
 	require.NoError(t, monitoring.ApplyStatus(ctx, c, ours, contractmonitoring.CompatibilityFieldOwner, map[string]any{
-		"providers": []any{map[string]any{"name": "percona-server-mongodb", "mode": "ExtensionManaged"}},
+		"providers": []any{map[string]any{"name": "percona-server-mongodb", "compatibility": "Compatible", "mode": "ExtensionManaged", "disruption": "None"}},
 	}))
 
 	require.NoError(t, testController(c).Claim(ctx))
@@ -73,7 +73,7 @@ func TestClaimKeepsCoreCompatibilityMatrix(t *testing.T) {
 	assert.Equal(t, monitoringv1alpha1.ReasonAccepted, accepted.Reason)
 	assert.Equal(t, "claimed by "+testControllerName, accepted.Message)
 	wantProviders := []monitoringv1alpha1.ProviderCompatibility{
-		{Name: "percona-server-mongodb", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
+		{ProviderVerdict: common.ProviderVerdict{Name: "percona-server-mongodb", Compatibility: common.CompatibilityCompatible}, Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, Disruption: monitoringv1alpha1.DisruptionNone},
 	}
 	assert.Equal(t, wantProviders, ours.Status.Providers)
 	var appliers []string

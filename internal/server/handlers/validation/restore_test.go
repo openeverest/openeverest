@@ -67,16 +67,16 @@ func TestCreateRestore_Validation(t *testing.T) {
 	}
 	streamInstancePITR := newStreamInstance("pitr-class")
 	streamInstanceNoPITR := newStreamInstance("no-pitr-class")
-	pitrClass := judgedClass("pitr-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	noPitrClass := judgedClass("no-pitr-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
+	pitrClass := judgedClass("pitr-class", "test-provider", common.CompatibilityCompatible, "")
+	noPitrClass := judgedClass("no-pitr-class", "test-provider", common.CompatibilityCompatible, "")
 	noPitrClass.Spec.ProviderManaged.PITR = backupv1alpha1.BackupCapabilityNone
-	unsupportedProviderClass := judgedClass("unsupported-provider-class", "other-provider", backupv1alpha1.CompatibilityCompatible, "")
-	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
+	unsupportedProviderClass := judgedClass("unsupported-provider-class", "other-provider", common.CompatibilityCompatible, "")
+	pendingClass := judgedClass("pending-class", "test-provider", common.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
 	streamStorage := judgedStorage("s1", namespace,
-		storageVerdict{class: pitrClass, compatibility: backupv1alpha1.CompatibilityCompatible},
+		storageVerdict{class: pitrClass, compatibility: common.CompatibilityCompatible},
 	)
 	incompatibleStreamStorage := judgedStorage("s1", namespace,
-		storageVerdict{class: pitrClass, compatibility: backupv1alpha1.CompatibilityIncompatible, reason: backupv1alpha1.ReasonTLSOptionUnsupported},
+		storageVerdict{class: pitrClass, compatibility: common.CompatibilityIncompatible, reason: backupv1alpha1.ReasonTLSOptionUnsupported},
 	)
 	succeededBackup := &backupv1alpha1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "succeeded-backup", Namespace: namespace},

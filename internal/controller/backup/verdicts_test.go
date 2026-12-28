@@ -82,38 +82,38 @@ func TestStorageVerdict(t *testing.T) {
 		params     string
 		tls        *common.TLSConfig
 		accepted   metav1.Condition
-		want       backupv1alpha1.Compatibility
+		want       common.Compatibility
 		wantReason string
 	}{
-		{name: "compatible", entry: s3Entry, params: `{"region":"r"}`, accepted: accepted, want: backupv1alpha1.CompatibilityCompatible},
-		{name: "storage not accepted", entry: s3Entry, params: `{}`, accepted: notAccepted, want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonStorageNotAccepted},
+		{name: "compatible", entry: s3Entry, params: `{"region":"r"}`, accepted: accepted, want: common.CompatibilityCompatible},
+		{name: "storage not accepted", entry: s3Entry, params: `{}`, accepted: notAccepted, want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonStorageNotAccepted},
 		{
 			name: "storage class not listed", entry: backupv1alpha1.BackupStorageClassSupport{Name: "swift.example.com", AuthModes: []string{"Token"}},
-			params: `{}`, accepted: accepted, want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonBackupStorageClassUnsupported,
+			params: `{}`, accepted: accepted, want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonBackupStorageClassUnsupported,
 		},
 		{
 			name: "auth mode not listed", entry: backupv1alpha1.BackupStorageClassSupport{Name: "s3", AuthModes: []string{"WorkloadIdentity"}},
-			params: `{}`, accepted: accepted, want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonAuthModeUnsupported,
+			params: `{}`, accepted: accepted, want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonAuthModeUnsupported,
 		},
-		{name: "narrowed parameter supported", entry: narrowed, params: `{"region":"r","implementation":"minio"}`, accepted: accepted, want: backupv1alpha1.CompatibilityCompatible},
+		{name: "narrowed parameter supported", entry: narrowed, params: `{"region":"r","implementation":"minio"}`, accepted: accepted, want: common.CompatibilityCompatible},
 		{
 			name: "narrowed parameter value", entry: narrowed, params: `{"region":"r","implementation":"gcs"}`, accepted: accepted,
-			want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonParameterUnsupported,
+			want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonParameterUnsupported,
 		},
 		{
 			name: "parameter the executor does not know", entry: narrowed, params: `{"region":"r","checksum":"crc32"}`, accepted: accepted,
-			want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonParameterUnsupported,
+			want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonParameterUnsupported,
 		},
-		{name: "custom CA supported", entry: caOnly, params: `{}`, tls: ca, accepted: accepted, want: backupv1alpha1.CompatibilityCompatible},
+		{name: "custom CA supported", entry: caOnly, params: `{}`, tls: ca, accepted: accepted, want: common.CompatibilityCompatible},
 		{
 			name: "insecure not supported", entry: caOnly, params: `{}`, tls: &common.TLSConfig{InsecureSkipVerify: true}, accepted: accepted,
-			want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonTLSOptionUnsupported,
+			want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonTLSOptionUnsupported,
 		},
 		{
 			name: "no tls block supports no setting", entry: s3Entry, params: `{}`, tls: ca, accepted: accepted,
-			want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonTLSOptionUnsupported,
+			want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonTLSOptionUnsupported,
 		},
-		{name: "empty tls needs no support", entry: s3Entry, params: `{}`, tls: &common.TLSConfig{}, accepted: accepted, want: backupv1alpha1.CompatibilityCompatible},
+		{name: "empty tls needs no support", entry: s3Entry, params: `{}`, tls: &common.TLSConfig{}, accepted: accepted, want: common.CompatibilityCompatible},
 	}
 	storageClass := &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "uid-s3", Generation: 2}}
 	for _, tt := range tests {
@@ -164,39 +164,39 @@ func TestProviderCompatibilities(t *testing.T) {
 		name         string
 		class        *backupv1alpha1.BackupClass
 		found        bool
-		want         backupv1alpha1.Compatibility
+		want         common.Compatibility
 		wantReason   string
 		wantInDetail string
 	}{
-		{name: "accepted", class: verdictClass("pbm", 2, entry, acceptedAt(2, metav1.ConditionTrue, "Accepted")), found: true, want: backupv1alpha1.CompatibilityCompatible},
+		{name: "accepted", class: verdictClass("pbm", 2, entry, acceptedAt(2, metav1.ConditionTrue, "Accepted")), found: true, want: common.CompatibilityCompatible},
 		{
 			name: "provider missing", class: verdictClass("pbm", 2, entry, acceptedAt(2, metav1.ConditionTrue, "Accepted")),
-			want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonProviderNotFound,
+			want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonProviderNotFound,
 		},
-		{name: "no claim yet", class: verdictClass("pbm", 1, entry), found: true, want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted},
+		{name: "no claim yet", class: verdictClass("pbm", 1, entry), found: true, want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted},
 		{
 			name: "claim of an older generation", class: verdictClass("pbm", 3, entry, acceptedAt(2, metav1.ConditionTrue, "Accepted")), found: true,
-			want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted,
+			want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted,
 		},
 		{
 			name: "drift of an older generation", class: verdictClass("pbm", 3, entry, acceptedAt(2, metav1.ConditionFalse, backupv1alpha1.ReasonSpecDrift)), found: true,
-			want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted,
+			want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted,
 		},
 		{
 			name: "newer definition", class: verdictClass("pbm", 1, entry, acceptedAt(1, metav1.ConditionUnknown, "NewerDefinition")), found: true,
-			want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted, wantInDetail: "NewerDefinition",
+			want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted, wantInDetail: "NewerDefinition",
 		},
 		{
 			name: "spec drift", class: verdictClass("pbm", 1, entry, acceptedAt(1, metav1.ConditionFalse, backupv1alpha1.ReasonSpecDrift)), found: true,
-			want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonSpecDrift,
+			want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonSpecDrift,
 		},
 		{
 			name: "unknown class", class: verdictClass("pbm", 1, entry, acceptedAt(1, metav1.ConditionFalse, backupv1alpha1.ReasonUnknownClass)), found: true,
-			want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonUnknownClass,
+			want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonUnknownClass,
 		},
 		{
 			name: "rejected for another reason", class: verdictClass("pbm", 1, entry, acceptedAt(1, metav1.ConditionFalse, "Starting")), found: true,
-			want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted, wantInDetail: "Starting",
+			want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonClassNotAccepted, wantInDetail: "Starting",
 		},
 	}
 	for _, tt := range tests {

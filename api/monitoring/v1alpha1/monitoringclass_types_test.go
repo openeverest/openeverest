@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
@@ -56,9 +57,9 @@ func TestCurrentProviderCompatibility(t *testing.T) {
 	class := &monitoringv1alpha1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Generation: 3},
 		Status: monitoringv1alpha1.MonitoringClassStatus{Providers: []monitoringv1alpha1.ProviderCompatibility{
-			{Name: "current", Reason: monitoringv1alpha1.ReasonKindUnsupported, ClassGeneration: 3},
-			{Name: "stale", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, ClassGeneration: 2},
-			{Name: "unversioned", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
+			{ProviderVerdict: common.ProviderVerdict{Name: "current", Compatibility: common.CompatibilityIncompatible, Reason: monitoringv1alpha1.ReasonKindUnsupported, ClassGeneration: 3}},
+			{ProviderVerdict: common.ProviderVerdict{Name: "stale", Compatibility: common.CompatibilityCompatible, ClassGeneration: 2}, Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
+			{ProviderVerdict: common.ProviderVerdict{Name: "unversioned", Compatibility: common.CompatibilityCompatible}, Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
 		}},
 	}
 
