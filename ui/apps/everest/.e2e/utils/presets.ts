@@ -21,6 +21,9 @@ export type PresetSpec = Record<string, unknown>;
 
 const API_VERSION = 'core.openeverest.io/v1alpha1';
 
+// Marks a cluster-wide preset as the default of its provider and topology.
+export const DEFAULT_PRESET_LABEL = 'openeverest.io/default-preset';
+
 const instancePresetsUrl = (namespace: string) =>
   `/v1/clusters/${EVEREST_CI_CLUSTER}/namespaces/${namespace}/instance-presets`;
 
@@ -59,11 +62,15 @@ export const createInstancePreset = async (
 
 // The API only lists cluster-wide presets: cluster administrators manage them
 // with kubectl, so the tests do the same.
-export const applyClusterInstancePreset = (name: string, spec: PresetSpec) => {
+export const applyClusterInstancePreset = (
+  name: string,
+  spec: PresetSpec,
+  labels: Record<string, string> = {}
+) => {
   const manifest = {
     apiVersion: API_VERSION,
     kind: 'ClusterInstancePreset',
-    metadata: { name },
+    metadata: { name, labels },
     spec,
   };
   execSync('kubectl apply -f -', {

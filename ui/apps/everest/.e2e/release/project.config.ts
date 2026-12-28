@@ -30,6 +30,7 @@ export const releaseProject: PlaywrightTestProject[] = [
       'release:pitr',
       'release:restore-new-cluster',
       'release:presets',
+      'release:default-preset',
     ],
   },
   {
@@ -65,6 +66,16 @@ export const releaseProject: PlaywrightTestProject[] = [
     testDir: './release',
     testMatch: /presets\.e2e\.ts/,
     dependencies: ['global:auth:ci:setup', 'global:backup-storage:setup'],
+    use: {
+      storageState: CI_USER_STORAGE_STATE_FILE,
+    },
+  },
+  {
+    // The default preset that fills in the create wizard (PXC).
+    name: 'release:default-preset',
+    testDir: './release',
+    testMatch: /default-preset\.e2e\.ts/,
+    dependencies: ['global:auth:ci:setup'],
     use: {
       storageState: CI_USER_STORAGE_STATE_FILE,
     },
