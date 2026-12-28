@@ -51,18 +51,18 @@ func TestCreateBackupImport_Validation(t *testing.T) {
 		}
 	}
 
-	importClass := judgedClass("import-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	noImportClass := judgedClass("no-import-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
+	importClass := judgedClass("import-class", "test-provider", common.CompatibilityCompatible, "")
+	noImportClass := judgedClass("no-import-class", "test-provider", common.CompatibilityCompatible, "")
 	noImportClass.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
-	driftClass := judgedClass("drift-class", "test-provider", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
-	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
+	driftClass := judgedClass("drift-class", "test-provider", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
+	pendingClass := judgedClass("pending-class", "test-provider", common.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
 	storage := judgedStorage("s1", "test-namespace",
-		storageVerdict{class: importClass, compatibility: backupv1alpha1.CompatibilityCompatible},
-		storageVerdict{class: noImportClass, compatibility: backupv1alpha1.CompatibilityCompatible},
-		storageVerdict{class: driftClass, compatibility: backupv1alpha1.CompatibilityCompatible},
+		storageVerdict{class: importClass, compatibility: common.CompatibilityCompatible},
+		storageVerdict{class: noImportClass, compatibility: common.CompatibilityCompatible},
+		storageVerdict{class: driftClass, compatibility: common.CompatibilityCompatible},
 	)
 	gcsStorage := judgedStorage("gcs", "test-namespace",
-		storageVerdict{class: importClass, compatibility: backupv1alpha1.CompatibilityIncompatible, reason: backupv1alpha1.ReasonParameterUnsupported},
+		storageVerdict{class: importClass, compatibility: common.CompatibilityIncompatible, reason: backupv1alpha1.ReasonParameterUnsupported},
 	)
 
 	tests := map[string]struct {

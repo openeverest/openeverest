@@ -202,15 +202,15 @@ func TestSetDataSourceStatus(t *testing.T) {
 func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 	t.Parallel()
 
-	class := func(mode backupv1alpha1.BackupExecutionMode, providers ...backupv1alpha1.BackupClassProviderCompatibility) *backupv1alpha1.BackupClass {
+	class := func(mode backupv1alpha1.BackupExecutionMode, providers ...common.ProviderVerdict) *backupv1alpha1.BackupClass {
 		return &backupv1alpha1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "pbm", Generation: 2},
 			Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: mode},
 			Status:     backupv1alpha1.BackupClassStatus{Providers: providers},
 		}
 	}
-	entry := func(c backupv1alpha1.Compatibility, reason string, generation int64) backupv1alpha1.BackupClassProviderCompatibility {
-		return backupv1alpha1.BackupClassProviderCompatibility{Name: "test-provider", Compatibility: c, Reason: reason, ClassGeneration: generation}
+	entry := func(c common.Compatibility, reason string, generation int64) common.ProviderVerdict {
+		return common.ProviderVerdict{Name: "test-provider", Compatibility: c, Reason: reason, ClassGeneration: generation}
 	}
 
 	tests := []struct {
@@ -220,7 +220,7 @@ func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 	}{
 		{
 			name:  "incompatible class fails",
-			class: class(backupv1alpha1.BackupExecutionModeProviderManaged, entry(backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift, 2)),
+			class: class(backupv1alpha1.BackupExecutionModeProviderManaged, entry(common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift, 2)),
 			expected: DataSourceStatus{
 				Done:    true,
 				State:   DataSourceStateFailed,
@@ -230,7 +230,7 @@ func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 		},
 		{
 			name:  "pending class waits",
-			class: class(backupv1alpha1.BackupExecutionModeProviderManaged, entry(backupv1alpha1.CompatibilityCompatible, "", 1)),
+			class: class(backupv1alpha1.BackupExecutionModeProviderManaged, entry(common.CompatibilityCompatible, "", 1)),
 			expected: DataSourceStatus{
 				Done:   false,
 				State:  DataSourceStateWaiting,
@@ -241,7 +241,7 @@ func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 		},
 		{
 			name:  "compatible class of a mode the runtime does not know is not rejected",
-			class: class("Other", entry(backupv1alpha1.CompatibilityCompatible, "", 2)),
+			class: class("Other", entry(common.CompatibilityCompatible, "", 2)),
 			expected: DataSourceStatus{
 				Done:    false,
 				State:   DataSourceStateWaiting,
@@ -296,8 +296,8 @@ func TestReconcileDataSource_RestoreLabels(t *testing.T) {
 	class := &backupv1alpha1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "snap", Generation: 1},
 		Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged},
-		Status: backupv1alpha1.BackupClassStatus{Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
-			Name: "test-provider", Compatibility: backupv1alpha1.CompatibilityCompatible, ClassGeneration: 1,
+		Status: backupv1alpha1.BackupClassStatus{Providers: []common.ProviderVerdict{{
+			Name: "test-provider", Compatibility: common.CompatibilityCompatible, ClassGeneration: 1,
 		}}},
 	}
 	cl := fake.NewClientBuilder().WithScheme(s).WithObjects(in, source, class).Build()

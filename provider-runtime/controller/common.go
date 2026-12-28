@@ -1512,7 +1512,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		return DataSourceStatus{}, fmt.Errorf("get BackupClass %q: %w", origin.classRefName, err)
 	}
 	v := backupclass.ProviderVerdict(bc, c.providerName)
-	if v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
+	if v.Compatibility == apicommon.CompatibilityIncompatible {
 		s := DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,
@@ -1522,7 +1522,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		c.SetDataSourceStatus(s)
 		return s, nil
 	}
-	if v.Compatibility == backupv1alpha1.CompatibilityPending {
+	if v.Compatibility == apicommon.CompatibilityPending {
 		s := DataSourceStatus{
 			Done:    false,
 			State:   DataSourceStateWaiting,

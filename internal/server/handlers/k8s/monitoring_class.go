@@ -19,11 +19,12 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
-// ListMonitoringClasses returns the monitoring classes, only those compatible with provider when it is set.
-// An entry of status.providers computed for another generation of the class is not trusted.
+// ListMonitoringClasses returns the monitoring classes, only those Compatible with provider when it is set.
+// An entry of status.providers computed for another generation of the class counts as Pending.
 func (h *k8sHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
@@ -38,7 +39,7 @@ func (h *k8sHandler) ListMonitoringClasses(ctx context.Context, cluster, provide
 	}
 	filtered := make([]monitoringv1alpha1.MonitoringClass, 0, len(list.Items))
 	for _, class := range list.Items {
-		if pc := class.CurrentProviderCompatibility(provider); pc != nil && pc.Mode != "" {
+		if pc := class.CurrentProviderCompatibility(provider); pc != nil && pc.Compatibility == common.CompatibilityCompatible {
 			filtered = append(filtered, class)
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
@@ -98,7 +99,7 @@ func ValidateInstanceBackupPITRParameters(in *corev1alpha1.Instance, bc *backupv
 // consulted, so a mode this build does not know passes on a Compatible
 // verdict. Callers are responsible for fetching the BackupClass themselves.
 func ValidateClassSupportsProvider(bc *backupv1alpha1.BackupClass, provider string) error {
-	if v := backupclass.ProviderVerdict(bc, provider); v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
+	if v := backupclass.ProviderVerdict(bc, provider); v.Compatibility == common.CompatibilityIncompatible {
 		return fmt.Errorf("%w: class '%s', provider '%s': %s",
 			referents.ErrProviderUnsupported, bc.GetName(), provider, backupclass.VerdictDetail(v),
 		)

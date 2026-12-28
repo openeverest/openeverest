@@ -34,7 +34,7 @@ var s3StorageClass = &backupv1alpha1.BackupStorageClass{ //nolint:gochecknogloba
 
 // judgedClass returns a class executed by executor with the verdict core
 // publishes for it at the class's generation.
-func judgedClass(name, executor string, compatibility backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
+func judgedClass(name, executor string, compatibility common.Compatibility, reason string) *backupv1alpha1.BackupClass {
 	return &backupv1alpha1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid"), Generation: 1},
 		Spec: backupv1alpha1.BackupClassSpec{
@@ -47,7 +47,7 @@ func judgedClass(name, executor string, compatibility backupv1alpha1.Compatibili
 			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: "s3"}},
 		},
 		Status: backupv1alpha1.BackupClassStatus{
-			Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
+			Providers: []common.ProviderVerdict{{
 				Name:            executor,
 				Compatibility:   compatibility,
 				Reason:          reason,
@@ -61,7 +61,7 @@ func judgedClass(name, executor string, compatibility backupv1alpha1.Compatibili
 // storageVerdict is a verdict core publishes on a storage for class.
 type storageVerdict struct {
 	class         *backupv1alpha1.BackupClass
-	compatibility backupv1alpha1.Compatibility
+	compatibility common.Compatibility
 	reason        string
 }
 

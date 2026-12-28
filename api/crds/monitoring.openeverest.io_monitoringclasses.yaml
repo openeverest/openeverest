@@ -385,31 +385,44 @@ spec:
                 items:
                   description: |-
                     ProviderCompatibility is the class's compatibility with one Provider,
-                    computed by core from Provider.spec.monitoring and the kinds of
-                    Provider.spec.componentTypes.
+                    computed by core from Provider.spec.monitoring, the kinds of
+                    Provider.spec.componentTypes and the class's Accepted condition. It is
+                    the verdict every class kind publishes, plus how a Compatible class runs
+                    for the Provider's Instances.
                   properties:
                     classGeneration:
                       description: |-
-                        ClassGeneration is the class's metadata.generation the entry was
-                        computed for. An entry computed for another generation is stale.
+                        ClassGeneration is the generation of the class the entry was computed
+                        for. An entry for another generation counts as Pending.
                       format: int64
+                      minimum: 0
                       type: integer
+                    compatibility:
+                      description: Compatibility is whether Instances of the Provider
+                        can use the class.
+                      enum:
+                      - Compatible
+                      - Pending
+                      - Incompatible
+                      type: string
                     disruption:
                       description: |-
                         Disruption is the worst that enabling the class does to the pods of
-                        one of the Provider's Instances. Set when Mode is set.
+                        one of the Provider's Instances. Set when, and only when,
+                        Compatibility is Compatible.
                       enum:
                       - None
                       - RollingRestart
                       type: string
                     message:
-                      description: Message is the human-readable detail for Reason.
+                      description: Message is the human-readable detail of Reason.
                       maxLength: 32768
                       type: string
                     mode:
                       description: |-
                         Mode is the execution mode a binding of this class gets for the
-                        Provider's Instances. Empty when the Provider is incompatible.
+                        Provider's Instances. Set when, and only when, Compatibility is
+                        Compatible.
                       enum:
                       - ProviderManaged
                       - ExtensionManaged
@@ -419,12 +432,18 @@ spec:
                       maxLength: 253
                       type: string
                     reason:
-                      description: Reason explains an empty Mode.
+                      description: Reason is why the class is not Compatible.
                       maxLength: 1024
                       type: string
                   required:
+                  - compatibility
                   - name
                   type: object
+                  x-kubernetes-validations:
+                  - message: mode and disruption are set when, and only when, compatibility
+                      is Compatible
+                    rule: 'self.compatibility == ''Compatible'' ? (has(self.mode)
+                      && has(self.disruption)) : (!has(self.mode) && !has(self.disruption))'
                 maxItems: 64
                 type: array
                 x-kubernetes-list-map-keys:

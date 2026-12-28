@@ -172,11 +172,11 @@ func judgeBackupStorage(
 	}
 	if class != nil {
 		v := backupv1alpha1.CurrentVerdict(bs, class, storageClass)
-		if v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
+		if v.Compatibility == common.CompatibilityIncompatible {
 			return v1alpha1.ReasonBackupStorageIncompatible,
 				fmt.Sprintf("backup class %s cannot write to backup storage %s: %s: %s", class.Name, bs.Name, v.Reason, v.Message)
 		}
-		if v.Compatibility != backupv1alpha1.CompatibilityCompatible {
+		if v.Compatibility != common.CompatibilityCompatible {
 			return v1alpha1.ReasonBackupStorageVerdictPending,
 				fmt.Sprintf("backup storage %s is %s for backup class %s: %s: %s", bs.Name, v.Compatibility, class.Name, v.Reason, v.Message)
 		}

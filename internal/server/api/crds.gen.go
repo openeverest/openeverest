@@ -1318,6 +1318,27 @@ func (e MonitoringClassStatusConditionsStatus) Valid() bool {
 	}
 }
 
+// Defines values for MonitoringClassStatusProvidersCompatibility.
+const (
+	MonitoringClassStatusProvidersCompatibilityCompatible   MonitoringClassStatusProvidersCompatibility = "Compatible"
+	MonitoringClassStatusProvidersCompatibilityIncompatible MonitoringClassStatusProvidersCompatibility = "Incompatible"
+	MonitoringClassStatusProvidersCompatibilityPending      MonitoringClassStatusProvidersCompatibility = "Pending"
+)
+
+// Valid indicates whether the value is a known member of the MonitoringClassStatusProvidersCompatibility enum.
+func (e MonitoringClassStatusProvidersCompatibility) Valid() bool {
+	switch e {
+	case MonitoringClassStatusProvidersCompatibilityCompatible:
+		return true
+	case MonitoringClassStatusProvidersCompatibilityIncompatible:
+		return true
+	case MonitoringClassStatusProvidersCompatibilityPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MonitoringClassStatusProvidersDisruption.
 const (
 	MonitoringClassStatusProvidersDisruptionNone           MonitoringClassStatusProvidersDisruption = "None"
@@ -7644,25 +7665,30 @@ type MonitoringClass struct {
 		// Providers Providers is the compatibility of this class with every installed
 		// Provider.
 		Providers *[]struct {
-			// ClassGeneration ClassGeneration is the class's metadata.generation the entry was
-			// computed for. An entry computed for another generation is stale.
+			// ClassGeneration ClassGeneration is the generation of the class the entry was computed
+			// for. An entry for another generation counts as Pending.
 			ClassGeneration *int64 `json:"classGeneration,omitempty"`
 
+			// Compatibility Compatibility is whether Instances of the Provider can use the class.
+			Compatibility MonitoringClassStatusProvidersCompatibility `json:"compatibility"`
+
 			// Disruption Disruption is the worst that enabling the class does to the pods of
-			// one of the Provider's Instances. Set when Mode is set.
+			// one of the Provider's Instances. Set when, and only when,
+			// Compatibility is Compatible.
 			Disruption *MonitoringClassStatusProvidersDisruption `json:"disruption,omitempty"`
 
-			// Message Message is the human-readable detail for Reason.
+			// Message Message is the human-readable detail of Reason.
 			Message *string `json:"message,omitempty"`
 
 			// Mode Mode is the execution mode a binding of this class gets for the
-			// Provider's Instances. Empty when the Provider is incompatible.
+			// Provider's Instances. Set when, and only when, Compatibility is
+			// Compatible.
 			Mode *MonitoringClassStatusProvidersMode `json:"mode,omitempty"`
 
 			// Name Name is the Provider name.
 			Name string `json:"name"`
 
-			// Reason Reason explains an empty Mode.
+			// Reason Reason is why the class is not Compatible.
 			Reason *string `json:"reason,omitempty"`
 		} `json:"providers,omitempty"`
 	} `json:"status,omitempty"`
@@ -7671,12 +7697,17 @@ type MonitoringClass struct {
 // MonitoringClassStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type MonitoringClassStatusConditionsStatus string
 
+// MonitoringClassStatusProvidersCompatibility Compatibility is whether Instances of the Provider can use the class.
+type MonitoringClassStatusProvidersCompatibility string
+
 // MonitoringClassStatusProvidersDisruption Disruption is the worst that enabling the class does to the pods of
-// one of the Provider's Instances. Set when Mode is set.
+// one of the Provider's Instances. Set when, and only when,
+// Compatibility is Compatible.
 type MonitoringClassStatusProvidersDisruption string
 
 // MonitoringClassStatusProvidersMode Mode is the execution mode a binding of this class gets for the
-// Provider's Instances. Empty when the Provider is incompatible.
+// Provider's Instances. Set when, and only when, Compatibility is
+// Compatible.
 type MonitoringClassStatusProvidersMode string
 
 // MonitoringClassList MonitoringClassList is an object that contains the list of the existing monitoringclasss.

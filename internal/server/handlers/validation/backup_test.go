@@ -48,17 +48,17 @@ func TestCreateBackup_Validation(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "test-instance", Namespace: namespace},
 		Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
 	}
-	supportedClass := judgedClass("supported-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	unsupportedClass := judgedClass("unsupported-class", "other-provider", backupv1alpha1.CompatibilityCompatible, "")
-	driftClass := judgedClass("drift-class", "test-provider", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
-	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
+	supportedClass := judgedClass("supported-class", "test-provider", common.CompatibilityCompatible, "")
+	unsupportedClass := judgedClass("unsupported-class", "other-provider", common.CompatibilityCompatible, "")
+	driftClass := judgedClass("drift-class", "test-provider", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
+	pendingClass := judgedClass("pending-class", "test-provider", common.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
 	storage := judgedStorage("test-storage", namespace,
-		storageVerdict{class: supportedClass, compatibility: backupv1alpha1.CompatibilityCompatible},
-		storageVerdict{class: unsupportedClass, compatibility: backupv1alpha1.CompatibilityCompatible},
-		storageVerdict{class: driftClass, compatibility: backupv1alpha1.CompatibilityCompatible},
+		storageVerdict{class: supportedClass, compatibility: common.CompatibilityCompatible},
+		storageVerdict{class: unsupportedClass, compatibility: common.CompatibilityCompatible},
+		storageVerdict{class: driftClass, compatibility: common.CompatibilityCompatible},
 	)
 	gcsStorage := judgedStorage("gcs-storage", namespace,
-		storageVerdict{class: supportedClass, compatibility: backupv1alpha1.CompatibilityIncompatible, reason: backupv1alpha1.ReasonParameterUnsupported},
+		storageVerdict{class: supportedClass, compatibility: common.CompatibilityIncompatible, reason: backupv1alpha1.ReasonParameterUnsupported},
 	)
 	newBackup := func(name, class, storage string) *backupv1alpha1.Backup {
 		return &backupv1alpha1.Backup{

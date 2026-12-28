@@ -19,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
@@ -47,14 +48,14 @@ func TestExtensionManagedEligibility(t *testing.T) {
 		if podMetadata {
 			em.PodMetadata = &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: []string{"example.com/"}}
 		}
-		return &monitoringv1alpha1.MonitoringClass{
+		return claimed(&monitoringv1alpha1.MonitoringClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "agent", Generation: classGeneration},
 			Spec: monitoringv1alpha1.MonitoringClassSpec{
 				ControllerName:   "example.com/agent",
 				ExtensionManaged: em,
 				AuthModes:        []common.AuthMode{{Name: common.AuthModeAnonymous}},
 			},
-		}
+		})
 	}
 	connections := monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}}
 	databases := monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}, Kinds: []string{"mongodb", "postgresql"}}
@@ -62,15 +63,10 @@ func TestExtensionManagedEligibility(t *testing.T) {
 	connectable := corev1alpha1.MonitoringComponentType{Connection: corev1alpha1.ConnectionSupported}
 	annotatable := corev1alpha1.MonitoringComponentType{Connection: corev1alpha1.ConnectionSupported, PodMetadata: corev1alpha1.PodMetadataSupported}
 	compatible := func(disruption monitoringv1alpha1.Disruption) monitoringv1alpha1.ProviderCompatibility {
-		return monitoringv1alpha1.ProviderCompatibility{
-			Name:            "example",
-			Mode:            corev1alpha1.MonitoringExecutionModeExtensionManaged,
-			Disruption:      disruption,
-			ClassGeneration: classGeneration,
-		}
+		return monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{Name: "example", Compatibility: common.CompatibilityCompatible, ClassGeneration: classGeneration}, Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, Disruption: disruption}
 	}
 	incompatible := func(reason, message string) monitoringv1alpha1.ProviderCompatibility {
-		return monitoringv1alpha1.ProviderCompatibility{Name: "example", Reason: reason, Message: message, ClassGeneration: classGeneration}
+		return monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{Name: "example", Compatibility: common.CompatibilityIncompatible, Reason: reason, Message: message, ClassGeneration: classGeneration}}
 	}
 
 	tests := []struct {
@@ -336,6 +332,101 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, providerCompatibility(tt.provider, tt.class))
+		})
+	}
+}
+
+// TestProviderCompatibilityWaitsForAcceptance checks that a class that fits
+// a Provider is Pending until its controller accepts the current
+// generation, and that one that does not fit is Incompatible either way.
+func TestProviderCompatibilityWaitsForAcceptance(t *testing.T) {
+	t.Parallel()
+
+	accepted := func(status metav1.ConditionStatus, observed int64) []metav1.Condition {
+		return []metav1.Condition{{
+			Type: monitoringv1alpha1.MonitoringClassConditionAccepted, Status: status, ObservedGeneration: observed,
+			Reason: monitoringv1alpha1.ReasonAccepted,
+		}}
+	}
+	pending := common.ProviderVerdict{
+		Name:            "percona-xtradb-cluster",
+		Compatibility:   common.CompatibilityPending,
+		Reason:          monitoringv1alpha1.ReasonClassNotAccepted,
+		Message:         `no controller has accepted generation 2 of MonitoringClass "pmm"`,
+		ClassGeneration: 2,
+	}
+	tests := []struct {
+		name       string
+		conditions []metav1.Condition
+		agent      string
+		want       monitoringv1alpha1.ProviderCompatibility
+	}{
+		{
+			name:       "accepted at the current generation",
+			conditions: accepted(metav1.ConditionTrue, 2),
+			want: monitoringv1alpha1.ProviderCompatibility{
+				ProviderVerdict: common.ProviderVerdict{Name: "percona-xtradb-cluster", Compatibility: common.CompatibilityCompatible, ClassGeneration: 2},
+				Mode:            corev1alpha1.MonitoringExecutionModeProviderManaged,
+				Disruption:      monitoringv1alpha1.DisruptionRollingRestart,
+			},
+		},
+		{name: "not claimed yet", want: monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: pending}},
+		{name: "accepted at an older generation", conditions: accepted(metav1.ConditionTrue, 1), want: monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: pending}},
+		{name: "refused by its controller", conditions: accepted(metav1.ConditionFalse, 2), want: monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: pending}},
+		{
+			name:  "not claimed and does not fit",
+			agent: "2.44.0",
+			want: monitoringv1alpha1.ProviderCompatibility{ProviderVerdict: common.ProviderVerdict{
+				Name:            "percona-xtradb-cluster",
+				Compatibility:   common.CompatibilityIncompatible,
+				Reason:          monitoringv1alpha1.ReasonIncompatible,
+				Message:         `MonitoringClass "pmm" agentVersion 2.44.0 is outside the range ">=3.0.0 <4.0.0" Provider "percona-xtradb-cluster" supports`,
+				ClassGeneration: 2,
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			class := pmmClass()
+			class.Generation = 2
+			class.Status.Conditions = tt.conditions
+			if tt.agent != "" {
+				class.Spec.ProviderManaged.AgentVersion = tt.agent
+			}
+			assert.Equal(t, tt.want, providerCompatibility(pxcProvider(), class))
+		})
+	}
+}
+
+func TestAcceptedChanged(t *testing.T) {
+	t.Parallel()
+
+	class := func(conditions ...metav1.Condition) *monitoringv1alpha1.MonitoringClass {
+		return &monitoringv1alpha1.MonitoringClass{Status: monitoringv1alpha1.MonitoringClassStatus{Conditions: conditions}}
+	}
+	accepted := func(status metav1.ConditionStatus, observed int64, message string) metav1.Condition {
+		return metav1.Condition{Type: monitoringv1alpha1.MonitoringClassConditionAccepted, Status: status, ObservedGeneration: observed, Message: message}
+	}
+	other := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue}
+	tests := []struct {
+		name     string
+		old, new *monitoringv1alpha1.MonitoringClass
+		want     bool
+	}{
+		{name: "claimed", old: class(), new: class(accepted(metav1.ConditionTrue, 1, "")), want: true},
+		{name: "refused", old: class(accepted(metav1.ConditionTrue, 1, "")), new: class(accepted(metav1.ConditionFalse, 1, "")), want: true},
+		{name: "accepted a new generation", old: class(accepted(metav1.ConditionTrue, 1, "")), new: class(accepted(metav1.ConditionTrue, 2, "")), want: true},
+		{name: "only the message changed", old: class(accepted(metav1.ConditionTrue, 1, "a")), new: class(accepted(metav1.ConditionTrue, 1, "b"))},
+		{name: "another condition changed", old: class(accepted(metav1.ConditionTrue, 1, "")), new: class(accepted(metav1.ConditionTrue, 1, ""), other)},
+		{name: "never claimed", old: class(), new: class(other)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, acceptedChanged().Update(event.UpdateEvent{ObjectOld: tt.old, ObjectNew: tt.new}))
 		})
 	}
 }

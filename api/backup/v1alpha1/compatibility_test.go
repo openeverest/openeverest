@@ -241,7 +241,7 @@ func TestCurrentVerdict(t *testing.T) {
 		StorageGeneration: 5, ClassUID: "class-1", ClassGeneration: 3, StorageClassUID: "s3-1", StorageClassGeneration: 2,
 	}
 	verdict := backupv1alpha1.BackupClassVerdict{
-		Name: "pbm", Compatibility: backupv1alpha1.CompatibilityIncompatible,
+		Name: "pbm", Compatibility: common.CompatibilityIncompatible,
 		Reason: backupv1alpha1.ReasonTLSOptionUnsupported, Message: "no custom CA", Observed: current,
 	}
 	storage := func(verdicts ...backupv1alpha1.BackupClassVerdict) *backupv1alpha1.BackupStorage {
@@ -279,7 +279,7 @@ func TestCurrentVerdict(t *testing.T) {
 
 			got := backupv1alpha1.CurrentVerdict(tt.storage, class, tt.storageClass)
 			assert.Equal(t, "pbm", got.Name)
-			assert.Equal(t, backupv1alpha1.CompatibilityPending, got.Compatibility)
+			assert.Equal(t, common.CompatibilityPending, got.Compatibility)
 			assert.Equal(t, backupv1alpha1.ReasonVerdictPending, got.Reason)
 			assert.NotEmpty(t, got.Message)
 		})
@@ -305,14 +305,14 @@ func TestExecutorProvider(t *testing.T) {
 func TestCurrentProviderVerdict(t *testing.T) {
 	t.Parallel()
 
-	class := func(generation int64, entries ...backupv1alpha1.BackupClassProviderCompatibility) *backupv1alpha1.BackupClass {
+	class := func(generation int64, entries ...common.ProviderVerdict) *backupv1alpha1.BackupClass {
 		return &backupv1alpha1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "pbm", Generation: generation},
 			Status:     backupv1alpha1.BackupClassStatus{Providers: entries},
 		}
 	}
-	drift := backupv1alpha1.BackupClassProviderCompatibility{
-		Name: "psmdb", Compatibility: backupv1alpha1.CompatibilityIncompatible,
+	drift := common.ProviderVerdict{
+		Name: "psmdb", Compatibility: common.CompatibilityIncompatible,
 		Reason: backupv1alpha1.ReasonSpecDrift, Message: "edited", ClassGeneration: 2,
 	}
 
@@ -321,18 +321,18 @@ func TestCurrentProviderVerdict(t *testing.T) {
 	tests := []struct {
 		name       string
 		class      *backupv1alpha1.BackupClass
-		want       backupv1alpha1.Compatibility
+		want       common.Compatibility
 		wantReason string
 	}{
-		{name: "entry of an older generation", class: class(3, drift), want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonVerdictPending},
-		{name: "no entries yet", class: class(2), want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonVerdictPending},
+		{name: "entry of an older generation", class: class(3, drift), want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonVerdictPending},
+		{name: "no entries yet", class: class(2), want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonVerdictPending},
 		{
-			name: "only stale entries for others", class: class(3, backupv1alpha1.BackupClassProviderCompatibility{Name: "pxc", ClassGeneration: 2}),
-			want: backupv1alpha1.CompatibilityPending, wantReason: backupv1alpha1.ReasonVerdictPending,
+			name: "only stale entries for others", class: class(3, common.ProviderVerdict{Name: "pxc", ClassGeneration: 2}),
+			want: common.CompatibilityPending, wantReason: backupv1alpha1.ReasonVerdictPending,
 		},
 		{
-			name: "current entries for others only", class: class(2, backupv1alpha1.BackupClassProviderCompatibility{Name: "pxc", ClassGeneration: 2}),
-			want: backupv1alpha1.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonProviderUnsupported,
+			name: "current entries for others only", class: class(2, common.ProviderVerdict{Name: "pxc", ClassGeneration: 2}),
+			want: common.CompatibilityIncompatible, wantReason: backupv1alpha1.ReasonProviderUnsupported,
 		},
 	}
 	for _, tt := range tests {

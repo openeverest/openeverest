@@ -616,11 +616,11 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 		bc.Spec.ProviderManaged.Limits = &backupv1alpha1.BackupClassLimits{MaxStorages: new(int32(1))}
 		return bc
 	}
-	ours := func(c backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
+	ours := func(c common.Compatibility, reason string) *backupv1alpha1.BackupClass {
 		return judged(testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), "test-provider", c, reason)
 	}
 	otherProvider := func() *backupv1alpha1.BackupClass {
-		return judged(testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "other"), "other", backupv1alpha1.CompatibilityCompatible, "")
+		return judged(testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "other"), "other", common.CompatibilityCompatible, "")
 	}
 	stale := func() *backupv1alpha1.BackupClass {
 		bc := compatibleBackupClass()
@@ -653,13 +653,13 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 			// not know is no reason to reject.
 			name:        "compatible class of an execution mode the runtime does not know",
 			in:          admissionInstance(withBackup(true, "s3-a")),
-			class:       judged(testBackupClass(otherMode), "test-provider", backupv1alpha1.CompatibilityCompatible, ""),
+			class:       judged(testBackupClass(otherMode), "test-provider", common.CompatibilityCompatible, ""),
 			wantAllowed: true,
 		},
 		{
 			name:        "pending class",
 			in:          admissionInstance(withBackup(true, "s3-a")),
-			class:       ours(backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted),
+			class:       ours(common.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted),
 			wantAllowed: true,
 			wantWarnings: []string{
 				"backup class pbm is pending for provider test-provider, which holds the instance until it is compatible: ClassNotAccepted",
@@ -688,7 +688,7 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 		{
 			name:       "incompatible class",
 			in:         admissionInstance(withBackup(true, "s3-a")),
-			class:      ours(backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift),
+			class:      ours(common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift),
 			wantCauses: []string{"spec.backup.classRef.name"},
 		},
 		{
@@ -745,8 +745,8 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 func TestInstanceAdmissionIncompatibleClassMessage(t *testing.T) {
 	t.Parallel()
 	bc := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
-	bc.Status.Providers = []backupv1alpha1.BackupClassProviderCompatibility{{
-		Name: "test-provider", Compatibility: backupv1alpha1.CompatibilityIncompatible, ClassGeneration: 1,
+	bc.Status.Providers = []common.ProviderVerdict{{
+		Name: "test-provider", Compatibility: common.CompatibilityIncompatible, ClassGeneration: 1,
 		Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.backupImport differs",
 	}}
 	a := newInstanceAdmission(&admissionBackupProvider{}, testProviderCR(), bc)
