@@ -117,7 +117,7 @@ jobs:
           cd ui
           make init
           make build
-          pnpm --filter "@percona/everest" dev &
+          pnpm --filter "@openeverest/everest" dev &
 
       - name: Wait for the UI dev server
         shell: bash
@@ -164,7 +164,7 @@ jobs:
           SSO_PASSWORD: "sso-e2e-password"
         run: |
           cd ui
-          pnpm --filter "@percona/everest" e2e
+          pnpm --filter "@openeverest/everest" e2e
 
       # Core must work without plugin-hub and without internet access (#4012).
       # The next three steps run last, as they change the installation.

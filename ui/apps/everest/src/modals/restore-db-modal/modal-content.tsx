@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { MenuItem, Typography } from '@mui/material';
-import { LoadableChildren, RadioGroup, SelectInput } from '@percona/ui-lib';
+import { LoadableChildren, RadioGroup, SelectInput } from '@openeverest/ui-lib';
 import { DATE_FORMAT } from 'consts';
 import { format } from 'date-fns';
 import { useWatch } from 'react-hook-form';

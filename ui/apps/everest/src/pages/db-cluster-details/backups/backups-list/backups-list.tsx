@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import StatusField from 'components/status-field';
 import { CustomConfirmDialog } from 'components/custom-confirm-dialog/custom-confirm-dialog';
 import { CustomConfirmDialogType } from 'components/custom-confirm-dialog/custom-confirm-dialog.types';

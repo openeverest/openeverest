@@ -17,7 +17,7 @@ import {
   ActionableLabeledContent,
   AutoCompleteInput,
   SelectInput,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import { useFormContext } from 'react-hook-form';
 import BackupsActionableAlert from 'components/actionable-alert/backups-actionable-alert';
 import {

@@ -15,7 +15,7 @@
 import { Controller, useFormContext } from 'react-hook-form';
 import { Checkbox as MUICheckbox } from '@mui/material';
 import { CheckboxProps } from './checkbox.types';
-import { kebabize } from '@percona/utils';
+import { kebabize } from '@openeverest/utils';
 import LabeledContent from '../../../labeled-content';
 
 const Checkbox = ({

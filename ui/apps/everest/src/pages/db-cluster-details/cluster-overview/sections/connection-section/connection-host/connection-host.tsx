@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Box, Typography } from '@mui/material';
-import { CopyToClipboardButton } from '@percona/ui-lib';
+import { CopyToClipboardButton } from '@openeverest/ui-lib';
 
 export interface ConnectionHostProps {
   host: string;

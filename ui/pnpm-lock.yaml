@@ -83,16 +83,16 @@ importers:
       '@openeverest/plugin-sdk':
         specifier: workspace:^
         version: link:../../packages/plugin-sdk
-      '@percona/design':
+      '@openeverest/design':
         specifier: workspace:^
         version: link:../../packages/design
-      '@percona/types':
+      '@openeverest/types':
         specifier: workspace:^
         version: link:../../packages/types
-      '@percona/ui-lib':
+      '@openeverest/ui-lib':
         specifier: workspace:^
         version: link:../../packages/ui-lib
-      '@percona/utils':
+      '@openeverest/utils':
         specifier: workspace:^
         version: link:../../packages/utils
       '@tanstack/react-query':
@@ -159,10 +159,10 @@ importers:
         specifier: ^3.22.4
         version: 3.23.8
     devDependencies:
-      '@percona/eslint-config-react':
+      '@openeverest/eslint-config-react':
         specifier: workspace:*
         version: link:../../packages/eslint-config-react
-      '@percona/prettier-config':
+      '@openeverest/prettier-config':
         specifier: workspace:*
         version: link:../../packages/prettier-config
       '@playwright/test':
@@ -274,13 +274,13 @@ importers:
         specifier: ^7.6.2
         version: 7.22.2(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@mui/material@7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mui/system@7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(date-fns@3.6.0)(luxon@3.5.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
     devDependencies:
-      '@percona/eslint-config-react':
+      '@openeverest/eslint-config-react':
         specifier: workspace:*
         version: link:../eslint-config-react
-      '@percona/prettier-config':
+      '@openeverest/prettier-config':
         specifier: workspace:*
         version: link:../prettier-config
-      '@percona/tsconfig':
+      '@openeverest/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
       '@rollup/plugin-commonjs':
@@ -340,7 +340,7 @@ importers:
 
   packages/plugin-sdk:
     devDependencies:
-      '@percona/tsconfig':
+      '@openeverest/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
       '@rollup/plugin-commonjs':
@@ -388,7 +388,7 @@ importers:
       '@mui/material':
         specifier: ^7.3.0
         version: 7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@percona/tsconfig':
+      '@openeverest/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
       '@rollup/plugin-commonjs':
@@ -447,7 +447,7 @@ importers:
 
   packages/types:
     devDependencies:
-      '@percona/tsconfig':
+      '@openeverest/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
       '@rollup/plugin-commonjs':
@@ -495,13 +495,13 @@ importers:
       '@mui/x-date-pickers':
         specifier: ^7.6.2
         version: 7.22.2(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@mui/material@7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mui/system@7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(date-fns@3.6.0)(luxon@3.5.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@percona/design':
+      '@openeverest/design':
         specifier: workspace:*
         version: link:../design
-      '@percona/types':
+      '@openeverest/types':
         specifier: workspace:*
         version: link:../types
-      '@percona/utils':
+      '@openeverest/utils':
         specifier: workspace:*
         version: link:../utils
       '@types/react':
@@ -520,13 +520,13 @@ importers:
       '@mui/types':
         specifier: ^7.2.17
         version: 7.2.19(@types/react@18.3.12)
-      '@percona/eslint-config-react':
+      '@openeverest/eslint-config-react':
         specifier: workspace:*
         version: link:../eslint-config-react
-      '@percona/prettier-config':
+      '@openeverest/prettier-config':
         specifier: workspace:*
         version: link:../prettier-config
-      '@percona/tsconfig':
+      '@openeverest/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
       '@rollup/plugin-commonjs':
@@ -628,16 +628,16 @@ importers:
 
   packages/utils:
     devDependencies:
-      '@percona/eslint-config-react':
+      '@openeverest/eslint-config-react':
         specifier: workspace:*
         version: link:../eslint-config-react
-      '@percona/prettier-config':
+      '@openeverest/prettier-config':
         specifier: workspace:*
         version: link:../prettier-config
-      '@percona/tsconfig':
+      '@openeverest/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
-      '@percona/types':
+      '@openeverest/types':
         specifier: workspace:*
         version: link:../types
       '@rollup/plugin-commonjs':

@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { DbType } from '@percona/types';
+import { DbType } from '@openeverest/types';
 
 export const Messages = {
   sectionHeader: 'Point-in-time Recovery',

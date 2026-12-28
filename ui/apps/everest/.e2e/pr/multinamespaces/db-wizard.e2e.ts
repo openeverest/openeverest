@@ -18,7 +18,7 @@ import { test, expect } from '@playwright/test';
 import { EVEREST_CI_NAMESPACES } from '@e2e/constants';
 import { checkAmountOfDbEngines } from '../db-cluster/db-wizard/db-wizard-utils';
 import { cancelWizard } from '@e2e/utils/db-wizard';
-import { DbEngineType } from '@percona/types';
+import { DbEngineType } from '@openeverest/types';
 
 test.describe('Namespaces DB Wizard', () => {
   test('First step contains only namespaces related to the selected db ', async ({

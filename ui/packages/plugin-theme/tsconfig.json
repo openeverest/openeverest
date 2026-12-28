@@ -1,5 +1,5 @@
 {
-  "extends": "@percona/tsconfig/react-library.json",
+  "extends": "@openeverest/tsconfig/react-library.json",
   "include": ["src"],
   "exclude": [
     "dist",
