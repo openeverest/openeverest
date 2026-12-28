@@ -80,12 +80,12 @@ importers:
       '@mui/x-date-pickers':
         specifier: ^7.6.2
         version: 7.22.2(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@mui/material@7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mui/system@7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(date-fns@3.6.0)(luxon@3.5.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@openeverest/plugin-sdk':
-        specifier: workspace:^
-        version: link:../../packages/plugin-sdk
       '@openeverest/design':
         specifier: workspace:^
         version: link:../../packages/design
+      '@openeverest/plugin-sdk':
+        specifier: workspace:^
+        version: link:../../packages/plugin-sdk
       '@openeverest/types':
         specifier: workspace:^
         version: link:../../packages/types
@@ -388,6 +388,9 @@ importers:
       '@mui/material':
         specifier: ^7.3.0
         version: 7.3.11(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@emotion/styled@11.13.0(@emotion/react@11.13.3(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react@18.3.1))(@types/react@18.3.12)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@openeverest/design':
+        specifier: workspace:*
+        version: link:../design
       '@openeverest/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

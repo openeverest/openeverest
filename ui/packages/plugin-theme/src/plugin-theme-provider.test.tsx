@@ -12,9 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Box, useTheme } from '@mui/material';
+import { useContext, useState } from 'react';
+import { Box, createTheme, useTheme } from '@mui/material';
+import {
+  ColorModeContext,
+  ThemeContextProvider,
+  everestThemeOptions,
+} from '@openeverest/design';
 import { PluginThemeProvider } from './plugin-theme-provider';
 
 // Exercises the host<->plugin theming bridge: a plugin subtree rendered under a
@@ -128,6 +140,80 @@ describe('PluginThemeProvider host token bridge', () => {
       expect(screen.getByTestId('mode')).toHaveTextContent('dark');
       expect(screen.getByTestId('primary')).toHaveTextContent(
         'rgb(98, 174, 255)'
+      );
+    });
+  });
+});
+
+// The cases above type the token names by hand, so they can't catch the host and
+// this package drifting apart. This one renders the real host provider from
+// @openeverest/design, which writes the tokens and the colour-scheme attribute,
+// and checks that a plugin picks them up.
+describe('PluginThemeProvider under the real host ThemeContextProvider', () => {
+  const hostTheme = (mode: 'light' | 'dark') =>
+    createTheme(everestThemeOptions(mode));
+
+  function ToggleColorMode() {
+    const { toggleColorMode } = useContext(ColorModeContext);
+    return <button onClick={toggleColorMode}>toggle</button>;
+  }
+
+  // Plugins mount after the host has published its tokens, as a lazily loaded
+  // plugin does in the app.
+  function Host() {
+    const [pluginMounted, setPluginMounted] = useState(false);
+    return (
+      <ThemeContextProvider themeOptions={everestThemeOptions}>
+        <ToggleColorMode />
+        <button onClick={() => setPluginMounted(true)}>mount plugin</button>
+        {pluginMounted && (
+          <PluginThemeProvider cacheKey="host-test">
+            <ThemeProbe />
+          </PluginThemeProvider>
+        )}
+      </ThemeContextProvider>
+    );
+  }
+
+  beforeEach(() => {
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      (el: Element) =>
+        ({
+          getPropertyValue: (prop: string) =>
+            (el as HTMLElement).style.getPropertyValue(prop),
+        }) as CSSStyleDeclaration
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.removeAttribute('data-openeverest-color-scheme');
+    document.documentElement.removeAttribute('style');
+  });
+
+  it('inherits the host primary colour and follows its dark mode', async () => {
+    render(<Host />);
+    fireEvent.click(screen.getByText('mount plugin'));
+
+    expect(screen.getByTestId('mode')).toHaveTextContent('light');
+    expect(screen.getByTestId('primary')).toHaveTextContent(
+      hostTheme('light').palette.primary.main
+    );
+    expect(screen.getByTestId('bg')).toHaveTextContent(
+      hostTheme('light').palette.background.default
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('toggle'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mode')).toHaveTextContent('dark');
+      expect(screen.getByTestId('primary')).toHaveTextContent(
+        hostTheme('dark').palette.primary.main
+      );
+      expect(screen.getByTestId('bg')).toHaveTextContent(
+        hostTheme('dark').palette.background.default
       );
     });
   });
