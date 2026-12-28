@@ -17,14 +17,17 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/percona/everest/pkg/cli/utils"
 	"github.com/percona/everest/pkg/logger"
+	"github.com/percona/everest/pkg/output"
 	"github.com/percona/everest/pkg/version"
 )
 
@@ -58,6 +61,14 @@ func versionRunE(cmd *cobra.Command, _ []string) error {
 
 	if !clientOnlyFlag {
 		k, err := utils.NewKubeConnector(cmdLogger, rootCmdFlags.KubeconfigPath)
+		if v2Err, ok := errors.AsType[*utils.OpenEverestV2Error](err); ok {
+			// Print our own version, then point to the openeverest CLI.
+			sv := "v" + strings.TrimPrefix(v2Err.Version, "v")
+			v.ServerVersion = &sv
+			printVersionInfo(v)
+			output.PrintError(err, cmdLogger, rootCmdFlags.Pretty)
+			os.Exit(1)
+		}
 		if err != nil {
 			return err
 		}
@@ -74,10 +85,14 @@ func versionRunE(cmd *cobra.Command, _ []string) error {
 		v.ServerVersion = &sv
 	}
 
+	printVersionInfo(v)
+	return nil
+}
+
+func printVersionInfo(v version.Info) {
 	if rootCmdFlags.JSON {
 		_, _ = fmt.Fprintln(os.Stdout, v.JSONString())
-		return nil
+		return
 	}
 	_, _ = fmt.Fprintln(os.Stdout, v)
-	return nil
 }

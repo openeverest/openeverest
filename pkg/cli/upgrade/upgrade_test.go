@@ -17,6 +17,7 @@
 package upgrade
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -176,6 +178,31 @@ func TestUpgrade_canUpgrade(t *testing.T) {
 				},
 			},
 			wantUpgradeTo: "0.9.2",
+		},
+		{
+			name:           "never offer OpenEverest 2",
+			everestVersion: "1.18.0",
+			versionMeta: &version.MetadataResponse{
+				Versions: []*version.MetadataVersion{
+					{Version: "1.17.0"},
+					{Version: "1.18.0"},
+					{Version: "2.0.0"},
+				},
+			},
+			wantErrIs: ErrNoUpdateAvailable,
+		},
+		{
+			name:           "offer the latest v1 patch, not OpenEverest 2",
+			everestVersion: "1.18.0",
+			versionMeta: &version.MetadataResponse{
+				Versions: []*version.MetadataVersion{
+					{Version: "2.0.0"},
+					{Version: "1.18.1"},
+					{Version: "1.18.0"},
+					{Version: "2.0.1"},
+				},
+			},
+			wantUpgradeTo: "1.18.1",
 		},
 	}
 	for _, tt := range tests {
@@ -413,4 +440,67 @@ func TestUpgrade_checkOperatorRequirements(t *testing.T) {
 			assert.Equal(t, tt.expectedError, err.Error())
 		})
 	}
+}
+
+func TestUpgrade_Run_warnsAboutOpenEverestV2(t *testing.T) {
+	t.Parallel()
+
+	// The metadata lists 2.0.0, which must not be offered: the cluster is
+	// on the latest v1 release, so upgrade prints the warning and stops.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Add("content-type", "application/json")
+		_, err := w.Write([]byte(`{"versions":[{"version":"1.18.0"},{"version":"2.0.0"}]}`))
+		assert.NoError(t, err)
+	}))
+	defer ts.Close()
+
+	dep := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              common.PerconaEverestDeploymentName,
+			Namespace:         common.SystemNamespace,
+			CreationTimestamp: metav1.Now(),
+		},
+		Spec: appsv1.DeploymentSpec{
+			Template: corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{
+						Name:  common.EverestContainerNameInDeployment,
+						Image: "percona/everest:1.18.0",
+					}},
+				},
+			},
+		},
+	}
+	client := fakeclient.NewClientBuilder().
+		WithScheme(kubernetes.CreateScheme()).
+		WithObjects(dep).
+		Build()
+
+	var out bytes.Buffer
+	u := &Upgrade{
+		l:              zap.NewNop().Sugar(),
+		config:         &Config{VersionMetadataURL: ts.URL, Pretty: true},
+		kubeConnector:  kubernetes.NewEmpty(zap.NewNop().Sugar()).WithKubernetesClient(client),
+		versionService: versionservice.New(ts.URL),
+		stdout:         &out,
+	}
+	require.NoError(t, u.Run(context.Background()))
+
+	assert.Contains(t, out.String(), "You're running the latest version of Everest")
+	assert.Contains(t, out.String(), openEverestV2Warning)
+}
+
+func TestOpenEverestV2Warning(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, openEverestV2Warning, "installed fresh")
+	assert.Contains(t, openEverestV2Warning, "openeverest-v1-to-v2")
+	assert.Contains(t, openEverestV2Warning, "'helm upgrade' to a 2.x chart")
+	assert.Contains(t, openEverestV2Warning, "refuses")
+	assert.Contains(t, openEverestV2Warning, "https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/")
+
+	var out bytes.Buffer
+	u := &Upgrade{l: zap.NewNop().Sugar()}
+	u.printOpenEverestV2Warning(&out)
+	assert.Contains(t, out.String(), openEverestV2Warning)
 }
