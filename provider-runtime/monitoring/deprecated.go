@@ -18,7 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // The identifiers below moved to contract/monitoring, which core and the
@@ -64,7 +64,7 @@ func BindingLabels(instance, entry, destination, class string) map[string]string
 // the binding's current generation.
 //
 // Deprecated: use contract/monitoring.IsAccepted; removed in the next release.
-func IsAccepted(b *monitoringv1alpha1.MonitoringBinding) bool {
+func IsAccepted(b *monitoringv1.MonitoringBinding) bool {
 	return contractmonitoring.IsAccepted(b)
 }
 
@@ -73,7 +73,7 @@ func IsAccepted(b *monitoringv1alpha1.MonitoringBinding) bool {
 //
 // Deprecated: use contract/monitoring.ClassIsAccepted; removed in the next
 // release.
-func ClassIsAccepted(class *monitoringv1alpha1.MonitoringClass) bool {
+func ClassIsAccepted(class *monitoringv1.MonitoringClass) bool {
 	return contractmonitoring.ClassIsAccepted(class)
 }
 
@@ -83,9 +83,9 @@ func ClassIsAccepted(class *monitoringv1alpha1.MonitoringClass) bool {
 // Deprecated: use contract/monitoring.BindingReady; removed in the next
 // release.
 func BindingReady(
-	b *monitoringv1alpha1.MonitoringBinding,
+	b *monitoringv1.MonitoringBinding,
 	accepted, configured metav1.Condition,
-	dst *monitoringv1alpha1.MonitoringDestination,
+	dst *monitoringv1.MonitoringDestination,
 ) metav1.Condition {
 	return contractmonitoring.BindingReady(b, accepted, configured, dst)
 }
@@ -95,6 +95,6 @@ func BindingReady(
 //
 // Deprecated: use contract/monitoring.DestinationReadiness; removed in the next
 // release.
-func DestinationReadiness(dst *monitoringv1alpha1.MonitoringDestination) (metav1.ConditionStatus, string) {
+func DestinationReadiness(dst *monitoringv1.MonitoringDestination) (metav1.ConditionStatus, string) {
 	return contractmonitoring.DestinationReadiness(dst)
 }

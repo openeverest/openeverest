@@ -39,7 +39,7 @@ import (
 	"k8s.io/utils/clock"
 	clocktesting "k8s.io/utils/clock/testing"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/events"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -55,7 +55,7 @@ func kubeEvent(name, rv, kind, reason string, at time.Time) eventsv1.Event {
 		EventTime:  metav1.NewMicroTime(at),
 		Reason:     reason,
 		Type:       corev1.EventTypeNormal,
-		Regarding:  corev1.ObjectReference{APIVersion: "core.openeverest.io/v1alpha1", Kind: kind, Name: "db1", UID: "uid-1"},
+		Regarding:  corev1.ObjectReference{APIVersion: "core.openeverest.io/v1", Kind: kind, Name: "db1", UID: "uid-1"},
 	}
 }
 
@@ -124,7 +124,7 @@ func TestToLifecycleEvent(t *testing.T) {
 		Cluster:    "main",
 		Namespace:  new("team-a"),
 		Object: api.LifecycleEventObject{
-			ApiVersion: new("core.openeverest.io/v1alpha1"), Kind: "Instance", Name: "db1", Uid: new("uid-1"),
+			ApiVersion: new("core.openeverest.io/v1"), Kind: "Instance", Name: "db1", Uid: new("uid-1"),
 		},
 		Actor:    &api.LifecycleEventActor{Type: &systemActor, Id: new("controller")},
 		Phase:    &api.LifecycleEventPhase{From: new("Ready"), To: new("Failed")},
@@ -329,10 +329,10 @@ func TestStreamEventsEnd(t *testing.T) {
 func TestStreamEventsEndWithPlugin(t *testing.T) {
 	t.Parallel()
 
-	update := func(mutate func(*pluginv1alpha1.Plugin)) func(*testing.T, *workloadFixture) {
+	update := func(mutate func(*pluginv1.Plugin)) func(*testing.T, *workloadFixture) {
 		return func(t *testing.T, f *workloadFixture) {
 			t.Helper()
-			p := &pluginv1alpha1.Plugin{}
+			p := &pluginv1.Plugin{}
 			require.NoError(t, f.client.Get(t.Context(), types.NamespacedName{Name: "audit"}, p))
 			mutate(p)
 			require.NoError(t, f.client.Update(t.Context(), p))
@@ -349,15 +349,15 @@ func TestStreamEventsEndWithPlugin(t *testing.T) {
 			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
 		},
 		"something else about the plugin changed": {
-			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.DisplayName = "Audit log" }),
+			change:    update(func(p *pluginv1.Plugin) { p.Spec.DisplayName = "Audit log" }),
 			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
 		},
 		"disabled": {
-			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.State = pluginv1alpha1.PluginStateDisabled }),
+			change:    update(func(p *pluginv1.Plugin) { p.Spec.State = pluginv1.PluginStateDisabled }),
 			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "no longer valid",
 		},
 		"declares less": {
-			change: update(func(p *pluginv1alpha1.Plugin) {
+			change: update(func(p *pluginv1.Plugin) {
 				p.Spec.Access.Workload.Permissions = p.Spec.Access.Workload.Permissions[:1]
 				p.Spec.Access.Delegated.Permissions = nil
 			}),

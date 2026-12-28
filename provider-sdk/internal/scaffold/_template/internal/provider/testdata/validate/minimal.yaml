@@ -1,6 +1,6 @@
 # The smallest Instance of this provider. Copy it per case and change what the
 # case is about.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: example

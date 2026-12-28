@@ -9,5 +9,5 @@ of the objects OpenEverest interprets that the chart applies.
   "root" .
   "stamp" (index .Chart.Annotations "openeverest.io/contract-version")
   "crds" (list "providers.core.openeverest.io" "backupclasses.backup.openeverest.io")
-  "object" (dict "apiVersion" "core.openeverest.io/v1alpha1" "kind" "Provider" "crd" "providers.core.openeverest.io" "name" (.Values.provider | default dict).name)
+  "object" (dict "apiVersion" "core.openeverest.io/v1" "kind" "Provider" "crd" "providers.core.openeverest.io" "name" (.Values.provider | default dict).name)
 ) -}}

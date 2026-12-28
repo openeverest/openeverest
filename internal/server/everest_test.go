@@ -531,7 +531,7 @@ func TestRequestValidator_SystemMetadata(t *testing.T) {
 	})
 
 	body := `{
-		"apiVersion": "core.openeverest.io/v1alpha1",
+		"apiVersion": "core.openeverest.io/v1",
 		"kind": "Instance",
 		"metadata": {
 			"name": "orders",

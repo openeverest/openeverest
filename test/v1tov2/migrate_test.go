@@ -74,10 +74,10 @@ func init() {
 //
 //nolint:gochecknoglobals // constants.
 var (
-	instanceGVK     = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Instance"}
-	backupGVK       = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Backup"}
-	backupImportGVK = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "BackupImport"}
-	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Restore"}
+	instanceGVK     = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Instance"}
+	backupGVK       = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Backup"}
+	backupImportGVK = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "BackupImport"}
+	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Restore"}
 )
 
 // migrationTool returns the tool with the work directory the whole

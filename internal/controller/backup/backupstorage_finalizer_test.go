@@ -29,10 +29,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // A BackupStorage an older release protected carries the finalizer under
@@ -42,10 +42,10 @@ func TestBackupStorageReconcile_LegacyFinalizer(t *testing.T) {
 	t.Parallel()
 
 	deleted := &metav1.Time{Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	referrer := &corev1alpha1.Instance{
+	referrer := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "ns"},
-		Spec: corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{
-			Storages: []corev1alpha1.InstanceBackupStorage{{StorageRef: apicommon.ObjectRef{Name: "store"}}},
+		Spec: oecorev1.InstanceSpec{Backup: &oecorev1.InstanceBackupSpec{
+			Storages: []oecorev1.InstanceBackupStorage{{StorageRef: apicommon.ObjectRef{Name: "store"}}},
 		}},
 	}
 	testCases := []struct {
@@ -95,7 +95,7 @@ func TestBackupStorageReconcile_LegacyFinalizer(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(storage)})
 			require.NoError(t, err)
 
-			got := &backupv1alpha1.BackupStorage{}
+			got := &backupv1.BackupStorage{}
 			err = c.Get(t.Context(), client.ObjectKeyFromObject(storage), got)
 			if tc.wantGone {
 				assert.True(t, apierrors.IsNotFound(err), "the deletion finishes: %v", err)
@@ -112,17 +112,17 @@ func TestBackupStorageReconcile_LegacyFinalizer(t *testing.T) {
 func newFinalizerTestClient(t *testing.T, objs ...client.Object) client.Client { //nolint:ireturn
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithTypeConverters(backupTypeConverter(t), managedfields.NewDeducedTypeConverter()).
 		WithObjects(objs...).
-		WithStatusSubresource(&backupv1alpha1.BackupStorage{}).
-		WithIndex(&corev1alpha1.Instance{}, instanceBackupStorageRefField, instanceStorageNames).
-		WithIndex(&backupv1alpha1.Backup{}, backupStorageNameField, backupStorageNames).
-		WithIndex(&backupv1alpha1.Restore{}, restoreStorageRefField, restoreStorageNames).
-		WithIndex(&backupv1alpha1.BackupImport{}, backupImportStorageRefField, backupImportStorageNames).
+		WithStatusSubresource(&backupv1.BackupStorage{}).
+		WithIndex(&oecorev1.Instance{}, instanceBackupStorageRefField, instanceStorageNames).
+		WithIndex(&backupv1.Backup{}, backupStorageNameField, backupStorageNames).
+		WithIndex(&backupv1.Restore{}, restoreStorageRefField, restoreStorageNames).
+		WithIndex(&backupv1.BackupImport{}, backupImportStorageRefField, backupImportStorageNames).
 		Build()
 }

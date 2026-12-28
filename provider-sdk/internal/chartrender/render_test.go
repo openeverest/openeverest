@@ -44,7 +44,7 @@ func TestRender(t *testing.T) {
 {{- $s := lookup "v1" "Secret" .Release.Namespace "x" -}}
 {{- if $s }}found{{ else }}absent{{ end -}}
 {{- end -}}`,
-		"templates/provider.yaml": `apiVersion: core.openeverest.io/v1alpha1
+		"templates/provider.yaml": `apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: {{ .Values.provider.name }}
@@ -54,23 +54,23 @@ metadata:
 		"templates/classes.yaml": `{{- if .Values.classes }}
 # A comment-only document is not an object.
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: b
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: m
 {{- end }}
 `,
 		"templates/service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: svc\n",
-		"templates/presets.yaml": "apiVersion: core.openeverest.io/v1alpha1\nkind: ClusterInstancePreset\nmetadata:\n  name: p\n",
+		"templates/presets.yaml": "apiVersion: core.openeverest.io/v1\nkind: ClusterInstancePreset\nmetadata:\n  name: p\n",
 		"templates/skipped.yaml": "{{ fail \"rendered a skipped template\" }}\n",
 		"templates/NOTES.txt":    "kind: NotAnObject\n",
 		"charts/sub/Chart.yaml":  "apiVersion: v2\nname: sub\nversion: 0.1.0\n",
-		"charts/sub/templates/provider.yaml": `apiVersion: core.openeverest.io/v1alpha1
+		"charts/sub/templates/provider.yaml": `apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: subchart
@@ -158,7 +158,7 @@ func TestRenderValues(t *testing.T) {
 	writeChart(t, dir, map[string]string{
 		"Chart.yaml":  "apiVersion: v2\nname: provider-x\nversion: 0.1.0\n",
 		"values.yaml": "provider:\n  name: x\nack: \"\"\n",
-		"templates/provider.yaml": `apiVersion: core.openeverest.io/v1alpha1
+		"templates/provider.yaml": `apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: {{ .Values.provider.name }}

@@ -9,7 +9,7 @@ spec:
     try:
     - assert:
         resource:
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: s3
@@ -34,7 +34,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-no-modes.test.openeverest.io
@@ -46,7 +46,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-reserved-with-keys.test.openeverest.io
@@ -62,7 +62,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-mode-without-keys.test.openeverest.io
@@ -76,7 +76,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-mode-name.test.openeverest.io
@@ -92,7 +92,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-duplicate-mode.test.openeverest.io
@@ -111,7 +111,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-valid.test.openeverest.io
@@ -132,7 +132,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-name-length-xxxxxxxxxxxxxxxxxxxxxxxx.test.openeverest.io
@@ -148,7 +148,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-name-length-xxxxxxxxxxxxxxxxxxxxxxx.test.openeverest.io
@@ -165,7 +165,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-validations.test.openeverest.io
@@ -187,7 +187,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-validation-reason.test.openeverest.io
@@ -207,7 +207,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupStorageClass
           metadata:
             name: bsc-api-validation-message.test.openeverest.io

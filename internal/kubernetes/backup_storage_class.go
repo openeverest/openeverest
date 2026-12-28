@@ -19,12 +19,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // ListBackupStorageClasses returns the backup storage classes that match the criteria.
-func (k *Kubernetes) ListBackupStorageClasses(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1alpha1.BackupStorageClassList, error) {
-	result := &backupv1alpha1.BackupStorageClassList{}
+func (k *Kubernetes) ListBackupStorageClasses(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1.BackupStorageClassList, error) {
+	result := &backupv1.BackupStorageClassList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -32,8 +32,8 @@ func (k *Kubernetes) ListBackupStorageClasses(ctx context.Context, opts ...ctrlc
 }
 
 // GetBackupStorageClass returns the backup storage class with the given key.
-func (k *Kubernetes) GetBackupStorageClass(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1alpha1.BackupStorageClass, error) {
-	result := &backupv1alpha1.BackupStorageClass{}
+func (k *Kubernetes) GetBackupStorageClass(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1.BackupStorageClass, error) {
+	result := &backupv1.BackupStorageClass{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}

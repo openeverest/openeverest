@@ -17,44 +17,44 @@ package validation
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListBackupStorages proxies the request to the next handler.
-func (h *validateHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
+func (h *validateHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1.BackupStorageList, error) {
 	return h.next.ListBackupStorages(ctx, cluster, namespace, params)
 }
 
 // ListBackupStorageClasses proxies the request to the next handler.
-func (h *validateHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
+func (h *validateHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1.BackupStorageClassList, error) {
 	return h.next.ListBackupStorageClasses(ctx, cluster)
 }
 
 // GetBackupStorageClass proxies the request to the next handler.
-func (h *validateHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupStorageClass, error) {
+func (h *validateHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1.BackupStorageClass, error) {
 	return h.next.GetBackupStorageClass(ctx, cluster, name)
 }
 
 // GetBackupStorage proxies the request to the next handler.
-func (h *validateHandler) GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupStorage, error) {
+func (h *validateHandler) GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupStorage, error) {
 	return h.next.GetBackupStorage(ctx, cluster, namespace, name)
 }
 
 // CreateBackupStorage proxies the request to the next handler.
-func (h *validateHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *validateHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	// Add validation here if needed in the future
 	return h.next.CreateBackupStorage(ctx, cluster, bs)
 }
 
 // UpdateBackupStorage proxies the request to the next handler.
-func (h *validateHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *validateHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	// Add validation here if needed in the future
 	return h.next.UpdateBackupStorage(ctx, cluster, bs)
 }
 
 // PatchBackupStorage rejects a patch naming a member the caller may not write, then proxies to the next handler.
-func (h *validateHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+func (h *validateHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1.BackupStorage, error) {
 	if _, err := validateMergePatch(patch); err != nil {
 		return nil, err
 	}

@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
@@ -52,7 +52,7 @@ func TestConvert(t *testing.T) {
 		provider string
 		version  string
 		topology string
-		check    func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec)
+		check    func(t *testing.T, in Input, spec oecorev1.InstanceSpec)
 		copies   []SecretCopy
 		dropped  []string
 		changed  []string
@@ -66,14 +66,14 @@ func TestConvert(t *testing.T) {
 			provider: "percona-xtradb-cluster",
 			version:  "8.4.8",
 			topology: topologyCluster,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "the cluster uses the operator's certificates")
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(1), *engine.Replicas)
 				assert.Equal(t, resources("600m", "1G", "600m", "1G"), engine.Resources)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
-				assert.Equal(t, &corev1alpha1.Service{Type: corev1.ServiceTypeClusterIP}, engine.Service)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Service{Type: corev1.ServiceTypeClusterIP}, engine.Service)
 				assert.Equal(t, liveString(t, in, "spec", "pxc", "configuration"), configurationOf(t, engine))
 				assert.Empty(t, engine.Image, "the bundle's image is the running one")
 
@@ -94,7 +94,7 @@ func TestConvert(t *testing.T) {
 			provider: "percona-server-mongodb",
 			version:  "7.0.43",
 			topology: topologyReplicaSet,
-			check: func(t *testing.T, _ Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, _ Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "v1 sets the default internal certificate name, which the provider uses too")
 				assert.Nil(t, spec.Topology.Parameters)
@@ -102,7 +102,7 @@ func TestConvert(t *testing.T) {
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(1), *engine.Replicas)
 				assert.Equal(t, resources("600m", "1G", "", ""), engine.Resources, "raised from 500m in v1")
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
 				assert.Equal(t, psmdbDefaultConfiguration, configurationOf(t, engine))
 				assert.Equal(t, corev1.ServiceTypeClusterIP, engine.Service.Type)
 				assert.Empty(t, engine.Image)
@@ -115,7 +115,7 @@ func TestConvert(t *testing.T) {
 			provider: "percona-postgresql",
 			version:  "17.11.1-3",
 			topology: topologyCluster,
-			check: func(t *testing.T, _ Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, _ Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(1), *engine.Replicas)
@@ -144,25 +144,25 @@ func TestConvert(t *testing.T) {
 			provider: "percona-xtradb-cluster",
 			version:  "8.0.42",
 			topology: topologyCluster,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.JSONEq(t, `{"tls":{"certificateSecretName":"pxc-sql-tls","internalCertificateSecretName":"pxc-sql-tls-internal"}}`,
 					string(spec.Parameters.Raw),
 				)
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(3), *engine.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("10Gi"), StorageClass: new("fast")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("10Gi"), StorageClass: new("fast")}, engine.Storage)
 				assert.Equal(t, policyAffinity(t, in, "pxc", "engine"), engine.SchedulingPolicy.Affinity)
 
 				proxy := spec.Components[componentProxy]
 				assert.Equal(t, pxcProxySQL, proxy.Type)
 				assert.Equal(t, int32(2), *proxy.Replicas)
 				assert.Equal(t, resources("600m", "1G", "600m", "1G"), proxy.Resources)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi"), StorageClass: new("fast")}, proxy.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("2Gi"), StorageClass: new("fast")}, proxy.Storage)
 				assert.Equal(t, policyAffinity(t, in, "pxc", "proxy"), proxy.SchedulingPolicy.Affinity)
 				// The annotations as v1 rendered the config's template for
 				// the cluster.
-				want := &corev1alpha1.Service{
+				want := &oecorev1.Service{
 					Type: corev1.ServiceTypeLoadBalancer,
 					Annotations: map[string]string{
 						"external-dns.alpha.kubernetes.io/hostname":             "pxc-sql.db.example.com",
@@ -184,19 +184,19 @@ func TestConvert(t *testing.T) {
 			provider: "percona-server-mongodb",
 			version:  "8.0.32",
 			topology: topologySharded,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.JSONEq(t, `{"numShards":2}`, string(spec.Topology.Parameters.Raw))
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(3), *engine.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, engine.Storage)
 				assert.Equal(t, resources("1", "2G", "", ""), engine.Resources)
 				assert.Equal(t, policyAffinity(t, in, "psmdb", "engine"), engine.SchedulingPolicy.Affinity)
 				assert.Nil(t, engine.Service, "clients reach the shards through mongos")
 
 				cfg := spec.Components[componentConfigServer]
 				assert.Equal(t, int32(3), *cfg.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, cfg.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, cfg.Storage)
 				assert.Equal(t, &corev1.ResourceRequirements{}, cfg.Resources, "v1 leaves the config servers without limits, which {} keeps")
 				assert.Nil(t, cfg.Parameters)
 				assert.Equal(t, policyAffinity(t, in, "psmdb", "configServer"), cfg.SchedulingPolicy.Affinity)
@@ -207,7 +207,7 @@ func TestConvert(t *testing.T) {
 				assert.Nil(t, mongos.SchedulingPolicy)
 				assert.Equal(t, corev1.ServiceTypeLoadBalancer, mongos.Service.Type)
 				assert.Equal(t, "mongo-shard.db.example.com", mongos.Service.Annotations["external-dns.alpha.kubernetes.io/hostname"])
-				assert.Equal(t, corev1alpha1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerSourceRanges)
+				assert.Equal(t, oecorev1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerSourceRanges)
 			},
 			copies: []SecretCopy{{Namespace: "team-b", Source: "mongo-shard-creds", Target: "everest-secrets-mongo-shard", Holds: holdsUsers}},
 			changed: []string{
@@ -224,11 +224,11 @@ func TestConvert(t *testing.T) {
 			provider: "percona-postgresql",
 			version:  "16.13-1",
 			topology: topologyCluster,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(3), *engine.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("50Gi"), StorageClass: new("fast")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("50Gi"), StorageClass: new("fast")}, engine.Storage)
 				assert.Equal(t, policyAffinity(t, in, "postgresql", "engine"), engine.SchedulingPolicy.Affinity)
 				want := `archive_timeout: 0
 jit: "off"
@@ -546,7 +546,7 @@ func TestConvertPostgreSQLRequestsEqualToLimits(t *testing.T) {
 // itself, as spec 015 §4.9 requires of the conversion, so it says what the
 // cluster runs whatever a provider does with a value left out: {} for no
 // limits, and the storage size the providers require.
-func assertExplicitSizing(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+func assertExplicitSizing(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 	t.Helper()
 	withoutReplicas := []string{"backupAgent"}
 	assert.NotContains(t, spec.Components, "hidden", "v1 has no hidden members")
@@ -1080,12 +1080,12 @@ func TestPrune(t *testing.T) {
 
 	in := exportedPXC.input(t)
 	topology := in.Provider.Spec.Topologies[topologyCluster]
-	component := corev1alpha1.ComponentSpec{
+	component := oecorev1.ComponentSpec{
 		Type:      pxcHAProxy,
 		Replicas:  new(int32(2)),
 		Resources: resources("1", "1G", "", ""),
-		Storage:   &corev1alpha1.Storage{Size: resource.MustParse("1Gi")},
-		SchedulingPolicy: &commonv1alpha1.SchedulingPolicy{
+		Storage:   &oecorev1.Storage{Size: resource.MustParse("1Gi")},
+		SchedulingPolicy: &commonv1.SchedulingPolicy{
 			NodeSelector: map[string]string{"disk": "ssd"},
 			Tolerations:  []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpExists}},
 		},
@@ -1104,7 +1104,7 @@ func TestConvertProxySQLStorage(t *testing.T) {
 	tests := []struct {
 		name    string
 		volume  map[string]any
-		want    *corev1alpha1.Storage
+		want    *oecorev1.Storage
 		changed []string
 	}{
 		{
@@ -1115,7 +1115,7 @@ func TestConvertProxySQLStorage(t *testing.T) {
 				"resources":        map[string]any{"requests": map[string]any{"storage": "1Gi"}},
 				"storageClassName": "slow",
 			}},
-			want: &corev1alpha1.Storage{Size: resource.MustParse("1Gi"), StorageClass: new("slow")},
+			want: &oecorev1.Storage{Size: resource.MustParse("1Gi"), StorageClass: new("slow")},
 		},
 		{
 			name:    "an emptyDir",

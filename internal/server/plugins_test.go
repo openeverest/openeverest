@@ -37,7 +37,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -114,7 +114,7 @@ func fakeJWT(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func(*pluginv1alpha1.Plugin)) *echo.Echo {
+func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func(*pluginv1.Plugin)) *echo.Echo {
 	t.Helper()
 	return newTestPluginServerWithAuthorizer(t, backendURL, policy, behindFakeJWT, mutate...)
 }
@@ -133,24 +133,24 @@ func newTestPluginServerWithAuthorizer(
 	t *testing.T,
 	backendURL, policy string,
 	setup func(rbac.Authorizer) (rbac.Authorizer, []echo.MiddlewareFunc),
-	mutate ...func(*pluginv1alpha1.Plugin),
+	mutate ...func(*pluginv1.Plugin),
 ) *echo.Echo {
 	t.Helper()
 
-	plugin := &pluginv1alpha1.Plugin{
+	plugin := &pluginv1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer", UID: "sql-explorer-uid"},
-		Spec: pluginv1alpha1.PluginSpec{
+		Spec: pluginv1.PluginSpec{
 			DisplayName: "SQL Explorer",
-			State:       pluginv1alpha1.PluginStateEnabled,
+			State:       pluginv1.PluginStateEnabled,
 			Icon:        "icon.svg",
-			Frontend: &pluginv1alpha1.PluginFrontend{
+			Frontend: &pluginv1.PluginFrontend{
 				BundlePath: "/dist/bundle.js",
-				ExtensionPoints: []pluginv1alpha1.PluginExtensionPoint{
+				ExtensionPoints: []pluginv1.PluginExtensionPoint{
 					{Type: "route", Icon: testPluginBase + "/route-icon.png"},
 					{Type: "sidebarItem", Icon: "https://cdn.example.com/icon.png"},
 				},
 			},
-			Backend: &pluginv1alpha1.PluginBackend{ExternalURL: backendURL},
+			Backend: &pluginv1.PluginBackend{ExternalURL: backendURL},
 		},
 	}
 	for _, m := range mutate {
@@ -397,27 +397,27 @@ g, alice, role:user`
 
 	testCases := []struct {
 		desc       string
-		backend    func(url string) *pluginv1alpha1.PluginBackend
+		backend    func(url string) *pluginv1.PluginBackend
 		wantAuthed int
 	}{
 		{
 			desc: "user info in the URL",
-			backend: func(url string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "http://user:pass@", 1)}
+			backend: func(url string) *pluginv1.PluginBackend {
+				return &pluginv1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "http://user:pass@", 1)}
 			},
 			wantAuthed: http.StatusInternalServerError,
 		},
 		{
 			desc: "non-HTTP scheme",
-			backend: func(url string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "ftp://", 1)}
+			backend: func(url string) *pluginv1.PluginBackend {
+				return &pluginv1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "ftp://", 1)}
 			},
 			wantAuthed: http.StatusInternalServerError,
 		},
 		{
 			desc: "no host",
-			backend: func(string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{ExternalURL: "http:///path"}
+			backend: func(string) *pluginv1.PluginBackend {
+				return &pluginv1.PluginBackend{ExternalURL: "http:///path"}
 			},
 			wantAuthed: http.StatusInternalServerError,
 		},
@@ -427,7 +427,7 @@ g, alice, role:user`
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			backend := newPluginBackend(t)
-			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1alpha1.Plugin) {
+			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1.Plugin) {
 				p.Spec.Backend = tc.backend(backend.URL)
 			})
 
@@ -506,7 +506,7 @@ g, alice, role:user`
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			backend := newPluginBackend(t)
-			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1alpha1.Plugin) {
+			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1.Plugin) {
 				p.Spec.Backend.ExternalURL += tc.basePath
 			})
 

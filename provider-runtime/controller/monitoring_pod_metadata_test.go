@@ -23,22 +23,22 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
-func annotationDiscoveryClass(name string, prefixes ...string) *monitoringv1alpha1.MonitoringClass {
+func annotationDiscoveryClass(name string, prefixes ...string) *monitoringv1.MonitoringClass {
 	class := extensionManagedClass(name, false)
-	class.Spec.ExtensionManaged.Requires.Connection = &monitoringv1alpha1.ConnectionRequirement{}
-	class.Spec.ExtensionManaged.PodMetadata = &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: prefixes}
+	class.Spec.ExtensionManaged.Requires.Connection = &monitoringv1.ConnectionRequirement{}
+	class.Spec.ExtensionManaged.PodMetadata = &monitoringv1.PodMetadataPolicy{AnnotationPrefixes: prefixes}
 	return class
 }
 
 // requestingPodMetadata is an ExtensionManaged binding of entry whose class
 // controller requests annotations for the engine component.
-func requestingPodMetadata(entry, class string, accepted metav1.ConditionStatus, annotations map[string]string) *monitoringv1alpha1.MonitoringBinding {
-	b := monitoringBinding(entry, v1alpha1.MonitoringExecutionModeExtensionManaged, class, accepted)
-	b.Status.PodMetadata = []monitoringv1alpha1.ComponentPodMetadata{{Component: "engine", Annotations: annotations}}
+func requestingPodMetadata(entry, class string, accepted metav1.ConditionStatus, annotations map[string]string) *monitoringv1.MonitoringBinding {
+	b := monitoringBinding(entry, oecorev1.MonitoringExecutionModeExtensionManaged, class, accepted)
+	b.Status.PodMetadata = []monitoringv1.ComponentPodMetadata{{Component: "engine", Annotations: annotations}}
 	return b
 }
 
@@ -64,12 +64,12 @@ func TestMonitoringPodAnnotations(t *testing.T) {
 		{
 			name:    "accepted binding: only allowed keys of the component",
 			entries: []string{"coroot"},
-			objs: []client.Object{coroot, func() *monitoringv1alpha1.MonitoringBinding {
+			objs: []client.Object{coroot, func() *monitoringv1.MonitoringBinding {
 				b := requestingPodMetadata("coroot", "coroot", metav1.ConditionTrue, map[string]string{
 					"coroot.com/mongodb-scrape": "true",
 					"sidecar.istio.io/inject":   "true",
 				})
-				b.Status.PodMetadata = append(b.Status.PodMetadata, monitoringv1alpha1.ComponentPodMetadata{
+				b.Status.PodMetadata = append(b.Status.PodMetadata, monitoringv1.ComponentPodMetadata{
 					Component: "proxy", Annotations: map[string]string{"coroot.com/mongodb-scrape": "false"},
 				})
 				return b
@@ -134,7 +134,7 @@ func TestMonitoringPodAnnotations(t *testing.T) {
 func TestRequiredSourcesConnections(t *testing.T) {
 	t.Parallel()
 
-	const em = v1alpha1.MonitoringExecutionModeExtensionManaged
+	const em = oecorev1.MonitoringExecutionModeExtensionManaged
 	tests := []struct {
 		name    string
 		entries []string

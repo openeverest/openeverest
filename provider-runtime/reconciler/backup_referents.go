@@ -29,9 +29,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/topologyrule"
@@ -50,7 +50,7 @@ func (r *ProviderReconciler) isBackupProvider() bool {
 // is reported as such, a Pending one holds the Instance until it is
 // Compatible. Backup storages are judged per entry instead, so a bad entry
 // never blocks the rest of the Instance.
-func (r *ProviderReconciler) missingBackupReferent(ctx context.Context, in *v1alpha1.Instance) (blocker, error) {
+func (r *ProviderReconciler) missingBackupReferent(ctx context.Context, in *oecorev1.Instance) (blocker, error) {
 	spec := in.Spec.Backup
 	if spec == nil || !spec.Enabled || !r.isBackupProvider() {
 		return blocker{}, nil
@@ -59,26 +59,26 @@ func (r *ProviderReconciler) missingBackupReferent(ctx context.Context, in *v1al
 }
 
 func (r *ProviderReconciler) unusableBackupClass(ctx context.Context, className, providerName string) (blocker, error) {
-	class := &backupv1alpha1.BackupClass{}
+	class := &backupv1.BackupClass{}
 	if err := r.Get(ctx, client.ObjectKey{Name: className}, class); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return blocker{}, fmt.Errorf("get backup class %s: %w", className, err)
 		}
 		return blocker{
-			reason:  v1alpha1.ReasonBackupClassNotFound,
+			reason:  oecorev1.ReasonBackupClassNotFound,
 			message: fmt.Sprintf("backup class %s not found", className),
 		}, nil
 	}
 	v := backupclass.ProviderVerdict(class, providerName)
 	if v.Compatibility == common.CompatibilityIncompatible {
 		return blocker{
-			reason:  v1alpha1.ReasonBackupClassIncompatible,
+			reason:  oecorev1.ReasonBackupClassIncompatible,
 			message: fmt.Sprintf("backup class %s is incompatible with provider %s: %s", className, providerName, backupclass.VerdictDetail(v)),
 		}, nil
 	}
 	if v.Compatibility == common.CompatibilityPending {
 		return blocker{
-			reason:  v1alpha1.ReasonBackupClassPending,
+			reason:  oecorev1.ReasonBackupClassPending,
 			message: fmt.Sprintf("backup class %s is pending for provider %s: %s", className, providerName, backupclass.VerdictDetail(v)),
 		}, nil
 	}
@@ -88,23 +88,23 @@ func (r *ProviderReconciler) unusableBackupClass(ctx context.Context, className,
 // missingBackupStorage returns a blocker naming the BackupStorage when it
 // does not exist in namespace or is not Accepted.
 func missingBackupStorage(ctx context.Context, c client.Reader, namespace, name string) (blocker, error) {
-	storage := &backupv1alpha1.BackupStorage{}
+	storage := &backupv1.BackupStorage{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, storage); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return blocker{}, fmt.Errorf("get backup storage %s: %w", name, err)
 		}
 		return blocker{
-			reason:  v1alpha1.ReasonBackupStorageNotFound,
+			reason:  oecorev1.ReasonBackupStorageNotFound,
 			message: fmt.Sprintf("backup storage %s not found in %s", name, namespace),
 		}, nil
 	}
-	accepted := meta.FindStatusCondition(storage.Status.Conditions, backupv1alpha1.BackupStorageConditionAccepted)
+	accepted := meta.FindStatusCondition(storage.Status.Conditions, backupv1.BackupStorageConditionAccepted)
 	if accepted == nil || accepted.Status != metav1.ConditionTrue {
 		message := fmt.Sprintf("backup storage %s has not been validated yet", name)
 		if accepted != nil {
 			message = fmt.Sprintf("backup storage %s is not accepted: %s: %s", name, accepted.Reason, accepted.Message)
 		}
-		return blocker{reason: v1alpha1.ReasonBackupStorageNotAccepted, message: message}, nil
+		return blocker{reason: oecorev1.ReasonBackupStorageNotAccepted, message: message}, nil
 	}
 	return blocker{}, nil
 }
@@ -113,13 +113,13 @@ func missingBackupStorage(ctx context.Context, c client.Reader, namespace, name 
 // name that the Instance writes its backups to, laid out in style, or ""
 // while the storage does not exist.
 func instanceBackupPath(
-	ctx context.Context, c client.Reader, in *v1alpha1.Instance, name string, style backupv1alpha1.BackupPathStyle,
+	ctx context.Context, c client.Reader, in *oecorev1.Instance, name string, style backupv1.BackupPathStyle,
 ) (string, error) {
-	storage := &backupv1alpha1.BackupStorage{}
+	storage := &backupv1.BackupStorage{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: in.Namespace, Name: name}, storage); err != nil {
 		return "", client.IgnoreNotFound(err)
 	}
-	return backupv1alpha1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, name), nil
+	return backupv1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, name), nil
 }
 
 // newContext returns the Context the runtime hands provider for in, with
@@ -128,8 +128,8 @@ func instanceBackupPath(
 // type, the Context holds a copy with the one recorded in status.topology,
 // so a provider reads the topology the Instance runs with GetTopologyType.
 // The Instance Sync is handed has it already, the default included.
-func newContext(ctx context.Context, c client.Client, reader client.Reader, in *v1alpha1.Instance, provider any, providerName string) *controller.Context {
-	cc := controller.NewContext(ctx, c, topologyrule.Resolved(&v1alpha1.ProviderSpec{}, in), providerName)
+func newContext(ctx context.Context, c client.Client, reader client.Reader, in *oecorev1.Instance, provider any, providerName string) *controller.Context {
+	cc := controller.NewContext(ctx, c, topologyrule.Resolved(&oecorev1.ProviderSpec{}, in), providerName)
 	cc.SetBackupPathStyle(controller.BackupPathStyleOf(provider))
 	if reader != nil {
 		cc.SetAPIReader(reader)
@@ -137,7 +137,7 @@ func newContext(ctx context.Context, c client.Client, reader client.Reader, in *
 	return cc
 }
 
-func backupStorageNames(in *v1alpha1.Instance) []string {
+func backupStorageNames(in *oecorev1.Instance) []string {
 	if in.Spec.Backup == nil {
 		return nil
 	}
@@ -151,7 +151,7 @@ func backupStorageNames(in *v1alpha1.Instance) []string {
 // instancesForBackupClass enqueues the Instances of this provider whose
 // spec.backup.classRef names the BackupClass.
 func (r *ProviderReconciler) instancesForBackupClass(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.instancesMatching(ctx, "", func(in *v1alpha1.Instance) bool {
+	return r.instancesMatching(ctx, "", func(in *oecorev1.Instance) bool {
 		return in.Spec.Backup != nil && in.Spec.Backup.ClassRef.Name == obj.GetName()
 	})
 }
@@ -159,7 +159,7 @@ func (r *ProviderReconciler) instancesForBackupClass(ctx context.Context, obj cl
 // instancesForBackupStorage enqueues the Instances of this provider whose
 // spec.backup.storages names the BackupStorage.
 func (r *ProviderReconciler) instancesForBackupStorage(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.instancesMatching(ctx, obj.GetNamespace(), func(in *v1alpha1.Instance) bool {
+	return r.instancesMatching(ctx, obj.GetNamespace(), func(in *oecorev1.Instance) bool {
 		return slices.Contains(backupStorageNames(in), obj.GetName())
 	})
 }
@@ -167,7 +167,7 @@ func (r *ProviderReconciler) instancesForBackupStorage(ctx context.Context, obj 
 // storagesUsingSecret returns the names of the BackupStorages in namespace
 // that reference the Secret, for credentials or a CA bundle.
 func storagesUsingSecret(ctx context.Context, c client.Reader, namespace, secret string) []string {
-	list := &backupv1alpha1.BackupStorageList{}
+	list := &backupv1.BackupStorageList{}
 	if err := c.List(ctx, list, client.InNamespace(namespace)); err != nil {
 		log.FromContext(ctx).Error(err, "Listing backup storages to enqueue failed")
 		return nil
@@ -199,8 +199,8 @@ func verdictsChanged() predicate.Funcs {
 		CreateFunc: func(event.CreateEvent) bool { return false },
 		DeleteFunc: func(event.DeleteEvent) bool { return false },
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			o, ok1 := e.ObjectOld.(*backupv1alpha1.BackupStorage)
-			n, ok2 := e.ObjectNew.(*backupv1alpha1.BackupStorage)
+			o, ok1 := e.ObjectOld.(*backupv1.BackupStorage)
+			n, ok2 := e.ObjectNew.(*backupv1.BackupStorage)
 			return ok1 && ok2 && !equality.Semantic.DeepEqual(o.Status.BackupClasses, n.Status.BackupClasses)
 		},
 		GenericFunc: func(event.GenericEvent) bool { return false },
@@ -215,8 +215,8 @@ func providersChanged() predicate.Funcs {
 		CreateFunc: func(event.CreateEvent) bool { return false },
 		DeleteFunc: func(event.DeleteEvent) bool { return false },
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			o, ok1 := e.ObjectOld.(*backupv1alpha1.BackupClass)
-			n, ok2 := e.ObjectNew.(*backupv1alpha1.BackupClass)
+			o, ok1 := e.ObjectOld.(*backupv1.BackupClass)
+			n, ok2 := e.ObjectNew.(*backupv1.BackupClass)
 			return ok1 && ok2 && !equality.Semantic.DeepEqual(o.Status.Providers, n.Status.Providers)
 		},
 		GenericFunc: func(event.GenericEvent) bool { return false },
@@ -224,11 +224,11 @@ func providersChanged() predicate.Funcs {
 }
 
 func storageAccepted(obj client.Object) metav1.ConditionStatus {
-	bs, ok := obj.(*backupv1alpha1.BackupStorage)
+	bs, ok := obj.(*backupv1.BackupStorage)
 	if !ok {
 		return metav1.ConditionUnknown
 	}
-	if c := meta.FindStatusCondition(bs.Status.Conditions, backupv1alpha1.BackupStorageConditionAccepted); c != nil {
+	if c := meta.FindStatusCondition(bs.Status.Conditions, backupv1.BackupStorageConditionAccepted); c != nil {
 		return c.Status
 	}
 	return metav1.ConditionUnknown

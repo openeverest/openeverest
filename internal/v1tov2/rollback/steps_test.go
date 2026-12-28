@@ -78,10 +78,10 @@ func TestDeleteV2Objects(t *testing.T) {
 	t.Parallel()
 
 	ours := map[string]string{state.ManagedByLabel: state.ManagedBy}
-	bsOurs := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "s3", "bs-1")
+	bsOurs := obj("backup.openeverest.io/v1", "BackupStorage", "db", "s3", "bs-1")
 	bsOurs.SetLabels(ours)
-	bsTheirs := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "theirs", "bs-2")
-	mdOurs := obj("monitoring.openeverest.io/v1alpha1", "MonitoringDestination", "db", "pmm", "md-1")
+	bsTheirs := obj("backup.openeverest.io/v1", "BackupStorage", "db", "theirs", "bs-2")
+	mdOurs := obj("monitoring.openeverest.io/v1", "MonitoringDestination", "db", "pmm", "md-1")
 	mdOurs.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
 	token := secret("db", "pmm-pmm-token", "s-1", ours)
 	blob := secret(sysNS, "everest-v1-to-v2-export-1-0", "s-2", map[string]string{state.ManagedByLabel: state.ManagedBy, state.BlobLabel: "export"})
@@ -113,7 +113,7 @@ func TestDeleteV2Objects(t *testing.T) {
 // convertedBackup returns a Backup adopt converted from the v1 backup
 // name, or the user's when not ours.
 func convertedBackup(name string, uid types.UID, policy string, ours bool) *unstructured.Unstructured {
-	b := obj("backup.openeverest.io/v1alpha1", "Backup", "db", name, uid)
+	b := obj("backup.openeverest.io/v1", "Backup", "db", name, uid)
 	if ours {
 		b.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: name})
 		b.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
@@ -660,7 +660,7 @@ func TestCheckNotAdopted(t *testing.T) {
 
 	controller := true
 	adopted := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "a", "a-1")
-	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "a", UID: "i-1", Controller: &controller}})
+	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "a", UID: "i-1", Controller: &controller}})
 	free := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "b", "b-1")
 	l := &state.Ledger{PerconaCRs: []state.PerconaCRRecord{{ObjRef: ref(adopted)}, {ObjRef: ref(free)}, {ObjRef: kube.ObjRef{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: "db", Name: "gone"}}}}
 

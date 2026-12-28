@@ -37,7 +37,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -59,7 +59,7 @@ type delegationFixture struct {
 	kc     kubernetes.KubernetesConnector
 }
 
-func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1alpha1.Plugin) *delegationFixture {
+func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1.Plugin) *delegationFixture {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -76,22 +76,22 @@ func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1alpha
 }
 
 // pluginState returns the state of a plugin that is enabled or not.
-func pluginState(enabled bool) pluginv1alpha1.PluginState {
+func pluginState(enabled bool) pluginv1.PluginState {
 	if enabled {
-		return pluginv1alpha1.PluginStateEnabled
+		return pluginv1.PluginStateEnabled
 	}
-	return pluginv1alpha1.PluginStateDisabled
+	return pluginv1.PluginStateDisabled
 }
 
-func testPlugin(name string, enabled bool, backendURL string) *pluginv1alpha1.Plugin {
-	return &pluginv1alpha1.Plugin{
+func testPlugin(name string, enabled bool, backendURL string) *pluginv1.Plugin {
+	return &pluginv1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid")},
-		Spec: pluginv1alpha1.PluginSpec{
+		Spec: pluginv1.PluginSpec{
 			DisplayName: name,
 			State:       pluginState(enabled),
-			Backend:     &pluginv1alpha1.PluginBackend{ExternalURL: backendURL},
-			Access: &pluginv1alpha1.PluginAccess{Delegated: &pluginv1alpha1.PluginDelegatedAccess{
-				Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "instances"}},
+			Backend:     &pluginv1.PluginBackend{ExternalURL: backendURL},
+			Access: &pluginv1.PluginAccess{Delegated: &pluginv1.PluginDelegatedAccess{
+				Permissions: []pluginv1.PluginPermission{{Verb: "read", Resource: "instances"}},
 			}},
 		},
 	}

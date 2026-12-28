@@ -143,9 +143,10 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | ingress.ingressClassName | string | `""` | Ingress class name. This is used to specify which ingress controller should handle this ingress. |
 | ingress.tls | list | `[]` | Each entry in the list specifies a TLS certificate and the hosts it applies to. |
 | namespaceOverride | string | `""` | Namespace override. Defaults to the value of .Release.Namespace. |
-| plugin-hub | object | `{"everestAPIURL":"http://openeverest-server.everest-system.svc.cluster.local:8080","installer":{"enabled":true}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
+| plugin-hub | object | `{"everestAPIURL":"http://openeverest-server.everest-system.svc.cluster.local:8080","installer":{"enabled":true},"plugin":{"apiVersion":"extensions.openeverest.io/v1"}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
 | plugin-hub.everestAPIURL | string | `"http://openeverest-server.everest-system.svc.cluster.local:8080"` | URL of the server's API, for the Plugin Hub's backend. Without it, the backend falls back to v1's `everest` Service. Change it when you change `server.service.name`, the namespace or `server.service.port`. |
 | plugin-hub.installer.enabled | bool | `true` | One-click install/upgrade/uninstall of plugins and providers from the Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to `cluster-admin` so it can install providers' CRDs and cluster roles. Opt out with `--set plugin-hub.installer.enabled=false` to keep the hub browse-only (copy-paste Helm commands). |
+| plugin-hub.plugin.apiVersion | string | `"extensions.openeverest.io/v1"` | API version of the Plugin the sub-chart renders: this chart serves `extensions.openeverest.io/v1`. |
 | plugins | object | `{"hub":{"enabled":true}}` | Configuration for OpenEverest plugins bundled with this chart. |
 | plugins.hub | object | `{"enabled":true}` | Plugin Hub settings. |
 | plugins.hub.enabled | bool | `true` | If set, deploys the OpenEverest Plugin Hub (`plugin-hub` sub-chart) in the release namespace alongside Everest. Disable with `--set plugins.hub.enabled=false`. |

@@ -19,7 +19,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 func backupClassSpec() map[string]any {
@@ -69,7 +69,7 @@ func TestBackupClassCapabilities(t *testing.T) {
 			spec := backupClassSpec()
 			tt.change(spec)
 			obj := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-			obj.SetGroupVersionKind(backupv1alpha1.GroupVersion.WithKind("BackupClass"))
+			obj.SetGroupVersionKind(backupv1.GroupVersion.WithKind("BackupClass"))
 			obj.SetGenerateName("backupclass-")
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
 		})

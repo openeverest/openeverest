@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // readYAML decodes the YAML file name of dir into out.
@@ -53,9 +53,9 @@ func clusterFixture(t *testing.T, name string) *unstructured.Unstructured {
 }
 
 // classFixture reads a BackupClass of testdata.
-func classFixture(t *testing.T, name string) *backupv1alpha1.BackupClass {
+func classFixture(t *testing.T, name string) *backupv1.BackupClass {
 	t.Helper()
-	class := &backupv1alpha1.BackupClass{}
+	class := &backupv1.BackupClass{}
 	readYAML(t, "testdata", name, class)
 	return class
 }

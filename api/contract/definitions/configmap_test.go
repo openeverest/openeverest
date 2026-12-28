@@ -22,9 +22,9 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 func TestValidateConfigMapSchema(t *testing.T) {
@@ -39,10 +39,10 @@ func TestValidateConfigMapSchema(t *testing.T) {
 		Required: []string{"endpoint"},
 	}
 
-	providerSpec := &corev1alpha1.ProviderSpec{
-		ConfigMaps: map[string]corev1alpha1.ConfigMapDefinition{
+	providerSpec := &oecorev1.ProviderSpec{
+		ConfigMaps: map[string]oecorev1.ConfigMapDefinition{
 			"test-config": {
-				ParametersSchema: &commonv1alpha1.ParametersSchema{
+				ParametersSchema: &commonv1.ParametersSchema{
 					OpenAPIV3Schema: schema,
 				},
 			},
@@ -52,7 +52,7 @@ func TestValidateConfigMapSchema(t *testing.T) {
 	tests := []struct {
 		name         string
 		configMap    *corev1.ConfigMap
-		providerSpec *corev1alpha1.ProviderSpec
+		providerSpec *oecorev1.ProviderSpec
 		wantErr      string
 	}{
 		{
@@ -240,8 +240,8 @@ func TestValidateConfigMapSchema(t *testing.T) {
 					"endpoint": "https://example.com",
 				},
 			},
-			providerSpec: &corev1alpha1.ProviderSpec{
-				ConfigMaps: map[string]corev1alpha1.ConfigMapDefinition{
+			providerSpec: &oecorev1.ProviderSpec{
+				ConfigMaps: map[string]oecorev1.ConfigMapDefinition{
 					"test-config": {
 						ParametersSchema: nil,
 					},

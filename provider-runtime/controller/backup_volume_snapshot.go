@@ -19,7 +19,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
 )
 
@@ -27,7 +27,7 @@ import (
 // against its BackupClass.
 type ResolvedVolumeSnapshot struct {
 	// Entry is spec.backup.volumeSnapshot.
-	Entry *v1alpha1.InstanceBackupVolumeSnapshot
+	Entry *oecorev1.InstanceBackupVolumeSnapshot
 	// Reason and Message say why the configuration must not be rendered as
 	// specified; both are empty when it must.
 	Reason  string
@@ -78,7 +78,7 @@ func (c *Context) BackupVolumeSnapshot() (*ResolvedVolumeSnapshot, error) {
 // for any configuration that is not Apply.
 func (c *Context) RejectVolumeSnapshot(err error) {
 	r := &backupStorageRejection{
-		reason:  v1alpha1.ReasonVolumeSnapshotRejected,
+		reason:  oecorev1.ReasonVolumeSnapshotRejected,
 		message: fmt.Sprintf("volume snapshot: %v", err),
 	}
 	c.volumeSnapshotRejection = r

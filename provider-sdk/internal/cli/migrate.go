@@ -133,9 +133,8 @@ func printMigration(w io.Writer, res *migrate.Result) {
 		}
 		fmt.Fprintf(w, `A dependency built against %s links its API types beside those of
 %s. Where the two meet, go build reports errors such as
-  cannot use x (variable of type *"%s/core/v1alpha1".Instance) as *"%s/api/core/v1alpha1".Instance value
-and where both register in one scheme, the provider panics at startup with
-  Double registration of different types for core.openeverest.io/v1alpha1, Kind=Instance
+  cannot use x (variable of type *"%s/core/v1".Instance) as *"%s/api/core/v1alpha1".Instance value
+and what it reads and writes is core.openeverest.io/v1alpha1, which OpenEverest no longer serves.
 Bump each of them to a release built on %s, or migrate it first.
 `, migrate.OldCoreModule, migrate.APIModule, migrate.APIModule, migrate.OldCoreModule, migrate.APIModule)
 	}

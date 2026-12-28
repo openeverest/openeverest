@@ -29,9 +29,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -62,16 +62,16 @@ func setupBackupReconciler(mgr ctrl.Manager, bp controller.BackupProvider, provi
 		providerName: providerName,
 	}
 	b := ctrl.NewControllerManagedBy(mgr).
-		For(&backupv1alpha1.Backup{}).
-		Watches(&backupv1alpha1.BackupClass{},
+		For(&backupv1.Backup{}).
+		Watches(&backupv1.BackupClass{},
 			handler.EnqueueRequestsFromMapFunc(r.backupsForClass),
 			builder.WithPredicates(existenceChanged()),
 		).
-		Watches(&corev1alpha1.Instance{},
+		Watches(&oecorev1.Instance{},
 			handler.EnqueueRequestsFromMapFunc(r.backupsForInstance),
 			builder.WithPredicates(predicate.Or(existenceChanged(), lifecycleChanged())),
 		).
-		Watches(&backupv1alpha1.BackupStorage{},
+		Watches(&backupv1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.backupsForStorage),
 			builder.WithPredicates(acceptanceChanged()),
 		).
@@ -116,7 +116,7 @@ func applyWatchConfigs(b *builder.Builder, configs []controller.WatchConfig) {
 func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
 	logger := log.FromContext(ctx).WithValues("provider", r.providerName, "backup", req.NamespacedName)
 
-	backup := &backupv1alpha1.Backup{}
+	backup := &backupv1.Backup{}
 	if err := r.client.Get(ctx, req.NamespacedName, backup); err != nil {
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
@@ -132,7 +132,7 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 	// External backups are imported references to data already sitting in
 	// a storage; there is no source Instance. The reconciler verifies the
 	// Backup CR then marks the Backup Succeeded.
-	if backup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+	if backup.Spec.Origin.Type == backupv1.BackupOriginTypeExternal {
 		return r.reconcileExternalBackup(ctx, backup, bc)
 	}
 
@@ -146,8 +146,8 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 		if !backupFinalizer.held(backup) {
 			return reconcile.Result{}, nil
 		}
-		if backup.Status.State != backupv1alpha1.BackupStateDeleting {
-			backup.Status.State = backupv1alpha1.BackupStateDeleting
+		if backup.Status.State != backupv1.BackupStateDeleting {
+			backup.Status.State = backupv1.BackupStateDeleting
 			if err := r.updateStatus(ctx, backup, bc); err != nil {
 				return reconcile.Result{}, err
 			}
@@ -183,7 +183,7 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 	if err := referents.ValidateInstanceNotStopped(instance); err != nil &&
 		backup.Spec.ScheduleName == "" && backupNotStarted(backup) {
 		logger.Info("Holding backup", "reason", err.Error())
-		backup.Status.State = backupv1alpha1.BackupStatePending
+		backup.Status.State = backupv1.BackupStatePending
 		backup.Status.Message = err.Error()
 		return reconcile.Result{}, r.updateStatus(ctx, backup, bc)
 	}
@@ -193,9 +193,9 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 	// snapshot Backup has none to wait for. Admission rejects a Backup whose
 	// class does not support its target, but one created while its class
 	// was missing was not checked.
-	if backup.Status.State == "" || backup.Status.State == backupv1alpha1.BackupStatePending {
+	if backup.Status.State == "" || backup.Status.State == backupv1.BackupStatePending { //nolint:nestif // predates #4158, which only renamed the API types on this line
 		if err := referents.ValidateBackupTarget(backup, bc); err != nil {
-			backup.Status.State = backupv1alpha1.BackupStateFailed
+			backup.Status.State = backupv1.BackupStateFailed
 			backup.Status.Message = err.Error()
 			return reconcile.Result{}, r.updateStatus(ctx, backup, bc)
 		}
@@ -205,7 +205,7 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 				return reconcile.Result{}, err
 			}
 			if missing.reason != "" {
-				backup.Status.State = backupv1alpha1.BackupStatePending
+				backup.Status.State = backupv1.BackupStatePending
 				backup.Status.Message = missing.message
 				return reconcile.Result{}, r.updateStatus(ctx, backup, bc)
 			}
@@ -230,7 +230,7 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 			logger.Info("SyncBackup waiting", "reason", err.Error())
 			return reconcile.Result{RequeueAfter: controller.GetWaitDuration(err)}, nil
 		}
-		backup.Status.State = backupv1alpha1.BackupStateError
+		backup.Status.State = backupv1.BackupStateError
 		backup.Status.Message = err.Error()
 		_ = r.updateStatus(ctx, backup, bc)
 		return reconcile.Result{}, err
@@ -241,8 +241,8 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 		return reconcile.Result{}, err
 	}
 
-	if backup.Status.State == backupv1alpha1.BackupStateRunning ||
-		backup.Status.State == backupv1alpha1.BackupStatePending {
+	if backup.Status.State == backupv1.BackupStateRunning ||
+		backup.Status.State == backupv1.BackupStatePending {
 		return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
 	}
 	return reconcile.Result{}, nil
@@ -251,10 +251,10 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 func resolveBackupOwnership(
 	ctx context.Context,
 	c client.Client,
-	backup *backupv1alpha1.Backup,
+	backup *backupv1.Backup,
 	providerName string,
-) (*corev1alpha1.Instance, *backupv1alpha1.BackupClass, bool, error) {
-	bc := &backupv1alpha1.BackupClass{}
+) (*oecorev1.Instance, *backupv1.BackupClass, bool, error) {
+	bc := &backupv1.BackupClass{}
 	if err := c.Get(ctx, client.ObjectKey{Name: backup.Spec.ClassRef.Name}, bc); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil, false, nil
@@ -268,11 +268,11 @@ func resolveBackupOwnership(
 	}
 
 	// External backups have no Instance to fetch.
-	if backup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+	if backup.Spec.Origin.Type == backupv1.BackupOriginTypeExternal {
 		return nil, bc, true, nil
 	}
 
-	instance := &corev1alpha1.Instance{}
+	instance := &oecorev1.Instance{}
 	if err := c.Get(ctx, client.ObjectKey{
 		Namespace: backup.Namespace,
 		Name:      backup.Spec.Origin.InstanceRef.Name,
@@ -294,15 +294,15 @@ func resolveBackupOwnership(
 // completedAt timestamps, then marks the Backup Succeeded.
 func (r *backupRuntimeReconciler) reconcileExternalBackup(
 	ctx context.Context,
-	backup *backupv1alpha1.Backup,
-	bc *backupv1alpha1.BackupClass,
+	backup *backupv1.Backup,
+	bc *backupv1.BackupClass,
 ) (reconcile.Result, error) {
 	if !backup.DeletionTimestamp.IsZero() {
 		return reconcile.Result{}, nil
 	}
 
-	if backup.Status.State == backupv1alpha1.BackupStateSucceeded ||
-		backup.Status.State == backupv1alpha1.BackupStateFailed {
+	if backup.Status.State == backupv1.BackupStateSucceeded ||
+		backup.Status.State == backupv1.BackupStateFailed {
 		return reconcile.Result{}, nil
 	}
 
@@ -316,8 +316,8 @@ func (r *backupRuntimeReconciler) reconcileExternalBackup(
 
 func (r *backupRuntimeReconciler) updateStatus(
 	ctx context.Context,
-	backup *backupv1alpha1.Backup,
-	bc *backupv1alpha1.BackupClass,
+	backup *backupv1.Backup,
+	bc *backupv1.BackupClass,
 ) error {
 	if bc != nil {
 		backup.Status.ExecutionMode = bc.Spec.ExecutionMode
@@ -326,7 +326,7 @@ func (r *backupRuntimeReconciler) updateStatus(
 	return r.client.Status().Update(ctx, backup)
 }
 
-func applyBackupExecutionStatus(backup *backupv1alpha1.Backup, bc *backupv1alpha1.BackupClass, exec controller.BackupExecutionStatus) {
+func applyBackupExecutionStatus(backup *backupv1.Backup, bc *backupv1.BackupClass, exec controller.BackupExecutionStatus) {
 	if bc != nil {
 		backup.Status.ExecutionMode = bc.Spec.ExecutionMode
 	}
@@ -352,8 +352,8 @@ func applyBackupExecutionStatus(backup *backupv1alpha1.Backup, bc *backupv1alpha
 
 // backupNotStarted reports whether a waiting Backup has neither started nor
 // acquired an operator-native backup object.
-func backupNotStarted(backup *backupv1alpha1.Backup) bool {
+func backupNotStarted(backup *backupv1.Backup) bool {
 	state := backup.Status.State
-	waiting := state == "" || state == backupv1alpha1.BackupStatePending || state == backupv1alpha1.BackupStateError
+	waiting := state == "" || state == backupv1.BackupStatePending || state == backupv1.BackupStateError
 	return waiting && backup.Status.StartedAt == nil && backup.Status.OperatorBackupRef == nil
 }

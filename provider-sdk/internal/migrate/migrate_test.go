@@ -234,7 +234,7 @@ func TestMigrateRefusesBadInput(t *testing.T) {
 
 func TestNewPath(t *testing.T) {
 	for old, want := range map[string]string{
-		OldCoreModule + "/api/core/v1alpha1":           APIModule + "/core/v1alpha1",
+		OldCoreModule + "/api/core/v1alpha1":           APIModule + "/core/v1",
 		OldCoreModule + "/contract":                    APIModule + "/contract",
 		OldCoreModule + "/contract/definitions":        APIModule + "/contract/definitions",
 		OldCoreModule + "/config/crd/bases":            APIModule + "/crds",
@@ -251,6 +251,13 @@ func TestNewPath(t *testing.T) {
 		got, _, _, ok := newPath(old)
 		assert.Equal(t, want != "", ok, old)
 		assert.Equal(t, want, got, old)
+	}
+	for _, g := range []string{"backup", "common", "core", "extensions", "monitoring"} {
+		got, module, oldName, ok := newPath(OldCoreModule + "/api/" + g + "/v1alpha1")
+		require.True(t, ok, g)
+		assert.Equal(t, APIModule+"/"+g+"/v1", got, "the %s API went to v1 in place", g)
+		assert.Equal(t, APIModule, module, g)
+		assert.Equal(t, "v1alpha1", oldName, "an import of the %s API without a name keeps the one the code uses", g)
 	}
 	assert.False(t, isOld("github.com/openeverest/provider-sdk-other"))
 	assert.Equal(t, "backupstorageclasses", defaultName(StorageClassesModule))

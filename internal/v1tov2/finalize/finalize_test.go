@@ -94,7 +94,7 @@ func newDC(name string) *unstructured.Unstructured {
 // controlled by the Instance, with ready.
 func adopted(name string, ready bool) []client.Object {
 	in := &unstructured.Unstructured{Object: make(map[string]any)}
-	in.SetGroupVersionKind(schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Instance"})
+	in.SetGroupVersionKind(schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Instance"})
 	in.SetNamespace(testNS)
 	in.SetName(name)
 	in.SetUID(types.UID("instance-" + name))
@@ -107,7 +107,7 @@ func adopted(name string, ready bool) []client.Object {
 	}}}
 	cr := newObject(pxcGVK, name)
 	cr.SetOwnerReferences([]metav1.OwnerReference{{
-		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: name, UID: in.GetUID(), Controller: new(true),
+		APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: name, UID: in.GetUID(), Controller: new(true),
 	}})
 	return []client.Object{in, cr}
 }
@@ -349,7 +349,7 @@ func TestFinalizeKeepsTheDataOfConvertedBackups(t *testing.T) {
 		APIVersion: dbbGVK.GroupVersion().String(), Kind: dbbGVK.Kind, Name: "a-b1", UID: dbb.GetUID(),
 		Controller: new(true), BlockOwnerDeletion: new(true),
 	}})
-	converted := newObject(schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Backup"}, "a-b1")
+	converted := newObject(schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Backup"}, "a-b1")
 	converted.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: "a-b1"})
 	converted.Object["spec"] = map[string]any{
 		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": "a/dc/a-2026-12-21-13:56:00-full"}},

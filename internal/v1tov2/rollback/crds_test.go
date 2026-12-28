@@ -63,7 +63,7 @@ func TestFreezeCRD(t *testing.T) {
 	}
 	require.NotNil(t, crd)
 	provider := func(name string) *unstructured.Unstructured {
-		u := obj("core.openeverest.io/v1alpha1", "Provider", "", name, "")
+		u := obj("core.openeverest.io/v1", "Provider", "", name, "")
 		u.Object["spec"] = make(map[string]any)
 		return u
 	}

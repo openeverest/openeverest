@@ -16,7 +16,7 @@ spec:
       try:
         - apply:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Provider
               metadata:
                 name: test-provider
@@ -45,7 +45,7 @@ spec:
                 uiSchema:
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: bs-test-accesskey
@@ -77,7 +77,7 @@ spec:
                 AWS_SECRET_ACCESS_KEY: test-secret-key
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test
@@ -97,7 +97,7 @@ spec:
                     name: bs-test-credentials
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test
@@ -119,7 +119,7 @@ spec:
       try:
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-late-secret
@@ -138,7 +138,7 @@ spec:
                     name: bs-test-late-secret-credentials
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-late-secret
@@ -159,7 +159,7 @@ spec:
                 AWS_ACCESS_KEY_ID: test-access-key
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-late-secret
@@ -180,7 +180,7 @@ spec:
                 AWS_SECRET_ACCESS_KEY: test-secret-key
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-late-secret
@@ -200,7 +200,7 @@ spec:
       try:
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-missing-class
@@ -216,7 +216,7 @@ spec:
                     name: bs-test-credentials
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-no-region
@@ -234,7 +234,7 @@ spec:
                     name: bs-test-credentials
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-missing-class
@@ -244,7 +244,7 @@ spec:
                     reason: ClassNotFound
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-no-region
@@ -266,7 +266,7 @@ spec:
       try:
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-shared-ca
@@ -317,7 +317,7 @@ spec:
               (contains($stdout, 'bs-test-credentials')): true
         - delete:
             ref:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               name: bs-test-shared-ca
       catch:
@@ -359,7 +359,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-anonymous
@@ -375,7 +375,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-ca-and-skip
@@ -394,7 +394,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-dotdot-prefix
@@ -410,7 +410,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-no-object-store
@@ -426,7 +426,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test-no-secret-ref
@@ -444,7 +444,7 @@ spec:
       try:
         - apply:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: test-instance-bs
@@ -460,7 +460,7 @@ spec:
                         name: bs-test
         - assert:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: test-instance-bs
@@ -485,7 +485,7 @@ spec:
             content: kubectl delete backupstorage bs-test -n $NAMESPACE --wait=false
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test
@@ -509,7 +509,7 @@ spec:
       try:
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: test-backup-bs
@@ -524,7 +524,7 @@ spec:
                   name: bs-test
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test
@@ -552,7 +552,7 @@ spec:
             content: kubectl delete instance test-instance-bs -n $NAMESPACE --wait=false
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test
@@ -580,7 +580,7 @@ spec:
             content: kubectl delete backup test-backup-bs -n $NAMESPACE --wait=false
         - error:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: bs-test

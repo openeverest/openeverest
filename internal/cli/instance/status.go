@@ -32,7 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
@@ -208,7 +208,7 @@ func writeInstanceStatus(w io.Writer, inst *client.Instance, namespace string, n
 // carries its message.
 func staleNote(in instancestatus.Input, shown instancestatus.Display) string {
 	fromProvider := slices.ContainsFunc(in.Conditions, func(c metav1.Condition) bool {
-		return c.Type != corev1alpha1.ConditionUnattended
+		return c.Type != oecorev1.ConditionUnattended
 	})
 	if shown.Stale && fromProvider {
 		return "The latest change has not been observed yet. The details below describe the instance before it."
@@ -262,24 +262,24 @@ const (
 //
 //nolint:gochecknoglobals // immutable catalog
 var conditionKinds = map[string]conditionKind{
-	corev1alpha1.ConditionReferencesResolved:     kindCheck,
-	corev1alpha1.ConditionSynced:                 kindCheck,
-	corev1alpha1.ConditionPodsScheduled:          kindCheck,
-	corev1alpha1.ConditionPodsReady:              kindCheck,
-	corev1alpha1.ConditionEngineHealthy:          kindCheck,
-	corev1alpha1.ConditionDataSourceReady:        kindCheck,
-	corev1alpha1.ConditionBackupConfigured:       kindCheck,
-	corev1alpha1.ConditionConnectionDetailsReady: kindCheck,
-	corev1alpha1.ConditionMonitoringConfigured:   kindCheck,
-	corev1alpha1.ConditionMonitoringReady:        kindCheck,
+	oecorev1.ConditionReferencesResolved:     kindCheck,
+	oecorev1.ConditionSynced:                 kindCheck,
+	oecorev1.ConditionPodsScheduled:          kindCheck,
+	oecorev1.ConditionPodsReady:              kindCheck,
+	oecorev1.ConditionEngineHealthy:          kindCheck,
+	oecorev1.ConditionDataSourceReady:        kindCheck,
+	oecorev1.ConditionBackupConfigured:       kindCheck,
+	oecorev1.ConditionConnectionDetailsReady: kindCheck,
+	oecorev1.ConditionMonitoringConfigured:   kindCheck,
+	oecorev1.ConditionMonitoringReady:        kindCheck,
 
-	corev1alpha1.ConditionRestoring:       kindOperation,
-	corev1alpha1.ConditionUpgrading:       kindOperation,
-	corev1alpha1.ConditionStorageResizing: kindOperation,
+	oecorev1.ConditionRestoring:       kindOperation,
+	oecorev1.ConditionUpgrading:       kindOperation,
+	oecorev1.ConditionStorageResizing: kindOperation,
 
-	corev1alpha1.ConditionMaintenancePending:         kindNotice,
-	corev1alpha1.ConditionComponentVersionDeprecated: kindNotice,
-	corev1alpha1.ConditionSpecOutdated:               kindNotice,
+	oecorev1.ConditionMaintenancePending:         kindNotice,
+	oecorev1.ConditionComponentVersionDeprecated: kindNotice,
+	oecorev1.ConditionSpecOutdated:               kindNotice,
 }
 
 // conditionTitle is how a person reads a condition's type. A type reads well
@@ -306,7 +306,7 @@ func printProblemTable(w io.Writer, conditions []metav1.Condition, ageOf func(ti
 		}
 	}
 	for _, cond := range conditions {
-		if cond.Type == corev1alpha1.ConditionNeedsAttention && cond.Status == metav1.ConditionTrue && !accounted[cond.Reason] {
+		if cond.Type == oecorev1.ConditionNeedsAttention && cond.Status == metav1.ConditionTrue && !accounted[cond.Reason] {
 			problems = append([]problem{{check: "-", cause: cond}}, problems...)
 		}
 	}

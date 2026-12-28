@@ -26,8 +26,8 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -39,12 +39,12 @@ func TestCreateBackupImport_Validation(t *testing.T) {
 
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
-	newImport := func(className, storageName string) *backupv1alpha1.BackupImport {
-		return &backupv1alpha1.BackupImport{
+	newImport := func(className, storageName string) *backupv1.BackupImport {
+		return &backupv1.BackupImport{
 			ObjectMeta: metav1.ObjectMeta{Name: "test-import", Namespace: "test-namespace"},
-			Spec: backupv1alpha1.BackupImportSpec{
+			Spec: backupv1.BackupImportSpec{
 				ClassRef:   common.ObjectRef{Name: className},
 				StorageRef: common.ObjectRef{Name: storageName},
 			},
@@ -53,22 +53,22 @@ func TestCreateBackupImport_Validation(t *testing.T) {
 
 	importClass := judgedClass("import-class", "test-provider", common.CompatibilityCompatible, "")
 	noImportClass := judgedClass("no-import-class", "test-provider", common.CompatibilityCompatible, "")
-	noImportClass.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
-	driftClass := judgedClass("drift-class", "test-provider", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
-	pendingClass := judgedClass("pending-class", "test-provider", common.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
+	noImportClass.Spec.BackupImport = backupv1.BackupCapabilityNone
+	driftClass := judgedClass("drift-class", "test-provider", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift)
+	pendingClass := judgedClass("pending-class", "test-provider", common.CompatibilityPending, backupv1.ReasonClassNotAccepted)
 	storage := judgedStorage("s1", "test-namespace",
 		storageVerdict{class: importClass, compatibility: common.CompatibilityCompatible},
 		storageVerdict{class: noImportClass, compatibility: common.CompatibilityCompatible},
 		storageVerdict{class: driftClass, compatibility: common.CompatibilityCompatible},
 	)
 	gcsStorage := judgedStorage("gcs", "test-namespace",
-		storageVerdict{class: importClass, compatibility: common.CompatibilityIncompatible, reason: backupv1alpha1.ReasonParameterUnsupported},
+		storageVerdict{class: importClass, compatibility: common.CompatibilityIncompatible, reason: backupv1.ReasonParameterUnsupported},
 	)
 
 	tests := map[string]struct {
-		backupImport *backupv1alpha1.BackupImport
-		importClass  *backupv1alpha1.BackupClass
-		storage      *backupv1alpha1.BackupStorage
+		backupImport *backupv1.BackupImport
+		importClass  *backupv1.BackupClass
+		storage      *backupv1.BackupStorage
 		err          string
 		wantSentinel error
 		wantWarnings []string

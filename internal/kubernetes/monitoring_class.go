@@ -19,12 +19,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // ListMonitoringClasses returns list of monitoring classes that match the criteria.
-func (k *Kubernetes) ListMonitoringClasses(ctx context.Context, opts ...ctrlclient.ListOption) (*monitoringv1alpha1.MonitoringClassList, error) {
-	result := &monitoringv1alpha1.MonitoringClassList{}
+func (k *Kubernetes) ListMonitoringClasses(ctx context.Context, opts ...ctrlclient.ListOption) (*monitoringv1.MonitoringClassList, error) {
+	result := &monitoringv1.MonitoringClassList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -32,8 +32,8 @@ func (k *Kubernetes) ListMonitoringClasses(ctx context.Context, opts ...ctrlclie
 }
 
 // GetMonitoringClass returns monitoring class that matches the criteria.
-func (k *Kubernetes) GetMonitoringClass(ctx context.Context, key ctrlclient.ObjectKey) (*monitoringv1alpha1.MonitoringClass, error) {
-	result := &monitoringv1alpha1.MonitoringClass{}
+func (k *Kubernetes) GetMonitoringClass(ctx context.Context, key ctrlclient.ObjectKey) (*monitoringv1.MonitoringClass, error) {
+	result := &monitoringv1.MonitoringClass{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}

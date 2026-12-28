@@ -23,8 +23,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 )
 
 // StorageSettings is a BackupStorage as the package of its class decodes it.
@@ -46,7 +46,7 @@ type StorageSettings struct {
 // ReadBackupStorage returns the settings of a BackupStorage, reading its
 // credentials Secret with c. Context.BackupStorageSettings does the same
 // within a reconcile; this is for code outside one, such as an importer.
-func ReadBackupStorage(ctx context.Context, c client.Client, storage *backupv1alpha1.BackupStorage) (StorageSettings, error) {
+func ReadBackupStorage(ctx context.Context, c client.Client, storage *backupv1.BackupStorage) (StorageSettings, error) {
 	if storage == nil {
 		return StorageSettings{}, errors.New("nil BackupStorage")
 	}
@@ -72,13 +72,13 @@ func ReadBackupStorage(ctx context.Context, c client.Client, storage *backupv1al
 
 // BackupStorageTLSConfig returns the TLS client configuration of a
 // storage's spec.tls: its CA bundle, read with c, or no verification.
-func BackupStorageTLSConfig(ctx context.Context, c client.Client, storage *backupv1alpha1.BackupStorage) (*tls.Config, error) {
+func BackupStorageTLSConfig(ctx context.Context, c client.Client, storage *backupv1.BackupStorage) (*tls.Config, error) {
 	return storageTLSConfig(ctx, c, storage)
 }
 
 // storageTLSConfig returns the TLS client configuration of a storage's
 // spec.tls: its CA bundle, or no verification.
-func storageTLSConfig(ctx context.Context, c client.Client, storage *backupv1alpha1.BackupStorage) (*tls.Config, error) {
+func storageTLSConfig(ctx context.Context, c client.Client, storage *backupv1.BackupStorage) (*tls.Config, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	t := storage.Spec.TLS
 	switch {

@@ -36,9 +36,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -81,7 +81,7 @@ func apiServerClient(t *testing.T) (client.WithWatch, string) { //nolint:ireturn
 	require.NoError(t, s.err)
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	c, err := client.NewWithWatch(s.cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "test-"}}
@@ -89,13 +89,13 @@ func apiServerClient(t *testing.T) (client.WithWatch, string) { //nolint:ireturn
 	return c, ns.Name
 }
 
-func apiServerInstance(namespace, provider string) *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func apiServerInstance(namespace, provider string) *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: namespace},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: provider},
 			Version:     "7.0",
-			Components:  map[string]corev1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}},
+			Components:  map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}},
 		},
 	}
 }
@@ -109,16 +109,16 @@ type standIn struct {
 }
 
 // report applies a status that describes generation.
-func (s standIn) report(in *corev1alpha1.Instance, generation int64, message string) {
+func (s standIn) report(in *oecorev1.Instance, generation int64, message string) {
 	s.t.Helper()
 	ready, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&metav1.Condition{
-		Type: corev1alpha1.ConditionReady, Status: metav1.ConditionFalse, Reason: corev1alpha1.ReasonCreating,
+		Type: oecorev1.ConditionReady, Status: metav1.ConditionFalse, Reason: oecorev1.ReasonCreating,
 		Message: message, ObservedGeneration: generation, LastTransitionTime: metav1.Now(),
 	})
 	require.NoError(s.t, err)
 	require.NoError(s.t, ssa.ApplyStatus(s.t.Context(), s.c, in, contract.ProviderStatusFieldOwner(s.name), map[string]any{
 		"observedGeneration": generation,
-		"phase":              string(corev1alpha1.InstancePhasePending),
+		"phase":              string(oecorev1.InstancePhasePending),
 		"conditions":         []any{ready},
 	}))
 }
@@ -144,11 +144,11 @@ func TestAPIServer_Unattended(t *testing.T) {
 	t.Parallel()
 	c, ns := apiServerClient(t)
 
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "envtest-unattended"},
-		Spec: corev1alpha1.ProviderSpec{
-			Components: map[string]corev1alpha1.Component{"engine": {Type: "db"}},
-			Versions:   []corev1alpha1.VersionBundle{{Name: "7.0"}},
+		Spec: oecorev1.ProviderSpec{
+			Components: map[string]oecorev1.Component{"engine": {Type: "db"}},
+			Versions:   []oecorev1.VersionBundle{{Name: "7.0"}},
 		},
 	}
 	require.NoError(t, c.Create(t.Context(), provider))
@@ -159,9 +159,9 @@ func TestAPIServer_Unattended(t *testing.T) {
 	in := apiServerInstance(ns, provider.Name)
 	require.NoError(t, c.Create(t.Context(), in))
 	key := client.ObjectKeyFromObject(in)
-	get := func() *corev1alpha1.Instance {
+	get := func() *oecorev1.Instance {
 		t.Helper()
-		got := &corev1alpha1.Instance{}
+		got := &oecorev1.Instance{}
 		require.NoError(t, c.Get(t.Context(), key, got))
 		return got
 	}
@@ -175,15 +175,15 @@ func TestAPIServer_Unattended(t *testing.T) {
 	require.NoError(t, c.Patch(t.Context(), pickedUp, client.MergeFrom(base)))
 	stand.report(pickedUp, 1, "waiting for the replica set")
 	edited := get()
-	edited.Spec.Components["engine"] = corev1alpha1.ComponentSpec{Replicas: new(int32(5))}
+	edited.Spec.Components["engine"] = oecorev1.ComponentSpec{Replicas: new(int32(5))}
 	require.NoError(t, c.Update(t.Context(), edited))
 	require.Equal(t, int64(2), get().Generation)
 
 	// The reconciler reads through a cache that can lag behind.
-	var lagging *corev1alpha1.Instance
+	var lagging *oecorev1.Instance
 	cached := interceptor.NewClient(c, interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, k client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-			if got, ok := obj.(*corev1alpha1.Instance); ok && lagging != nil {
+			if got, ok := obj.(*oecorev1.Instance); ok && lagging != nil {
 				lagging.DeepCopyInto(got)
 				return nil
 			}
@@ -209,44 +209,44 @@ func TestAPIServer_Unattended(t *testing.T) {
 	res = reconcileAt(now.Add(DefaultResponseDeadline))
 	lagging = nil
 	assert.Equal(t, conflictRequeue, res.RequeueAfter)
-	assert.Nil(t, meta.FindStatusCondition(get().Status.Conditions, corev1alpha1.ConditionUnattended))
+	assert.Nil(t, meta.FindStatusCondition(get().Status.Conditions, oecorev1.ConditionUnattended))
 
 	// Core's condition and the runtime's fields are applied side by side.
 	reconcileAt(now)
 	got := get()
-	cond := meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended)
+	cond := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionUnknown, cond.Status)
-	assert.Equal(t, corev1alpha1.ReasonNotResponding, cond.Reason)
+	assert.Equal(t, oecorev1.ReasonNotResponding, cond.Reason)
 	assert.Equal(t, int64(2), cond.ObservedGeneration)
 	assert.Contains(t, cond.Message, "has not reported on generation 2")
 	assert.Equal(t, int64(1), got.Status.ObservedGeneration)
-	assert.Equal(t, corev1alpha1.InstancePhasePending, got.Status.Phase)
+	assert.Equal(t, oecorev1.InstancePhasePending, got.Status.Phase)
 	requireReadyMessage(t, got, "still waiting for the replica set")
 	assert.Equal(t, []string{UnattendedFieldOwner + "/Apply", runtimeOwner + "/Apply"}, statusOwners(got))
 
 	stand.report(got, 1, "the runtime reports again")
 	got = get()
-	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended),
+	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended),
 		"the runtime's forced apply leaves core's condition alone",
 	)
 	requireReadyMessage(t, got, "the runtime reports again")
 
 	// The runtime catching up has core withdraw its condition.
 	stand.report(got, 2, "scaling to five")
-	require.NotNil(t, meta.FindStatusCondition(get().Status.Conditions, corev1alpha1.ConditionUnattended))
+	require.NotNil(t, meta.FindStatusCondition(get().Status.Conditions, oecorev1.ConditionUnattended))
 	res = reconcileAt(now.Add(time.Second))
 	assert.Zero(t, res.RequeueAfter)
 	got = get()
-	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended))
+	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended))
 	assert.Equal(t, int64(2), got.Status.ObservedGeneration)
 	requireReadyMessage(t, got, "scaling to five")
 	assert.Equal(t, []string{runtimeOwner + "/Apply"}, statusOwners(got))
 }
 
-func requireReadyMessage(t *testing.T, in *corev1alpha1.Instance, message string) {
+func requireReadyMessage(t *testing.T, in *oecorev1.Instance, message string) {
 	t.Helper()
-	ready := meta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionReady)
+	ready := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionReady)
 	require.NotNil(t, ready)
 	assert.Equal(t, message, ready.Message)
 }
@@ -269,13 +269,13 @@ func TestAPIServer_UnattendedKeepsDefaults(t *testing.T) {
 	_, err = r.Reconcile(t.Context(), req)
 	require.NoError(t, err)
 
-	got := &corev1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(in), got))
-	cond := meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended)
+	cond := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionTrue, cond.Status)
-	assert.Equal(t, corev1alpha1.ReasonProviderNotFound, cond.Reason)
+	assert.Equal(t, oecorev1.ReasonProviderNotFound, cond.Reason)
 	assert.Contains(t, cond.Message, `Provider "envtest-not-installed" is not installed.`)
 	assert.Equal(t, int64(-1), got.Status.ObservedGeneration)
-	assert.Equal(t, corev1alpha1.InstancePhasePending, got.Status.Phase)
+	assert.Equal(t, oecorev1.InstancePhasePending, got.Status.Phase)
 }

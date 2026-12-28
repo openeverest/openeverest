@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 func TestParseUninstallCheckFlags(t *testing.T) {
@@ -72,8 +72,8 @@ func TestParseUninstallCheckFlags(t *testing.T) {
 func TestUninstallCheck(t *testing.T) {
 	t.Parallel()
 
-	held := &monitoringv1alpha1.MonitoringDestination{ObjectMeta: metav1.ObjectMeta{
-		Namespace: "team-a", Name: "prometheus", Finalizers: []string{monitoringv1alpha1.InUseProtectionFinalizer},
+	held := &monitoringv1.MonitoringDestination{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "team-a", Name: "prometheus", Finalizers: []string{monitoringv1.InUseProtectionFinalizer},
 	}}
 	forbidden := interceptor.Funcs{
 		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {

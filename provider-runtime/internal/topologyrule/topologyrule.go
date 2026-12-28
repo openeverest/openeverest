@@ -26,7 +26,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -34,14 +34,14 @@ import (
 // for it, controller.EffectiveTopologyType, when it sets none. It returns in
 // itself when there is nothing to fill in, and a copy otherwise: the object
 // passed in is never mutated.
-func Resolved(spec *v1alpha1.ProviderSpec, in *v1alpha1.Instance) *v1alpha1.Instance {
+func Resolved(spec *oecorev1.ProviderSpec, in *oecorev1.Instance) *oecorev1.Instance {
 	topology := controller.EffectiveTopologyType(spec, in)
 	if topology == "" || in.GetTopologyType() != "" {
 		return in
 	}
 	out := in.DeepCopy()
 	if out.Spec.Topology == nil {
-		out.Spec.Topology = &v1alpha1.TopologySpec{}
+		out.Spec.Topology = &oecorev1.TopologySpec{}
 	}
 	out.Spec.Topology.Type = topology
 	return out
@@ -55,7 +55,7 @@ func Resolved(spec *v1alpha1.ProviderSpec, in *v1alpha1.Instance) *v1alpha1.Inst
 //
 // The error is on spec.topology.type and names the topology the Instance
 // runs and the fix. Leaving the type unset is offered when it keeps from.
-func Check(spec *v1alpha1.ProviderSpec, in *v1alpha1.Instance, from string) field.ErrorList {
+func Check(spec *oecorev1.ProviderSpec, in *oecorev1.Instance, from string) field.ErrorList {
 	to := controller.EffectiveTopologyType(spec, in)
 	if from == "" || to == from {
 		return nil

@@ -10,48 +10,48 @@ import (
 	"github.com/oapi-codegen/runtime"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	corev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // Backup Backup is the Schema for the backups API.
-type Backup = backupv1alpha1.Backup
+type Backup = backupv1.Backup
 
 // BackupClass BackupClass is the Schema for the backupclasses API
-type BackupClass = backupv1alpha1.BackupClass
+type BackupClass = backupv1.BackupClass
 
 // BackupClassList BackupClassList is an object that contains the list of the existing backupclasss.
-type BackupClassList = backupv1alpha1.BackupClassList
+type BackupClassList = backupv1.BackupClassList
 
 // BackupImport BackupImport is the Schema for the backupimports API.
-type BackupImport = backupv1alpha1.BackupImport
+type BackupImport = backupv1.BackupImport
 
 // BackupImportList BackupImportList is an object that contains the list of the existing backupimports.
-type BackupImportList = backupv1alpha1.BackupImportList
+type BackupImportList = backupv1.BackupImportList
 
 // BackupList BackupList is an object that contains the list of the existing backups.
-type BackupList = backupv1alpha1.BackupList
+type BackupList = backupv1.BackupList
 
 // BackupStorage BackupStorage is the Schema for the backupstorages API. Its name is at
 // most 63 characters: an Instance's providers use it as the storage key on
 // the engine (for example the PBM and XtraBackup storage names), and a
 // label value holds at most 63.
-type BackupStorage = backupv1alpha1.BackupStorage
+type BackupStorage = backupv1.BackupStorage
 
 // BackupStorageClass BackupStorageClass describes an object storage technology that
 // BackupStorages reference. It is pure data: the backup classes that can write
 // to it declare so in BackupClass.spec.backupStorageClasses. Its name is at
 // most 63 characters because a credentials Secret names its class in the
 // openeverest.io/backup-storage-class label.
-type BackupStorageClass = backupv1alpha1.BackupStorageClass
+type BackupStorageClass = backupv1.BackupStorageClass
 
 // BackupStorageClassList BackupStorageClassList is an object that contains the list of the existing backupstorageclasss.
-type BackupStorageClassList = backupv1alpha1.BackupStorageClassList
+type BackupStorageClassList = backupv1.BackupStorageClassList
 
 // BackupStorageList BackupStorageList is an object that contains the list of the existing backupstorages.
-type BackupStorageList = backupv1alpha1.BackupStorageList
+type BackupStorageList = backupv1.BackupStorageList
 
 // ClusterInstancePreset ClusterInstancePreset is a cluster-scoped template of provider-specific
 // defaults for creating Instances.
@@ -59,15 +59,15 @@ type BackupStorageList = backupv1alpha1.BackupStorageList
 // It is similar to an InstancePreset. But it is cluster-scoped and it is
 // used to create Instances in any namespace. Therefore it must not embed
 // any namespace-scoped reference.
-type ClusterInstancePreset = corev1alpha1.ClusterInstancePreset
+type ClusterInstancePreset = corev1.ClusterInstancePreset
 
 // ClusterInstancePresetList ClusterInstancePresetList is an object that contains the list of the existing clusterinstancepresets.
-type ClusterInstancePresetList = corev1alpha1.ClusterInstancePresetList
+type ClusterInstancePresetList = corev1.ClusterInstancePresetList
 
 // Instance Instance is the Schema for the instances API. Its name is an RFC 1035
 // label of at most 63 characters, as it names the Instance's Services and is
 // the value of the core.openeverest.io/instance label.
-type Instance = corev1alpha1.Instance
+type Instance = corev1.Instance
 
 // InstanceConnectionDetails ConnectionDetails holds the typed connection details for a database instance. These are written by the provider-runtime reconciler to a Kubernetes Secret and later read back by the API server to serve the connection endpoint. They follow the Service Binding well-known keys where applicable.
 type InstanceConnectionDetails struct {
@@ -95,7 +95,7 @@ type InstanceConnectionDetails struct {
 }
 
 // InstanceList InstanceList is an object that contains the list of the existing instances.
-type InstanceList = corev1alpha1.InstanceList
+type InstanceList = corev1.InstanceList
 
 // InstancePreset InstancePreset is a namespace-scoped template for creating Instances
 // within a single namespace.
@@ -109,33 +109,33 @@ type InstanceList = corev1alpha1.InstanceList
 // It is similar to a ClusterInstancePreset, however it is scoped to a single
 // namespace and can therefore only be used to create Instances within that
 // same namespace.
-type InstancePreset = corev1alpha1.InstancePreset
+type InstancePreset = corev1.InstancePreset
 
 // InstancePresetList InstancePresetList is an object that contains the list of the existing instancepresets.
-type InstancePresetList = corev1alpha1.InstancePresetList
+type InstancePresetList = corev1.InstancePresetList
 
 // MonitoringBinding MonitoringBinding records that OpenEverest has configured one Instance to
 // send monitoring data to one MonitoringDestination. Created from
 // Instance.spec.monitoring.destinations[]; edit the Instance, not this object.
-type MonitoringBinding = monitoringv1alpha1.MonitoringBinding
+type MonitoringBinding = monitoringv1.MonitoringBinding
 
 // MonitoringBindingList MonitoringBindingList is an object that contains the list of the existing monitoringbindings.
-type MonitoringBindingList = monitoringv1alpha1.MonitoringBindingList
+type MonitoringBindingList = monitoringv1.MonitoringBindingList
 
 // MonitoringClass MonitoringClass is one monitoring technology, claimed by the out-of-tree
 // controller that serves it.
-type MonitoringClass = monitoringv1alpha1.MonitoringClass
+type MonitoringClass = monitoringv1.MonitoringClass
 
 // MonitoringClassList MonitoringClassList is an object that contains the list of the existing monitoringclasss.
-type MonitoringClassList = monitoringv1alpha1.MonitoringClassList
+type MonitoringClassList = monitoringv1.MonitoringClassList
 
 // MonitoringDestination MonitoringDestination is one place a namespace sends monitoring data to,
 // typed by a MonitoringClass. Instances send to it through
 // spec.monitoring.destinations[].
-type MonitoringDestination = monitoringv1alpha1.MonitoringDestination
+type MonitoringDestination = monitoringv1.MonitoringDestination
 
 // MonitoringDestinationList MonitoringDestinationList is an object that contains the list of the existing monitoringdestinations.
-type MonitoringDestinationList = monitoringv1alpha1.MonitoringDestinationList
+type MonitoringDestinationList = monitoringv1.MonitoringDestinationList
 
 // ObjectMeta ObjectMeta is the standard Kubernetes object metadata. Only the fields relevant to the Everest API are described; unknown fields are accepted but may be ignored by the server.
 type ObjectMeta = metav1.ObjectMeta
@@ -144,22 +144,22 @@ type ObjectMeta = metav1.ObjectMeta
 // with the Everest platform, enabling its UI bundle to be loaded dynamically
 // and its backend to be reverse-proxied through the Everest server. Its name
 // matches PluginNamePattern.
-type Plugin = extensionsv1alpha1.Plugin
+type Plugin = extensionsv1.Plugin
 
 // PluginList PluginList is an object that contains the list of the existing plugins.
-type PluginList = extensionsv1alpha1.PluginList
+type PluginList = extensionsv1.PluginList
 
 // Provider Provider is the Schema for the providers API
-type Provider = corev1alpha1.Provider
+type Provider = corev1.Provider
 
 // ProviderList ProviderList is an object that contains the list of the existing providers.
-type ProviderList = corev1alpha1.ProviderList
+type ProviderList = corev1.ProviderList
 
 // Restore Restore is the Schema for the restores API.
-type Restore = backupv1alpha1.Restore
+type Restore = backupv1.Restore
 
 // RestoreList RestoreList is an object that contains the list of the existing restores.
-type RestoreList = backupv1alpha1.RestoreList
+type RestoreList = backupv1.RestoreList
 
 // Getter for additional properties for InstanceConnectionDetails. Returns the specified
 // element and whether it was found

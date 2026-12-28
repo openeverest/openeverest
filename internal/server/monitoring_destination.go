@@ -21,7 +21,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
@@ -38,7 +38,7 @@ func (e *EverestServer) ListMonitoringDestinations(c echo.Context, cluster, name
 
 // CreateMonitoringDestination creates a new monitoring destination.
 func (e *EverestServer) CreateMonitoringDestination(c echo.Context, cluster, namespace string, _ api.CreateMonitoringDestinationParams) error {
-	destination := &monitoringv1alpha1.MonitoringDestination{}
+	destination := &monitoringv1.MonitoringDestination{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("CreateMonitoringDestination: failed to read request body: %v", err)
@@ -69,7 +69,7 @@ func (e *EverestServer) GetMonitoringDestination(c echo.Context, cluster, namesp
 
 // UpdateMonitoringDestination updates a monitoring destination.
 func (e *EverestServer) UpdateMonitoringDestination(c echo.Context, cluster, namespace, name string, _ api.UpdateMonitoringDestinationParams) error {
-	destination := &monitoringv1alpha1.MonitoringDestination{}
+	destination := &monitoringv1.MonitoringDestination{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("UpdateMonitoringDestination: failed to read request body: %v", err)

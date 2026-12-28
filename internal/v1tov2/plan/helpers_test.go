@@ -30,7 +30,7 @@ import (
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -187,11 +187,11 @@ func testInput(t *testing.T, c client.Reader, pmm bool) Input {
 }
 
 // instanceOf returns the Instance of the database d in p.
-func instanceOf(t *testing.T, p *planfile.Plan, d planfile.DatabasePlan) *corev1alpha1.Instance {
+func instanceOf(t *testing.T, p *planfile.Plan, d planfile.DatabasePlan) *oecorev1.Instance {
 	t.Helper()
 	for _, u := range p.Instances {
 		if u.GetNamespace() == d.Namespace && u.GetName() == d.Name {
-			var inst corev1alpha1.Instance
+			var inst oecorev1.Instance
 			require.NoError(t, k8sruntime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &inst))
 			return &inst
 		}

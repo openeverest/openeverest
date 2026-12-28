@@ -23,8 +23,8 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -80,7 +80,7 @@ func TestValidate_CreateInstance(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 
-			instance := &corev1alpha1.Instance{
+			instance := &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:        "db1",
 					Namespace:   "ns1",
@@ -239,7 +239,7 @@ func TestValidate_PatchInstance(t *testing.T) {
 
 			next := &handlers.MockHandler{}
 			next.On("PatchInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-				&corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
+				&oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
 				nil,
 			)
 
@@ -265,8 +265,8 @@ func TestValidate_UpdateInstance(t *testing.T) {
 
 	testCases := []struct {
 		desc    string
-		current *commonv1alpha1.SecretRef
-		update  *commonv1alpha1.SecretRef
+		current *commonv1.SecretRef
+		update  *commonv1.SecretRef
 		wantErr bool
 	}{
 		{
@@ -276,13 +276,13 @@ func TestValidate_UpdateInstance(t *testing.T) {
 		},
 		{
 			desc:    "unchanged userSecretRef",
-			current: &commonv1alpha1.SecretRef{Name: "my-secret"},
-			update:  &commonv1alpha1.SecretRef{Name: "my-secret"},
+			current: &commonv1.SecretRef{Name: "my-secret"},
+			update:  &commonv1.SecretRef{Name: "my-secret"},
 		},
 		{
 			desc:    "userSecretRef on update",
 			current: nil,
-			update:  &commonv1alpha1.SecretRef{Name: "my-secret"},
+			update:  &commonv1.SecretRef{Name: "my-secret"},
 			wantErr: true,
 		},
 	}
@@ -294,24 +294,24 @@ func TestValidate_UpdateInstance(t *testing.T) {
 
 			next := &handlers.MockHandler{}
 			next.On("GetInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-				&corev1alpha1.Instance{
+				&oecorev1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
-					Spec:       corev1alpha1.InstanceSpec{UserSecretRef: tc.current},
+					Spec:       oecorev1.InstanceSpec{UserSecretRef: tc.current},
 				},
 				nil,
 			)
 			next.On("UpdateInstance", mock.Anything, mock.Anything, mock.Anything).Return(
-				&corev1alpha1.Instance{
+				&oecorev1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
-					Spec:       corev1alpha1.InstanceSpec{UserSecretRef: tc.update},
+					Spec:       oecorev1.InstanceSpec{UserSecretRef: tc.update},
 				},
 				nil,
 			)
 
 			h := &validateHandler{next: next}
-			instance := &corev1alpha1.Instance{
+			instance := &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
-				Spec:       corev1alpha1.InstanceSpec{UserSecretRef: tc.update},
+				Spec:       oecorev1.InstanceSpec{UserSecretRef: tc.update},
 			}
 			result, err := h.UpdateInstance(ctx, "prod", instance)
 

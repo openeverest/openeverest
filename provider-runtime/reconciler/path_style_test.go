@@ -23,8 +23,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -33,8 +33,8 @@ type flatProvider struct {
 	backupTestProvider
 }
 
-func (p *flatProvider) BackupPathStyle() backupv1alpha1.BackupPathStyle {
-	return backupv1alpha1.BackupPathFlat
+func (p *flatProvider) BackupPathStyle() backupv1.BackupPathStyle {
+	return backupv1.BackupPathFlat
 }
 
 // flatCountingProvider is countingBackupProvider for an engine that cannot
@@ -43,8 +43,8 @@ type flatCountingProvider struct {
 	countingBackupProvider
 }
 
-func (p *flatCountingProvider) BackupPathStyle() backupv1alpha1.BackupPathStyle {
-	return backupv1alpha1.BackupPathFlat
+func (p *flatCountingProvider) BackupPathStyle() backupv1.BackupPathStyle {
+	return backupv1.BackupPathFlat
 }
 
 // TestReconcile_BackupPathStyle checks that the path a provider renders and
@@ -69,11 +69,11 @@ func TestReconcile_BackupPathStyle(t *testing.T) {
 		{name: "flat, recorded flat", flat: true, recorded: flat, want: flat},
 		{
 			name: "flat, recorded elsewhere", flat: true, recorded: "old/backups/team-a/orders/orders-uid/s3-prod",
-			want: "old/backups/team-a/orders/orders-uid/s3-prod", reason: v1alpha1.ReasonBackupStorageLocationChanged,
+			want: "old/backups/team-a/orders/orders-uid/s3-prod", reason: oecorev1.ReasonBackupStorageLocationChanged,
 		},
 		{
 			name: "nested, recorded flat", recorded: flat,
-			want: flat, reason: v1alpha1.ReasonBackupStorageLocationChanged,
+			want: flat, reason: oecorev1.ReasonBackupStorageLocationChanged,
 		},
 	}
 	for _, tc := range tests {
@@ -98,7 +98,7 @@ func TestReconcile_BackupPathStyle(t *testing.T) {
 				withRecordedLocation("s3-prod", tc.recorded)(in)
 			}
 			r := newReadyTestReconciler(p,
-				&v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}, in,
+				&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}, in,
 				compatibleBackupClass(), testBackupStorageClass(), testBackupStorage("s3-prod", "s3-prod-keys", metav1.ConditionTrue),
 			)
 
@@ -134,7 +134,7 @@ func TestBackupReconcile_PathStyle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := newOperationTestClient(
-				testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), testOperationInstance(),
+				testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"), testOperationInstance(),
 				testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"), testBackup(""),
 			)
 			r := &backupRuntimeReconciler{client: c, reader: c, provider: tc.provider, providerName: "test-provider"}
@@ -143,7 +143,7 @@ func TestBackupReconcile_PathStyle(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 			require.NoError(t, err)
 
-			got := &backupv1alpha1.Backup{}
+			got := &backupv1.Backup{}
 			require.NoError(t, c.Get(t.Context(), key, got))
 			assert.Equal(t, tc.want, got.Status.Path)
 		})

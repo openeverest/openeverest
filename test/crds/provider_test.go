@@ -19,7 +19,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 func providerSpec() map[string]any {
@@ -99,7 +99,7 @@ func TestProviderListsAndMaps(t *testing.T) {
 			spec := providerSpec()
 			tt.change(spec)
 			obj := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-			obj.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind("Provider"))
+			obj.SetGroupVersionKind(oecorev1.GroupVersion.WithKind("Provider"))
 			obj.SetGenerateName("provider-")
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
 		})

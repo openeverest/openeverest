@@ -101,7 +101,7 @@ func TestRun(t *testing.T) {
 		write(filepath.Join(rbac, "x"+tpl.suffix), "metadata:\n  name: controller-manager\n  namespace: system\n")
 	}
 	classes := filepath.Join(root, "bsc")
-	write(filepath.Join(classes, "backup.openeverest.io_v1alpha1_backupstorageclass_s3.yaml"), "kind: BackupStorageClass\n")
+	write(filepath.Join(classes, "backup.openeverest.io_v1_backupstorageclass_s3.yaml"), "kind: BackupStorageClass\n")
 
 	require.NoError(t, run(chart, crds, rbac, classes))
 

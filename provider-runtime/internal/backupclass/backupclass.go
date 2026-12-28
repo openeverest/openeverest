@@ -22,17 +22,17 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ProviderVerdict returns the compatibility of bc with provider that core
 // publishes in bc's status.providers for bc's current generation. A level
 // other than Compatible and Incompatible, such as one a later release adds,
 // is reported as Pending: only a terminal verdict rejects.
-func ProviderVerdict(bc *backupv1alpha1.BackupClass, provider string) apicommon.ProviderVerdict {
-	v := backupv1alpha1.CurrentProviderVerdict(bc, provider)
+func ProviderVerdict(bc *backupv1.BackupClass, provider string) apicommon.ProviderVerdict {
+	v := backupv1.CurrentProviderVerdict(bc, provider)
 	if v.Compatibility != apicommon.CompatibilityCompatible && v.Compatibility != apicommon.CompatibilityIncompatible {
 		v.Compatibility = apicommon.CompatibilityPending
 	}
@@ -50,7 +50,7 @@ func VerdictDetail(v apicommon.ProviderVerdict) string {
 // LimitErrors returns the limits bc declares that the backup configuration of
 // in exceeds. It returns nothing when in has backups off or bc is not
 // ProviderManaged.
-func LimitErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) field.ErrorList {
+func LimitErrors(in *oecorev1.Instance, bc *backupv1.BackupClass) field.ErrorList {
 	if !applies(in, bc) || bc.Spec.ProviderManaged == nil || bc.Spec.ProviderManaged.Limits == nil {
 		return nil
 	}
@@ -92,17 +92,17 @@ func LimitErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) fiel
 // not be configured with bc: the class takes no volume snapshots, or in sets
 // an option the class does not support. It returns nothing when in has
 // backups off or no volumeSnapshot, or bc is nil or not ProviderManaged.
-func VolumeSnapshotIssue(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) (string, string) {
+func VolumeSnapshotIssue(in *oecorev1.Instance, bc *backupv1.BackupClass) (string, string) {
 	if !applies(in, bc) || in.Spec.Backup.VolumeSnapshot == nil {
 		return "", ""
 	}
 	support := bc.Spec.VolumeSnapshot
 	if support == nil {
-		return corev1alpha1.ReasonVolumeSnapshotUnsupported,
+		return oecorev1.ReasonVolumeSnapshotUnsupported,
 			fmt.Sprintf("backup class %s does not take volume snapshots", bc.Name)
 	}
-	if in.Spec.Backup.VolumeSnapshot.ClassName != "" && support.ClassName != backupv1alpha1.VolumeSnapshotOptionSupported {
-		return corev1alpha1.ReasonVolumeSnapshotOptionUnsupported,
+	if in.Spec.Backup.VolumeSnapshot.ClassName != "" && support.ClassName != backupv1.VolumeSnapshotOptionSupported {
+		return oecorev1.ReasonVolumeSnapshotOptionUnsupported,
 			fmt.Sprintf("backup class %s does not support choosing the VolumeSnapshotClass: unset className", bc.Name)
 	}
 	return "", ""
@@ -112,7 +112,7 @@ func VolumeSnapshotIssue(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupCla
 // pitrParametersSchema of bc rejects. PITR parameters on a class without a
 // schema are rejected. It returns nothing when in has backups off or bc is
 // not ProviderManaged.
-func PITRErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) field.ErrorList {
+func PITRErrors(in *oecorev1.Instance, bc *backupv1.BackupClass) field.ErrorList {
 	if !applies(in, bc) {
 		return nil
 	}
@@ -136,7 +136,7 @@ func PITRErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) field
 	return errs
 }
 
-func applies(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) bool {
+func applies(in *oecorev1.Instance, bc *backupv1.BackupClass) bool {
 	return in != nil && in.Spec.Backup != nil && in.Spec.Backup.Enabled &&
-		bc != nil && bc.Spec.ExecutionMode == backupv1alpha1.BackupExecutionModeProviderManaged
+		bc != nil && bc.Spec.ExecutionMode == backupv1.BackupExecutionModeProviderManaged
 }

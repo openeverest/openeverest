@@ -13,7 +13,7 @@ data:
   AWS_ACCESS_KEY_ID: c2Vhd2VlZGZzYWRtaW4=
   AWS_SECRET_ACCESS_KEY: c2Vhd2VlZGZzYWRtaW4=
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupStorage
 metadata:
   name: seaweedfs-s3

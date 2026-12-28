@@ -43,8 +43,8 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/config"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -71,20 +71,20 @@ func testWorkloadBinding() plugintoken.WorkloadBinding {
 	}
 }
 
-func workloadPlugin(name, uid string, enabled bool, serviceAccount string) *pluginv1alpha1.Plugin {
-	return &pluginv1alpha1.Plugin{
+func workloadPlugin(name, uid string, enabled bool, serviceAccount string) *pluginv1.Plugin {
+	return &pluginv1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(uid)},
-		Spec: pluginv1alpha1.PluginSpec{
+		Spec: pluginv1.PluginSpec{
 			DisplayName: name,
 			State:       pluginState(enabled),
-			Access: &pluginv1alpha1.PluginAccess{
+			Access: &pluginv1.PluginAccess{
 				// A delegated declaration that must never grant the workload anything.
-				Delegated: &pluginv1alpha1.PluginDelegatedAccess{
-					Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "namespaces"}},
+				Delegated: &pluginv1.PluginDelegatedAccess{
+					Permissions: []pluginv1.PluginPermission{{Verb: "read", Resource: "namespaces"}},
 				},
-				Workload: &pluginv1alpha1.PluginWorkloadAccess{
-					ServiceAccountRef: commonv1alpha1.NamespacedObjectRef{Namespace: testWorkloadNS, Name: serviceAccount},
-					Permissions: []pluginv1alpha1.PluginPermission{
+				Workload: &pluginv1.PluginWorkloadAccess{
+					ServiceAccountRef: commonv1.NamespacedObjectRef{Namespace: testWorkloadNS, Name: serviceAccount},
+					Permissions: []pluginv1.PluginPermission{
 						{Verb: "read", Resource: "instances"},
 						{Verb: "read-events", Resource: "instances"},
 					},
@@ -639,33 +639,33 @@ func TestWorkloadTokenAdmission_LivePluginChecks(t *testing.T) {
 
 	testCases := []struct {
 		desc   string
-		change func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin)
+		change func(t *testing.T, c ctrlclient.Client, p *pluginv1.Plugin)
 	}{
-		{desc: "disabled", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
+		{desc: "disabled", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1.Plugin) {
 			t.Helper()
-			p.Spec.State = pluginv1alpha1.PluginStateDisabled
+			p.Spec.State = pluginv1.PluginStateDisabled
 			require.NoError(t, c.Update(t.Context(), p))
 		}},
-		{desc: "deleted", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
+		{desc: "deleted", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1.Plugin) {
 			t.Helper()
 			require.NoError(t, c.Delete(t.Context(), p))
 		}},
-		{desc: "recreated", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
+		{desc: "recreated", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1.Plugin) {
 			t.Helper()
 			require.NoError(t, c.Delete(t.Context(), p))
 			require.NoError(t, c.Create(t.Context(), workloadPlugin("audit", "new-audit-uid", true, testWorkloadSA)))
 		}},
-		{desc: "rebound to another ServiceAccount", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
+		{desc: "rebound to another ServiceAccount", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1.Plugin) {
 			t.Helper()
 			p.Spec.Access.Workload.ServiceAccountRef.Name = "other"
 			require.NoError(t, c.Update(t.Context(), p))
 		}},
-		{desc: "workload removed", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
+		{desc: "workload removed", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1.Plugin) {
 			t.Helper()
 			p.Spec.Access.Workload = nil
 			require.NoError(t, c.Update(t.Context(), p))
 		}},
-		{desc: "being deleted", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
+		{desc: "being deleted", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1.Plugin) {
 			t.Helper()
 			p.Finalizers = []string{"test"}
 			require.NoError(t, c.Update(t.Context(), p))
@@ -679,7 +679,7 @@ func TestWorkloadTokenAdmission_LivePluginChecks(t *testing.T) {
 			token := f.mint(t)
 			require.Equal(t, http.StatusOK, f.status(t, token, testInstancesRoute, testInstancesPath))
 
-			p := &pluginv1alpha1.Plugin{}
+			p := &pluginv1.Plugin{}
 			require.NoError(t, f.client.Get(t.Context(), types.NamespacedName{Name: "audit"}, p))
 			tc.change(t, f.client, p)
 
@@ -693,9 +693,9 @@ func TestWorkloadTokenAdmission_UsesCurrentDeclaration(t *testing.T) {
 	f := newWorkloadFixture(t)
 	token := f.mint(t)
 
-	p := &pluginv1alpha1.Plugin{}
+	p := &pluginv1.Plugin{}
 	require.NoError(t, f.client.Get(t.Context(), types.NamespacedName{Name: "audit"}, p))
-	p.Spec.Access.Workload.Permissions = []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "providers"}}
+	p.Spec.Access.Workload.Permissions = []pluginv1.PluginPermission{{Verb: "read", Resource: "providers"}}
 	require.NoError(t, f.client.Update(t.Context(), p))
 
 	rec, user := f.call(t, token, testInstancesRoute, testInstancesPath)

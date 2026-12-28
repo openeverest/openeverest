@@ -43,9 +43,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 )
 
 // crdDir holds the CRDs controller-gen writes, in the api module.
@@ -338,7 +338,7 @@ func TestInstanceWithoutStorageSizeStaysEditable(t *testing.T) {
 
 	get := func(name string) *unstructured.Unstructured {
 		in := &unstructured.Unstructured{}
-		in.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind("Instance"))
+		in.SetGroupVersionKind(oecorev1.GroupVersion.WithKind("Instance"))
 		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: name}, in))
 		return in
 	}
@@ -368,10 +368,10 @@ func TestInstanceWithoutStorageSizeStaysEditable(t *testing.T) {
 
 	// A typed Go client omits the zero size, so it writes the storage back
 	// unchanged.
-	typed := &corev1alpha1.Instance{}
+	typed := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: "typed"}, typed))
 	engine := typed.Spec.Components["engine"]
-	assert.Equal(t, corev1alpha1.StorageTypePersistent, engine.Storage.Type)
+	assert.Equal(t, oecorev1.StorageTypePersistent, engine.Storage.Type)
 	engine.Replicas = new(int32(5))
 	typed.Spec.Components["engine"] = engine
 	require.NoError(t, c.Update(t.Context(), typed))
@@ -547,7 +547,7 @@ func TestPresetsHaveNoTransitionRules(t *testing.T) {
 			preset := sizedSpec()
 			set("replicaSet", "topology", "type")(preset)
 			obj := instanceObject(namespace, preset)
-			obj.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind(kind))
+			obj.SetGroupVersionKind(oecorev1.GroupVersion.WithKind(kind))
 			if kind == "ClusterInstancePreset" {
 				obj.SetNamespace("")
 			}
@@ -614,7 +614,7 @@ func sizedInstance(namespace string) *unstructured.Unstructured {
 
 func instanceObject(namespace string, spec map[string]any) *unstructured.Unstructured {
 	obj := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-	obj.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind("Instance"))
+	obj.SetGroupVersionKind(oecorev1.GroupVersion.WithKind("Instance"))
 	obj.SetNamespace(namespace)
 	obj.SetGenerateName("removal-")
 	return obj
@@ -718,8 +718,8 @@ func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn //
 	require.NoError(t, s.err)
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, extensionsv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, extensionsv1.AddToScheme(scheme))
 	c, err := client.New(s.cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "test-"}}
@@ -745,7 +745,7 @@ func privateAPIServerClient(t *testing.T) (client.Client, string) { //nolint:ire
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "test-"}}

@@ -28,7 +28,7 @@ vi.mock('./hooks/use-cluster-overview-data', () => ({
 }));
 
 const instance: Instance = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: {},
   spec: { providerRef: { name: 'test-provider' } },

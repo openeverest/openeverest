@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 )
 
 // TestPluginState checks the state a Plugin is stored with, and that a
@@ -70,11 +70,11 @@ func TestPluginState(t *testing.T) {
 
 		obj := pluginObject(map[string]any{"displayName": "SQL Explorer"})
 		require.NoError(t, c.Create(t.Context(), obj))
-		typed := &extensionsv1alpha1.Plugin{}
+		typed := &extensionsv1.Plugin{}
 		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), typed))
 		require.True(t, typed.Spec.IsEnabled())
 
-		typed.Spec.State = extensionsv1alpha1.PluginStateDisabled
+		typed.Spec.State = extensionsv1.PluginStateDisabled
 		require.NoError(t, c.Update(t.Context(), typed))
 		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), typed))
 		assert.False(t, typed.Spec.IsEnabled())
@@ -83,7 +83,7 @@ func TestPluginState(t *testing.T) {
 
 func pluginObject(spec map[string]any) *unstructured.Unstructured {
 	obj := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-	obj.SetGroupVersionKind(extensionsv1alpha1.GroupVersion.WithKind("Plugin"))
+	obj.SetGroupVersionKind(extensionsv1.GroupVersion.WithKind("Plugin"))
 	obj.SetGenerateName("plugin-")
 	return obj
 }
@@ -237,7 +237,7 @@ func TestPluginName(t *testing.T) {
 			obj.SetGenerateName("")
 			obj.SetName(tt.plugin)
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
-			assert.Equal(t, tt.denied == "", extensionsv1alpha1.IsValidPluginName(tt.plugin), "IsValidPluginName must agree with the CRD")
+			assert.Equal(t, tt.denied == "", extensionsv1.IsValidPluginName(tt.plugin), "IsValidPluginName must agree with the CRD")
 		})
 	}
 }

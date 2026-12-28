@@ -17,7 +17,7 @@
 export const PROVIDER_NAME = 'e2e-section-edit';
 
 export const providerManifest = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Provider',
   metadata: { name: PROVIDER_NAME },
   spec: {

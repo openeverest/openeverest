@@ -27,7 +27,7 @@ import (
 	"strings"
 	"sync"
 
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/session"
 )
@@ -65,7 +65,7 @@ func (r PluginRef) Subject() string {
 
 func (r PluginRef) valid() bool {
 	return r.Cluster != "" && r.UID != "" && !strings.Contains(r.Cluster, "/") &&
-		extensionsv1alpha1.IsValidPluginName(r.Name)
+		extensionsv1.IsValidPluginName(r.Name)
 }
 
 // ParsePluginSubject parses a canonical plugin principal subject.
@@ -75,7 +75,7 @@ func ParsePluginSubject(subject string) (string, string, bool) {
 		return "", "", false
 	}
 	cluster, name, ok := strings.Cut(ref, "/")
-	if !ok || cluster == "" || !extensionsv1alpha1.IsValidPluginName(name) {
+	if !ok || cluster == "" || !extensionsv1.IsValidPluginName(name) {
 		return "", "", false
 	}
 	return cluster, name, true

@@ -23,25 +23,25 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // checkCatalog checks the topology, components and versions an Instance names
 // against the Provider. The pipeline hands it the Instance with the topology
 // it runs filled in; when none resolves, the Instance sets no type and the
 // Provider declares no default, the topology's component set is not checked.
-func checkCatalog(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) (field.ErrorList, []string) {
+func checkCatalog(in *oecorev1.Instance, spec *oecorev1.ProviderSpec) (field.ErrorList, []string) {
 	var errs field.ErrorList
 	specPath := field.NewPath("spec")
 
-	if v := in.Spec.Version; v != "" && !slices.ContainsFunc(spec.Versions, func(b v1alpha1.VersionBundle) bool {
+	if v := in.Spec.Version; v != "" && !slices.ContainsFunc(spec.Versions, func(b oecorev1.VersionBundle) bool {
 		return b.Name == v
 	}) {
 		errs = append(errs, field.NotSupported(specPath.Child("version"), v, bundleNames(spec)))
 	}
 
 	topologyName := in.GetTopologyType()
-	var topology *v1alpha1.Topology
+	var topology *oecorev1.Topology
 	if t, ok := spec.Topologies[topologyName]; ok {
 		topology = &t
 	} else if topologyName != "" {
@@ -77,10 +77,10 @@ func checkCatalog(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) (field.Err
 func checkComponent(
 	path *field.Path,
 	name string,
-	component v1alpha1.ComponentSpec,
-	spec *v1alpha1.ProviderSpec,
+	component oecorev1.ComponentSpec,
+	spec *oecorev1.ProviderSpec,
 	topologyName string,
-	topology *v1alpha1.Topology,
+	topology *oecorev1.Topology,
 ) (field.ErrorList, string) {
 	declared, ok := spec.Components[name]
 	if !ok {
@@ -118,9 +118,9 @@ func checkComponent(
 // the Provider declares, unless the topology's supportedFields declare type,
 // in which case its enum, or without one every type in the catalog.
 func allowedTypes(
-	spec *v1alpha1.ProviderSpec,
-	declared v1alpha1.Component,
-	topology *v1alpha1.Topology,
+	spec *oecorev1.ProviderSpec,
+	declared oecorev1.Component,
+	topology *oecorev1.Topology,
 	name string,
 ) []string {
 	if topology == nil {
@@ -150,7 +150,7 @@ func allowedTypes(
 // checkComponentVersion returns an error when version is not in the
 // component type's catalog, and a warning when the catalog deprecates it or
 // offers it as a preview.
-func checkComponentVersion(path *field.Path, version string, ct v1alpha1.ComponentType) (*field.Error, string) {
+func checkComponentVersion(path *field.Path, version string, ct oecorev1.ComponentType) (*field.Error, string) {
 	known := make([]string, 0, len(ct.Versions))
 	for _, v := range ct.Versions {
 		if v.Version != version {
@@ -158,15 +158,15 @@ func checkComponentVersion(path *field.Path, version string, ct v1alpha1.Compone
 			continue
 		}
 		switch v.Stage {
-		case v1alpha1.ComponentVersionStagePreview:
+		case oecorev1.ComponentVersionStagePreview:
 			return nil, fmt.Sprintf("%s: version %s is a preview, not supported for production yet", path, version)
-		case v1alpha1.ComponentVersionStageDeprecated:
+		case oecorev1.ComponentVersionStageDeprecated:
 			warning := fmt.Sprintf("%s: version %s is deprecated", path, version)
 			if v.RemovedInVersion != "" {
 				warning += fmt.Sprintf(" and is removed in provider release %s", v.RemovedInVersion)
 			}
 			return nil, warning
-		case v1alpha1.ComponentVersionStageSupported:
+		case oecorev1.ComponentVersionStageSupported:
 			return nil, ""
 		default:
 			// A stage this code does not know is Supported.
@@ -176,7 +176,7 @@ func checkComponentVersion(path *field.Path, version string, ct v1alpha1.Compone
 	return field.NotSupported(path, version, known), ""
 }
 
-func bundleNames(spec *v1alpha1.ProviderSpec) []string {
+func bundleNames(spec *oecorev1.ProviderSpec) []string {
 	names := make([]string, 0, len(spec.Versions))
 	for _, b := range spec.Versions {
 		names = append(names, b.Name)

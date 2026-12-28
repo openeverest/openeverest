@@ -6,7 +6,7 @@
 #   2. Provider CR applied (provider.yaml)
 #   3. Operator running
 #   4. Provider controller running
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: example-instance

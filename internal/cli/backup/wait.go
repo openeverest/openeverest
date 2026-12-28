@@ -18,7 +18,7 @@ package backup
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/internal/cli/deletion"
@@ -31,9 +31,9 @@ import (
 func backupCondition(b *client.Backup) (wait.Outcome, string) {
 	state := backupState(b)
 	switch state {
-	case backupv1alpha1.BackupStateSucceeded:
+	case backupv1.BackupStateSucceeded:
 		return wait.Succeeded, string(state)
-	case backupv1alpha1.BackupStateFailed:
+	case backupv1.BackupStateFailed:
 		return wait.Failed, backupFailureMessage(b)
 	default:
 		display := string(state)

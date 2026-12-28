@@ -23,9 +23,9 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
@@ -53,7 +53,7 @@ func withBackup(t *testing.T, dc *unstructured.Unstructured, pitr map[string]any
 
 // v2Storages converts the BackupStorages of testdata, the aws one also as
 // s3-a and s3-b.
-func v2Storages(t *testing.T) []backupv1alpha1.BackupStorage {
+func v2Storages(t *testing.T) []backupv1.BackupStorage {
 	t.Helper()
 	objs := make([]*unstructured.Unstructured, 0, 5)
 	for _, f := range []string{"bs-aws.yaml", "bs-minio.yaml", "bs-ceph-insecure.yaml"} {
@@ -69,12 +69,12 @@ func v2Storages(t *testing.T) []backupv1alpha1.BackupStorage {
 	return r.Storages
 }
 
-func count(n int32) *corev1alpha1.BackupScheduleRetention {
-	return &corev1alpha1.BackupScheduleRetention{Type: corev1alpha1.BackupScheduleRetentionTypeCount, Count: &n}
+func count(n int32) *oecorev1.BackupScheduleRetention {
+	return &oecorev1.BackupScheduleRetention{Type: oecorev1.BackupScheduleRetentionTypeCount, Count: &n}
 }
 
-func pitrOn(params string) *corev1alpha1.InstanceBackupStoragePITR {
-	p := &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}
+func pitrOn(params string) *oecorev1.InstanceBackupStoragePITR {
+	p := &oecorev1.InstanceBackupStoragePITR{Enabled: true}
 	if params != "" {
 		p.Parameters = &runtime.RawExtension{Raw: []byte(params)}
 	}
@@ -102,7 +102,7 @@ func TestConvertInstanceBackup(t *testing.T) {
 		fixture string
 		mutate  func(t *testing.T, dc *unstructured.Unstructured)
 		opts    func(t *testing.T) Options
-		want    *corev1alpha1.InstanceBackupSpec
+		want    *oecorev1.InstanceBackupSpec
 		dropped []Note
 		changed []Note
 	}{
@@ -125,20 +125,20 @@ func TestConvertInstanceBackup(t *testing.T) {
 				t.Helper()
 				return Options{Class: classFixture(t, "backupclass-pxc.yaml"), Storages: v2Storages(t)}
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "pxc"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						StorageRef: common.ObjectRef{Name: "s3-a"},
-						Schedules: []corev1alpha1.InstanceBackupSchedule{
+						Schedules: []oecorev1.InstanceBackupSchedule{
 							{Name: "daily", Enabled: true, Cron: "0 1 * * *", Retention: count(3)},
 							{Name: "hourly", Enabled: false, Cron: "0 * * * *", Retention: count(5)},
 						},
 					},
 					{
 						StorageRef: common.ObjectRef{Name: "s3-b"},
-						Schedules:  []corev1alpha1.InstanceBackupSchedule{{Name: "weekly", Enabled: true, Cron: "0 2 * * 0"}},
+						Schedules:  []oecorev1.InstanceBackupSchedule{{Name: "weekly", Enabled: true, Cron: "0 2 * * 0"}},
 						PITR:       pitrOn(`{"timeBetweenUploads":120}`),
 					},
 				},
@@ -155,11 +155,11 @@ func TestConvertInstanceBackup(t *testing.T) {
 					schedule("daily", true, "0 1 * * *", 7, "aws"),
 				)
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "pxc"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
-					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *", Retention: count(7)}}},
+				Storages: []oecorev1.InstanceBackupStorage{
+					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *", Retention: count(7)}}},
 					{StorageRef: common.ObjectRef{Name: "minio"}, PITR: pitrOn("")},
 				},
 			},
@@ -175,11 +175,11 @@ func TestConvertInstanceBackup(t *testing.T) {
 					schedule("daily", false, "0 1 * * *", 0, "aws"),
 				)
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "pxc"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
-					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Cron: "0 1 * * *"}}},
+				Storages: []oecorev1.InstanceBackupStorage{
+					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "daily", Cron: "0 1 * * *"}}},
 				},
 			},
 			changed: []Note{chainNote(pxc)},
@@ -213,12 +213,12 @@ func TestConvertInstanceBackup(t *testing.T) {
 				t.Helper()
 				return Options{Class: classFixture(t, "backupclass-psmdb.yaml"), Storages: v2Storages(t)}
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "percona-backup-mongodb"},
-				Storages: []corev1alpha1.InstanceBackupStorage{{
+				Storages: []oecorev1.InstanceBackupStorage{{
 					StorageRef: common.ObjectRef{Name: "minio"},
-					Schedules:  []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *", Retention: count(2)}},
+					Schedules:  []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *", Retention: count(2)}},
 					PITR:       pitrOn(`{"oplogSpanMin":"2"}`),
 				}},
 			},
@@ -245,12 +245,12 @@ func TestConvertInstanceBackup(t *testing.T) {
 				class.Spec.ProviderManaged.PITRParametersSchema = nil
 				return Options{Class: class, Storages: v2Storages(t)}
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "percona-backup-mongodb"},
-				Storages: []corev1alpha1.InstanceBackupStorage{{
+				Storages: []oecorev1.InstanceBackupStorage{{
 					StorageRef: common.ObjectRef{Name: "minio"},
-					Schedules:  []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *"}},
+					Schedules:  []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *"}},
 					PITR:       pitrOn(""),
 				}},
 			},
@@ -265,10 +265,10 @@ func TestConvertInstanceBackup(t *testing.T) {
 				withBackup(t, dc, map[string]any{"enabled": true, "backupStorageName": "minio"})
 				set(t, dc, "aws", "status", "activeStorage")
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "percona-backup-mongodb"},
-				Storages: []corev1alpha1.InstanceBackupStorage{{StorageRef: common.ObjectRef{Name: "aws"}, PITR: pitrOn("")}},
+				Storages: []oecorev1.InstanceBackupStorage{{StorageRef: common.ObjectRef{Name: "aws"}, PITR: pitrOn("")}},
 			},
 			changed: []Note{
 				{Object: "DatabaseCluster everest/" + psmdb, Field: "spec.backup.pitr.backupStorageName", Message: "v1 streams the oplog to the cluster's one storage, aws, not to minio; so does v2"},
@@ -287,10 +287,10 @@ func TestConvertInstanceBackup(t *testing.T) {
 				t.Helper()
 				return Options{Class: classFixture(t, "backupclass-psmdb.yaml"), Storages: v2Storages(t)}
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "percona-backup-mongodb"},
-				Storages: []corev1alpha1.InstanceBackupStorage{{StorageRef: common.ObjectRef{Name: "aws"}, PITR: pitrOn(`{"oplogSpanMin":"5"}`)}},
+				Storages: []oecorev1.InstanceBackupStorage{{StorageRef: common.ObjectRef{Name: "aws"}, PITR: pitrOn(`{"oplogSpanMin":"5"}`)}},
 			},
 			changed: []Note{
 				{
@@ -317,13 +317,13 @@ func TestConvertInstanceBackup(t *testing.T) {
 				t.Helper()
 				return Options{Class: classFixture(t, "backupclass-pg.yaml"), Storages: v2Storages(t)}
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
-					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *"}}, PITR: pitrOn("")},
-					{StorageRef: common.ObjectRef{Name: "minio"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "weekly", Enabled: true, Cron: "0 2 * * 0", Retention: count(4)}}, PITR: pitrOn("")},
-					{StorageRef: common.ObjectRef{Name: "ceph"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "monthly", Cron: "0 3 1 * *", Retention: count(12)}}},
+				Storages: []oecorev1.InstanceBackupStorage{
+					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *"}}, PITR: pitrOn("")},
+					{StorageRef: common.ObjectRef{Name: "minio"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "weekly", Enabled: true, Cron: "0 2 * * 0", Retention: count(4)}}, PITR: pitrOn("")},
+					{StorageRef: common.ObjectRef{Name: "ceph"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "monthly", Cron: "0 3 1 * *", Retention: count(12)}}},
 				},
 			},
 			dropped: []Note{{Object: "DatabaseCluster everest/" + pg, Field: "spec.backup.pitr.uploadIntervalSec", Message: "v1 doesn't apply it to PostgreSQL, so it isn't carried over"}},
@@ -339,11 +339,11 @@ func TestConvertInstanceBackup(t *testing.T) {
 				t.Helper()
 				withBackup(t, dc, map[string]any{"enabled": true}, schedule("daily", false, "0 1 * * *", 0, "aws"))
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "pg"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
-					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Cron: "0 1 * * *"}}},
+				Storages: []oecorev1.InstanceBackupStorage{
+					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "daily", Cron: "0 1 * * *"}}},
 				},
 			},
 			dropped: []Note{{Object: "DatabaseCluster everest/" + pg, Field: "spec.backup.pitr", Message: "point-in-time recovery is on but no enabled schedule writes WAL to a storage"}},
@@ -360,11 +360,11 @@ func TestConvertInstanceBackup(t *testing.T) {
 				t.Helper()
 				return Options{ClassName: "pg-custom"}
 			},
-			want: &corev1alpha1.InstanceBackupSpec{
+			want: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "pg-custom"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
-					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *"}}},
+				Storages: []oecorev1.InstanceBackupStorage{
+					{StorageRef: common.ObjectRef{Name: "aws"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 1 * * *"}}},
 				},
 			},
 			changed: []Note{chainNote(pg)},

@@ -27,9 +27,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
@@ -70,12 +70,12 @@ type Options struct {
 	// PITR parameters it doesn't declare are dropped, and the result is
 	// checked against its limits and PITR parameters schema, as the
 	// provider checks an Instance. Nil skips that.
-	Class *backupv1alpha1.BackupClass
+	Class *backupv1.BackupClass
 	// Storages are the v2 BackupStorages of the database's namespace, as
 	// ConvertStorages returns them. When set, every storage the result
 	// registers must be one of them and, with Class, one the class can
 	// write to. Nil skips that.
-	Storages []backupv1alpha1.BackupStorage
+	Storages []backupv1.BackupStorage
 }
 
 // InstanceBackupResult is what ConvertInstanceBackup makes of a
@@ -83,7 +83,7 @@ type Options struct {
 type InstanceBackupResult struct {
 	// Backup is the spec.backup of the database's Instance, nil when the
 	// database has no backup schedule and point-in-time recovery is off.
-	Backup *corev1alpha1.InstanceBackupSpec `json:"backup,omitempty"`
+	Backup *oecorev1.InstanceBackupSpec `json:"backup,omitempty"`
 	// Dropped are the v1 settings v2 won't keep.
 	Dropped []Note `json:"dropped,omitempty"`
 	// Changed are the values the conversion changed.
@@ -153,14 +153,14 @@ func ConvertInstanceBackup(dc *unstructured.Unstructured, opts Options) (*Instan
 	}
 
 	n := &notes{}
-	b := &storagesBuilder{byName: make(map[string]*corev1alpha1.InstanceBackupStorage)}
+	b := &storagesBuilder{byName: make(map[string]*oecorev1.InstanceBackupStorage)}
 	for i, s := range v1.Spec.Backup.Schedules {
 		if s.BackupStorageName == "" {
 			n.dropf(object, fmt.Sprintf("spec.backup.schedules[%d]", i), "the schedule %s writes to no storage", s.Name)
 			continue
 		}
 		st := b.storage(s.BackupStorageName)
-		st.Schedules = append(st.Schedules, corev1alpha1.InstanceBackupSchedule{
+		st.Schedules = append(st.Schedules, oecorev1.InstanceBackupSchedule{
 			Name:      s.Name,
 			Enabled:   s.Enabled,
 			Cron:      s.Schedule,
@@ -177,7 +177,7 @@ func ConvertInstanceBackup(dc *unstructured.Unstructured, opts Options) (*Instan
 	if len(b.order) == 0 {
 		return out, nil
 	}
-	spec := &corev1alpha1.InstanceBackupSpec{
+	spec := &oecorev1.InstanceBackupSpec{
 		Enabled:  true,
 		ClassRef: common.ObjectRef{Name: className},
 		Storages: b.storages(),
@@ -219,21 +219,21 @@ func resolveClassName(engine inventory.Engine, opts Options) (string, error) {
 // first appear in v1.
 type storagesBuilder struct {
 	order  []string
-	byName map[string]*corev1alpha1.InstanceBackupStorage
+	byName map[string]*oecorev1.InstanceBackupStorage
 }
 
-func (b *storagesBuilder) storage(name string) *corev1alpha1.InstanceBackupStorage {
+func (b *storagesBuilder) storage(name string) *oecorev1.InstanceBackupStorage {
 	s, ok := b.byName[name]
 	if !ok {
-		s = &corev1alpha1.InstanceBackupStorage{StorageRef: common.ObjectRef{Name: name}}
+		s = &oecorev1.InstanceBackupStorage{StorageRef: common.ObjectRef{Name: name}}
 		b.byName[name] = s
 		b.order = append(b.order, name)
 	}
 	return s
 }
 
-func (b *storagesBuilder) storages() []corev1alpha1.InstanceBackupStorage {
-	out := make([]corev1alpha1.InstanceBackupStorage, 0, len(b.order))
+func (b *storagesBuilder) storages() []oecorev1.InstanceBackupStorage {
+	out := make([]oecorev1.InstanceBackupStorage, 0, len(b.order))
 	for _, name := range b.order {
 		out = append(out, *b.byName[name])
 	}
@@ -242,16 +242,16 @@ func (b *storagesBuilder) storages() []corev1alpha1.InstanceBackupStorage {
 
 // retention returns the retention of a v1 schedule that keeps copies
 // backups, 0 for every backup.
-func retention(copies int32) *corev1alpha1.BackupScheduleRetention {
+func retention(copies int32) *oecorev1.BackupScheduleRetention {
 	if copies <= 0 {
 		return nil
 	}
-	return &corev1alpha1.BackupScheduleRetention{Type: corev1alpha1.BackupScheduleRetentionTypeCount, Count: &copies}
+	return &oecorev1.BackupScheduleRetention{Type: oecorev1.BackupScheduleRetentionTypeCount, Count: &copies}
 }
 
 // convertPITR puts the enabled PITR of v1 on the storage, or storages, v1
 // streams to.
-func convertPITR(engine inventory.Engine, v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.BackupClass, object string, n *notes) error {
+func convertPITR(engine inventory.Engine, v1 *v1Backup, b *storagesBuilder, class *backupv1.BackupClass, object string, n *notes) error {
 	if class != nil && !class.Spec.SupportsPITR() {
 		n.dropf(object, "spec.backup.pitr", "the BackupClass %s has no point-in-time recovery", class.Name)
 		return nil
@@ -270,7 +270,7 @@ func convertPITR(engine inventory.Engine, v1 *v1Backup, b *storagesBuilder, clas
 
 // convertPXCPITR enables PITR on the storage v1 names, with the upload
 // interval as timeBetweenUploads.
-func convertPXCPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.BackupClass, object string, n *notes) error {
+func convertPXCPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1.BackupClass, object string, n *notes) error {
 	pitr := v1.Spec.Backup.PITR
 	if pitr.BackupStorageName == nil || *pitr.BackupStorageName == "" {
 		n.dropf(object, "spec.backup.pitr", "point-in-time recovery is on but writes to no storage")
@@ -285,7 +285,7 @@ func convertPXCPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.Back
 
 // convertPSMDBPITR enables PITR on the cluster's one storage, with the
 // upload interval as oplogSpanMin, in whole minutes as v1 sets it.
-func convertPSMDBPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.BackupClass, object string, n *notes) error {
+func convertPSMDBPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1.BackupClass, object string, n *notes) error {
 	pitr := v1.Spec.Backup.PITR
 	storage := psmdbStorage(v1)
 	if storage == "" {
@@ -337,7 +337,7 @@ func psmdbStorage(v1 *v1Backup) string {
 
 // convertPGPITR enables PITR on every storage v1 archives WAL to: those of
 // the enabled schedules.
-func convertPGPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.BackupClass, object string, n *notes) error {
+func convertPGPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1.BackupClass, object string, n *notes) error {
 	pitr := v1.Spec.Backup.PITR
 	if pitr.UploadIntervalSec != nil {
 		n.dropf(object, "spec.backup.pitr.uploadIntervalSec", "v1 doesn't apply it to PostgreSQL, so it isn't carried over")
@@ -367,7 +367,7 @@ func convertPGPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.Backu
 
 // enablePITR turns PITR on for s with params, without those class doesn't
 // declare.
-func enablePITR(s *corev1alpha1.InstanceBackupStorage, params map[string]any, class *backupv1alpha1.BackupClass, object string, n *notes) error {
+func enablePITR(s *oecorev1.InstanceBackupStorage, params map[string]any, class *backupv1.BackupClass, object string, n *notes) error {
 	for _, name := range slices.Sorted(maps.Keys(params)) {
 		if !declaresPITRParameter(class, name) {
 			n.dropf(object, "spec.backup.pitr.uploadIntervalSec",
@@ -376,7 +376,7 @@ func enablePITR(s *corev1alpha1.InstanceBackupStorage, params map[string]any, cl
 			delete(params, name)
 		}
 	}
-	s.PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}
+	s.PITR = &oecorev1.InstanceBackupStoragePITR{Enabled: true}
 	if len(params) == 0 {
 		return nil
 	}
@@ -390,7 +390,7 @@ func enablePITR(s *corev1alpha1.InstanceBackupStorage, params map[string]any, cl
 
 // declaresPITRParameter reports whether class declares the PITR parameter
 // name. Without a class, it is assumed to.
-func declaresPITRParameter(class *backupv1alpha1.BackupClass, name string) bool {
+func declaresPITRParameter(class *backupv1.BackupClass, name string) bool {
 	if class == nil {
 		return true
 	}
@@ -406,7 +406,7 @@ func declaresPITRParameter(class *backupv1alpha1.BackupClass, name string) bool 
 // spec.backup: the Instance CRD's schema and rules at admission, what the
 // provider's admission checks of it offline, and, with opts, the
 // BackupClass and the storages.
-func checkInstanceBackup(engine inventory.Engine, spec *corev1alpha1.InstanceBackupSpec, namespace string, opts Options) error {
+func checkInstanceBackup(engine inventory.Engine, spec *oecorev1.InstanceBackupSpec, namespace string, opts Options) error {
 	v, err := instanceBackupSchema()
 	if err != nil {
 		return err
@@ -435,7 +435,7 @@ func checkInstanceBackup(engine inventory.Engine, spec *corev1alpha1.InstanceBac
 // checkPGSchedules checks the rule of the PostgreSQL provider v1 shares:
 // pgBackRest runs one schedule of each backup type per storage, and every
 // v1 schedule takes full backups.
-func checkPGSchedules(spec *corev1alpha1.InstanceBackupSpec) []error {
+func checkPGSchedules(spec *oecorev1.InstanceBackupSpec) []error {
 	var errs []error
 	for _, s := range spec.Storages {
 		var enabled []string
@@ -453,9 +453,9 @@ func checkPGSchedules(spec *corev1alpha1.InstanceBackupSpec) []error {
 
 // checkClass checks spec against the limits and PITR parameters schema of
 // class.
-func checkClass(spec *corev1alpha1.InstanceBackupSpec, class *backupv1alpha1.BackupClass) []error {
+func checkClass(spec *oecorev1.InstanceBackupSpec, class *backupv1.BackupClass) []error {
 	pm := class.Spec.ProviderManaged
-	if class.Spec.ExecutionMode != backupv1alpha1.BackupExecutionModeProviderManaged || pm == nil {
+	if class.Spec.ExecutionMode != backupv1.BackupExecutionModeProviderManaged || pm == nil {
 		return []error{fmt.Errorf("the BackupClass %s isn't ProviderManaged", class.Name)}
 	}
 	var errs []error
@@ -477,7 +477,7 @@ func checkClass(spec *corev1alpha1.InstanceBackupSpec, class *backupv1alpha1.Bac
 
 // checkLimits checks spec against the limits of the BackupClass class, as
 // the provider does.
-func checkLimits(spec *corev1alpha1.InstanceBackupSpec, class string, l *backupv1alpha1.BackupClassLimits) []error {
+func checkLimits(spec *oecorev1.InstanceBackupSpec, class string, l *backupv1.BackupClassLimits) []error {
 	var errs []error
 	if l.MaxStorages != nil && len(spec.Storages) > int(*l.MaxStorages) {
 		errs = append(errs, fmt.Errorf("the database writes to %d storages; the BackupClass %s allows %d", len(spec.Storages), class, *l.MaxStorages))
@@ -501,10 +501,10 @@ func checkLimits(spec *corev1alpha1.InstanceBackupSpec, class string, l *backupv
 
 // checkStorages checks that every storage of spec is one of opts.Storages
 // and, with opts.Class, one the class can write to.
-func checkStorages(spec *corev1alpha1.InstanceBackupSpec, namespace string, opts Options) []error {
+func checkStorages(spec *oecorev1.InstanceBackupSpec, namespace string, opts Options) []error {
 	var errs []error
 	for _, s := range spec.Storages {
-		i := slices.IndexFunc(opts.Storages, func(bs backupv1alpha1.BackupStorage) bool {
+		i := slices.IndexFunc(opts.Storages, func(bs backupv1.BackupStorage) bool {
 			return bs.Namespace == namespace && bs.Name == s.StorageRef.Name
 		})
 		if i < 0 {

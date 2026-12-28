@@ -52,7 +52,7 @@ Project security policy: `SECURITY.md`.
   (`server.rbac.enabled: false`), which makes every authenticated user an administrator. Evaluate
   authorization findings with RBAC enabled; with RBAC disabled, only the authentication boundary applies.
 - **Plugins** (`internal/server/plugins.go`, `internal/server/plugin_api.go`, `internal/plugintoken`,
-  `internal/tokenregistry`, `api/extensions/v1alpha1/plugin_types.go`). Plugins add UI bundles (loaded
+  `internal/tokenregistry`, `api/extensions/v1/plugin_types.go`). Plugins add UI bundles (loaded
   into the UI origin) and backend services that the API server reverse-proxies to (`serviceRef` or
   `externalURL`), with an optional injected bearer token. Plugin service tokens are RS256 JWTs with a
   `plugin:` subject. In scope: one plugin reaching another plugin's backend or token, proxy path traversal

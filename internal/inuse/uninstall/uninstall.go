@@ -36,8 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
@@ -66,13 +66,13 @@ type Protected struct {
 func Registry() []Protected {
 	return []Protected{
 		{
-			Kind:      monitoringv1alpha1.GroupVersion.WithKind("MonitoringDestination"),
-			Finalizer: monitoringv1alpha1.InUseProtectionFinalizer,
+			Kind:      monitoringv1.GroupVersion.WithKind("MonitoringDestination"),
+			Finalizer: monitoringv1.InUseProtectionFinalizer,
 		},
 		{
 			// The backup controller's backupStorageFinalizer; a test in its
 			// package keeps the two equal.
-			Kind:      backupv1alpha1.GroupVersion.WithKind("BackupStorage"),
+			Kind:      backupv1.GroupVersion.WithKind("BackupStorage"),
 			Finalizer: "backup.openeverest.io/backupstorage-protection",
 		},
 		{

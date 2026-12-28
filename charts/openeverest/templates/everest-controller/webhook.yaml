@@ -13,14 +13,14 @@ webhooks:
     service:
       name: openeverest-controller-webhook
       namespace: {{ include "everest.namespace" . }}
-      path: /validate-backup-openeverest-io-v1alpha1-backup
+      path: /validate-backup-openeverest-io-v1-backup
   failurePolicy: Fail
-  name: vbackup-v1alpha1.backup.openeverest.io
+  name: vbackup-v1.backup.openeverest.io
   rules:
   - apiGroups:
     - backup.openeverest.io
     apiVersions:
-    - v1alpha1
+    - v1
     operations:
     - CREATE
     resources:
@@ -34,14 +34,14 @@ webhooks:
     service:
       name: openeverest-controller-webhook
       namespace: {{ include "everest.namespace" . }}
-      path: /validate-backup-openeverest-io-v1alpha1-backupimport
+      path: /validate-backup-openeverest-io-v1-backupimport
   failurePolicy: Fail
-  name: vbackupimport-v1alpha1.backup.openeverest.io
+  name: vbackupimport-v1.backup.openeverest.io
   rules:
   - apiGroups:
     - backup.openeverest.io
     apiVersions:
-    - v1alpha1
+    - v1
     operations:
     - CREATE
     resources:
@@ -55,14 +55,14 @@ webhooks:
     service:
       name: openeverest-controller-webhook
       namespace: {{ include "everest.namespace" . }}
-      path: /validate-backup-openeverest-io-v1alpha1-restore
+      path: /validate-backup-openeverest-io-v1-restore
   failurePolicy: Fail
-  name: vrestore-v1alpha1.backup.openeverest.io
+  name: vrestore-v1.backup.openeverest.io
   rules:
   - apiGroups:
     - backup.openeverest.io
     apiVersions:
-    - v1alpha1
+    - v1
     operations:
     - CREATE
     resources:

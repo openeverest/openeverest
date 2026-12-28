@@ -39,7 +39,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // GenerateManifest generates a Provider CR YAML manifest and writes it to a file.
@@ -53,7 +53,7 @@ import (
 //	        log.Fatal(err)
 //	    }
 //	}
-func GenerateManifest(spec *v1alpha1.ProviderSpec, name, namespace, outputPath string) error {
+func GenerateManifest(spec *oecorev1.ProviderSpec, name, namespace, outputPath string) error {
 	// Validate spec first
 	if err := ValidateProviderSpec(spec); err != nil {
 		return fmt.Errorf("invalid provider spec: %w", err)
@@ -81,7 +81,7 @@ func GenerateManifest(spec *v1alpha1.ProviderSpec, name, namespace, outputPath s
 
 // GenerateManifestToStdout generates a Provider CR YAML manifest and writes it to stdout.
 // Useful for piping to other tools or quick inspection.
-func GenerateManifestToStdout(spec *v1alpha1.ProviderSpec, name, namespace string) error {
+func GenerateManifestToStdout(spec *oecorev1.ProviderSpec, name, namespace string) error {
 	// Validate spec first
 	if err := ValidateProviderSpec(spec); err != nil {
 		return fmt.Errorf("invalid provider spec: %w", err)
@@ -99,7 +99,7 @@ func GenerateManifestToStdout(spec *v1alpha1.ProviderSpec, name, namespace strin
 
 // MustGenerateManifest is like GenerateManifest but panics on error.
 // Useful for go:generate directives where error handling is awkward.
-func MustGenerateManifest(spec *v1alpha1.ProviderSpec, name, namespace, outputPath string) {
+func MustGenerateManifest(spec *oecorev1.ProviderSpec, name, namespace, outputPath string) {
 	if err := GenerateManifest(spec, name, namespace, outputPath); err != nil {
 		panic(err)
 	}

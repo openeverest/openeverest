@@ -37,11 +37,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/inuse"
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
@@ -67,8 +67,8 @@ func (r *DestinationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("MonitoringDestination").
 		// The API server bumps metadata.generation when it marks an object for
 		// deletion, so deletions pass the predicate.
-		For(&monitoringv1alpha1.MonitoringDestination{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		Watches(&monitoringv1alpha1.MonitoringClass{},
+		For(&monitoringv1.MonitoringDestination{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&monitoringv1.MonitoringClass{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueDestinationsForClass),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
 		).
@@ -77,7 +77,7 @@ func (r *DestinationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			handler.EnqueueRequestsFromMapFunc(r.enqueueDestinationsForSecret),
 			builder.WithPredicates(secretusage.ContentChanged()),
 		).
-		Watches(&corev1alpha1.Instance{}, enqueueDestinationsOfInstance()).
+		Watches(&oecorev1.Instance{}, enqueueDestinationsOfInstance()).
 		Complete(r)
 }
 
@@ -92,14 +92,14 @@ func (r *DestinationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // Reconcile validates the destination against its class, counts the
 // Instances that list it and holds its deletion while any does.
 func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	dst := &monitoringv1alpha1.MonitoringDestination{}
+	dst := &monitoringv1.MonitoringDestination{}
 	if err := r.Get(ctx, req.NamespacedName, dst); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	guard := inuse.Guard{
 		Client:          r.Client,
 		Recorder:        r.Recorder,
-		Finalizer:       monitoringv1alpha1.InUseProtectionFinalizer,
+		Finalizer:       monitoringv1.InUseProtectionFinalizer,
 		LegacyFinalizer: contract.LegacyMonitoringDestinationFinalizer,
 		ReferrerKind:    "Instance",
 	}
@@ -140,9 +140,9 @@ func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 // cache by the Instance index and those being deleted are left out of the
 // count; once it is, they are read from the API server, which the cache may
 // lag, and all of them count.
-func (r *DestinationReconciler) attachedInstances(ctx context.Context, dst *monitoringv1alpha1.MonitoringDestination) (inuse.Usage, error) {
-	return inuse.Measure(ctx, dst, func(ctx context.Context, live bool) ([]*corev1alpha1.Instance, error) {
-		instances := &corev1alpha1.InstanceList{}
+func (r *DestinationReconciler) attachedInstances(ctx context.Context, dst *monitoringv1.MonitoringDestination) (inuse.Usage, error) {
+	return inuse.Measure(ctx, dst, func(ctx context.Context, live bool) ([]*oecorev1.Instance, error) {
+		instances := &oecorev1.InstanceList{}
 		var err error
 		if live {
 			// The API server cannot select custom resources by this field.
@@ -156,7 +156,7 @@ func (r *DestinationReconciler) attachedInstances(ctx context.Context, dst *moni
 		if err != nil {
 			return nil, fmt.Errorf("list Instances using MonitoringDestination %q: %w", dst.Name, err)
 		}
-		var listing []*corev1alpha1.Instance
+		var listing []*oecorev1.Instance
 		for i := range instances.Items {
 			if slices.Contains(destinationNames(&instances.Items[i]), dst.Name) {
 				listing = append(listing, &instances.Items[i])
@@ -169,17 +169,17 @@ func (r *DestinationReconciler) attachedInstances(ctx context.Context, dst *moni
 // acceptedCondition: class found, parameters valid against its schema,
 // authentication mode defined by the class with every credentials key
 // present, and the CA bundle parseable.
-func (r *DestinationReconciler) acceptedCondition(ctx context.Context, dst *monitoringv1alpha1.MonitoringDestination) (metav1.Condition, error) {
+func (r *DestinationReconciler) acceptedCondition(ctx context.Context, dst *monitoringv1.MonitoringDestination) (metav1.Condition, error) {
 	reject := func(reason, msg string) (metav1.Condition, error) {
-		return ssa.NewCondition(dst, monitoringv1alpha1.MonitoringDestinationConditionAccepted, metav1.ConditionFalse, reason, msg), nil
+		return ssa.NewCondition(dst, monitoringv1.MonitoringDestinationConditionAccepted, metav1.ConditionFalse, reason, msg), nil
 	}
 
-	class := &monitoringv1alpha1.MonitoringClass{}
+	class := &monitoringv1.MonitoringClass{}
 	if err := r.Get(ctx, types.NamespacedName{Name: dst.Spec.ClassRef.Name}, class); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return metav1.Condition{}, fmt.Errorf("get MonitoringClass %q: %w", dst.Spec.ClassRef.Name, err)
 		}
-		return reject(monitoringv1alpha1.ReasonClassNotFound, fmt.Sprintf("MonitoringClass %q not found", dst.Spec.ClassRef.Name))
+		return reject(monitoringv1.ReasonClassNotFound, fmt.Sprintf("MonitoringClass %q not found", dst.Spec.ClassRef.Name))
 	}
 	schema := class.Spec.DestinationParametersSchema
 	params := dst.Spec.Parameters
@@ -188,13 +188,13 @@ func (r *DestinationReconciler) acceptedCondition(ctx context.Context, dst *moni
 		params = &runtime.RawExtension{Raw: []byte("{}")}
 	}
 	if err := schema.Validate(params); err != nil {
-		return reject(monitoringv1alpha1.ReasonInvalidParameters,
+		return reject(monitoringv1.ReasonInvalidParameters,
 			fmt.Sprintf("parameters rejected by the destinationParametersSchema of MonitoringClass %q: %v", class.Name, err),
 		)
 	}
 	mode := class.Spec.FindAuthMode(dst.Spec.Authentication.Mode)
 	if mode == nil {
-		return reject(monitoringv1alpha1.ReasonAuthModeUnsupported, fmt.Sprintf("MonitoringClass %q has no authentication mode %q; it supports %s",
+		return reject(monitoringv1.ReasonAuthModeUnsupported, fmt.Sprintf("MonitoringClass %q has no authentication mode %q; it supports %s",
 			class.Name, dst.Spec.Authentication.Mode, strings.Join(class.Spec.AuthModeNames(), ", "),
 		))
 	}
@@ -203,22 +203,22 @@ func (r *DestinationReconciler) acceptedCondition(ctx context.Context, dst *moni
 		return metav1.Condition{}, err
 	}
 	if msg != "" {
-		return reject(monitoringv1alpha1.ReasonCredentialsNotFound, msg)
+		return reject(monitoringv1.ReasonCredentialsNotFound, msg)
 	}
 	if msg, err = r.caBundleProblem(ctx, dst); err != nil {
 		return metav1.Condition{}, err
 	}
 	if msg != "" {
-		return reject(monitoringv1alpha1.ReasonInvalidCABundle, msg)
+		return reject(monitoringv1.ReasonInvalidCABundle, msg)
 	}
-	return ssa.NewCondition(dst, monitoringv1alpha1.MonitoringDestinationConditionAccepted, metav1.ConditionTrue,
-		monitoringv1alpha1.ReasonAccepted, fmt.Sprintf("valid for MonitoringClass %q", class.Name),
+	return ssa.NewCondition(dst, monitoringv1.MonitoringDestinationConditionAccepted, metav1.ConditionTrue,
+		monitoringv1.ReasonAccepted, fmt.Sprintf("valid for MonitoringClass %q", class.Name),
 	), nil
 }
 
 // credentialsProblem describes what is missing from the destination's
 // credentials Secret for mode, or returns "" when nothing is.
-func (r *DestinationReconciler) credentialsProblem(ctx context.Context, dst *monitoringv1alpha1.MonitoringDestination, mode *common.AuthMode) (string, error) {
+func (r *DestinationReconciler) credentialsProblem(ctx context.Context, dst *monitoringv1.MonitoringDestination, mode *common.AuthMode) (string, error) {
 	ref := dst.Spec.Authentication.CredentialsSecretRef
 	if ref == nil {
 		return "", nil
@@ -238,7 +238,7 @@ func (r *DestinationReconciler) credentialsProblem(ctx context.Context, dst *mon
 
 // caBundleProblem describes what is wrong with the destination's CA bundle,
 // or returns "" when nothing is.
-func (r *DestinationReconciler) caBundleProblem(ctx context.Context, dst *monitoringv1alpha1.MonitoringDestination) (string, error) {
+func (r *DestinationReconciler) caBundleProblem(ctx context.Context, dst *monitoringv1.MonitoringDestination) (string, error) {
 	if dst.Spec.TLS == nil || dst.Spec.TLS.CA == nil || dst.Spec.TLS.CA.SecretKeyRef == nil {
 		return "", nil
 	}
@@ -257,7 +257,7 @@ func (r *DestinationReconciler) caBundleProblem(ctx context.Context, dst *monito
 }
 
 func (r *DestinationReconciler) enqueueDestinationsForClass(ctx context.Context, obj client.Object) []reconcile.Request {
-	list := &monitoringv1alpha1.MonitoringDestinationList{}
+	list := &monitoringv1.MonitoringDestinationList{}
 	if err := r.List(ctx, list); err != nil {
 		log.FromContext(ctx).Error(err, "List MonitoringDestinations for MonitoringClass", "class", obj.GetName())
 		return nil
@@ -272,7 +272,7 @@ func (r *DestinationReconciler) enqueueDestinationsForClass(ctx context.Context,
 }
 
 func (r *DestinationReconciler) enqueueDestinationsForSecret(ctx context.Context, obj client.Object) []reconcile.Request {
-	list := &monitoringv1alpha1.MonitoringDestinationList{}
+	list := &monitoringv1.MonitoringDestinationList{}
 	if err := r.List(ctx, list,
 		client.InNamespace(obj.GetNamespace()),
 		client.MatchingFieldsSelector{Selector: fields.OneTermEqualSelector(destinationSecretsField, obj.GetName())},

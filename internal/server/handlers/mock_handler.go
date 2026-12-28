@@ -7,19 +7,19 @@ import (
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 
 	eventsv1 "k8s.io/api/events/v1"
 
 	mock "github.com/stretchr/testify/mock"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 
 	storagev1 "k8s.io/api/storage/v1"
 
-	v1 "k8s.io/api/core/v1"
+	v1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 
-	v1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	v2corev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	watch "k8s.io/apimachinery/pkg/watch"
 )
@@ -30,27 +30,27 @@ type MockHandler struct {
 }
 
 // CreateBackup provides a mock function with given fields: ctx, cluster, backup
-func (_m *MockHandler) CreateBackup(ctx context.Context, cluster string, backup *v1alpha1.Backup) (*v1alpha1.Backup, error) {
+func (_m *MockHandler) CreateBackup(ctx context.Context, cluster string, backup *v1.Backup) (*v1.Backup, error) {
 	ret := _m.Called(ctx, cluster, backup)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateBackup")
 	}
 
-	var r0 *v1alpha1.Backup
+	var r0 *v1.Backup
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.Backup) (*v1alpha1.Backup, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.Backup) (*v1.Backup, error)); ok {
 		return rf(ctx, cluster, backup)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.Backup) *v1alpha1.Backup); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.Backup) *v1.Backup); ok {
 		r0 = rf(ctx, cluster, backup)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.Backup)
+			r0 = ret.Get(0).(*v1.Backup)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *v1alpha1.Backup) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v1.Backup) error); ok {
 		r1 = rf(ctx, cluster, backup)
 	} else {
 		r1 = ret.Error(1)
@@ -60,27 +60,27 @@ func (_m *MockHandler) CreateBackup(ctx context.Context, cluster string, backup 
 }
 
 // CreateBackupImport provides a mock function with given fields: ctx, cluster, backupImport
-func (_m *MockHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *v1alpha1.BackupImport) (*v1alpha1.BackupImport, error) {
+func (_m *MockHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *v1.BackupImport) (*v1.BackupImport, error) {
 	ret := _m.Called(ctx, cluster, backupImport)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateBackupImport")
 	}
 
-	var r0 *v1alpha1.BackupImport
+	var r0 *v1.BackupImport
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.BackupImport) (*v1alpha1.BackupImport, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.BackupImport) (*v1.BackupImport, error)); ok {
 		return rf(ctx, cluster, backupImport)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.BackupImport) *v1alpha1.BackupImport); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.BackupImport) *v1.BackupImport); ok {
 		r0 = rf(ctx, cluster, backupImport)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupImport)
+			r0 = ret.Get(0).(*v1.BackupImport)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *v1alpha1.BackupImport) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v1.BackupImport) error); ok {
 		r1 = rf(ctx, cluster, backupImport)
 	} else {
 		r1 = ret.Error(1)
@@ -90,27 +90,27 @@ func (_m *MockHandler) CreateBackupImport(ctx context.Context, cluster string, b
 }
 
 // CreateBackupStorage provides a mock function with given fields: ctx, cluster, bs
-func (_m *MockHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *v1alpha1.BackupStorage) (*v1alpha1.BackupStorage, error) {
+func (_m *MockHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *v1.BackupStorage) (*v1.BackupStorage, error) {
 	ret := _m.Called(ctx, cluster, bs)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateBackupStorage")
 	}
 
-	var r0 *v1alpha1.BackupStorage
+	var r0 *v1.BackupStorage
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.BackupStorage) (*v1alpha1.BackupStorage, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.BackupStorage) (*v1.BackupStorage, error)); ok {
 		return rf(ctx, cluster, bs)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.BackupStorage) *v1alpha1.BackupStorage); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.BackupStorage) *v1.BackupStorage); ok {
 		r0 = rf(ctx, cluster, bs)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupStorage)
+			r0 = ret.Get(0).(*v1.BackupStorage)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *v1alpha1.BackupStorage) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v1.BackupStorage) error); ok {
 		r1 = rf(ctx, cluster, bs)
 	} else {
 		r1 = ret.Error(1)
@@ -120,27 +120,27 @@ func (_m *MockHandler) CreateBackupStorage(ctx context.Context, cluster string, 
 }
 
 // CreateConfigMap provides a mock function with given fields: ctx, cluster, namespace, configMap
-func (_m *MockHandler) CreateConfigMap(ctx context.Context, cluster string, namespace string, configMap *v1.ConfigMap) (*v1.ConfigMap, error) {
+func (_m *MockHandler) CreateConfigMap(ctx context.Context, cluster string, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
 	ret := _m.Called(ctx, cluster, namespace, configMap)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateConfigMap")
 	}
 
-	var r0 *v1.ConfigMap
+	var r0 *corev1.ConfigMap
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *v1.ConfigMap) (*v1.ConfigMap, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *corev1.ConfigMap) (*corev1.ConfigMap, error)); ok {
 		return rf(ctx, cluster, namespace, configMap)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *v1.ConfigMap) *v1.ConfigMap); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *corev1.ConfigMap) *corev1.ConfigMap); ok {
 		r0 = rf(ctx, cluster, namespace, configMap)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1.ConfigMap)
+			r0 = ret.Get(0).(*corev1.ConfigMap)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, string, *v1.ConfigMap) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, *corev1.ConfigMap) error); ok {
 		r1 = rf(ctx, cluster, namespace, configMap)
 	} else {
 		r1 = ret.Error(1)
@@ -150,27 +150,27 @@ func (_m *MockHandler) CreateConfigMap(ctx context.Context, cluster string, name
 }
 
 // CreateInstance provides a mock function with given fields: ctx, cluster, instance
-func (_m *MockHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (_m *MockHandler) CreateInstance(ctx context.Context, cluster string, instance *v2corev1.Instance) (*v2corev1.Instance, error) {
 	ret := _m.Called(ctx, cluster, instance)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateInstance")
 	}
 
-	var r0 *corev1alpha1.Instance
+	var r0 *v2corev1.Instance
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.Instance) (*corev1alpha1.Instance, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.Instance) (*v2corev1.Instance, error)); ok {
 		return rf(ctx, cluster, instance)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.Instance) *corev1alpha1.Instance); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.Instance) *v2corev1.Instance); ok {
 		r0 = rf(ctx, cluster, instance)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.Instance)
+			r0 = ret.Get(0).(*v2corev1.Instance)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *corev1alpha1.Instance) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v2corev1.Instance) error); ok {
 		r1 = rf(ctx, cluster, instance)
 	} else {
 		r1 = ret.Error(1)
@@ -180,27 +180,27 @@ func (_m *MockHandler) CreateInstance(ctx context.Context, cluster string, insta
 }
 
 // CreateInstancePreset provides a mock function with given fields: ctx, cluster, preset
-func (_m *MockHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (_m *MockHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *v2corev1.InstancePreset) (*v2corev1.InstancePreset, error) {
 	ret := _m.Called(ctx, cluster, preset)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateInstancePreset")
 	}
 
-	var r0 *corev1alpha1.InstancePreset
+	var r0 *v2corev1.InstancePreset
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.InstancePreset) (*v2corev1.InstancePreset, error)); ok {
 		return rf(ctx, cluster, preset)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.InstancePreset) *corev1alpha1.InstancePreset); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.InstancePreset) *v2corev1.InstancePreset); ok {
 		r0 = rf(ctx, cluster, preset)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.InstancePreset)
+			r0 = ret.Get(0).(*v2corev1.InstancePreset)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *corev1alpha1.InstancePreset) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v2corev1.InstancePreset) error); ok {
 		r1 = rf(ctx, cluster, preset)
 	} else {
 		r1 = ret.Error(1)
@@ -210,27 +210,27 @@ func (_m *MockHandler) CreateInstancePreset(ctx context.Context, cluster string,
 }
 
 // CreateMonitoringDestination provides a mock function with given fields: ctx, cluster, namespace, destination
-func (_m *MockHandler) CreateMonitoringDestination(ctx context.Context, cluster string, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (_m *MockHandler) CreateMonitoringDestination(ctx context.Context, cluster string, namespace string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	ret := _m.Called(ctx, cluster, namespace, destination)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateMonitoringDestination")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringDestination
+	var r0 *monitoringv1.MonitoringDestination
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error)); ok {
 		return rf(ctx, cluster, namespace, destination)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *monitoringv1alpha1.MonitoringDestination) *monitoringv1alpha1.MonitoringDestination); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *monitoringv1.MonitoringDestination) *monitoringv1.MonitoringDestination); ok {
 		r0 = rf(ctx, cluster, namespace, destination)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringDestination)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringDestination)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, string, *monitoringv1alpha1.MonitoringDestination) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, *monitoringv1.MonitoringDestination) error); ok {
 		r1 = rf(ctx, cluster, namespace, destination)
 	} else {
 		r1 = ret.Error(1)
@@ -240,27 +240,27 @@ func (_m *MockHandler) CreateMonitoringDestination(ctx context.Context, cluster 
 }
 
 // CreateRestore provides a mock function with given fields: ctx, cluster, restore
-func (_m *MockHandler) CreateRestore(ctx context.Context, cluster string, restore *v1alpha1.Restore) (*v1alpha1.Restore, error) {
+func (_m *MockHandler) CreateRestore(ctx context.Context, cluster string, restore *v1.Restore) (*v1.Restore, error) {
 	ret := _m.Called(ctx, cluster, restore)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateRestore")
 	}
 
-	var r0 *v1alpha1.Restore
+	var r0 *v1.Restore
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.Restore) (*v1alpha1.Restore, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.Restore) (*v1.Restore, error)); ok {
 		return rf(ctx, cluster, restore)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.Restore) *v1alpha1.Restore); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.Restore) *v1.Restore); ok {
 		r0 = rf(ctx, cluster, restore)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.Restore)
+			r0 = ret.Get(0).(*v1.Restore)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *v1alpha1.Restore) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v1.Restore) error); ok {
 		r1 = rf(ctx, cluster, restore)
 	} else {
 		r1 = ret.Error(1)
@@ -270,27 +270,27 @@ func (_m *MockHandler) CreateRestore(ctx context.Context, cluster string, restor
 }
 
 // CreateSecret provides a mock function with given fields: ctx, cluster, namespace, secret
-func (_m *MockHandler) CreateSecret(ctx context.Context, cluster string, namespace string, secret *v1.Secret) (*v1.Secret, error) {
+func (_m *MockHandler) CreateSecret(ctx context.Context, cluster string, namespace string, secret *corev1.Secret) (*corev1.Secret, error) {
 	ret := _m.Called(ctx, cluster, namespace, secret)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateSecret")
 	}
 
-	var r0 *v1.Secret
+	var r0 *corev1.Secret
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *v1.Secret) (*v1.Secret, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *corev1.Secret) (*corev1.Secret, error)); ok {
 		return rf(ctx, cluster, namespace, secret)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *v1.Secret) *v1.Secret); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *corev1.Secret) *corev1.Secret); ok {
 		r0 = rf(ctx, cluster, namespace, secret)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1.Secret)
+			r0 = ret.Get(0).(*corev1.Secret)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, string, *v1.Secret) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, *corev1.Secret) error); ok {
 		r1 = rf(ctx, cluster, namespace, secret)
 	} else {
 		r1 = ret.Error(1)
@@ -522,23 +522,23 @@ func (_m *MockHandler) GetAuthorizationRevision(ctx context.Context) (*api.Autho
 }
 
 // GetBackup provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetBackup(ctx context.Context, cluster string, namespace string, name string) (*v1alpha1.Backup, error) {
+func (_m *MockHandler) GetBackup(ctx context.Context, cluster string, namespace string, name string) (*v1.Backup, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetBackup")
 	}
 
-	var r0 *v1alpha1.Backup
+	var r0 *v1.Backup
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1alpha1.Backup, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.Backup, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1alpha1.Backup); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.Backup); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.Backup)
+			r0 = ret.Get(0).(*v1.Backup)
 		}
 	}
 
@@ -552,23 +552,23 @@ func (_m *MockHandler) GetBackup(ctx context.Context, cluster string, namespace 
 }
 
 // GetBackupClass provides a mock function with given fields: ctx, cluster, name
-func (_m *MockHandler) GetBackupClass(ctx context.Context, cluster string, name string) (*v1alpha1.BackupClass, error) {
+func (_m *MockHandler) GetBackupClass(ctx context.Context, cluster string, name string) (*v1.BackupClass, error) {
 	ret := _m.Called(ctx, cluster, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetBackupClass")
 	}
 
-	var r0 *v1alpha1.BackupClass
+	var r0 *v1.BackupClass
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1alpha1.BackupClass, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1.BackupClass, error)); ok {
 		return rf(ctx, cluster, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1alpha1.BackupClass); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1.BackupClass); ok {
 		r0 = rf(ctx, cluster, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupClass)
+			r0 = ret.Get(0).(*v1.BackupClass)
 		}
 	}
 
@@ -582,23 +582,23 @@ func (_m *MockHandler) GetBackupClass(ctx context.Context, cluster string, name 
 }
 
 // GetBackupImport provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetBackupImport(ctx context.Context, cluster string, namespace string, name string) (*v1alpha1.BackupImport, error) {
+func (_m *MockHandler) GetBackupImport(ctx context.Context, cluster string, namespace string, name string) (*v1.BackupImport, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetBackupImport")
 	}
 
-	var r0 *v1alpha1.BackupImport
+	var r0 *v1.BackupImport
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1alpha1.BackupImport, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.BackupImport, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1alpha1.BackupImport); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.BackupImport); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupImport)
+			r0 = ret.Get(0).(*v1.BackupImport)
 		}
 	}
 
@@ -612,23 +612,23 @@ func (_m *MockHandler) GetBackupImport(ctx context.Context, cluster string, name
 }
 
 // GetBackupStorage provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetBackupStorage(ctx context.Context, cluster string, namespace string, name string) (*v1alpha1.BackupStorage, error) {
+func (_m *MockHandler) GetBackupStorage(ctx context.Context, cluster string, namespace string, name string) (*v1.BackupStorage, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetBackupStorage")
 	}
 
-	var r0 *v1alpha1.BackupStorage
+	var r0 *v1.BackupStorage
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1alpha1.BackupStorage, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.BackupStorage, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1alpha1.BackupStorage); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.BackupStorage); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupStorage)
+			r0 = ret.Get(0).(*v1.BackupStorage)
 		}
 	}
 
@@ -642,23 +642,23 @@ func (_m *MockHandler) GetBackupStorage(ctx context.Context, cluster string, nam
 }
 
 // GetBackupStorageClass provides a mock function with given fields: ctx, cluster, name
-func (_m *MockHandler) GetBackupStorageClass(ctx context.Context, cluster string, name string) (*v1alpha1.BackupStorageClass, error) {
+func (_m *MockHandler) GetBackupStorageClass(ctx context.Context, cluster string, name string) (*v1.BackupStorageClass, error) {
 	ret := _m.Called(ctx, cluster, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetBackupStorageClass")
 	}
 
-	var r0 *v1alpha1.BackupStorageClass
+	var r0 *v1.BackupStorageClass
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1alpha1.BackupStorageClass, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1.BackupStorageClass, error)); ok {
 		return rf(ctx, cluster, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1alpha1.BackupStorageClass); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1.BackupStorageClass); ok {
 		r0 = rf(ctx, cluster, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupStorageClass)
+			r0 = ret.Get(0).(*v1.BackupStorageClass)
 		}
 	}
 
@@ -702,23 +702,23 @@ func (_m *MockHandler) GetCluster(ctx context.Context, name string) (*api.Cluste
 }
 
 // GetClusterInstancePreset provides a mock function with given fields: ctx, cluster, name
-func (_m *MockHandler) GetClusterInstancePreset(ctx context.Context, cluster string, name string) (*corev1alpha1.ClusterInstancePreset, error) {
+func (_m *MockHandler) GetClusterInstancePreset(ctx context.Context, cluster string, name string) (*v2corev1.ClusterInstancePreset, error) {
 	ret := _m.Called(ctx, cluster, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetClusterInstancePreset")
 	}
 
-	var r0 *corev1alpha1.ClusterInstancePreset
+	var r0 *v2corev1.ClusterInstancePreset
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*corev1alpha1.ClusterInstancePreset, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v2corev1.ClusterInstancePreset, error)); ok {
 		return rf(ctx, cluster, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *corev1alpha1.ClusterInstancePreset); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v2corev1.ClusterInstancePreset); ok {
 		r0 = rf(ctx, cluster, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.ClusterInstancePreset)
+			r0 = ret.Get(0).(*v2corev1.ClusterInstancePreset)
 		}
 	}
 
@@ -732,23 +732,23 @@ func (_m *MockHandler) GetClusterInstancePreset(ctx context.Context, cluster str
 }
 
 // GetConfigMap provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetConfigMap(ctx context.Context, cluster string, namespace string, name string) (*v1.ConfigMap, error) {
+func (_m *MockHandler) GetConfigMap(ctx context.Context, cluster string, namespace string, name string) (*corev1.ConfigMap, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetConfigMap")
 	}
 
-	var r0 *v1.ConfigMap
+	var r0 *corev1.ConfigMap
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.ConfigMap, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*corev1.ConfigMap, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.ConfigMap); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *corev1.ConfigMap); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1.ConfigMap)
+			r0 = ret.Get(0).(*corev1.ConfigMap)
 		}
 	}
 
@@ -762,23 +762,23 @@ func (_m *MockHandler) GetConfigMap(ctx context.Context, cluster string, namespa
 }
 
 // GetInstance provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetInstance(ctx context.Context, cluster string, namespace string, name string) (*corev1alpha1.Instance, error) {
+func (_m *MockHandler) GetInstance(ctx context.Context, cluster string, namespace string, name string) (*v2corev1.Instance, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetInstance")
 	}
 
-	var r0 *corev1alpha1.Instance
+	var r0 *v2corev1.Instance
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*corev1alpha1.Instance, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v2corev1.Instance, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *corev1alpha1.Instance); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v2corev1.Instance); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.Instance)
+			r0 = ret.Get(0).(*v2corev1.Instance)
 		}
 	}
 
@@ -822,23 +822,23 @@ func (_m *MockHandler) GetInstanceConnection(ctx context.Context, cluster string
 }
 
 // GetInstancePreset provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetInstancePreset(ctx context.Context, cluster string, namespace string, name string) (*corev1alpha1.InstancePreset, error) {
+func (_m *MockHandler) GetInstancePreset(ctx context.Context, cluster string, namespace string, name string) (*v2corev1.InstancePreset, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetInstancePreset")
 	}
 
-	var r0 *corev1alpha1.InstancePreset
+	var r0 *v2corev1.InstancePreset
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*corev1alpha1.InstancePreset, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v2corev1.InstancePreset, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *corev1alpha1.InstancePreset); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v2corev1.InstancePreset); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.InstancePreset)
+			r0 = ret.Get(0).(*v2corev1.InstancePreset)
 		}
 	}
 
@@ -852,23 +852,23 @@ func (_m *MockHandler) GetInstancePreset(ctx context.Context, cluster string, na
 }
 
 // GetMonitoringBinding provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetMonitoringBinding(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1alpha1.MonitoringBinding, error) {
+func (_m *MockHandler) GetMonitoringBinding(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1.MonitoringBinding, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetMonitoringBinding")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringBinding
+	var r0 *monitoringv1.MonitoringBinding
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*monitoringv1alpha1.MonitoringBinding, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*monitoringv1.MonitoringBinding, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *monitoringv1alpha1.MonitoringBinding); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *monitoringv1.MonitoringBinding); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringBinding)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringBinding)
 		}
 	}
 
@@ -882,23 +882,23 @@ func (_m *MockHandler) GetMonitoringBinding(ctx context.Context, cluster string,
 }
 
 // GetMonitoringClass provides a mock function with given fields: ctx, cluster, name
-func (_m *MockHandler) GetMonitoringClass(ctx context.Context, cluster string, name string) (*monitoringv1alpha1.MonitoringClass, error) {
+func (_m *MockHandler) GetMonitoringClass(ctx context.Context, cluster string, name string) (*monitoringv1.MonitoringClass, error) {
 	ret := _m.Called(ctx, cluster, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetMonitoringClass")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringClass
+	var r0 *monitoringv1.MonitoringClass
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*monitoringv1alpha1.MonitoringClass, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*monitoringv1.MonitoringClass, error)); ok {
 		return rf(ctx, cluster, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *monitoringv1alpha1.MonitoringClass); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *monitoringv1.MonitoringClass); ok {
 		r0 = rf(ctx, cluster, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringClass)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringClass)
 		}
 	}
 
@@ -912,23 +912,23 @@ func (_m *MockHandler) GetMonitoringClass(ctx context.Context, cluster string, n
 }
 
 // GetMonitoringDestination provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetMonitoringDestination(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (_m *MockHandler) GetMonitoringDestination(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1.MonitoringDestination, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetMonitoringDestination")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringDestination
+	var r0 *monitoringv1.MonitoringDestination
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*monitoringv1alpha1.MonitoringDestination, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*monitoringv1.MonitoringDestination, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *monitoringv1alpha1.MonitoringDestination); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *monitoringv1.MonitoringDestination); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringDestination)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringDestination)
 		}
 	}
 
@@ -972,23 +972,23 @@ func (_m *MockHandler) GetPluginContext(ctx context.Context, cluster string) (*a
 }
 
 // GetProvider provides a mock function with given fields: ctx, cluster, name
-func (_m *MockHandler) GetProvider(ctx context.Context, cluster string, name string) (*corev1alpha1.Provider, error) {
+func (_m *MockHandler) GetProvider(ctx context.Context, cluster string, name string) (*v2corev1.Provider, error) {
 	ret := _m.Called(ctx, cluster, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetProvider")
 	}
 
-	var r0 *corev1alpha1.Provider
+	var r0 *v2corev1.Provider
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*corev1alpha1.Provider, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v2corev1.Provider, error)); ok {
 		return rf(ctx, cluster, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *corev1alpha1.Provider); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v2corev1.Provider); ok {
 		r0 = rf(ctx, cluster, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.Provider)
+			r0 = ret.Get(0).(*v2corev1.Provider)
 		}
 	}
 
@@ -1002,23 +1002,23 @@ func (_m *MockHandler) GetProvider(ctx context.Context, cluster string, name str
 }
 
 // GetRestore provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetRestore(ctx context.Context, cluster string, namespace string, name string) (*v1alpha1.Restore, error) {
+func (_m *MockHandler) GetRestore(ctx context.Context, cluster string, namespace string, name string) (*v1.Restore, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetRestore")
 	}
 
-	var r0 *v1alpha1.Restore
+	var r0 *v1.Restore
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1alpha1.Restore, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.Restore, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1alpha1.Restore); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.Restore); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.Restore)
+			r0 = ret.Get(0).(*v1.Restore)
 		}
 	}
 
@@ -1032,23 +1032,23 @@ func (_m *MockHandler) GetRestore(ctx context.Context, cluster string, namespace
 }
 
 // GetSecret provides a mock function with given fields: ctx, cluster, namespace, name
-func (_m *MockHandler) GetSecret(ctx context.Context, cluster string, namespace string, name string) (*v1.Secret, error) {
+func (_m *MockHandler) GetSecret(ctx context.Context, cluster string, namespace string, name string) (*corev1.Secret, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetSecret")
 	}
 
-	var r0 *v1.Secret
+	var r0 *corev1.Secret
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.Secret, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*corev1.Secret, error)); ok {
 		return rf(ctx, cluster, namespace, name)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.Secret); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *corev1.Secret); ok {
 		r0 = rf(ctx, cluster, namespace, name)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1.Secret)
+			r0 = ret.Get(0).(*corev1.Secret)
 		}
 	}
 
@@ -1152,23 +1152,23 @@ func (_m *MockHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
 }
 
 // ListBackupClasses provides a mock function with given fields: ctx, cluster, provider
-func (_m *MockHandler) ListBackupClasses(ctx context.Context, cluster string, provider string) (*v1alpha1.BackupClassList, error) {
+func (_m *MockHandler) ListBackupClasses(ctx context.Context, cluster string, provider string) (*v1.BackupClassList, error) {
 	ret := _m.Called(ctx, cluster, provider)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListBackupClasses")
 	}
 
-	var r0 *v1alpha1.BackupClassList
+	var r0 *v1.BackupClassList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1alpha1.BackupClassList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1.BackupClassList, error)); ok {
 		return rf(ctx, cluster, provider)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1alpha1.BackupClassList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1.BackupClassList); ok {
 		r0 = rf(ctx, cluster, provider)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupClassList)
+			r0 = ret.Get(0).(*v1.BackupClassList)
 		}
 	}
 
@@ -1182,23 +1182,23 @@ func (_m *MockHandler) ListBackupClasses(ctx context.Context, cluster string, pr
 }
 
 // ListBackupImports provides a mock function with given fields: ctx, cluster, namespace
-func (_m *MockHandler) ListBackupImports(ctx context.Context, cluster string, namespace string) (*v1alpha1.BackupImportList, error) {
+func (_m *MockHandler) ListBackupImports(ctx context.Context, cluster string, namespace string) (*v1.BackupImportList, error) {
 	ret := _m.Called(ctx, cluster, namespace)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListBackupImports")
 	}
 
-	var r0 *v1alpha1.BackupImportList
+	var r0 *v1.BackupImportList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1alpha1.BackupImportList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v1.BackupImportList, error)); ok {
 		return rf(ctx, cluster, namespace)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1alpha1.BackupImportList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v1.BackupImportList); ok {
 		r0 = rf(ctx, cluster, namespace)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupImportList)
+			r0 = ret.Get(0).(*v1.BackupImportList)
 		}
 	}
 
@@ -1212,23 +1212,23 @@ func (_m *MockHandler) ListBackupImports(ctx context.Context, cluster string, na
 }
 
 // ListBackupStorageClasses provides a mock function with given fields: ctx, cluster
-func (_m *MockHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*v1alpha1.BackupStorageClassList, error) {
+func (_m *MockHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*v1.BackupStorageClassList, error) {
 	ret := _m.Called(ctx, cluster)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListBackupStorageClasses")
 	}
 
-	var r0 *v1alpha1.BackupStorageClassList
+	var r0 *v1.BackupStorageClassList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string) (*v1alpha1.BackupStorageClassList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) (*v1.BackupStorageClassList, error)); ok {
 		return rf(ctx, cluster)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string) *v1alpha1.BackupStorageClassList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) *v1.BackupStorageClassList); ok {
 		r0 = rf(ctx, cluster)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupStorageClassList)
+			r0 = ret.Get(0).(*v1.BackupStorageClassList)
 		}
 	}
 
@@ -1242,23 +1242,23 @@ func (_m *MockHandler) ListBackupStorageClasses(ctx context.Context, cluster str
 }
 
 // ListBackupStorages provides a mock function with given fields: ctx, cluster, namespace, params
-func (_m *MockHandler) ListBackupStorages(ctx context.Context, cluster string, namespace string, params *api.ListBackupStoragesParams) (*v1alpha1.BackupStorageList, error) {
+func (_m *MockHandler) ListBackupStorages(ctx context.Context, cluster string, namespace string, params *api.ListBackupStoragesParams) (*v1.BackupStorageList, error) {
 	ret := _m.Called(ctx, cluster, namespace, params)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListBackupStorages")
 	}
 
-	var r0 *v1alpha1.BackupStorageList
+	var r0 *v1.BackupStorageList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupStoragesParams) (*v1alpha1.BackupStorageList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupStoragesParams) (*v1.BackupStorageList, error)); ok {
 		return rf(ctx, cluster, namespace, params)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupStoragesParams) *v1alpha1.BackupStorageList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupStoragesParams) *v1.BackupStorageList); ok {
 		r0 = rf(ctx, cluster, namespace, params)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupStorageList)
+			r0 = ret.Get(0).(*v1.BackupStorageList)
 		}
 	}
 
@@ -1272,23 +1272,23 @@ func (_m *MockHandler) ListBackupStorages(ctx context.Context, cluster string, n
 }
 
 // ListBackups provides a mock function with given fields: ctx, cluster, namespace, params
-func (_m *MockHandler) ListBackups(ctx context.Context, cluster string, namespace string, params *api.ListBackupsParams) (*v1alpha1.BackupList, error) {
+func (_m *MockHandler) ListBackups(ctx context.Context, cluster string, namespace string, params *api.ListBackupsParams) (*v1.BackupList, error) {
 	ret := _m.Called(ctx, cluster, namespace, params)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListBackups")
 	}
 
-	var r0 *v1alpha1.BackupList
+	var r0 *v1.BackupList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupsParams) (*v1alpha1.BackupList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupsParams) (*v1.BackupList, error)); ok {
 		return rf(ctx, cluster, namespace, params)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupsParams) *v1alpha1.BackupList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListBackupsParams) *v1.BackupList); ok {
 		r0 = rf(ctx, cluster, namespace, params)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupList)
+			r0 = ret.Get(0).(*v1.BackupList)
 		}
 	}
 
@@ -1302,23 +1302,23 @@ func (_m *MockHandler) ListBackups(ctx context.Context, cluster string, namespac
 }
 
 // ListClusterInstancePresets provides a mock function with given fields: ctx, cluster, provider
-func (_m *MockHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
+func (_m *MockHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*v2corev1.ClusterInstancePresetList, error) {
 	ret := _m.Called(ctx, cluster, provider)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListClusterInstancePresets")
 	}
 
-	var r0 *corev1alpha1.ClusterInstancePresetList
+	var r0 *v2corev1.ClusterInstancePresetList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*corev1alpha1.ClusterInstancePresetList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v2corev1.ClusterInstancePresetList, error)); ok {
 		return rf(ctx, cluster, provider)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *corev1alpha1.ClusterInstancePresetList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v2corev1.ClusterInstancePresetList); ok {
 		r0 = rf(ctx, cluster, provider)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.ClusterInstancePresetList)
+			r0 = ret.Get(0).(*v2corev1.ClusterInstancePresetList)
 		}
 	}
 
@@ -1362,23 +1362,23 @@ func (_m *MockHandler) ListClusters(ctx context.Context) (*api.ClusterList, erro
 }
 
 // ListConfigMaps provides a mock function with given fields: ctx, cluster, namespace, provider, definition
-func (_m *MockHandler) ListConfigMaps(ctx context.Context, cluster string, namespace string, provider string, definition string) (*v1.ConfigMapList, error) {
+func (_m *MockHandler) ListConfigMaps(ctx context.Context, cluster string, namespace string, provider string, definition string) (*corev1.ConfigMapList, error) {
 	ret := _m.Called(ctx, cluster, namespace, provider, definition)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListConfigMaps")
 	}
 
-	var r0 *v1.ConfigMapList
+	var r0 *corev1.ConfigMapList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, string) (*v1.ConfigMapList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, string) (*corev1.ConfigMapList, error)); ok {
 		return rf(ctx, cluster, namespace, provider, definition)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, string) *v1.ConfigMapList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, string) *corev1.ConfigMapList); ok {
 		r0 = rf(ctx, cluster, namespace, provider, definition)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1.ConfigMapList)
+			r0 = ret.Get(0).(*corev1.ConfigMapList)
 		}
 	}
 
@@ -1422,23 +1422,23 @@ func (_m *MockHandler) ListEvents(ctx context.Context, cluster string, namespace
 }
 
 // ListInstanceBackups provides a mock function with given fields: ctx, cluster, namespace, instance
-func (_m *MockHandler) ListInstanceBackups(ctx context.Context, cluster string, namespace string, instance string) (*v1alpha1.BackupList, error) {
+func (_m *MockHandler) ListInstanceBackups(ctx context.Context, cluster string, namespace string, instance string) (*v1.BackupList, error) {
 	ret := _m.Called(ctx, cluster, namespace, instance)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListInstanceBackups")
 	}
 
-	var r0 *v1alpha1.BackupList
+	var r0 *v1.BackupList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1alpha1.BackupList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.BackupList, error)); ok {
 		return rf(ctx, cluster, namespace, instance)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1alpha1.BackupList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.BackupList); ok {
 		r0 = rf(ctx, cluster, namespace, instance)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupList)
+			r0 = ret.Get(0).(*v1.BackupList)
 		}
 	}
 
@@ -1452,23 +1452,23 @@ func (_m *MockHandler) ListInstanceBackups(ctx context.Context, cluster string, 
 }
 
 // ListInstancePresets provides a mock function with given fields: ctx, cluster, namespace, provider
-func (_m *MockHandler) ListInstancePresets(ctx context.Context, cluster string, namespace string, provider string) (*corev1alpha1.InstancePresetList, error) {
+func (_m *MockHandler) ListInstancePresets(ctx context.Context, cluster string, namespace string, provider string) (*v2corev1.InstancePresetList, error) {
 	ret := _m.Called(ctx, cluster, namespace, provider)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListInstancePresets")
 	}
 
-	var r0 *corev1alpha1.InstancePresetList
+	var r0 *v2corev1.InstancePresetList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*corev1alpha1.InstancePresetList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v2corev1.InstancePresetList, error)); ok {
 		return rf(ctx, cluster, namespace, provider)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *corev1alpha1.InstancePresetList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v2corev1.InstancePresetList); ok {
 		r0 = rf(ctx, cluster, namespace, provider)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.InstancePresetList)
+			r0 = ret.Get(0).(*v2corev1.InstancePresetList)
 		}
 	}
 
@@ -1482,23 +1482,23 @@ func (_m *MockHandler) ListInstancePresets(ctx context.Context, cluster string, 
 }
 
 // ListInstanceRestores provides a mock function with given fields: ctx, cluster, namespace, instanceName
-func (_m *MockHandler) ListInstanceRestores(ctx context.Context, cluster string, namespace string, instanceName string) (*v1alpha1.RestoreList, error) {
+func (_m *MockHandler) ListInstanceRestores(ctx context.Context, cluster string, namespace string, instanceName string) (*v1.RestoreList, error) {
 	ret := _m.Called(ctx, cluster, namespace, instanceName)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListInstanceRestores")
 	}
 
-	var r0 *v1alpha1.RestoreList
+	var r0 *v1.RestoreList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1alpha1.RestoreList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*v1.RestoreList, error)); ok {
 		return rf(ctx, cluster, namespace, instanceName)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1alpha1.RestoreList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *v1.RestoreList); ok {
 		r0 = rf(ctx, cluster, namespace, instanceName)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.RestoreList)
+			r0 = ret.Get(0).(*v1.RestoreList)
 		}
 	}
 
@@ -1512,23 +1512,23 @@ func (_m *MockHandler) ListInstanceRestores(ctx context.Context, cluster string,
 }
 
 // ListInstances provides a mock function with given fields: ctx, cluster, namespace
-func (_m *MockHandler) ListInstances(ctx context.Context, cluster string, namespace string) (*corev1alpha1.InstanceList, error) {
+func (_m *MockHandler) ListInstances(ctx context.Context, cluster string, namespace string) (*v2corev1.InstanceList, error) {
 	ret := _m.Called(ctx, cluster, namespace)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListInstances")
 	}
 
-	var r0 *corev1alpha1.InstanceList
+	var r0 *v2corev1.InstanceList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*corev1alpha1.InstanceList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*v2corev1.InstanceList, error)); ok {
 		return rf(ctx, cluster, namespace)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *corev1alpha1.InstanceList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *v2corev1.InstanceList); ok {
 		r0 = rf(ctx, cluster, namespace)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.InstanceList)
+			r0 = ret.Get(0).(*v2corev1.InstanceList)
 		}
 	}
 
@@ -1542,23 +1542,23 @@ func (_m *MockHandler) ListInstances(ctx context.Context, cluster string, namesp
 }
 
 // ListMonitoringBindings provides a mock function with given fields: ctx, cluster, namespace, params
-func (_m *MockHandler) ListMonitoringBindings(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error) {
+func (_m *MockHandler) ListMonitoringBindings(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1.MonitoringBindingList, error) {
 	ret := _m.Called(ctx, cluster, namespace, params)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListMonitoringBindings")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringBindingList
+	var r0 *monitoringv1.MonitoringBindingList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringBindingsParams) (*monitoringv1.MonitoringBindingList, error)); ok {
 		return rf(ctx, cluster, namespace, params)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringBindingsParams) *monitoringv1alpha1.MonitoringBindingList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringBindingsParams) *monitoringv1.MonitoringBindingList); ok {
 		r0 = rf(ctx, cluster, namespace, params)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringBindingList)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringBindingList)
 		}
 	}
 
@@ -1572,23 +1572,23 @@ func (_m *MockHandler) ListMonitoringBindings(ctx context.Context, cluster strin
 }
 
 // ListMonitoringClasses provides a mock function with given fields: ctx, cluster, provider
-func (_m *MockHandler) ListMonitoringClasses(ctx context.Context, cluster string, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
+func (_m *MockHandler) ListMonitoringClasses(ctx context.Context, cluster string, provider string) (*monitoringv1.MonitoringClassList, error) {
 	ret := _m.Called(ctx, cluster, provider)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListMonitoringClasses")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringClassList
+	var r0 *monitoringv1.MonitoringClassList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*monitoringv1alpha1.MonitoringClassList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (*monitoringv1.MonitoringClassList, error)); ok {
 		return rf(ctx, cluster, provider)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *monitoringv1alpha1.MonitoringClassList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *monitoringv1.MonitoringClassList); ok {
 		r0 = rf(ctx, cluster, provider)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringClassList)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringClassList)
 		}
 	}
 
@@ -1602,23 +1602,23 @@ func (_m *MockHandler) ListMonitoringClasses(ctx context.Context, cluster string
 }
 
 // ListMonitoringDestinations provides a mock function with given fields: ctx, cluster, namespace, params
-func (_m *MockHandler) ListMonitoringDestinations(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
+func (_m *MockHandler) ListMonitoringDestinations(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1.MonitoringDestinationList, error) {
 	ret := _m.Called(ctx, cluster, namespace, params)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListMonitoringDestinations")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringDestinationList
+	var r0 *monitoringv1.MonitoringDestinationList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringDestinationsParams) (*monitoringv1.MonitoringDestinationList, error)); ok {
 		return rf(ctx, cluster, namespace, params)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringDestinationsParams) *monitoringv1alpha1.MonitoringDestinationList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *api.ListMonitoringDestinationsParams) *monitoringv1.MonitoringDestinationList); ok {
 		r0 = rf(ctx, cluster, namespace, params)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringDestinationList)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringDestinationList)
 		}
 	}
 
@@ -1692,23 +1692,23 @@ func (_m *MockHandler) ListPlugins(ctx context.Context, cluster string) ([]api.P
 }
 
 // ListProviders provides a mock function with given fields: ctx, cluster
-func (_m *MockHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
+func (_m *MockHandler) ListProviders(ctx context.Context, cluster string) (*v2corev1.ProviderList, error) {
 	ret := _m.Called(ctx, cluster)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListProviders")
 	}
 
-	var r0 *corev1alpha1.ProviderList
+	var r0 *v2corev1.ProviderList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string) (*corev1alpha1.ProviderList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) (*v2corev1.ProviderList, error)); ok {
 		return rf(ctx, cluster)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string) *corev1alpha1.ProviderList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) *v2corev1.ProviderList); ok {
 		r0 = rf(ctx, cluster)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.ProviderList)
+			r0 = ret.Get(0).(*v2corev1.ProviderList)
 		}
 	}
 
@@ -1722,23 +1722,23 @@ func (_m *MockHandler) ListProviders(ctx context.Context, cluster string) (*core
 }
 
 // ListSecrets provides a mock function with given fields: ctx, cluster, namespace, filter
-func (_m *MockHandler) ListSecrets(ctx context.Context, cluster string, namespace string, filter SecretFilter) (*v1.SecretList, error) {
+func (_m *MockHandler) ListSecrets(ctx context.Context, cluster string, namespace string, filter SecretFilter) (*corev1.SecretList, error) {
 	ret := _m.Called(ctx, cluster, namespace, filter)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListSecrets")
 	}
 
-	var r0 *v1.SecretList
+	var r0 *corev1.SecretList
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, SecretFilter) (*v1.SecretList, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, SecretFilter) (*corev1.SecretList, error)); ok {
 		return rf(ctx, cluster, namespace, filter)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, SecretFilter) *v1.SecretList); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, SecretFilter) *corev1.SecretList); ok {
 		r0 = rf(ctx, cluster, namespace, filter)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1.SecretList)
+			r0 = ret.Get(0).(*corev1.SecretList)
 		}
 	}
 
@@ -1782,23 +1782,23 @@ func (_m *MockHandler) ListStorageClasses(ctx context.Context, cluster string) (
 }
 
 // PatchBackupStorage provides a mock function with given fields: ctx, cluster, namespace, name, patch
-func (_m *MockHandler) PatchBackupStorage(ctx context.Context, cluster string, namespace string, name string, patch []byte) (*v1alpha1.BackupStorage, error) {
+func (_m *MockHandler) PatchBackupStorage(ctx context.Context, cluster string, namespace string, name string, patch []byte) (*v1.BackupStorage, error) {
 	ret := _m.Called(ctx, cluster, namespace, name, patch)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PatchBackupStorage")
 	}
 
-	var r0 *v1alpha1.BackupStorage
+	var r0 *v1.BackupStorage
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) (*v1alpha1.BackupStorage, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) (*v1.BackupStorage, error)); ok {
 		return rf(ctx, cluster, namespace, name, patch)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) *v1alpha1.BackupStorage); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) *v1.BackupStorage); ok {
 		r0 = rf(ctx, cluster, namespace, name, patch)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupStorage)
+			r0 = ret.Get(0).(*v1.BackupStorage)
 		}
 	}
 
@@ -1812,23 +1812,23 @@ func (_m *MockHandler) PatchBackupStorage(ctx context.Context, cluster string, n
 }
 
 // PatchInstance provides a mock function with given fields: ctx, cluster, namespace, name, patch
-func (_m *MockHandler) PatchInstance(ctx context.Context, cluster string, namespace string, name string, patch []byte) (*corev1alpha1.Instance, error) {
+func (_m *MockHandler) PatchInstance(ctx context.Context, cluster string, namespace string, name string, patch []byte) (*v2corev1.Instance, error) {
 	ret := _m.Called(ctx, cluster, namespace, name, patch)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PatchInstance")
 	}
 
-	var r0 *corev1alpha1.Instance
+	var r0 *v2corev1.Instance
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) (*corev1alpha1.Instance, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) (*v2corev1.Instance, error)); ok {
 		return rf(ctx, cluster, namespace, name, patch)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) *corev1alpha1.Instance); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) *v2corev1.Instance); ok {
 		r0 = rf(ctx, cluster, namespace, name, patch)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.Instance)
+			r0 = ret.Get(0).(*v2corev1.Instance)
 		}
 	}
 
@@ -1842,23 +1842,23 @@ func (_m *MockHandler) PatchInstance(ctx context.Context, cluster string, namesp
 }
 
 // PatchSecret provides a mock function with given fields: ctx, cluster, namespace, name, patch
-func (_m *MockHandler) PatchSecret(ctx context.Context, cluster string, namespace string, name string, patch []byte) (*v1.Secret, error) {
+func (_m *MockHandler) PatchSecret(ctx context.Context, cluster string, namespace string, name string, patch []byte) (*corev1.Secret, error) {
 	ret := _m.Called(ctx, cluster, namespace, name, patch)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PatchSecret")
 	}
 
-	var r0 *v1.Secret
+	var r0 *corev1.Secret
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) (*v1.Secret, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) (*corev1.Secret, error)); ok {
 		return rf(ctx, cluster, namespace, name, patch)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) *v1.Secret); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, []byte) *corev1.Secret); ok {
 		r0 = rf(ctx, cluster, namespace, name, patch)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1.Secret)
+			r0 = ret.Get(0).(*corev1.Secret)
 		}
 	}
 
@@ -1877,27 +1877,27 @@ func (_m *MockHandler) SetNext(h Handler) {
 }
 
 // UpdateBackupStorage provides a mock function with given fields: ctx, cluster, bs
-func (_m *MockHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *v1alpha1.BackupStorage) (*v1alpha1.BackupStorage, error) {
+func (_m *MockHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *v1.BackupStorage) (*v1.BackupStorage, error) {
 	ret := _m.Called(ctx, cluster, bs)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateBackupStorage")
 	}
 
-	var r0 *v1alpha1.BackupStorage
+	var r0 *v1.BackupStorage
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.BackupStorage) (*v1alpha1.BackupStorage, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.BackupStorage) (*v1.BackupStorage, error)); ok {
 		return rf(ctx, cluster, bs)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *v1alpha1.BackupStorage) *v1alpha1.BackupStorage); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v1.BackupStorage) *v1.BackupStorage); ok {
 		r0 = rf(ctx, cluster, bs)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*v1alpha1.BackupStorage)
+			r0 = ret.Get(0).(*v1.BackupStorage)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *v1alpha1.BackupStorage) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v1.BackupStorage) error); ok {
 		r1 = rf(ctx, cluster, bs)
 	} else {
 		r1 = ret.Error(1)
@@ -1907,27 +1907,27 @@ func (_m *MockHandler) UpdateBackupStorage(ctx context.Context, cluster string, 
 }
 
 // UpdateInstance provides a mock function with given fields: ctx, cluster, instance
-func (_m *MockHandler) UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (_m *MockHandler) UpdateInstance(ctx context.Context, cluster string, instance *v2corev1.Instance) (*v2corev1.Instance, error) {
 	ret := _m.Called(ctx, cluster, instance)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateInstance")
 	}
 
-	var r0 *corev1alpha1.Instance
+	var r0 *v2corev1.Instance
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.Instance) (*corev1alpha1.Instance, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.Instance) (*v2corev1.Instance, error)); ok {
 		return rf(ctx, cluster, instance)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.Instance) *corev1alpha1.Instance); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.Instance) *v2corev1.Instance); ok {
 		r0 = rf(ctx, cluster, instance)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.Instance)
+			r0 = ret.Get(0).(*v2corev1.Instance)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *corev1alpha1.Instance) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v2corev1.Instance) error); ok {
 		r1 = rf(ctx, cluster, instance)
 	} else {
 		r1 = ret.Error(1)
@@ -1937,27 +1937,27 @@ func (_m *MockHandler) UpdateInstance(ctx context.Context, cluster string, insta
 }
 
 // UpdateInstancePreset provides a mock function with given fields: ctx, cluster, preset
-func (_m *MockHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (_m *MockHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *v2corev1.InstancePreset) (*v2corev1.InstancePreset, error) {
 	ret := _m.Called(ctx, cluster, preset)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateInstancePreset")
 	}
 
-	var r0 *corev1alpha1.InstancePreset
+	var r0 *v2corev1.InstancePreset
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.InstancePreset) (*v2corev1.InstancePreset, error)); ok {
 		return rf(ctx, cluster, preset)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, *corev1alpha1.InstancePreset) *corev1alpha1.InstancePreset); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, *v2corev1.InstancePreset) *v2corev1.InstancePreset); ok {
 		r0 = rf(ctx, cluster, preset)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*corev1alpha1.InstancePreset)
+			r0 = ret.Get(0).(*v2corev1.InstancePreset)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, *corev1alpha1.InstancePreset) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, *v2corev1.InstancePreset) error); ok {
 		r1 = rf(ctx, cluster, preset)
 	} else {
 		r1 = ret.Error(1)
@@ -1967,27 +1967,27 @@ func (_m *MockHandler) UpdateInstancePreset(ctx context.Context, cluster string,
 }
 
 // UpdateMonitoringDestination provides a mock function with given fields: ctx, cluster, namespace, name, destination
-func (_m *MockHandler) UpdateMonitoringDestination(ctx context.Context, cluster string, namespace string, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (_m *MockHandler) UpdateMonitoringDestination(ctx context.Context, cluster string, namespace string, name string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	ret := _m.Called(ctx, cluster, namespace, name, destination)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateMonitoringDestination")
 	}
 
-	var r0 *monitoringv1alpha1.MonitoringDestination
+	var r0 *monitoringv1.MonitoringDestination
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error)); ok {
 		return rf(ctx, cluster, namespace, name, destination)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, *monitoringv1alpha1.MonitoringDestination) *monitoringv1alpha1.MonitoringDestination); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string, *monitoringv1.MonitoringDestination) *monitoringv1.MonitoringDestination); ok {
 		r0 = rf(ctx, cluster, namespace, name, destination)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*monitoringv1alpha1.MonitoringDestination)
+			r0 = ret.Get(0).(*monitoringv1.MonitoringDestination)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, string, string, *monitoringv1alpha1.MonitoringDestination) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, string, *monitoringv1.MonitoringDestination) error); ok {
 		r1 = rf(ctx, cluster, namespace, name, destination)
 	} else {
 		r1 = ret.Error(1)

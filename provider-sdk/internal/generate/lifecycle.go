@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // assembleLifecycle returns the lifecycle declaration from provider.yaml. The
@@ -48,7 +48,7 @@ func assembleLifecycle(provider map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading provider.yaml lifecycle: %w", err)
 	}
-	var lifecycle corev1alpha1.ProviderLifecycle
+	var lifecycle oecorev1.ProviderLifecycle
 	if err := yaml.UnmarshalStrict(data, &lifecycle); err != nil {
 		return nil, fmt.Errorf("invalid provider.yaml: lifecycle: %w", err)
 	}

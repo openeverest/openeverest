@@ -59,7 +59,7 @@ annotations:
 		"values.yaml": "provider:\n  name: x\n",
 		"templates/" + generate.ContractHelperFile: generate.ContractHelper,
 		"templates/" + generate.CompatCheckFile:    generate.CompatCheck([]string{providersCRD, backupClassesCRD}),
-		"templates/provider.yaml": `apiVersion: core.openeverest.io/v1alpha1
+		"templates/provider.yaml": `apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: {{ .Values.provider.name }}
@@ -68,7 +68,7 @@ metadata:
 spec: {}
 `,
 		"templates/backupclasses.yaml": backupClassesTemplate,
-		"generated/backupclasses/pbm.yaml": `apiVersion: backup.openeverest.io/v1alpha1
+		"generated/backupclasses/pbm.yaml": `apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: pbm
@@ -301,7 +301,7 @@ func TestRun(t *testing.T) {
 		},
 		"Provider template without the helper": {
 			files: with(stampedChart(), map[string]string{
-				"templates/provider.yaml": "apiVersion: core.openeverest.io/v1alpha1\nkind: Provider\nmetadata:\n  name: x\n",
+				"templates/provider.yaml": "apiVersion: core.openeverest.io/v1\nkind: Provider\nmetadata:\n  name: x\n",
 			}),
 			wantStamped: []string{"Chart.yaml", "BackupClass pbm (templates/backupclasses.yaml)"},
 			wantProblems: []string{
@@ -310,7 +310,7 @@ func TestRun(t *testing.T) {
 		},
 		"BackupClass generated before stamping": {
 			files: with(stampedChart(), map[string]string{
-				"generated/backupclasses/pbm.yaml": "apiVersion: backup.openeverest.io/v1alpha1\nkind: BackupClass\nmetadata:\n  name: pbm\n",
+				"generated/backupclasses/pbm.yaml": "apiVersion: backup.openeverest.io/v1\nkind: BackupClass\nmetadata:\n  name: pbm\n",
 			}),
 			wantStamped: []string{"Chart.yaml", "Provider x (templates/provider.yaml)"},
 			wantProblems: []string{
@@ -319,12 +319,12 @@ func TestRun(t *testing.T) {
 		},
 		"hand-written classes": {
 			files: with(stampedChart(), map[string]string{
-				"templates/classes.yaml": `apiVersion: backup.openeverest.io/v1alpha1
+				"templates/classes.yaml": `apiVersion: backup.openeverest.io/v1
 kind: BackupStorageClass
 metadata:
   name: swift
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: pmm
@@ -350,7 +350,7 @@ metadata:
 				"templates/" + generate.CompatCheckFile: generate.CompatCheck([]string{providersCRD, backupClassesCRD, presetsCRD}),
 				"templates/presets.yaml": `{{- range list "small" "large" }}
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: ClusterInstancePreset
 metadata:
   name: x-{{ . }}
@@ -371,7 +371,7 @@ spec: {}
 		"ClusterInstancePreset without the helper": {
 			files: with(stampedChart(), map[string]string{
 				"templates/" + generate.CompatCheckFile: generate.CompatCheck([]string{providersCRD, backupClassesCRD, presetsCRD}),
-				"templates/presets.yaml":                "apiVersion: core.openeverest.io/v1alpha1\nkind: ClusterInstancePreset\nmetadata:\n  name: x-small\nspec: {}\n",
+				"templates/presets.yaml":                "apiVersion: core.openeverest.io/v1\nkind: ClusterInstancePreset\nmetadata:\n  name: x-small\nspec: {}\n",
 			}),
 			wantStamped: []string{
 				"Chart.yaml",
@@ -385,7 +385,7 @@ spec: {}
 		"objects of a subchart": {
 			files: with(stampedChart(), map[string]string{
 				"charts/operator/Chart.yaml": "apiVersion: v2\nname: operator\nversion: 0.1.0\n",
-				"charts/operator/templates/provider.yaml": `apiVersion: core.openeverest.io/v1alpha1
+				"charts/operator/templates/provider.yaml": `apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: of-the-subchart
@@ -438,7 +438,7 @@ metadata:
 		"generated templates missing": {
 			files: with(stampedChart(), map[string]string{
 				"templates/" + generate.CompatCheckFile:    "",
-				"templates/provider.yaml":                  "apiVersion: core.openeverest.io/v1alpha1\nkind: Provider\nmetadata:\n  name: x\n  annotations:\n    openeverest.io/contract-version: " + released + "\n",
+				"templates/provider.yaml":                  "apiVersion: core.openeverest.io/v1\nkind: Provider\nmetadata:\n  name: x\n  annotations:\n    openeverest.io/contract-version: " + released + "\n",
 				"templates/" + generate.ContractHelperFile: "",
 				"templates/backupclasses.yaml":             rawBackupClassesTemplate,
 			}),

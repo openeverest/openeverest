@@ -33,9 +33,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
 )
 
@@ -68,19 +68,19 @@ func backupTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ir
 func newVerdictTestClient(t *testing.T, objs ...client.Object) client.Client { //nolint:ireturn
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithTypeConverters(backupTypeConverter(t), managedfields.NewDeducedTypeConverter()).
 		WithObjects(objs...).
-		WithStatusSubresource(&backupv1alpha1.BackupClass{}, &backupv1alpha1.BackupStorage{}).
+		WithStatusSubresource(&backupv1.BackupClass{}, &backupv1.BackupStorage{}).
 		Build()
 }
 
-func claimedClass(gen int64) *backupv1alpha1.BackupClass {
-	class := verdictClass("pbm", gen, backupv1alpha1.BackupStorageClassSupport{Name: "s3", AuthModes: []string{"AccessKey"}},
+func claimedClass(gen int64) *backupv1.BackupClass {
+	class := verdictClass("pbm", gen, backupv1.BackupStorageClassSupport{Name: "s3", AuthModes: []string{"AccessKey"}},
 		acceptedAt(1, metav1.ConditionTrue, "Accepted"),
 	)
 	class.Status.Conditions[0].LastTransitionTime = metav1.Now()
@@ -96,13 +96,13 @@ func TestBackupClassReconcile(t *testing.T) {
 
 	_, err := r.Reconcile(t.Context(), req)
 	require.NoError(t, err)
-	got := &backupv1alpha1.BackupClass{}
+	got := &backupv1.BackupClass{}
 	require.NoError(t, c.Get(t.Context(), req.NamespacedName, got))
 	require.Len(t, got.Status.Providers, 1)
-	assert.Equal(t, backupv1alpha1.ReasonProviderNotFound, got.Status.Providers[0].Reason)
+	assert.Equal(t, backupv1.ReasonProviderNotFound, got.Status.Providers[0].Reason)
 	assert.True(t, got.IsAccepted(), "the executor's Accepted condition is kept")
 
-	require.NoError(t, c.Create(t.Context(), &corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "mongo"}}))
+	require.NoError(t, c.Create(t.Context(), &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "mongo"}}))
 	_, err = r.Reconcile(t.Context(), req)
 	require.NoError(t, err)
 	require.NoError(t, c.Get(t.Context(), req.NamespacedName, got))
@@ -114,16 +114,16 @@ func TestBackupClassReconcile(t *testing.T) {
 func TestBackupStorageReconcile_Verdicts(t *testing.T) {
 	t.Parallel()
 
-	storageClass := &backupv1alpha1.BackupStorageClass{
+	storageClass := &backupv1.BackupStorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "s3"},
-		Spec: backupv1alpha1.BackupStorageClassSpec{
+		Spec: backupv1.BackupStorageClassSpec{
 			AuthModes: []common.AuthMode{{Name: "AccessKey", Credentials: &common.CredentialKeys{Required: []string{"key"}}}},
 		},
 	}
 	storage := verdictStorage(`{}`, nil)
 	storage.Spec.Parameters = nil
 	creds := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "ns"}, Data: map[string][]byte{"key": []byte("v")}}
-	other := verdictClass("swift", 1, backupv1alpha1.BackupStorageClassSupport{Name: "swift.example.com", AuthModes: []string{"Token"}},
+	other := verdictClass("swift", 1, backupv1.BackupStorageClassSupport{Name: "swift.example.com", AuthModes: []string{"Token"}},
 		acceptedAt(1, metav1.ConditionTrue, "Accepted"),
 	)
 	other.UID = "uid-swift"
@@ -134,20 +134,20 @@ func TestBackupStorageReconcile_Verdicts(t *testing.T) {
 
 	_, err := r.Reconcile(t.Context(), req)
 	require.NoError(t, err)
-	got := &backupv1alpha1.BackupStorage{}
+	got := &backupv1.BackupStorage{}
 	require.NoError(t, c.Get(t.Context(), req.NamespacedName, got))
-	cond := meta.FindStatusCondition(got.Status.Conditions, backupv1alpha1.BackupStorageConditionAccepted)
+	cond := meta.FindStatusCondition(got.Status.Conditions, backupv1.BackupStorageConditionAccepted)
 	require.NotNil(t, cond)
 	require.Equal(t, metav1.ConditionTrue, cond.Status, cond.Message)
 	require.Len(t, got.Status.BackupClasses, 2)
 	assert.Equal(t, "pbm", got.Status.BackupClasses[0].Name)
 	assert.Equal(t, common.CompatibilityCompatible, got.Status.BackupClasses[0].Compatibility)
 	assert.Equal(t, "swift", got.Status.BackupClasses[1].Name)
-	assert.Equal(t, backupv1alpha1.ReasonBackupStorageClassUnsupported, got.Status.BackupClasses[1].Reason)
+	assert.Equal(t, backupv1.ReasonBackupStorageClassUnsupported, got.Status.BackupClasses[1].Reason)
 
-	pbm := &backupv1alpha1.BackupClass{}
+	pbm := &backupv1.BackupClass{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: "pbm"}, pbm))
-	assert.Equal(t, common.CompatibilityCompatible, backupv1alpha1.CurrentVerdict(got, pbm, storageClassFrom(t, c)).Compatibility,
+	assert.Equal(t, common.CompatibilityCompatible, backupv1.CurrentVerdict(got, pbm, storageClassFrom(t, c)).Compatibility,
 		"the published verdict is current",
 	)
 
@@ -161,9 +161,9 @@ func TestBackupStorageReconcile_Verdicts(t *testing.T) {
 	assert.Equal(t, "swift", got.Status.BackupClasses[0].Name)
 }
 
-func storageClassFrom(t *testing.T, c client.Client) *backupv1alpha1.BackupStorageClass {
+func storageClassFrom(t *testing.T, c client.Client) *backupv1.BackupStorageClass {
 	t.Helper()
-	sc := &backupv1alpha1.BackupStorageClass{}
+	sc := &backupv1.BackupStorageClass{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: "s3"}, sc))
 	return sc
 }

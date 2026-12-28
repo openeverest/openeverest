@@ -29,7 +29,7 @@ import (
 
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/contract/gate"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // gateTestCRD returns the Provider CRD as core 2.1.0 publishes it, with the
@@ -45,7 +45,7 @@ func gateTestCRD() *apiextensionsv1.CustomResourceDefinition {
 	}}
 }
 
-func gateTestProvider(observed string) *v1alpha1.Provider {
+func gateTestProvider(observed string) *oecorev1.Provider {
 	p := testProviderCR()
 	p.UID = "test-provider-uid"
 	p.Status.ContractVersion = observed
@@ -64,7 +64,7 @@ func newGateTestReconciler(t *testing.T, linked string, objs ...client.Object) (
 	c := fake.NewClientBuilder().
 		WithScheme(s).
 		WithObjects(objs...).
-		WithStatusSubresource(&v1alpha1.Provider{}).
+		WithStatusSubresource(&oecorev1.Provider{}).
 		Build()
 	recorder := events.NewFakeRecorder(10)
 	return &ProviderReconciler{
@@ -114,7 +114,7 @@ func TestStartupGateReads(t *testing.T) {
 			t.Parallel()
 
 			r, _ := newGateTestReconciler(t, "2.1.0", tt.objs...)
-			runner := r.startupGateRunner(func(*v1alpha1.Provider) {})
+			runner := r.startupGateRunner(func(*oecorev1.Provider) {})
 			root, err := runner.ReadRoot(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, tt.root, root)
@@ -131,7 +131,7 @@ func TestApplyContractVersion(t *testing.T) {
 	r, _ := newGateTestReconciler(t, "2.1.0", gateTestProvider("2.0.0"))
 	require.NoError(t, r.applyContractVersion(t.Context(), "2.1.0"))
 
-	got := &v1alpha1.Provider{}
+	got := &oecorev1.Provider{}
 	require.NoError(t, r.Get(t.Context(), client.ObjectKey{Name: "test-provider"}, got))
 	assert.Equal(t, "2.1.0", got.Status.ContractVersion)
 	assert.Len(t, got.Status.Conditions, 1, "the apply leaves the conditions other writers own")
@@ -148,7 +148,7 @@ func awaitInBackground(ctx context.Context, r *ProviderReconciler) <-chan bool {
 
 func observedContractVersion(t *testing.T, r *ProviderReconciler) string {
 	t.Helper()
-	p := &v1alpha1.Provider{}
+	p := &oecorev1.Provider{}
 	require.NoError(t, r.Get(t.Context(), client.ObjectKey{Name: "test-provider"}, p))
 	return p.Status.ContractVersion
 }

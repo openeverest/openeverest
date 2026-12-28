@@ -2,7 +2,7 @@
 # monitoring-victoriametrics extension charts install them. A class is only
 # usable (Accepted=True) once its extension controller runs and claims it;
 # core fills status.providers with the per-Provider compatibility.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: pmm
@@ -43,7 +43,7 @@ spec:
               additionalProperties:
                 type: string
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: prometheus
@@ -73,7 +73,7 @@ spec:
       type: object
       properties: {}
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: victoriametrics

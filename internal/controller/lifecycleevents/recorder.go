@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/events"
 )
 
@@ -260,7 +260,7 @@ func (r *Recorder) providerOf(ctx context.Context, namespace, name string) strin
 	if r.reader == nil {
 		return ""
 	}
-	var instance corev1alpha1.Instance
+	var instance oecorev1.Instance
 	if err := r.reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &instance); err != nil {
 		if !apierrors.IsNotFound(err) {
 			r.log.Error(err, "Failed to read the Instance of a lifecycle event", "instance", name, "namespace", namespace)

@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // FuzzCompute holds every result of Compute to
@@ -54,15 +54,15 @@ func TestFuzzSeeds(t *testing.T) {
 			t.Parallel()
 			inst := seed.in.run(t)
 
-			assert.Equal(t, conditionStatus(seed.ends == outcomeReady), inst.condition(v1alpha1.ConditionReady).Status, "Ready")
-			assert.Equal(t, conditionStatus(seed.ends == outcomeReconciling), inst.condition(v1alpha1.ConditionReconciling).Status, "Reconciling")
-			stalled := inst.condition(v1alpha1.ConditionStalled)
+			assert.Equal(t, conditionStatus(seed.ends == outcomeReady), inst.condition(oecorev1.ConditionReady).Status, "Ready")
+			assert.Equal(t, conditionStatus(seed.ends == outcomeReconciling), inst.condition(oecorev1.ConditionReconciling).Status, "Reconciling")
+			stalled := inst.condition(oecorev1.ConditionStalled)
 			assert.Equal(t, conditionStatus(seed.ends == outcomeStalled), stalled.Status, "Stalled")
 			if seed.stall != "" {
 				assert.Equal(t, seed.stall, stalled.Reason, "the stall")
 			}
 			if seed.in.flags&fuzzDeleting != 0 {
-				assert.Equal(t, v1alpha1.InstancePhaseTerminating, inst.phase)
+				assert.Equal(t, oecorev1.InstancePhaseTerminating, inst.phase)
 			}
 		})
 	}
@@ -129,13 +129,13 @@ func fuzzSeeds() []fuzzSeed {
 			},
 		},
 		{
-			name: "a problem that outlasts its deadline", ends: outcomeStalled, stall: fuzzCheckReason(v1alpha1.ConditionReferencesResolved, no),
+			name: "a problem that outlasts its deadline", ends: outcomeStalled, stall: fuzzCheckReason(oecorev1.ConditionReferencesResolved, no),
 			in: fuzzInput{
 				checks: fuzzCheck(fuzzReferencesResolved, no), prior: working | fuzzHadAProblem, started: 599, since: 599, later: 1,
 			},
 		},
 		{
-			name: "a rejected spec", ends: outcomeStalled, stall: v1alpha1.ReasonValidationFailed,
+			name: "a rejected spec", ends: outcomeStalled, stall: oecorev1.ReasonValidationFailed,
 			in: fuzzInput{flags: fuzzRejected},
 		},
 		{
@@ -147,11 +147,11 @@ func fuzzSeeds() []fuzzSeed {
 			},
 		},
 		{
-			name: "converging past the progress deadline", ends: outcomeStalled, stall: v1alpha1.ReasonProgressDeadlineExceeded,
+			name: "converging past the progress deadline", ends: outcomeStalled, stall: oecorev1.ReasonProgressDeadlineExceeded,
 			in: fuzzInput{flags: fuzzReported | fuzzMessage, prior: working | fuzzHadNoProblem, started: 1799, since: 1799, later: 1},
 		},
 		{
-			name: "held past the progress deadline", ends: outcomeStalled, stall: v1alpha1.ReasonProgressDeadlineExceeded,
+			name: "held past the progress deadline", ends: outcomeStalled, stall: oecorev1.ReasonProgressDeadlineExceeded,
 			in: fuzzInput{
 				flags:   fuzzReported | fuzzMessage,
 				prior:   fuzzWasNotReady | fuzzWasNotReconciling | fuzzWasStalledByDeadline | fuzzHadAProblem,
@@ -170,14 +170,14 @@ func fuzzSeeds() []fuzzSeed {
 			},
 		},
 		{
-			name: "a deletion past the progress deadline", ends: outcomeStalled, stall: v1alpha1.ReasonProgressDeadlineExceeded,
+			name: "a deletion past the progress deadline", ends: outcomeStalled, stall: oecorev1.ReasonProgressDeadlineExceeded,
 			in: fuzzInput{
 				flags: fuzzDeleting | fuzzPhaseTerminating, prior: working | fuzzHadNoProblem,
 				available: fuzzWasDeleting, started: 1799, since: 1799, later: 1,
 			},
 		},
 		{
-			name: "a deletion whose cleanup keeps failing", ends: outcomeStalled, stall: fuzzCheckReason(v1alpha1.ConditionSynced, no),
+			name: "a deletion whose cleanup keeps failing", ends: outcomeStalled, stall: fuzzCheckReason(oecorev1.ConditionSynced, no),
 			in: fuzzInput{
 				checks: fuzzCheck(fuzzSynced, no), flags: fuzzDeleting | fuzzPhaseTerminating, prior: working | fuzzHadAProblem,
 				available: fuzzWasDeleting, started: 900, since: 599, later: 1,
@@ -313,8 +313,8 @@ func (in fuzzInput) instance(t *testing.T) *instance {
 		generation: 1,
 		start:      now.Add(-seconds(in.started)),
 		converged:  in.flags&fuzzHadConverged != 0,
-		phase: []v1alpha1.InstancePhase{
-			"", v1alpha1.InstancePhasePending, v1alpha1.InstancePhaseProvisioned, v1alpha1.InstancePhaseTerminating,
+		phase: []oecorev1.InstancePhase{
+			"", oecorev1.InstancePhasePending, oecorev1.InstancePhaseProvisioned, oecorev1.InstancePhaseTerminating,
 		}[in.flags>>fuzzPhaseShift&3],
 	}
 
@@ -325,11 +325,11 @@ func (in fuzzInput) instance(t *testing.T) *instance {
 		status   metav1.ConditionStatus
 		reason   string
 	}{
-		{v1alpha1.ConditionReady, []metav1.ConditionStatus{"", yes, no, no}[in.prior&3], v1alpha1.ReasonCreating},
-		{v1alpha1.ConditionStalled, []metav1.ConditionStatus{"", no, yes, yes}[in.prior>>2&3], v1alpha1.ReasonCrashLoopBackOff},
-		{v1alpha1.ConditionNeedsAttention, []metav1.ConditionStatus{"", no, yes, yes}[in.prior>>4&3], v1alpha1.ReasonCrashLoopBackOff},
-		{v1alpha1.ConditionReconciling, []metav1.ConditionStatus{"", no, yes, yes}[in.prior>>6&3], v1alpha1.ReasonCreating},
-		{v1alpha1.ConditionAvailable, statuses[in.available>>fuzzPriorAvailableShift&3], v1alpha1.ReasonAvailable},
+		{oecorev1.ConditionReady, []metav1.ConditionStatus{"", yes, no, no}[in.prior&3], oecorev1.ReasonCreating},
+		{oecorev1.ConditionStalled, []metav1.ConditionStatus{"", no, yes, yes}[in.prior>>2&3], oecorev1.ReasonCrashLoopBackOff},
+		{oecorev1.ConditionNeedsAttention, []metav1.ConditionStatus{"", no, yes, yes}[in.prior>>4&3], oecorev1.ReasonCrashLoopBackOff},
+		{oecorev1.ConditionReconciling, []metav1.ConditionStatus{"", no, yes, yes}[in.prior>>6&3], oecorev1.ReasonCreating},
+		{oecorev1.ConditionAvailable, statuses[in.available>>fuzzPriorAvailableShift&3], oecorev1.ReasonAvailable},
 	} {
 		if prior.status != "" {
 			inst.set(since, prior.condType, prior.status, prior.reason, "")
@@ -337,30 +337,30 @@ func (in fuzzInput) instance(t *testing.T) *instance {
 	}
 	// What only the reason tells apart.
 	if in.prior&fuzzWasStalledByDeadline == fuzzWasStalledByDeadline {
-		inst.set(since, v1alpha1.ConditionStalled, yes, v1alpha1.ReasonProgressDeadlineExceeded, "")
+		inst.set(since, oecorev1.ConditionStalled, yes, oecorev1.ReasonProgressDeadlineExceeded, "")
 	}
 	switch in.available & (3 << fuzzPriorAvailableShift) {
 	case fuzzWasLoadingData:
-		inst.set(since, v1alpha1.ConditionAvailable, no, v1alpha1.ReasonLoadingData, "")
+		inst.set(since, oecorev1.ConditionAvailable, no, oecorev1.ReasonLoadingData, "")
 	case fuzzWasDeleting:
-		inst.set(since, v1alpha1.ConditionAvailable, unknown, v1alpha1.ReasonDeleting, "")
+		inst.set(since, oecorev1.ConditionAvailable, unknown, oecorev1.ReasonDeleting, "")
 	}
 
 	for i, check := range []string{
-		v1alpha1.ConditionReferencesResolved, v1alpha1.ConditionSynced,
-		v1alpha1.ConditionPodsReady, v1alpha1.ConditionDataSourceReady,
+		oecorev1.ConditionReferencesResolved, oecorev1.ConditionSynced,
+		oecorev1.ConditionPodsReady, oecorev1.ConditionDataSourceReady,
 	} {
 		if status := statuses[in.checks>>(2*i)&3]; status != "" {
 			inst.set(now, check, status, fuzzCheckReason(check, status), check+" is "+string(status))
 		}
 	}
 	if operation := in.operation & 3; operation != 0 {
-		condType := []string{"", v1alpha1.ConditionRestoring, v1alpha1.ConditionUpgrading, v1alpha1.ConditionStorageResizing}[operation]
+		condType := []string{"", oecorev1.ConditionRestoring, oecorev1.ConditionUpgrading, oecorev1.ConditionStorageResizing}[operation]
 		status := []metav1.ConditionStatus{yes, no, unknown, yes}[in.operation>>2&3]
 		inst.set(now.Add(-seconds(in.operationAge)), condType, status, condType, condType+" is "+string(status))
 	}
 	if in.flags&fuzzRetriesExhausted != 0 {
-		inst.set(now, v1alpha1.ConditionMaintenancePending, yes, v1alpha1.ReasonRetriesExhausted, "the restart failed 3 times")
+		inst.set(now, oecorev1.ConditionMaintenancePending, yes, oecorev1.ReasonRetriesExhausted, "the restart failed 3 times")
 	}
 
 	return inst
@@ -376,13 +376,13 @@ func (in fuzzInput) observation() Observation {
 		RestoreInProgress: in.flags&fuzzRestoreInProgress != 0,
 	}
 	if in.flags&fuzzRejected != 0 {
-		o.Rejected = &Cause{Reason: v1alpha1.ReasonValidationFailed, Message: "replicas must be odd"}
+		o.Rejected = &Cause{Reason: oecorev1.ReasonValidationFailed, Message: "replicas must be odd"}
 	}
 	if in.flags&fuzzTerminalProblem != 0 {
 		o.TerminalProblem = &Cause{Reason: "TopologyChangeUnsupported", Message: "a replica set cannot become sharded"}
 	}
 	if in.flags&fuzzWaiting != 0 {
-		o.Waiting = &Cause{Reason: v1alpha1.ReasonWaitingForBackups, Message: "Waiting for 2 backups to be deleted"}
+		o.Waiting = &Cause{Reason: oecorev1.ReasonWaitingForBackups, Message: "Waiting for 2 backups to be deleted"}
 	}
 	if in.flags&fuzzMessage != 0 {
 		o.Message = "Waiting for pods"

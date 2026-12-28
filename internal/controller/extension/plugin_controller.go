@@ -24,7 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -74,7 +74,7 @@ func (r *PluginReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		WithValues("name", req.Name)
 	logger.Info("Reconciling")
 
-	plugin := &pluginv1alpha1.Plugin{}
+	plugin := &pluginv1.Plugin{}
 	if err := r.Client.Get(ctx, req.NamespacedName, plugin); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -99,7 +99,7 @@ func (r *PluginReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 // pluginConditions returns the Available and Ready conditions, based on spec
 // state.
-func pluginConditions(plugin *pluginv1alpha1.Plugin) []metav1.Condition {
+func pluginConditions(plugin *pluginv1.Plugin) []metav1.Condition {
 	// Available: plugin spec is valid.
 	availCond := metav1.Condition{
 		Type:               ConditionTypeAvailable,
@@ -150,7 +150,7 @@ func isConditionTrue(conditions []metav1.Condition, condType string) bool {
 // SetupWithManager sets up the controller with the Manager.
 func (r *PluginReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&pluginv1alpha1.Plugin{}).
+		For(&pluginv1.Plugin{}).
 		Named("plugin-plugin").
 		Complete(r)
 }

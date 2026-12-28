@@ -21,11 +21,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // ListBackupImports returns a list of backup imports in a namespace.
-func (h *k8sHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupImportList, error) {
+func (h *k8sHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1.BackupImportList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func (h *k8sHandler) ListBackupImports(ctx context.Context, cluster, namespace s
 }
 
 // GetBackupImport returns a backup import by name and namespace.
-func (h *k8sHandler) GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupImport, error) {
+func (h *k8sHandler) GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupImport, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -43,7 +43,7 @@ func (h *k8sHandler) GetBackupImport(ctx context.Context, cluster, namespace, na
 }
 
 // CreateBackupImport creates a backup import.
-func (h *k8sHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
+func (h *k8sHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1.BackupImport) (*backupv1.BackupImport, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func (h *k8sHandler) DeleteBackupImport(ctx context.Context, cluster, namespace,
 	if err != nil {
 		return err
 	}
-	backupImport := &backupv1alpha1.BackupImport{}
+	backupImport := &backupv1.BackupImport{}
 	backupImport.Name = name
 	backupImport.Namespace = namespace
 	if err := kc.DeleteBackupImport(ctx, backupImport); ctrlclient.IgnoreNotFound(err) != nil {

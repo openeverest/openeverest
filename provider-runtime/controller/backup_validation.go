@@ -18,10 +18,10 @@ import (
 	"errors"
 	"fmt"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
 )
 
@@ -49,7 +49,7 @@ var ErrPITRConfigInvalid = errors.New("PITR config invalid")
 // an Instance that has requested a stop.
 //
 // Deprecated: use contract/referents.ValidateInstanceNotStopped.
-func ValidateInstanceNotStopped(in *corev1alpha1.Instance) error {
+func ValidateInstanceNotStopped(in *oecorev1.Instance) error {
 	return referents.ValidateInstanceNotStopped(in)
 }
 
@@ -64,7 +64,7 @@ func ValidateInstanceNotStopped(in *corev1alpha1.Instance) error {
 // enforced here; providers add those checks in their own Validate() and
 // ConfigureBackup() implementations, typically by calling
 // Context.BackupClassLimits() and adding extra rules on top.
-func ValidateInstanceBackupAgainstClass(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) error {
+func ValidateInstanceBackupAgainstClass(in *oecorev1.Instance, bc *backupv1.BackupClass) error {
 	if errs := backupclass.LimitErrors(in, bc); len(errs) > 0 {
 		return fmt.Errorf("%w: %w", ErrBackupClassLimitsExceeded, errs.ToAggregate())
 	}
@@ -84,7 +84,7 @@ func ValidateInstanceBackupAgainstClass(in *corev1alpha1.Instance, bc *backupv1a
 // PITR parameters on a class that declares no pitrParametersSchema are
 // rejected, mirroring ParametersSchema.Validate's behavior for backup and
 // restore parameters.
-func ValidateInstanceBackupPITRParameters(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) error {
+func ValidateInstanceBackupPITRParameters(in *oecorev1.Instance, bc *backupv1.BackupClass) error {
 	if errs := backupclass.PITRErrors(in, bc); len(errs) > 0 {
 		return fmt.Errorf("%w: %w", ErrPITRConfigInvalid, errs.ToAggregate())
 	}
@@ -98,7 +98,7 @@ func ValidateInstanceBackupPITRParameters(in *corev1alpha1.Instance, bc *backupv
 // holds the operation until it does. The class's execution mode is not
 // consulted, so a mode this build does not know passes on a Compatible
 // verdict. Callers are responsible for fetching the BackupClass themselves.
-func ValidateClassSupportsProvider(bc *backupv1alpha1.BackupClass, provider string) error {
+func ValidateClassSupportsProvider(bc *backupv1.BackupClass, provider string) error {
 	if v := backupclass.ProviderVerdict(bc, provider); v.Compatibility == common.CompatibilityIncompatible {
 		return fmt.Errorf("%w: class '%s', provider '%s': %s",
 			referents.ErrProviderUnsupported, bc.GetName(), provider, backupclass.VerdictDetail(v),

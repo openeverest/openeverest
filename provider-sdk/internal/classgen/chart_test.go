@@ -41,7 +41,7 @@ const (
 	// monitoringClass is the MonitoringClass of an integration chart, which
 	// carries the stamp through the helper.
 	monitoringClass = `{{- if .Values.class.create }}
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: {{ .Values.class.name }}
@@ -187,7 +187,7 @@ func TestVerifyChart(t *testing.T) {
 		},
 		"several objects in one template": {
 			files: chart(map[string]string{
-				"templates/monitoringclass.yaml": monitoringClass + "---\n" + `apiVersion: backup.openeverest.io/v1alpha1
+				"templates/monitoringclass.yaml": monitoringClass + "---\n" + `apiVersion: backup.openeverest.io/v1
 kind: BackupStorageClass
 metadata:
   name: s3
@@ -200,7 +200,7 @@ metadata:
 		"objects of subcharts are not checked": {
 			files: chart(map[string]string{
 				"charts/sub/Chart.yaml":                     "apiVersion: v2\nname: sub\nversion: 0.1.0\n",
-				"charts/sub/templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1alpha1\nkind: MonitoringClass\nmetadata:\n  name: sub\n",
+				"charts/sub/templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1\nkind: MonitoringClass\nmetadata:\n  name: sub\n",
 			}),
 			wantStamped: []string{"Chart.yaml", class},
 		},
@@ -241,7 +241,7 @@ metadata:
 			wantProblems: []string{helper + " is not the one this classgen writes; " + rerun},
 		},
 		"object without the helper": {
-			files:       chart(map[string]string{"templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1alpha1\nkind: MonitoringClass\nmetadata:\n  name: x\n"}),
+			files:       chart(map[string]string{"templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1\nkind: MonitoringClass\nmetadata:\n  name: x\n"}),
 			wantStamped: []string{"Chart.yaml"},
 			wantProblems: []string{
 				class + " has no " + stampKey + " annotation; " + include,
@@ -249,7 +249,7 @@ metadata:
 		},
 		"stamp written by hand": {
 			files: chart(map[string]string{
-				"templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1alpha1\nkind: MonitoringClass\nmetadata:\n  name: x\n  annotations:\n    openeverest.io/contract-version: \"2.0.0\"\n",
+				"templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1\nkind: MonitoringClass\nmetadata:\n  name: x\n  annotations:\n    openeverest.io/contract-version: \"2.0.0\"\n",
 			}),
 			wantStamped: []string{"Chart.yaml"},
 			wantProblems: []string{
@@ -260,7 +260,7 @@ metadata:
 		},
 		"acknowledgement not rendered": {
 			files: chart(map[string]string{
-				"templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1alpha1\nkind: MonitoringClass\nmetadata:\n  name: x\n  annotations:\n    openeverest.io/contract-version: {{ index .Chart.Annotations \"openeverest.io/contract-version\" | quote }}\n",
+				"templates/monitoringclass.yaml": "apiVersion: monitoring.openeverest.io/v1\nkind: MonitoringClass\nmetadata:\n  name: x\n  annotations:\n    openeverest.io/contract-version: {{ index .Chart.Annotations \"openeverest.io/contract-version\" | quote }}\n",
 			}),
 			wantStamped: []string{"Chart.yaml", class},
 			wantProblems: []string{
