@@ -189,6 +189,12 @@ validation:
           message: Number of shards cannot be decreased
 ```
 
+For the size of a component's storage (`spec.components.<name>.storage.size`), `original` is the
+smaller of the saved size and the size the volumes have, which the provider reports in
+`status.components[].storage.size`. So with a no-shrink rule, a user whose expansion from 10Gi to
+25Gi failed can go back to 10Gi, but not below it. If the provider doesn't report the size,
+`original` is the saved one.
+
 ### Optional Fields and `has()`
 
 A rule may run while a field it reads has no value. Such a field is then either **unset** or
@@ -383,4 +389,4 @@ The server alone checks:
 A class without a destination form gets a form generated from `destinationParametersSchema`. Its
 text fields are checked against the same keywords.
 
-Last updated: 2026-12-03
+Last updated: 2026-12-28

@@ -74,6 +74,13 @@ export const getProvisionedSizes = ({
       : [];
   });
 
+// A resize to `requested` is under way or can't be done.
+export const isBelowRequested = (size: string, requested: unknown): boolean => {
+  const current = readQuantity(size);
+  const wanted = readQuantity(requested);
+  return current !== undefined && wanted !== undefined && current < wanted;
+};
+
 const getRequiredPaths = (sections: Record<string, Section>): Set<string> => {
   const paths = new Set<string>();
   Object.values(sections).forEach((section) =>
@@ -117,10 +124,13 @@ export const getMissingSizes = (
   );
 };
 
+export const formatSize = (size: string): string =>
+  formatQuantity(size, 'Gi') ?? size;
+
 export const formatSizes = (sizes: ProvisionedSize[]): string =>
   sizes
     .map(({ componentName, size }) => {
-      const amount = formatQuantity(size, 'Gi') ?? size;
+      const amount = formatSize(size);
       return sizes.length > 1 ? `${componentName} ${amount}` : amount;
     })
     .join(', ');

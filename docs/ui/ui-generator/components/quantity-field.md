@@ -48,7 +48,8 @@ See [Compatibility](#compatibility).
   `unit`**, not the raw API string:
   - `required`, `min`, `max`, `gt`, `lt`, `int`, `multipleOf`, `safe`, `regex`
   - `celExpressions` — compare against other fields or `original` in edit mode
-    (e.g. `size >= original.size`). Both sides are numbers in the same unit.
+    (e.g. `size >= original.size`). Both sides are numbers in the same unit. For a storage size,
+    `original` [follows the volumes](../validation.md#cel-evaluation-context).
 
 ## How Values Flow:
 

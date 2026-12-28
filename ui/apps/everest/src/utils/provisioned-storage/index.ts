@@ -13,10 +13,12 @@
 // limitations under the License.
 
 export {
+  formatSize,
   formatSizes,
   getMissingSizes,
   getProvisionedSizes,
   getUnsizedStorages,
+  isBelowRequested,
   withUnknownSizesAsZero,
   withoutSizes,
   withSizes,

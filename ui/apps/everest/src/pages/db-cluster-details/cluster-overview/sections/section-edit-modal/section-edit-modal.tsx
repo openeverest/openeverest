@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Alert } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { FormDialog } from 'components/form-dialog/form-dialog';
@@ -46,8 +46,12 @@ import { InstanceConflictAlert } from 'components/instance-conflict-alert';
 import type { SectionEditModalProps } from './section-edit-modal.types';
 import {
   applyRuntimeOverrides,
+  canExpandVolumes,
   getFieldLabels,
+  getPendingResizes,
   hasEditableField,
+  withProvisionedOriginals,
+  withStorageSizeCheck,
 } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
 
@@ -108,11 +112,15 @@ const SectionEditModal = ({
   // strings ("10"), hence the badge strip on top.
   const originalDataForCel = useMemo(
     () =>
-      withUnknownSizesAsZero(
-        stripBadgesFromData(
-          deepMerge(sizedInstance, defaultValues),
-          extractBadgeMappingsFromSections(editSections)
+      withProvisionedOriginals(
+        withUnknownSizesAsZero(
+          stripBadgesFromData(
+            deepMerge(sizedInstance, defaultValues),
+            extractBadgeMappingsFromSections(editSections)
+          ),
+          editSections
         ),
+        sizedInstance,
         editSections
       ),
     [sizedInstance, defaultValues, editSections]
@@ -125,6 +133,37 @@ const SectionEditModal = ({
         originalData: originalDataForCel,
       }),
     [sectionKey, editSections, originalDataForCel]
+  );
+
+  // Written with the sections the form was read and rendered with: a field
+  // this mode hides isn't in the form, so it must not be rewritten.
+  const withFormData = useCallback(
+    (formData: Record<string, unknown>): Instance => ({
+      ...sizedInstance,
+      spec: mergeSectionEdit({
+        spec: sizedInstance.spec as unknown as Record<string, unknown>,
+        formData,
+        sections: editSections,
+        sectionKey,
+      }) as Instance['spec'],
+    }),
+    [sizedInstance, editSections, sectionKey]
+  );
+
+  const checkedSchema = useMemo(
+    () =>
+      withStorageSizeCheck(
+        zodSchema,
+        section,
+        instance,
+        storageClasses,
+        withFormData
+      ),
+    [zodSchema, section, instance, storageClasses, withFormData]
+  );
+
+  const pendingResizes = getPendingResizes(instance).filter(({ path }) =>
+    hasEditableField(section, [path])
   );
 
   const { mutate } = useUpdateDbInstanceWithConflictRetry(instance, {
@@ -140,18 +179,6 @@ const SectionEditModal = ({
     },
     suppressForbiddenNotifications: true,
     suppressConflictNotifications: true,
-  });
-
-  // Written with the sections the form was read and rendered with: a field
-  // this mode hides isn't in the form, so it must not be rewritten.
-  const withFormData = (formData: Record<string, unknown>): Instance => ({
-    ...sizedInstance,
-    spec: mergeSectionEdit({
-      spec: sizedInstance.spec as unknown as Record<string, unknown>,
-      formData,
-      sections: editSections,
-      sectionKey,
-    }) as Instance['spec'],
   });
 
   const handleSubmit = (formData: Record<string, unknown>) => {
@@ -181,7 +208,7 @@ const SectionEditModal = ({
       isOpen
       closeModal={onClose}
       headerMessage={section?.label ?? sectionKey}
-      schema={zodSchema}
+      schema={checkedSchema}
       celDependencyGroups={celDependencyGroups}
       defaultValues={defaultValues}
       onSubmit={handleSubmit}
@@ -209,6 +236,16 @@ const SectionEditModal = ({
                 hasEditableField(
                   section,
                   missingSizes.map(({ path }) => path)
+                )
+              )}
+            </Alert>
+          )}
+          {pendingResizes.length > 0 && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {Messages.pendingResizes(
+                pendingResizes,
+                pendingResizes.some(({ componentName }) =>
+                  canExpandVolumes(instance, componentName, storageClasses)
                 )
               )}
             </Alert>
