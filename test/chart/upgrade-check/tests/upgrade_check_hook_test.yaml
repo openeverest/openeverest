@@ -6,7 +6,7 @@ values:
   - ../../../../charts/openeverest/charts/everest-crds/values.yaml
 release:
   name: everest-crds
-  namespace: everest-system
+  namespace: oe-render-test
 set:
   release: 2.0.0
 tests:
@@ -109,7 +109,7 @@ tests:
           value:
             - kind: ServiceAccount
               name: everest-crds-upgrade-check
-              namespace: everest-system
+              namespace: oe-render-test
         documentSelector: *binding
       - equal:
           path: spec.template.spec.serviceAccountName

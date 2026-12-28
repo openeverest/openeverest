@@ -13,6 +13,6 @@ spec:
     bundleUrl: "https://example.com/main.js"
   backend:
     serviceRef:
-      namespace: everest-system
+      namespace: openeverest-system
       name: plugin-sample-svc
       port: 8080

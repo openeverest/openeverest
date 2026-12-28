@@ -28,13 +28,15 @@ CI_INIT_DEPS += deploy-seaweedfs create-test-manifests
 ci-init: $(CI_INIT_DEPS) 	## Prepare environment for running tests.
 
 OPENEVEREST_CLI=$(TEST_ROOT)/../bin/openeverest
+# The namespace core is installed into, as for `make deploy`.
+OPENEVEREST_NAMESPACE ?= openeverest-system
 .PHONY: create-test-users
 create-test-users: ## Create test users and add everest_ci user to admin role.
 	$(info Creating test users in Everest)
 	$(OPENEVEREST_CLI) accounts create -u test -p password
 	$(OPENEVEREST_CLI) accounts create -u everest_ci -p password
-	kubectl patch configmap openeverest-rbac -n everest-system --patch "$$(kubectl get configmap openeverest-rbac -n everest-system -o json | jq '.data["policy.csv"] += "\ng, everest_ci, role:admin"' | jq '{data: { "policy.csv": .data["policy.csv"] } }')"
-	kubectl get configmap openeverest-rbac -n everest-system -ojsonpath='{.data.policy\.csv}'
+	kubectl patch configmap openeverest-rbac -n $(OPENEVEREST_NAMESPACE) --patch "$$(kubectl get configmap openeverest-rbac -n $(OPENEVEREST_NAMESPACE) -o json | jq '.data["policy.csv"] += "\ng, everest_ci, role:admin"' | jq '{data: { "policy.csv": .data["policy.csv"] } }')"
+	kubectl get configmap openeverest-rbac -n $(OPENEVEREST_NAMESPACE) -ojsonpath='{.data.policy\.csv}'
 
 SEAWEEDFS_RESOURCE=$(TEST_ROOT)/../dev/resources/seaweedfs.yaml
 .PHONY: deploy-seaweedfs

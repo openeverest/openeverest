@@ -2785,7 +2785,7 @@ options:
 |----------|---------|-------------|
 | `INSTALL_OPENEVEREST` | `true` | Install the released OpenEverest core. |
 | `OPENEVEREST_VERSION` | `2.0.0-alpha.2` | Core chart version to install. |
-| `OPENEVEREST_NAMESPACE` | `everest-system` | Namespace the OpenEverest core is installed into. |
+| `OPENEVEREST_NAMESPACE` | `openeverest-system` | Namespace the OpenEverest core is installed into. |
 | `PROVIDER_NAMESPACE` | `default` | Namespace for the provider + DB operator. |
 | `ENABLE_SEAWEEDFS` | `false` | Deploy SeaweedFS + a `BackupStorage` CR for backups. |
 

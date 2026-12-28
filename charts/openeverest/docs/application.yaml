@@ -5,7 +5,7 @@ metadata:
   namespace: argocd
 spec:
   destination:
-    namespace: everest-system
+    namespace: openeverest-system
     server: https://kubernetes.default.svc
   ignoreDifferences:
   # If `server.jwtKey` is not set, the Secret will be updated with
@@ -15,7 +15,7 @@ spec:
     - /data
     kind: Secret
     name: openeverest-jwt
-    namespace: everest-system
+    namespace: openeverest-system
   # Unless `controller.webhook.certs` is set, the webhook certificate and
   # its CA are regenerated on every sync. Ignore the Secret and the
   # webhooks' caBundle together (see argocd.md).
@@ -24,7 +24,7 @@ spec:
     - /data
     kind: Secret
     name: openeverest-controller-webhook-tls
-    namespace: everest-system
+    namespace: openeverest-system
   - group: admissionregistration.k8s.io
     jqPathExpressions:
     - .webhooks[]?.clientConfig.caBundle
@@ -38,7 +38,7 @@ spec:
     - /data
     kind: Secret
     name: openeverest-server-tls
-    namespace: everest-system
+    namespace: openeverest-system
   project: default
   source:
     chart: everest

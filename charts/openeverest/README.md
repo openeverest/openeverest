@@ -21,25 +21,25 @@ helm repo update
 ### 2. Install Everest
 ```sh
 helm install openeverest openeverest/openeverest \
-    --namespace everest-system \
+    --namespace openeverest-system \
     --create-namespace
 ```
 
 Notes:
-* This command deploys the OpenEverest components in the `everest-system` namespace. Currently, we do not support specifying a different namespace for Everest.
+* The chart installs OpenEverest into the namespace given to Helm with `--namespace`. Fresh installs use `openeverest-system`, as above; installs migrated from OpenEverest v1 with `openeverest-v1-to-v2` stay in `everest-system`. Use the same namespace in every command below.
 * We currently do not support installation without the use of chart hooks. I.e, the use of `--no-hooks` is not supported during installation.
 
 ### 3. Retrieve the admin password
 
 Once the installation is complete, you may retrieve the initial admin password using the following command:
 ```sh
-kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonpath='{.data.password}' | base64 -d
+kubectl get secret openeverest-initial-admin-password -n openeverest-system -o jsonpath='{.data.password}' | base64 -d
 ```
 
 You may open the OpenEverest UI by port-forwarding the service to your local machine:
 
 ```sh
-kubectl port-forward svc/openeverest-server -n everest-system 8080:8080
+kubectl port-forward svc/openeverest-server -n openeverest-system 8080:8080
 ```
 
 Notes:
@@ -52,14 +52,14 @@ Notes:
 #### 4.1 Uninstalling Everest
 
 ```sh
-helm uninstall openeverest -n everest-system
-kubectl delete ns everest-system
+helm uninstall openeverest -n openeverest-system
+kubectl delete ns openeverest-system
 ```
 
 Notes:
 * `helm uninstall` is refused while OpenEverest still protects objects in use: `MonitoringDestination`s, `BackupStorage`s and Secrets carrying a finalizer that only the OpenEverest controller removes. Uninstalled, it would leave them, and the namespaces holding them, impossible to delete. A `pre-delete` hook Job checks this without changing anything; when it fails, its log lists the objects held:
   ```sh
-  kubectl logs -n everest-system job/openeverest-controller-uninstall-check
+  kubectl logs -n openeverest-system job/openeverest-controller-uninstall-check
   ```
   Delete those objects, or the namespaces holding them, while OpenEverest is still running, so that it releases them, then uninstall again.
 * To uninstall anyway, run `helm uninstall --no-hooks`, then remove the finalizers from the objects left by hand.
@@ -74,7 +74,7 @@ As of Helm v3, CRDs are not automatically updated during a Helm upgrade. You mus
 helm repo update
 helm upgrade --install everest-crds \
     openeverest/everest-crds \
-    --namespace everest-system \
+    --namespace openeverest-system \
     --take-ownership
 ```
 
@@ -84,7 +84,7 @@ helm upgrade --install everest-crds \
 > ```sh
 > invalid ownership metadata; label validation error: missing key "app.kubernetes.io/managed-by": must be set to "Helm";
 > annotation validation error: missing key "meta.helm.sh/release-name": must be set to "everest-crds";
-> annotation validation error: missing key "meta.helm.sh/release-namespace": must be set to "everest-system"
+> annotation validation error: missing key "meta.helm.sh/release-namespace": must be set to "openeverest-system"
 > ```
 >
 > If you must use a Helm version older than `3.17.0`, you can manually simulate the behavior of `--take-ownership` by adding the required labels and annotations to the OpenEverest CRDs:
@@ -93,7 +93,7 @@ helm upgrade --install everest-crds \
 > CRDS=(databaseclusters.everest.percona.com databaseengines.everest.percona.com databaseclusterbackups.everest.percona.com databaseclusterrestores.everest.percona.com backupstorages.everest.percona.com monitoringconfigs.everest.percona.com)
 > kubectl label crds "${CRDS[@]}" app.kubernetes.io/managed-by=Helm --overwrite
 > kubectl annotate crds "${CRDS[@]}" meta.helm.sh/release-name=everest-crds
-> kubectl annotate crds "${CRDS[@]}" meta.helm.sh/release-namespace=everest-system
+> kubectl annotate crds "${CRDS[@]}" meta.helm.sh/release-namespace=openeverest-system
 > ```
 >
 > This ensures the CRDs are correctly recognized as managed by Helm, avoiding validation issues during the upgrade.
@@ -102,7 +102,7 @@ helm upgrade --install everest-crds \
 
 Upgrade the Helm release for Everest (core components):
 ```sh
-helm upgrade openeverest openeverest/openeverest --namespace everest-system --version $(VERSION)
+helm upgrade openeverest openeverest/openeverest --namespace openeverest-system --version $(VERSION)
 ```
 
 Notes:
@@ -143,8 +143,8 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | ingress.ingressClassName | string | `""` | Ingress class name. This is used to specify which ingress controller should handle this ingress. |
 | ingress.tls | list | `[]` | Each entry in the list specifies a TLS certificate and the hosts it applies to. |
 | namespaceOverride | string | `""` | Namespace override. Defaults to the value of .Release.Namespace. |
-| plugin-hub | object | `{"everestAPIURL":"http://openeverest-server.everest-system.svc.cluster.local:8080","installer":{"enabled":true},"plugin":{"apiVersion":"extensions.openeverest.io/v1"}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
-| plugin-hub.everestAPIURL | string | `"http://openeverest-server.everest-system.svc.cluster.local:8080"` | URL of the server's API, for the Plugin Hub's backend. Without it, the backend falls back to v1's `everest` Service. Change it when you change `server.service.name`, the namespace or `server.service.port`. |
+| plugin-hub | object | `{"everestAPIURL":"http://openeverest-server.openeverest-system.svc.cluster.local:8080","installer":{"enabled":true},"plugin":{"apiVersion":"extensions.openeverest.io/v1"}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
+| plugin-hub.everestAPIURL | string | `"http://openeverest-server.openeverest-system.svc.cluster.local:8080"` | URL of the server's API, for the Plugin Hub's backend. Without it, the backend falls back to v1's `everest` Service. Change it when you change `server.service.name`, the namespace or `server.service.port`. |
 | plugin-hub.installer.enabled | bool | `true` | One-click install/upgrade/uninstall of plugins and providers from the Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to `cluster-admin` so it can install providers' CRDs and cluster roles. Opt out with `--set plugin-hub.installer.enabled=false` to keep the hub browse-only (copy-paste Helm commands). |
 | plugin-hub.plugin.apiVersion | string | `"extensions.openeverest.io/v1"` | API version of the Plugin the sub-chart renders: this chart serves `extensions.openeverest.io/v1`. |
 | plugins | object | `{"hub":{"enabled":true}}` | Configuration for OpenEverest plugins bundled with this chart. |

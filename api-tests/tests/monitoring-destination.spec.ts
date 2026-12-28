@@ -16,6 +16,7 @@ import {expect, test} from '@fixtures'
 import type {CliHelper} from '@helpers/cliHelper';
 import {
   EVEREST_CI_NAMESPACE,
+  OPENEVEREST_NAMESPACE,
   TEST_PASSWORD,
   TEST_USER,
   TIMEOUTS,
@@ -42,7 +43,7 @@ const url = `/v1/clusters/main/namespaces/${EVEREST_CI_NAMESPACE}/monitoring-des
 
     return ((await response.json()) as {spec: Record<string, unknown>}).spec
   },
-  rbacConfigMap = 'configmap/openeverest-rbac --namespace everest-system',
+  rbacConfigMap = `configmap/openeverest-rbac --namespace ${OPENEVEREST_NAMESPACE}`,
   getRBAC = async (cli: CliHelper) => {
     const output = await cli.exec(`kubectl get ${rbacConfigMap} -o json`)
 

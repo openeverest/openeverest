@@ -38,7 +38,7 @@ These variables are not part of the vocabulary, and may change in any release:
 - **Development and test tooling.** It uses the `OPENEVEREST_` prefix too, and the vocabulary's names where it means the same thing:
   - core's `Makefile` and `dev/Tiltfile`: `OPENEVEREST_NAMESPACE`, `OPENEVEREST_CHART_DIR`, `OPENEVEREST_DEBUG`, `OPENEVEREST_BACKEND_BUILD_ENV`, and `OPENEVEREST_OUT_DIR`, where the UI build writes its output;
   - the provider-sdk scaffold's `dev/.env`: `OPENEVEREST_VERSION`, `OPENEVEREST_HELM_REPO` and `OPENEVEREST_NAMESPACE`;
-  - the API and UI end-to-end tests: `OPENEVEREST_URL`, and their own `OPENEVEREST_LOCATION_*`, `OPENEVEREST_S3_*`, `OPENEVEREST_BUCKETS_NAMESPACES_MAP` and `OPENEVEREST_DIR`;
+  - the API and UI end-to-end tests: `OPENEVEREST_URL` and `OPENEVEREST_NAMESPACE`, and their own `OPENEVEREST_LOCATION_*`, `OPENEVEREST_S3_*`, `OPENEVEREST_BUCKETS_NAMESPACES_MAP` and `OPENEVEREST_DIR`;
   - `openeverest-v1-to-v2`'s fault injection for tests, `OPENEVEREST_V1TOV2_FAULT`.
 - **Build parameters** of the `Makefile`s and workflows, such as `IMAGE_PREFIX`, `IMAGE_TAG`, `SERVER_DEV_IMAGE_NAME` and `CONTROLLER_IMG`, which carry no prefix.
 

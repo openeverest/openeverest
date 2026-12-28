@@ -13,17 +13,18 @@
 // limitations under the License.
 
 import { execSync } from 'child_process';
+import { OPENEVEREST_NAMESPACE } from '@e2e/constants';
 
 const OLD_RBAC_FILE = 'old_rbac_permissions';
 
 export const saveOldRBACPermissions = async () => {
-  const command = `kubectl get configmap openeverest-rbac --namespace everest-system -o jsonpath="{.data}" > ${OLD_RBAC_FILE}`;
+  const command = `kubectl get configmap openeverest-rbac --namespace ${OPENEVEREST_NAMESPACE} -o jsonpath="{.data}" > ${OLD_RBAC_FILE}`;
   execSync(command);
 };
 
 export const restoreOldRBACPermissions = async () => {
   const oldRbacFileContent = execSync(`cat ${OLD_RBAC_FILE}`).toString();
-  const command = `kubectl patch configmap/openeverest-rbac --namespace everest-system --type merge -p '{"data":${oldRbacFileContent}}'`;
+  const command = `kubectl patch configmap/openeverest-rbac --namespace ${OPENEVEREST_NAMESPACE} --type merge -p '{"data":${oldRbacFileContent}}'`;
   execSync(command);
 
   return new Promise<void>((resolve) =>
@@ -36,7 +37,7 @@ export const restoreOldRBACPermissions = async () => {
 export const setRBACPermissionsK8S = async (
   permissions: [string, string, string][] = []
 ) => {
-  const command = `kubectl patch configmap/openeverest-rbac --namespace everest-system --type merge -p '{"data":{"enabled": "${permissions !== undefined}", "policy.csv":"g,${process.env.RBAC_USER},role:e2e-rbac-user\\n${permissions.map((p) => `p,role:e2e-rbac-user,${p.join(',')}`).join('\\n')}"}}'`;
+  const command = `kubectl patch configmap/openeverest-rbac --namespace ${OPENEVEREST_NAMESPACE} --type merge -p '{"data":{"enabled": "${permissions !== undefined}", "policy.csv":"g,${process.env.RBAC_USER},role:e2e-rbac-user\\n${permissions.map((p) => `p,role:e2e-rbac-user,${p.join(',')}`).join('\\n')}"}}'`;
   execSync(command);
 
   // We need this to give time for the RBAC to be applied, or headless tests might fail for being too fast
@@ -52,7 +53,7 @@ export const setRBACPermissionsK8S = async (
 
 export const giveUserAdminPermissions = async () => {
   execSync(
-    `kubectl patch configmap/openeverest-rbac --namespace everest-system --type merge -p '{"data":{"enabled": "true", "policy.csv":"g,${process.env.RBAC_USER},role:admin"}}'`
+    `kubectl patch configmap/openeverest-rbac --namespace ${OPENEVEREST_NAMESPACE} --type merge -p '{"data":{"enabled": "true", "policy.csv":"g,${process.env.RBAC_USER},role:admin"}}'`
   );
 
   return new Promise<void>((resolve) =>
@@ -64,7 +65,7 @@ export const giveUserAdminPermissions = async () => {
 
 const patchRBAC = (enabled: boolean, policy: string[]) =>
   execSync(
-    `kubectl patch configmap/openeverest-rbac --namespace everest-system --type merge -p '${JSON.stringify(
+    `kubectl patch configmap/openeverest-rbac --namespace ${OPENEVEREST_NAMESPACE} --type merge -p '${JSON.stringify(
       { data: { enabled: String(enabled), 'policy.csv': policy.join('\n') } }
     )}'`
   );

@@ -23,9 +23,9 @@ import (
 func TestIsSystemNamespace(t *testing.T) {
 	t.Parallel()
 
-	system := GetSystemNamespaces("everest-system")
+	system := GetSystemNamespaces("openeverest-system")
 	for name, want := range map[string]bool{
-		"everest-system":     true,
+		"openeverest-system": true,
 		"kube-system":        true,
 		"openshift":          true,
 		"openshift-console":  true,

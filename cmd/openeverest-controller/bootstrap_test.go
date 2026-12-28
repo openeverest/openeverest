@@ -26,7 +26,7 @@ import (
 func TestControllerNamespace(t *testing.T) {
 	dir := t.TempDir()
 	saFile := filepath.Join(dir, "namespace")
-	require.NoError(t, os.WriteFile(saFile, []byte("everest-system\n"), 0o600))
+	require.NoError(t, os.WriteFile(saFile, []byte("openeverest-system\n"), 0o600))
 	emptyFile := filepath.Join(dir, "empty")
 	require.NoError(t, os.WriteFile(emptyFile, nil, 0o600))
 
@@ -38,7 +38,7 @@ func TestControllerNamespace(t *testing.T) {
 		wantErr      bool
 	}{
 		{name: "POD_NAMESPACE wins", podNamespace: "from-env", file: saFile, want: "from-env"},
-		{name: "the ServiceAccount's namespace", file: saFile, want: "everest-system"},
+		{name: "the ServiceAccount's namespace", file: saFile, want: "openeverest-system"},
 		{name: "outside a cluster", file: filepath.Join(dir, "missing"), wantErr: true},
 		{name: "an empty namespace file", file: emptyFile, wantErr: true},
 	}

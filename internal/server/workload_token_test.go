@@ -55,7 +55,7 @@ import (
 )
 
 const (
-	testWorkloadAudience = "openeverest-workload:everest-system"
+	testWorkloadAudience = "openeverest-workload:openeverest-system"
 	testWorkloadNS       = "everest-plugins"
 	testWorkloadSA       = "audit"
 	testWorkloadPod      = "audit-7d9c"

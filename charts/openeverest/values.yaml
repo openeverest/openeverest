@@ -305,7 +305,7 @@ plugin-hub:
   # -- URL of the server's API, for the Plugin Hub's backend. Without it, the
   # backend falls back to v1's `everest` Service. Change it when you change
   # `server.service.name`, the namespace or `server.service.port`.
-  everestAPIURL: "http://openeverest-server.everest-system.svc.cluster.local:8080"
+  everestAPIURL: "http://openeverest-server.openeverest-system.svc.cluster.local:8080"
   installer:
     # -- One-click install/upgrade/uninstall of plugins and providers from the
     # Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to

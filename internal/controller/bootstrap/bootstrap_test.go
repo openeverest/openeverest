@@ -39,7 +39,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/controller/bootstrap"
 )
 
-const namespace = "everest-system"
+const namespace = "openeverest-system"
 
 const (
 	controllerServiceAccount = "openeverest-controller"
@@ -152,13 +152,13 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 	actor, ok := names["lifecycle-actor-authoring.openeverest.io"]
 	require.True(t, ok, "the lifecycle policies are applied")
 	require.Len(t, actor.Spec.Validations, 1)
-	assert.Contains(t, actor.Spec.Validations[0].Expression, `"system:serviceaccount:everest-system:openeverest-server"`,
+	assert.Contains(t, actor.Spec.Validations[0].Expression, `"system:serviceaccount:openeverest-system:openeverest-server"`,
 		"the policy names the API server of this namespace",
 	)
 	event, ok := names["lifecycle-event-authoring.openeverest.io"]
 	require.True(t, ok, "the lifecycle event policy is applied")
 	assert.Contains(t, event.Spec.Validations[0].Expression,
-		`"system:serviceaccount:everest-system:openeverest-controller"`,
+		`"system:serviceaccount:openeverest-system:openeverest-controller"`,
 		"the policy names the authenticated controller ServiceAccount",
 	)
 
