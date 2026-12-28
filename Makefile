@@ -120,6 +120,11 @@ check:                  ## Run checks/linters for the whole project.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	$(call foreach_lint_module,$(TOOL) go-consistent -pedantic ./...)
 	$(call foreach_lint_module,LOG_LEVEL=error $(TOOL) golangci-lint run)
+	$(MAKE) check-api
+
+.PHONY: check-api
+check-api: ## Check the CRD types against the Kubernetes API conventions (kube-api-linter).
+	cd api && LOG_LEVEL=error $(TOOL) golangci-lint-kube-api-linter run -c .golangci-kal.yml ./...
 
 .PHONY: check-pr
 check-pr: ## Run checks/linters against main branch.

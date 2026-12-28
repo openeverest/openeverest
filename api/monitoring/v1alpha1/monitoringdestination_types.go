@@ -148,6 +148,7 @@ type MonitoringDestinationStatus struct {
 	// ServerVersion is the backend server version probed by the class
 	// controller.
 	// +optional
+	// +kubebuilder:validation:MaxLength=256
 	ServerVersion string `json:"serverVersion,omitempty"`
 	// AttachedInstances is the number of Instances in this namespace whose
 	// spec.monitoring.destinations lists this destination, whatever the
@@ -163,6 +164,7 @@ type MonitoringDestinationStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 

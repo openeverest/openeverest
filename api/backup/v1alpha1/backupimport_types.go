@@ -58,6 +58,7 @@ type BackupImportStatus struct {
 	State BackupImportState `json:"state,omitempty"`
 	// Message is a human-readable message about the current state.
 	// +optional
+	// +kubebuilder:validation:MaxLength=32768
 	Message string `json:"message,omitempty"`
 	// Conditions is reserved for conditions in the standard
 	// metav1.Condition shape. Nothing sets one yet: State is the primary
@@ -65,6 +66,7 @@ type BackupImportStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 

@@ -44,6 +44,7 @@ type AuthMode struct {
 	// Name identifies the mode, in PascalCase (e.g. AccessKey, BasicAuth).
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^[A-Z][A-Za-z0-9]{0,62}$`
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 	// Credentials lists the keys the credentials Secret must or may carry.
 	// +optional
@@ -92,6 +93,7 @@ type Authentication struct {
 	// Mode names one of the class's authModes.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^[A-Z][A-Za-z0-9]{0,62}$`
+	// +kubebuilder:validation:MaxLength=63
 	Mode string `json:"mode"`
 	// CredentialsSecretRef references the Secret in the same namespace that
 	// holds the credentials keys of the mode.

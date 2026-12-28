@@ -44,6 +44,7 @@ type InstanceSpec struct {
 	// in Components take precedence over the bundle.
 	// If omitted and the provider defines a default bundle, that bundle is used.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Version string `json:"version,omitempty"`
 
 	// Topology defines the deployment topology and its configuration.
@@ -66,7 +67,7 @@ type InstanceSpec struct {
 	// and holds only letters, digits and hyphens.
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
-	Components map[string]ComponentSpec `json:"components,omitempty"`
+	Components map[string]ComponentSpec `json:"components,omitempty"` //nolint:kubeapilinter // keyed by component name, which providers and labels use as an identifier
 
 	// Backup configures the backup feature for this Instance. When enabled,
 	// the provider's reconciler is given the resolved BackupClass and storage
@@ -282,7 +283,7 @@ type PendingMaintenanceAction struct {
 type InstanceBackupSpec struct {
 	// Enabled toggles the backup feature for this Instance. When false the
 	// runtime skips ConfigureBackup() and the rest of this struct is ignored.
-	Enabled bool `json:"enabled"`
+	Enabled bool `json:"enabled"` //nolint:kubeapilinter // a toggle that can grow no third state
 	// ClassRef references the cluster-scoped BackupClass that the provider
 	// should use to configure the engine. The class must have
 	// ExecutionMode=ProviderManaged and name the Instance's provider in
@@ -404,6 +405,7 @@ type BackupScheduleRetention struct {
 	// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 	// +optional
 	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*[dwm]$`
+	// +kubebuilder:validation:MaxLength=16
 	Duration string `json:"duration,omitempty"`
 }
 
@@ -418,11 +420,12 @@ type InstanceVolumeSnapshotSchedule struct {
 	Name string `json:"name"`
 	// Enabled toggles the schedule. A disabled schedule is removed from
 	// the engine without losing its definition on the Instance.
-	Enabled bool `json:"enabled"`
+	Enabled bool `json:"enabled"` //nolint:kubeapilinter // a toggle that can grow no third state
 	// Cron is a standard 5-field cron expression. The provider may reject
 	// expressions the engine does not support.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
 	Cron string `json:"cron"`
 	// Retention configures count-based or time-based backup retention for
 	// this schedule. Unset keeps all backups.
@@ -447,11 +450,12 @@ type InstanceBackupSchedule struct {
 	Name string `json:"name"`
 	// Enabled toggles the schedule. A disabled schedule is removed from
 	// the engine without losing its definition on the Instance.
-	Enabled bool `json:"enabled"`
+	Enabled bool `json:"enabled"` //nolint:kubeapilinter // a toggle that can grow no third state
 	// Cron is a standard 5-field cron expression. The provider may reject
 	// expressions the engine does not support.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
 	Cron string `json:"cron"`
 	// Retention configures count-based or time-based backup retention for
 	// this schedule. Unset keeps all backups.
@@ -471,7 +475,7 @@ type InstanceBackupSchedule struct {
 // the parent storage.
 type InstanceBackupStoragePITR struct {
 	// Enabled toggles PITR for this storage.
-	Enabled bool `json:"enabled"`
+	Enabled bool `json:"enabled"` //nolint:kubeapilinter // a toggle that can grow no third state
 	// Parameters holds provider-specific PITR options, validated against the
 	// BackupClass's .spec.providerManaged.pitrParametersSchema.
 	// +kubebuilder:pruning:PreserveUnknownFields
@@ -489,6 +493,7 @@ type TopologySpec struct {
 	// provider-runtime refuses a change to another topology unless the
 	// provider supports it, and no provider supports one yet.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type,omitempty"`
 
 	// Parameters contains topology-specific structured parameters, validated
@@ -530,11 +535,13 @@ type ComponentSpec struct {
 	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type,omitempty"`
 	// Version of the component from ComponentVersions.
+	// +kubebuilder:validation:MaxLength=63
 	Version string `json:"version,omitempty"`
 	// Image specifies an override for the image to use.
 	// When unspecified, it is autmatically set from the ComponentVersions
 	// based on the Version specified.
 	// +optional
+	// +kubebuilder:validation:MaxLength=512
 	Image string `json:"image,omitempty"`
 
 	// Storage is not a corev1.PersistentVolumeClaimSpec: OpenEverest
@@ -589,6 +596,7 @@ type Service struct {
 	// (e.g., AWS ELB annotations, GCP load balancer settings).
 	// +optional
 	// +kubebuilder:validation:MaxProperties=64
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) <= 317 && size(self[k]) <= 4096)",message="annotation keys must be at most 317 characters and values at most 4096"
 	Annotations map[string]string `json:"annotations,omitempty"`
 	// LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
 	// allowed to reach the load balancer. Only applicable when Type is
@@ -735,7 +743,7 @@ type InstanceStatus struct {
 	// changes it. Read the conditions for everything else.
 	// +optional
 	// +kubebuilder:default=Pending
-	Phase InstancePhase `json:"phase,omitempty"`
+	Phase InstancePhase `json:"phase,omitempty"` //nolint:kubeapilinter // display-only summary, never decision-making; conditions carry the state
 
 	// Version is the effective version bundle that is currently applied to this
 	// Instance. On the first reconciliation the provider-runtime writes the
@@ -748,6 +756,7 @@ type InstanceStatus struct {
 	// default, so this field does not cause spurious out-of-sync alerts.
 	//
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Version string `json:"version,omitempty"`
 
 	// Topology is the topology this Instance runs. Before the provider is
@@ -790,6 +799,7 @@ type InstanceStatus struct {
 	// +optional
 	// +listType=map
 	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=32
 	Components []ComponentStatus `json:"components,omitempty"`
 
 	// Backup surfaces backup-related observability data reported by the
@@ -803,6 +813,7 @@ type InstanceStatus struct {
 	// never go stale: an action the provider stops requesting disappears.
 	// +optional
 	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=32
 	PendingMaintenance []PendingMaintenanceAction `json:"pendingMaintenance,omitempty"`
 	// Monitoring is what the Instance exposes to monitoring (sources) and
 	// one read-only summary per spec.monitoring.destinations[] entry.
@@ -812,6 +823,7 @@ type InstanceStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
@@ -821,6 +833,7 @@ type TopologyStatus struct {
 	// Type is the name of the topology, one of the Provider's
 	// spec.topologies.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type,omitempty"`
 }
 
@@ -832,6 +845,7 @@ type InstanceBackupStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	// +optional
+	// +kubebuilder:validation:MaxItems=10
 	Storages []InstanceBackupStorageStatus `json:"storages,omitempty"`
 	// VolumeSnapshot reports the volume snapshot configuration of
 	// spec.backup.volumeSnapshot.
@@ -846,9 +860,11 @@ type InstanceBackupVolumeSnapshotStatus struct {
 	// engine as specified, empty when it is. The engine keeps its last
 	// configuration meanwhile.
 	// +optional
+	// +kubebuilder:validation:MaxLength=1024
 	Reason string `json:"reason,omitempty"`
 	// Message explains Reason.
 	// +optional
+	// +kubebuilder:validation:MaxLength=32768
 	Message string `json:"message,omitempty"`
 }
 
@@ -858,18 +874,22 @@ type InstanceBackupStorageStatus struct {
 	// Name is the BackupStorage name (matches
 	// spec.backup.storages[].storageRef.name).
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 	// Location is the path in the storage's bucket under which the engine
 	// writes this Instance's backups.
 	// +optional
+	// +kubebuilder:validation:MaxLength=1024
 	Location string `json:"location,omitempty"`
 	// Reason is why the entry is not configured on the engine as specified,
 	// empty when it is. An entry the engine already had keeps its last
 	// configuration meanwhile.
 	// +optional
+	// +kubebuilder:validation:MaxLength=1024
 	Reason string `json:"reason,omitempty"`
 	// Message explains Reason.
 	// +optional
+	// +kubebuilder:validation:MaxLength=32768
 	Message string `json:"message,omitempty"`
 	// PITR reports the point-in-time recovery window observed on this storage.
 	// Only populated when PITR is enabled for the storage.
@@ -899,9 +919,11 @@ type InstanceBackupStoragePITRStatus struct {
 	State PITRState `json:"state,omitempty"`
 	// Reason is a CamelCase, machine-readable explanation of State.
 	// +optional
+	// +kubebuilder:validation:MaxLength=1024
 	Reason string `json:"reason,omitempty"`
 	// Message is a human-readable explanation of State.
 	// +optional
+	// +kubebuilder:validation:MaxLength=32768
 	Message string `json:"message,omitempty"`
 }
 
@@ -1572,10 +1594,13 @@ const (
 // type it runs.
 type ComponentStatus struct {
 	// Name is a key of spec.components.
+	// +required
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 	// Selector selects the component's pods in the Instance's namespace, in
 	// the form kubectl get pods -l accepts.
 	// +optional
+	// +kubebuilder:validation:MaxLength=4096
 	Selector string `json:"selector,omitempty"`
 	// Replicas is the number of the component's pods that are not terminating.
 	// +optional
@@ -1604,6 +1629,7 @@ type ComponentStatus struct {
 	// before it calls the provider. It is absent when no storage type is
 	// recorded and when the spec set no type.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type,omitempty"`
 	// Storage describes the component's storage as it is provisioned. It is
 	// absent for components without storage.

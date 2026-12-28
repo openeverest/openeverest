@@ -234,6 +234,7 @@ type SourceRequirements struct {
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:items:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
 	// +optional
+	// +kubebuilder:validation:items:MaxLength=253
 	Kinds []string `json:"kinds,omitempty"`
 }
 
@@ -286,6 +287,7 @@ const (
 type ProviderCompatibility struct {
 	// Name is the Provider name.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
 	// Mode is the execution mode a binding of this class gets for the
 	// Provider's Instances. Empty when the Provider is incompatible.
@@ -297,9 +299,11 @@ type ProviderCompatibility struct {
 	Disruption Disruption `json:"disruption,omitempty"`
 	// Reason explains an empty Mode.
 	// +optional
+	// +kubebuilder:validation:MaxLength=1024
 	Reason string `json:"reason,omitempty"`
 	// Message is the human-readable detail for Reason.
 	// +optional
+	// +kubebuilder:validation:MaxLength=32768
 	Message string `json:"message,omitempty"`
 	// ClassGeneration is the class's metadata.generation the entry was
 	// computed for. An entry computed for another generation is stale.
@@ -325,12 +329,14 @@ type MonitoringClassStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// Providers is the compatibility of this class with every installed
 	// Provider.
 	// +listType=map
 	// +listMapKey=name
 	// +optional
+	// +kubebuilder:validation:MaxItems=64
 	Providers []ProviderCompatibility `json:"providers,omitempty"`
 }
 

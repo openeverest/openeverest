@@ -152,6 +152,7 @@ spec:
                                   description: |-
                                     Cron is a standard 5-field cron expression. The provider may reject
                                     expressions the engine does not support.
+                                  maxLength: 256
                                   minLength: 1
                                   type: string
                                 enabled:
@@ -195,6 +196,7 @@ spec:
                                         Duration is the recovery window when Type is Time, in the form
                                         <positive-integer><unit> where unit is d (days), w (weeks), or m
                                         (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                      maxLength: 16
                                       pattern: ^[1-9][0-9]*[dwm]$
                                       type: string
                                     type:
@@ -278,6 +280,7 @@ spec:
                                 description: |-
                                   Cron is a standard 5-field cron expression. The provider may reject
                                   expressions the engine does not support.
+                                maxLength: 256
                                 minLength: 1
                                 type: string
                               enabled:
@@ -310,6 +313,7 @@ spec:
                                       Duration is the recovery window when Type is Time, in the form
                                       <positive-integer><unit> where unit is d (days), w (weeks), or m
                                       (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                    maxLength: 16
                                     pattern: ^[1-9][0-9]*[dwm]$
                                     type: string
                                   type:
@@ -365,6 +369,7 @@ spec:
                           Image specifies an override for the image to use.
                           When unspecified, it is autmatically set from the ComponentVersions
                           based on the Version specified.
+                        maxLength: 512
                         type: string
                       parameters:
                         description: |-
@@ -1386,6 +1391,7 @@ spec:
                               type: object
                             maxItems: 32
                             type: array
+                            x-kubernetes-list-type: atomic
                           topologySpreadConstraints:
                             description: |-
                               TopologySpreadConstraints describe how the pods spread across topology
@@ -1576,6 +1582,9 @@ spec:
                               (e.g., AWS ELB annotations, GCP load balancer settings).
                             maxProperties: 64
                             type: object
+                            x-kubernetes-validations:
+                              - message: annotation keys must be at most 317 characters and values at most 4096
+                                rule: self.all(k, size(k) <= 317 && size(self[k]) <= 4096)
                           loadBalancerSourceRanges:
                             description: |-
                               LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
@@ -1658,6 +1667,7 @@ spec:
                         type: string
                       version:
                         description: Version of the component from ComponentVersions.
+                        maxLength: 63
                         type: string
                     type: object
                   description: |-
@@ -2010,6 +2020,7 @@ spec:
 
                         provider-runtime refuses a change to another topology unless the
                         provider supports it, and no provider supports one yet.
+                      maxLength: 63
                       type: string
                   type: object
                 userSecretRef:
@@ -2040,6 +2051,7 @@ spec:
                     versions for all components automatically. Per-component versions set
                     in Components take precedence over the bundle.
                     If omitted and the provider defines a default bundle, that bundle is used.
+                  maxLength: 63
                   type: string
               required:
                 - providerRef
@@ -2118,6 +2130,7 @@ spec:
                       - status
                       - type
                     type: object
+                  maxItems: 32
                   type: array
                   x-kubernetes-list-map-keys:
                     - type

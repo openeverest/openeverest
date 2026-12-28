@@ -272,6 +272,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -286,6 +287,7 @@ spec:
               message:
                 description: Message is a human-readable message about the current
                   state.
+                maxLength: 32768
                 type: string
               observedGeneration:
                 description: |-

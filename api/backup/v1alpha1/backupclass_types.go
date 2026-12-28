@@ -260,6 +260,7 @@ type BackupStorageClassSupport struct {
 	// +kubebuilder:validation:MaxItems=16
 	// +kubebuilder:validation:items:Pattern=`^[A-Z][A-Za-z0-9]{0,62}$`
 	// +listType=set
+	// +kubebuilder:validation:items:MaxLength=63
 	AuthModes []string `json:"authModes"`
 	// ParametersSchema narrows the BackupStorageClass's parametersSchema to
 	// what the executor supports, typically the parameters of the contract
@@ -324,6 +325,7 @@ type BackupClassStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// Providers is the compatibility of the class with each Provider that
 	// can execute it: for a ProviderManaged class, the Provider in

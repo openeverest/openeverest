@@ -61,6 +61,7 @@ type SchedulingPolicy struct {
 	// taints, typically nodes reserved for database workloads.
 	// +optional
 	// +kubebuilder:validation:MaxItems=32
+	// +listType=atomic
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 
 	// TopologySpreadConstraints describe how the pods spread across topology

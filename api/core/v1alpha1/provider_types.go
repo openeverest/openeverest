@@ -51,23 +51,24 @@ type ProviderSpec struct {
 	// the versions, with their images, that the provider supports.
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component type names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
-	ComponentTypes map[string]ComponentType `json:"componentTypes,omitempty"`
+	ComponentTypes map[string]ComponentType `json:"componentTypes,omitempty"` //nolint:kubeapilinter // keyed by type name, written only by provider-sdk
 	// Components are the components an Instance of this provider can have,
 	// keyed by the name Instance.spec.components uses (e.g. "engine",
 	// "proxy"), each with the type it runs.
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
-	Components map[string]Component `json:"components,omitempty"`
+	Components map[string]Component `json:"components,omitempty"` //nolint:kubeapilinter // keyed by the component names Instance.spec.components uses
 	// Topologies are the deployment shapes the provider supports, keyed by
 	// the name Instance.spec.topology.type uses (e.g. "replicaSet",
 	// "sharded"): which components each runs, and its parameters.
 	// +kubebuilder:validation:MaxProperties=16
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="topology names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
-	Topologies map[string]Topology `json:"topologies,omitempty"`
+	Topologies map[string]Topology `json:"topologies,omitempty"` //nolint:kubeapilinter // keyed by the topology names Instance.spec.topology.type uses
 
 	// DefaultVersion names the bundle in Versions used when an Instance
 	// omits Spec.Version.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	DefaultVersion string `json:"defaultVersion,omitempty"`
 
 	// DefaultTopology names the entry in Topologies that the provider runs
@@ -79,6 +80,7 @@ type ProviderSpec struct {
 	// filled in, so the provider needs no fallback of its own. Changing it
 	// moves no Instance whose topology is recorded.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	DefaultTopology string `json:"defaultTopology,omitempty"`
 
 	// Versions defines curated version bundles — named sets of component
@@ -106,13 +108,13 @@ type ProviderSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="Secret type names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
-	Secrets map[string]SecretDefinition `json:"secrets,omitempty"`
+	Secrets map[string]SecretDefinition `json:"secrets,omitempty"` //nolint:kubeapilinter // keyed by Secret type name, written only by provider-sdk
 
 	// ConfigMaps defines ConfigMap types this provider supports.
 	// +optional
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="ConfigMap type names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
-	ConfigMaps map[string]ConfigMapDefinition `json:"configMaps,omitempty"`
+	ConfigMaps map[string]ConfigMapDefinition `json:"configMaps,omitempty"` //nolint:kubeapilinter // keyed by ConfigMap type name, written only by provider-sdk
 
 	// Release identifies this provider release — the shipped unit of
 	// controller, bundled operator, and version catalog — and its
@@ -149,6 +151,7 @@ type Release struct {
 	// appVersion (e.g. "0.3"). Named distinctly from ProviderSpec.Versions
 	// (the engine bundle catalog).
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Version string `json:"version,omitempty"`
 
 	// MinUpgradableFrom is the lowest provider release version from which a
@@ -156,6 +159,7 @@ type Release struct {
 	// version is blocked and must step through intermediate releases.
 	// Empty means no floor.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	MinUpgradableFrom string `json:"minUpgradableFrom,omitempty"`
 }
 
@@ -166,6 +170,7 @@ type VersionBundle struct {
 	// Users set Instance.Spec.Version to this value to select the bundle.
 	// +required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 
 	// Components maps component names to their version strings for this bundle.
@@ -173,6 +178,7 @@ type VersionBundle struct {
 	// +optional
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(self[k]) <= 63)",message="component versions must be at most 63 characters"
 	Components map[string]string `json:"components,omitempty"`
 }
 
@@ -192,11 +198,13 @@ type ComponentType struct {
 	// allowed. A type without a kind matches no kind filter.
 	// +kubebuilder:validation:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
 	// +optional
+	// +kubebuilder:validation:MaxLength=253
 	Kind string `json:"kind,omitempty"`
 
 	// DefaultVersion names the entry in Versions used when neither the
 	// Instance nor a version bundle selects one.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	DefaultVersion string `json:"defaultVersion,omitempty"`
 
 	// Versions lists the versions of the type the provider supports, each
@@ -232,9 +240,11 @@ type ComponentVersion struct {
 	// spec.components[].version (e.g. "8.0.12-4").
 	// +required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
 	Version string `json:"version"`
 	// Image is the container image the provider runs for this version.
 	// +optional
+	// +kubebuilder:validation:MaxLength=512
 	Image string `json:"image,omitempty"`
 
 	// Stage says where the version is in its support lifecycle. Omitted
@@ -249,6 +259,7 @@ type ComponentVersion struct {
 	// version is dropped. Upgrading the provider to >= this version while
 	// an Instance still uses this engine version is a blocking error.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	RemovedInVersion string `json:"removedInVersion,omitempty"`
 }
 
@@ -257,6 +268,7 @@ type Component struct {
 	// Type names the entry in ProviderSpec.ComponentTypes the component
 	// runs.
 	// +optional
+	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type,omitempty"`
 
 	// ParametersSchema declares the OpenAPI v3 schema for this component's
@@ -272,7 +284,7 @@ type Topology struct {
 	// set every component that is not optional.
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
-	Components map[string]TopologyComponent `json:"components,omitempty"`
+	Components map[string]TopologyComponent `json:"components,omitempty"` //nolint:kubeapilinter // keyed by the component names Instance.spec.components uses
 
 	// ParametersSchema declares the OpenAPI v3 schema for topology-specific
 	// parameters (Instance.spec.topology.parameters).
@@ -294,7 +306,7 @@ type Topology struct {
 type TopologyComponent struct {
 	// Optional lets an Instance of the topology leave the component out.
 	// +optional
-	Optional bool `json:"optional,omitempty"`
+	Optional bool `json:"optional,omitempty"` //nolint:kubeapilinter // a genuine binary
 
 	// SupportedFields declares which ComponentSpec fields this component
 	// honours in this topology, as an OpenAPI v3 schema over ComponentSpec's
@@ -318,6 +330,7 @@ type SecretDefinition struct {
 	// definition. The clients use it to encode input into Secret data.
 	// +kubebuilder:default=Opaque
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="size(self) <= 253",message="must be at most 253 characters"
 	Type corev1.SecretType `json:"type,omitempty"`
 
 	// UISchema holds UI rendering hints for the secret creation form.
@@ -347,6 +360,7 @@ type ProviderStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
 	// ContractVersion is the contract version of the provider build that

@@ -76,6 +76,7 @@ spec:
                         description: |-
                           DefaultVersion names the entry in Versions used when neither the
                           Instance nor a version bundle selects one.
+                        maxLength: 63
                         type: string
                       kind:
                         description: |-
@@ -84,6 +85,7 @@ spec:
                           filters and set on the component's published monitoring endpoints.
                           Databases use OpenTelemetry db.system.name values; unknown kinds are
                           allowed. A type without a kind matches no kind filter.
+                        maxLength: 253
                         pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                         type: string
                       versions:
@@ -95,12 +97,14 @@ spec:
                           properties:
                             image:
                               description: Image is the container image the provider runs for this version.
+                              maxLength: 512
                               type: string
                             removedInVersion:
                               description: |-
                                 RemovedInVersion is the provider version (P) in which this engine
                                 version is dropped. Upgrading the provider to >= this version while
                                 an Instance still uses this engine version is a blocking error.
+                              maxLength: 63
                               type: string
                             stage:
                               description: |-
@@ -118,6 +122,7 @@ spec:
                               description: |-
                                 Version is the version an Instance selects in
                                 spec.components[].version (e.g. "8.0.12-4").
+                              maxLength: 63
                               minLength: 1
                               type: string
                           required:
@@ -157,6 +162,7 @@ spec:
                         description: |-
                           Type names the entry in ProviderSpec.ComponentTypes the component
                           runs.
+                        maxLength: 63
                         type: string
                     type: object
                   description: |-
@@ -202,11 +208,13 @@ spec:
                     called, and hands the provider an Instance whose spec.topology.type is
                     filled in, so the provider needs no fallback of its own. Changing it
                     moves no Instance whose topology is recorded.
+                  maxLength: 63
                   type: string
                 defaultVersion:
                   description: |-
                     DefaultVersion names the bundle in Versions used when an Instance
                     omits Spec.Version.
+                  maxLength: 63
                   type: string
                 description:
                   description: Description is a short human-readable description of the provider.
@@ -325,6 +333,7 @@ spec:
                       description: |-
                         ComponentTypes declares what each component type exposes, keyed by
                         component type (the software), not by component name.
+                      maxProperties: 32
                       type: object
                     integrations:
                       additionalProperties:
@@ -334,6 +343,7 @@ spec:
                             description: |-
                               AgentVersions is the semver range of agent versions the provider can
                               render (e.g. ">=3.0.0 <4.0.0").
+                            maxLength: 128
                             type: string
                           authModes:
                             description: |-
@@ -341,6 +351,7 @@ spec:
                               MonitoringClass the provider can render. A destination whose mode is
                               not listed is not bound.
                             items:
+                              maxLength: 63
                               pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                               type: string
                             maxItems: 16
@@ -377,6 +388,7 @@ spec:
                       description: |-
                         Integrations lists the operator-native monitoring integrations the
                         provider renders itself, keyed by integration name (e.g. "pmm").
+                      maxProperties: 16
                       type: object
                   type: object
                 parametersSchema:
@@ -402,12 +414,14 @@ spec:
                         single-step upgrade to this release is permitted; a lower installed
                         version is blocked and must step through intermediate releases.
                         Empty means no floor.
+                      maxLength: 63
                       type: string
                     version:
                       description: |-
                         Version is the provider release version (P), populated from the chart
                         appVersion (e.g. "0.3"). Named distinctly from ProviderSpec.Versions
                         (the engine bundle catalog).
+                      maxLength: 63
                       type: string
                   type: object
                 secrets:
@@ -429,6 +443,9 @@ spec:
                           Type is the Kubernetes Secret type of secrets created for this
                           definition. The clients use it to encode input into Secret data.
                         type: string
+                        x-kubernetes-validations:
+                          - message: must be at most 253 characters
+                            rule: size(self) <= 253
                       uiSchema:
                         description: UISchema holds UI rendering hints for the secret creation form.
                         type: object
@@ -544,10 +561,13 @@ spec:
                         x-kubernetes-validations:
                           - message: component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens
                             rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
+                          - message: component versions must be at most 63 characters
+                            rule: self.all(k, size(self[k]) <= 63)
                       name:
                         description: |-
                           Name is the unique identifier for this bundle (e.g. "8.0.12").
                           Users set Instance.Spec.Version to this value to select the bundle.
+                        maxLength: 63
                         minLength: 1
                         type: string
                     required:
@@ -619,6 +639,7 @@ spec:
                       - status
                       - type
                     type: object
+                  maxItems: 32
                   type: array
                   x-kubernetes-list-map-keys:
                     - type

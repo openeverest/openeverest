@@ -107,6 +107,7 @@ spec:
                       x-kubernetes-map-type: atomic
                     mode:
                       description: Mode names one of the class's authModes.
+                      maxLength: 63
                       pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                       type: string
                   required:
@@ -258,6 +259,7 @@ spec:
                       - status
                       - type
                     type: object
+                  maxItems: 32
                   type: array
                   x-kubernetes-list-map-keys:
                     - type
@@ -266,6 +268,7 @@ spec:
                   description: |-
                     ServerVersion is the backend server version probed by the class
                     controller.
+                  maxLength: 256
                   type: string
               type: object
           required:
