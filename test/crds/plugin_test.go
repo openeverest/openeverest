@@ -16,6 +16,7 @@ package crds_test
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -195,6 +196,93 @@ func TestPluginLists(t *testing.T) {
 		},
 		{name: "64 delegated permissions", spec: map[string]any{"access": map[string]any{"delegated": map[string]any{"permissions": permissions(64)}}}},
 		{name: "65 delegated permissions", spec: map[string]any{"access": map[string]any{"delegated": map[string]any{"permissions": permissions(65)}}}, denied: "spec.access.delegated.permissions: Too many"},
+	}
+
+	c, _ := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.spec["displayName"] = "SQL Explorer"
+			assertDenied(t, c.Create(t.Context(), pluginObject(tt.spec)), tt.denied)
+		})
+	}
+}
+
+// TestPluginName checks that a Plugin is named by the canonical plugin
+// name of spec 003 §7.1, which its routes, tokens and RBAC objects use.
+func TestPluginName(t *testing.T) {
+	t.Parallel()
+
+	const denied = "a Plugin name must be a lowercase letter followed by at most 62 lowercase letters, digits and hyphens"
+	tests := []struct {
+		name   string
+		plugin string
+		denied string
+	}{
+		{name: "lowercase letters and hyphens", plugin: "sql-explorer"},
+		{name: "a digit", plugin: "explorer2"},
+		{name: "63 characters", plugin: "p" + strings.Repeat("a", 62)},
+		{name: "64 characters", plugin: "p" + strings.Repeat("a", 63), denied: denied},
+		{name: "a leading digit", plugin: "2explorer", denied: denied},
+		{name: "a dot", plugin: "sql.explorer", denied: denied},
+	}
+
+	c, _ := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := pluginObject(map[string]any{"displayName": "SQL Explorer"})
+			obj.SetGenerateName("")
+			obj.SetName(tt.plugin)
+			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+			assert.Equal(t, tt.denied == "", extensionsv1alpha1.IsValidPluginName(tt.plugin), "IsValidPluginName must agree with the CRD")
+		})
+	}
+}
+
+// TestPluginFormats checks the formats of the Plugin's strings.
+func TestPluginFormats(t *testing.T) {
+	t.Parallel()
+
+	point := func(fields map[string]any) map[string]any {
+		ep := map[string]any{"type": "route", "label": "SQL"}
+		maps.Copy(ep, fields)
+		return map[string]any{"frontend": map[string]any{"extensionPoints": []any{ep}}}
+	}
+	tests := []struct {
+		name   string
+		spec   map[string]any
+		denied string
+	}{
+		{name: "a SemVer version", spec: map[string]any{"version": "1.2.0-rc.1+build.5"}},
+		{name: "a v prefix", spec: map[string]any{"version": "v1.2.0"}, denied: `spec.version: Invalid value: "v1.2.0"`},
+		{name: "a partial version", spec: map[string]any{"version": "1.2"}, denied: `spec.version: Invalid value: "1.2"`},
+
+		{name: "a range of two comparators", spec: map[string]any{"compatibleHostVersions": ">=2.0.0 <3.0.0"}},
+		{name: "a caret range", spec: map[string]any{"compatibleUiContractVersions": "^18.0.0"}},
+		{name: "alternatives", spec: map[string]any{"compatibleHostVersions": "~2.1.0 || >=2.3.0-alpha.1"}},
+		{name: "an empty range", spec: map[string]any{"compatibleHostVersions": ""}},
+		{name: "a partial range", spec: map[string]any{"compatibleHostVersions": ">=2.0"}, denied: "spec.compatibleHostVersions: Invalid value"},
+		{name: "a wildcard range", spec: map[string]any{"compatibleUiContractVersions": "18.x"}, denied: "spec.compatibleUiContractVersions: Invalid value"},
+		{name: "a space after the operator", spec: map[string]any{"compatibleHostVersions": ">= 2.0.0"}, denied: "spec.compatibleHostVersions: Invalid value"},
+
+		{name: "a bundle path", spec: map[string]any{"frontend": map[string]any{"bundlePath": "/static/js/main.4f2a.js"}}},
+		{name: "a relative bundle path", spec: map[string]any{"frontend": map[string]any{"bundlePath": "main.js"}}, denied: "spec.frontend.bundlePath: Invalid value"},
+		{name: "a .. bundle path segment", spec: map[string]any{"frontend": map[string]any{"bundlePath": "/static/../main.js"}}, denied: "spec.frontend.bundlePath: Invalid value"},
+		{name: "a bundle path query", spec: map[string]any{"frontend": map[string]any{"bundlePath": "/main.js?v=1"}}, denied: "spec.frontend.bundlePath: Invalid value"},
+
+		{name: "an SRI hash", spec: map[string]any{"frontend": map[string]any{"bundleIntegrity": "sha384-" + strings.Repeat("A", 64)}}},
+		{name: "an SRI hash of another algorithm", spec: map[string]any{"frontend": map[string]any{"bundleIntegrity": "md5-" + strings.Repeat("A", 22) + "=="}}, denied: "spec.frontend.bundleIntegrity: Invalid value"},
+
+		{name: "an unknown extension point type", spec: point(map[string]any{"type": "themeOverride"}), denied: `spec.frontend.extensionPoints[0].type: Unsupported value: "themeOverride"`},
+		{name: "a route path", spec: point(map[string]any{"path": "/sql-explorer"})},
+		{name: "a tab slug", spec: point(map[string]any{"type": "clusterDetailTab", "path": "sql-explorer"})},
+		{name: "a .. path segment", spec: point(map[string]any{"path": "/sql/../admin"}), denied: "spec.frontend.extensionPoints[0].path: Invalid value"},
+		{name: "a long label", spec: point(map[string]any{"label": strings.Repeat("a", 64)}), denied: "spec.frontend.extensionPoints[0].label: Too long"},
+		{name: "a Provider name", spec: point(map[string]any{"providers": []any{"percona-server-mongodb"}})},
+		{name: "an upper-case Provider name", spec: point(map[string]any{"providers": []any{"Percona"}}), denied: `spec.frontend.extensionPoints[0].providers[0]: Invalid value: "Percona"`},
 	}
 
 	c, _ := apiServerClient(t)

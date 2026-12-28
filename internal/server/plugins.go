@@ -72,8 +72,22 @@ func registerPluginProxyRoutes(e *echo.Echo, pp *pluginProxy, authMW ...echo.Mid
 	for _, mw := range slices.Backward(authMW) {
 		authed = mw(authed)
 	}
-	e.Any(pluginProxyPath, servedClusterOnly(authed))
-	e.Any(pluginProxyPath+"/*", servedClusterOnly(pp.declaredAssetOr(authed)))
+	e.Any(pluginProxyPath, servedClusterOnly(canonicalPluginOnly(authed)))
+	e.Any(pluginProxyPath+"/*", servedClusterOnly(canonicalPluginOnly(pp.declaredAssetOr(authed))))
+}
+
+// canonicalPluginOnly answers 404 for a plugin name that is not canonical
+// (spec 003 §7.1). The CRD refuses such names, but one stored before it did
+// must not be reached, nor authorised against an RBAC object built from it.
+func canonicalPluginOnly(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if !pluginv1alpha1.IsValidPluginName(c.Param("name")) {
+			return c.JSON(http.StatusNotFound, map[string]string{
+				pluginErrorKey: "plugin not found: " + c.Param("name"),
+			})
+		}
+		return next(c)
+	}
 }
 
 // servedClusterOnly answers 404 for any cluster but the one this server

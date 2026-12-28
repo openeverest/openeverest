@@ -199,6 +199,7 @@ func TestMintDelegated_RejectsInvalidInput(t *testing.T) {
 		{desc: "no parent ID", token: userToken(sessionClaims(jwt.MapClaims{"jti": ""})), plugin: testPluginRef()},
 		{desc: "no parent expiry", token: userToken(jwt.MapClaims{"sub": "alice", "jti": "session-jti"}), plugin: testPluginRef()},
 		{desc: "no plugin UID", token: userToken(sessionClaims(nil)), plugin: PluginRef{Cluster: "main", Name: "sql-explorer"}},
+		{desc: "a plugin name that is not canonical", token: userToken(sessionClaims(nil)), plugin: PluginRef{Cluster: "main", Name: "sql.explorer", UID: "uid"}},
 		{desc: "already delegated", token: userToken(sessionClaims(jwt.MapClaims{PrincipalTypeClaim: PrincipalTypeDelegated})), plugin: testPluginRef()},
 		{desc: "a delegated token", token: typedToken(session.KindDelegated, sessionClaims(nil)), plugin: testPluginRef()},
 		{desc: "a workload token", token: typedToken(session.KindWorkload, sessionClaims(nil)), plugin: testPluginRef()},
@@ -312,6 +313,7 @@ func TestDelegatedActor(t *testing.T) {
 		{desc: "legacy plugin actor", claims: actor("plugin:audit", "uid")},
 		{desc: "non-plugin actor", claims: actor("alice", "uid")},
 		{desc: "missing UID", claims: actor("plugin:main/audit", "")},
+		{desc: "plugin name that is not canonical", claims: actor("plugin:main/Audit", "uid")},
 		{desc: "malformed act", claims: jwt.MapClaims{PrincipalTypeClaim: PrincipalTypeDelegated, ActClaim: "plugin:main/audit"}},
 	}
 	for _, tc := range testCases {

@@ -142,7 +142,8 @@ type ObjectMeta = metav1.ObjectMeta
 
 // Plugin Plugin is the Schema for the plugins API. It registers an external plugin
 // with the Everest platform, enabling its UI bundle to be loaded dynamically
-// and its backend to be reverse-proxied through the Everest server.
+// and its backend to be reverse-proxied through the Everest server. Its name
+// matches PluginNamePattern.
 type Plugin = extensionsv1alpha1.Plugin
 
 // PluginList PluginList is an object that contains the list of the existing plugins.

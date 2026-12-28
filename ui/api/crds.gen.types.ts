@@ -6610,7 +6610,8 @@ export interface components {
         /**
          * @description Plugin is the Schema for the plugins API. It registers an external plugin
          *     with the Everest platform, enabling its UI bundle to be loaded dynamically
-         *     and its backend to be reverse-proxied through the Everest server.
+         *     and its backend to be reverse-proxied through the Everest server. Its name
+         *     matches PluginNamePattern.
          */
         Plugin: {
             /**
@@ -6720,6 +6721,12 @@ export interface components {
                  *     OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
                  *     This is the API-compatibility gate: it guards the host application version,
                  *     which bumps for backend reasons unrelated to the UI runtime.
+                 *
+                 *     The range is one or more alternatives separated by "||", each one or
+                 *     more comparators separated by spaces, and a comparator an optional
+                 *     operator (>=, <=, >, <, =, ^ or ~) followed by a full SemVer 2.0
+                 *     version without a "v" prefix. Partial versions, "x" wildcards and
+                 *     hyphen ranges are not accepted.
                  */
                 compatibleHostVersions?: string;
                 /**
@@ -6727,7 +6734,8 @@ export interface components {
                  *     UI-contract versions this plugin's frontend supports (e.g. "^18.0.0"). The
                  *     UI contract is the shared React major — the only runtime a bundled-MUI
                  *     plugin shares with the host (see issue #2661) — so this is checked
-                 *     separately from CompatibleHostVersions at load time.
+                 *     separately from CompatibleHostVersions at load time. It follows the
+                 *     syntax of CompatibleHostVersions.
                  */
                 compatibleUiContractVersions?: string;
                 /** @description Description is a short human-readable description of what the plugin does. */
@@ -6736,12 +6744,19 @@ export interface components {
                 displayName: string;
                 /** @description Frontend defines the optional frontend contribution of the plugin. */
                 frontend?: {
-                    /** @description BundleIntegrity is an optional SRI hash for verifying the bundle. */
+                    /**
+                     * @description BundleIntegrity is an optional Subresource Integrity hash for verifying
+                     *     the bundle: one SHA-256, SHA-384 or SHA-512 digest in base64, prefixed
+                     *     with its algorithm and a hyphen (e.g. "sha384-" and the digest).
+                     */
                     bundleIntegrity?: string;
                     /**
                      * @description BundlePath is the path on the backend that serves the plugin's
                      *     frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
                      *     this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+                     *     It is an absolute path of non-empty segments of unreserved URL
+                     *     characters, without "." or ".." segments, query or fragment, by the
+                     *     segment rule of PluginSpec.Icon.
                      * @default /main.js
                      */
                     bundlePath?: string;
@@ -6761,7 +6776,12 @@ export interface components {
                         icon?: string;
                         /** @description Label is the human-readable label displayed for this contribution. */
                         label?: string;
-                        /** @description Path is an optional sub-path (used by "route" and tab-type extension points). */
+                        /**
+                         * @description Path is an optional sub-path (used by "route" and tab-type extension
+                         *     points): an absolute route (e.g. "/my-plugin") or a relative slug
+                         *     (e.g. "inspector" for a clusterDetailTab), with the segment rule of
+                         *     PluginSpec.Icon.
+                         */
                         path?: string;
                         /**
                          * @description Providers is an optional list of Provider names this extension point
@@ -6773,12 +6793,12 @@ export interface components {
                          */
                         providers?: string[];
                         /**
-                         * @description Type is the kind of extension point (e.g. "route", "sidebarItem",
-                         *     "clusterDetailTab", "clusterAction", "clusterCard",
-                         *     "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
-                         *     "instanceEditFormSection", "themeOverride").
+                         * @description Type is the kind of extension point: one the UI implements. Types may
+                         *     be added, so a client ignores an extension point whose type it does
+                         *     not know.
+                         * @enum {string}
                          */
-                        type: string;
+                        type: "route" | "sidebarItem" | "clusterDetailTab" | "clusterAction" | "clusterCard" | "globalDashboardWidget" | "settingsPanel" | "instanceCreateFormSection" | "instanceEditFormSection";
                     }[];
                 };
                 /**
@@ -6808,7 +6828,10 @@ export interface components {
                 state?: "Enabled" | "Disabled";
                 /** @description Vendor is the name of the plugin author or organisation. */
                 vendor?: string;
-                /** @description Version is the SemVer version of the plugin. */
+                /**
+                 * @description Version is the SemVer 2.0 version of the plugin (e.g. "1.2.0"), without
+                 *     a "v" prefix.
+                 */
                 version?: string;
             };
             /** @description PluginStatus defines the observed state of Plugin. */

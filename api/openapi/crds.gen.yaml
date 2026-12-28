@@ -10250,7 +10250,8 @@ components:
       description: |-
         Plugin is the Schema for the plugins API. It registers an external plugin
         with the Everest platform, enabling its UI bundle to be loaded dynamically
-        and its backend to be reverse-proxied through the Everest server.
+        and its backend to be reverse-proxied through the Everest server. Its name
+        matches PluginNamePattern.
       properties:
         apiVersion:
           description: |-
@@ -10451,7 +10452,17 @@ components:
                 OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
                 This is the API-compatibility gate: it guards the host application version,
                 which bumps for backend reasons unrelated to the UI runtime.
+
+                The range is one or more alternatives separated by "||", each one or
+                more comparators separated by spaces, and a comparator an optional
+                operator (>=, <=, >, <, =, ^ or ~) followed by a full SemVer 2.0
+                version without a "v" prefix. Partial versions, "x" wildcards and
+                hyphen ranges are not accepted.
               maxLength: 128
+              pattern: ^((>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*(
+                *\|\| *(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*)*)?$
               type: string
             compatibleUiContractVersions:
               description: |-
@@ -10459,8 +10470,13 @@ components:
                 UI-contract versions this plugin's frontend supports (e.g. "^18.0.0"). The
                 UI contract is the shared React major — the only runtime a bundled-MUI
                 plugin shares with the host (see issue #2661) — so this is checked
-                separately from CompatibleHostVersions at load time.
+                separately from CompatibleHostVersions at load time. It follows the
+                syntax of CompatibleHostVersions.
               maxLength: 128
+              pattern: ^((>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*(
+                *\|\| *(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*)*)?$
               type: string
             description:
               description: Description is a short human-readable description of what
@@ -10477,9 +10493,12 @@ components:
                 the plugin.
               properties:
                 bundleIntegrity:
-                  description: BundleIntegrity is an optional SRI hash for verifying
-                    the bundle.
+                  description: |-
+                    BundleIntegrity is an optional Subresource Integrity hash for verifying
+                    the bundle: one SHA-256, SHA-384 or SHA-512 digest in base64, prefixed
+                    with its algorithm and a hyphen (e.g. "sha384-" and the digest).
                   maxLength: 128
+                  pattern: ^(sha256|sha384|sha512)-[A-Za-z0-9+/]+={0,2}$
                   type: string
                 bundlePath:
                   default: /main.js
@@ -10487,7 +10506,11 @@ components:
                     BundlePath is the path on the backend that serves the plugin's
                     frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
                     this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+                    It is an absolute path of non-empty segments of unreserved URL
+                    characters, without "." or ".." segments, query or fragment, by the
+                    segment rule of PluginSpec.Icon.
                   maxLength: 512
+                  pattern: ^(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))+$
                   type: string
                 extensionPoints:
                   description: |-
@@ -10514,9 +10537,13 @@ components:
                         maxLength: 63
                         type: string
                       path:
-                        description: Path is an optional sub-path (used by "route"
-                          and tab-type extension points).
+                        description: |-
+                          Path is an optional sub-path (used by "route" and tab-type extension
+                          points): an absolute route (e.g. "/my-plugin") or a relative slug
+                          (e.g. "inspector" for a clusterDetailTab), with the segment rule of
+                          PluginSpec.Icon.
                         maxLength: 512
+                        pattern: ^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$
                         type: string
                       providers:
                         description: |-
@@ -10528,16 +10555,26 @@ components:
                           When omitted or empty, the extension point is shown for all providers.
                         items:
                           maxLength: 253
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                           type: string
                         maxItems: 32
                         type: array
                         x-kubernetes-list-type: set
                       type:
                         description: |-
-                          Type is the kind of extension point (e.g. "route", "sidebarItem",
-                          "clusterDetailTab", "clusterAction", "clusterCard",
-                          "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
-                          "instanceEditFormSection", "themeOverride").
+                          Type is the kind of extension point: one the UI implements. Types may
+                          be added, so a client ignores an extension point whose type it does
+                          not know.
+                        enum:
+                        - route
+                        - sidebarItem
+                        - clusterDetailTab
+                        - clusterAction
+                        - clusterCard
+                        - globalDashboardWidget
+                        - settingsPanel
+                        - instanceCreateFormSection
+                        - instanceEditFormSection
                         maxLength: 63
                         type: string
                     required:
@@ -10594,8 +10631,11 @@ components:
               maxLength: 63
               type: string
             version:
-              description: Version is the SemVer version of the plugin.
+              description: |-
+                Version is the SemVer 2.0 version of the plugin (e.g. "1.2.0"), without
+                a "v" prefix.
               maxLength: 63
+              pattern: ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$
               type: string
           required:
           - displayName
@@ -10667,6 +10707,10 @@ components:
       required:
       - spec
       type: object
+      x-kubernetes-validations:
+      - message: a Plugin name must be a lowercase letter followed by at most 62 lowercase
+          letters, digits and hyphens
+        rule: self.metadata.name.matches('^[a-z][a-z0-9-]{0,62}$')
     PluginList:
       description: PluginList is an object that contains the list of the existing
         plugins.
