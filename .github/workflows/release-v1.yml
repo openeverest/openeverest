@@ -642,12 +642,33 @@ jobs:
         run: |
           make release-cli
 
+      # Once 2.0.0 is out, a v1 release must not take "latest" from v2:
+      # everything that follows releases/latest would flip between the
+      # lines. Publishing the draft decides "latest" again (the web UI's
+      # "Set as the latest release" box, or the API's default of true), so
+      # release-v1-latest-check.yml checks it after publishing.
+      - name: CLI - decide whether the release becomes latest
+        if: matrix.arch == 'amd64'
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v2_finals=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v([2-9]|[1-9][0-9]+)\\.[0-9]+\\.[0-9]+$"))')
+          if [[ -n "$v2_finals" ]]; then
+            echo "v2 final releases exist (${v2_finals//$'\n'/ }); this release will not be latest"
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: CLI - create release with binaries
         if: matrix.arch == 'amd64'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           draft: true
           prerelease: ${{ env.IS_RC == '1' }}
+          make_latest: ${{ steps.latest.outputs.make_latest }}
           files: |
             dist/*
             everest-source-sbom.spdx.json
