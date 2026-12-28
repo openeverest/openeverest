@@ -12,7 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Backup, BackupStateFromAPI } from 'shared-types/backups.types';
+import {
+  Backup,
+  BackupStateFromAPI,
+  BackupStatus,
+} from 'shared-types/backups.types';
 import { buildBackupInstance } from './__mocks__/backups-mocks';
 import { InstanceBackupStorage } from './backups.types';
 import { isLastPitrBaseBackup, removeUnusedStorages } from './backups.utils';
@@ -25,6 +29,30 @@ describe('removeUnusedStorages', () => {
 
     expect(removeUnusedStorages(storages, [])).toEqual(storages);
   });
+
+  it.each([
+    ['deletion timestamp', { deletionTimestamp: '2026-12-28T00:00:00Z' }, {}],
+    ['state', {}, { state: BackupStatus.DELETING }],
+  ])(
+    'does not count a backup being deleted, told by its %s',
+    (_, metadata, status) => {
+      const storages: InstanceBackupStorage[] = [
+        { storageRef: { name: 's3-main' } },
+      ];
+      const backup: Backup = {
+        spec: {
+          classRef: { name: 'pg' },
+          origin: { type: 'Instance', instanceRef: { name: 'orders' } },
+          storageRef: { name: 's3-main' },
+        },
+      };
+
+      expect(removeUnusedStorages(storages, [backup])).toEqual(storages);
+      expect(
+        removeUnusedStorages(storages, [{ ...backup, metadata, status }])
+      ).toEqual([]);
+    }
+  );
 
   it('removes a storage with PITR disabled and no schedules or backups', () => {
     const storages: InstanceBackupStorage[] = [

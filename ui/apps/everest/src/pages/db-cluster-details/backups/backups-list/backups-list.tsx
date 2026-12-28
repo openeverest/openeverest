@@ -46,11 +46,8 @@ import { getBackupActionButtons } from './backups-list-menu-actions';
 import { useClusterName } from 'hooks/api/useClusterName.ts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
-import {
-  isLastPitrBaseBackup,
-  removeUnusedStorages,
-  withBackupStorages,
-} from '../backups.utils';
+import { cleanUpStorages, isLastPitrBaseBackup } from '../backups.utils';
+import { StorageRemovalNotice } from '../storage-removal-notice';
 import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useCanRestore } from 'hooks/api/restores/useCanRestore';
 import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateClusterFromBackup';
@@ -132,6 +129,12 @@ export const BackupsList = () => {
     setOpenRestoreModal(true);
   };
 
+  const { updatedInstance, removedStorageNames } = cleanUpStorages(
+    instance,
+    instance.spec?.backup?.storages ?? [],
+    backups.filter((backup) => backup.metadata?.name !== selectedBackup)
+  );
+
   const handleConfirmDelete = (data: CustomConfirmDialogType) => {
     const deleteStorageData = data.dataCheckbox;
     setOpenDeleteDialog(false);
@@ -172,17 +175,8 @@ export const BackupsList = () => {
             ),
           });
 
-          // Clean up instance storages that are no longer referenced.
-          const remainingBackups = backups.filter(
-            (b) => b.metadata?.name !== selectedBackup
-          );
-          const existingStorages = instance.spec?.backup?.storages ?? [];
-          const remainingStorages = removeUnusedStorages(
-            existingStorages,
-            remainingBackups
-          );
-          if (remainingStorages.length < existingStorages.length) {
-            updateInstance(withBackupStorages(instance, remainingStorages));
+          if (removedStorageNames.length > 0) {
+            updateInstance(updatedInstance);
           }
         },
       }
@@ -325,6 +319,7 @@ export const BackupsList = () => {
                   {Messages.deleteDialog.pitrUnavailable}
                 </Typography>
               )}
+              <StorageRemovalNotice storageNames={removedStorageNames} />
             </>
           }
           submitMessage={Messages.deleteDialog.confirmButton}

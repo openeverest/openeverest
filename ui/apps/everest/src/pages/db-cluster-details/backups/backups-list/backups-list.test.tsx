@@ -20,6 +20,7 @@ import { TestWrapper } from 'utils/test';
 import { ScheduleModalContext } from '../backups.context';
 import { BackupsList } from './backups-list';
 import { Messages } from './backups-list.messages';
+import { Messages as BackupMessages } from '../backups.messages';
 
 const { updateInstance } = vi.hoisted(() => ({ updateInstance: vi.fn() }));
 
@@ -68,7 +69,10 @@ const backupSpec: BackupSpec = {
   storages: [{ storageRef: { name: 's1' } }],
 };
 
-const openDeleteDialog = async (backup: BackupSpec) => {
+const openDeleteDialog = async (
+  backup: BackupSpec,
+  dataSource?: NonNullable<Instance['spec']>['dataSource']
+) => {
   render(
     <TestWrapper>
       <QueryClientProvider client={new QueryClient()}>
@@ -79,6 +83,7 @@ const openDeleteDialog = async (backup: BackupSpec) => {
               spec: {
                 providerRef: { name: 'percona-server-mongodb' },
                 backup,
+                dataSource,
               },
             },
             mode: FormMode.New,
@@ -139,6 +144,7 @@ describe('BackupsList: deleting the last backup of a storage', () => {
     expect(
       screen.getByText(Messages.deleteDialog.pitrUnavailable)
     ).toBeInTheDocument();
+    expect(screen.queryByTestId('storage-removal-notice')).toBeNull();
 
     fireEvent.click(confirm);
     await waitFor(() =>
@@ -147,9 +153,26 @@ describe('BackupsList: deleting the last backup of a storage', () => {
     expect(updateInstance).not.toHaveBeenCalled();
   });
 
-  it('does not mention PITR when the storage has it off', async () => {
+  it('keeps the last storage of an instance created from a backup', async () => {
+    const confirm = await openDeleteDialog(backupSpec, {
+      type: 'Backup',
+      backup: { backupRef: { name: 'seed' } },
+    });
+    expect(screen.queryByTestId('storage-removal-notice')).toBeNull();
+
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(updateInstance).not.toHaveBeenCalled();
+  });
+
+  it('warns that the storage goes and the instance may restart when PITR is off', async () => {
     await openDeleteDialog(backupSpec);
 
+    expect(
+      screen.getByText(BackupMessages.storagesRemoved(['s1']))
+    ).toBeInTheDocument();
     expect(
       screen.queryByText(Messages.deleteDialog.pitrUnavailable)
     ).not.toBeInTheDocument();

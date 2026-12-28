@@ -20,6 +20,7 @@ import { PitrStorageRow } from 'components/pitr-storage-row';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
 import { getStoragePitrWindow } from '../../pitr.utils';
+import { StorageRemovalNotice } from '../../storage-removal-notice';
 import { StoragePitrConfig } from './storage-pitr-config';
 import { useStoragePitr } from './use-storage-pitr';
 import { Messages } from './storage-pitr-toggle.messages';
@@ -38,7 +39,7 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
     showConfig,
     configDisabled,
     activeClass,
-    disablingRemovesStorage,
+    removedStorageNames,
     enable,
     disable,
   } = useStoragePitr(storage);
@@ -99,9 +100,10 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
           setConfirmingDisable(false);
         }}
       >
-        {disablingRemovesStorage
+        {removedStorageNames.includes(storageName)
           ? Messages.disable.bodyStorageRemoved(storageName)
           : Messages.disable.body(storageName)}
+        <StorageRemovalNotice storageNames={removedStorageNames} />
       </ConfirmDialog>
 
       {configuring && (

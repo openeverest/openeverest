@@ -14,7 +14,11 @@
 
 import { FlattenedSchedule } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog-context.types';
 import { Instance } from 'shared-types/api.types';
-import { Backup, BackupStatus } from 'shared-types/backups.types';
+import {
+  Backup,
+  BackupStatus,
+  getBackupState,
+} from 'shared-types/backups.types';
 import { scheduleToApi } from 'utils/backup-schedules';
 import { InstanceBackupStorage } from './backups.types';
 
@@ -33,59 +37,67 @@ export const applySchedulesToStorages = (
   }));
 };
 
+// The deletion timestamp is set first, the state follows.
+const isBeingDeleted = (backup: Backup): boolean =>
+  !!backup.metadata?.deletionTimestamp ||
+  getBackupState(backup) === BackupStatus.DELETING;
+
 /**
- * Removes storage entries from the instance that have no schedules,
- * no active Backup CRs referencing them, and PITR turned off.
+ * Removes storage entries from the instance that have no schedules, no Backup
+ * CRs referencing them other than those being deleted, and PITR turned off.
  */
 export const removeUnusedStorages = (
   storages: NonNullable<
     NonNullable<NonNullable<Instance['spec']>['backup']>['storages']
   >,
-  activeBackups: Backup[]
+  backups: Backup[]
 ) =>
   storages.filter((storage) => {
     const hasSchedules = (storage.schedules ?? []).length > 0;
-    const hasBackups = activeBackups.some(
-      (b) => b.spec?.storageRef?.name === storage.storageRef.name
+    const hasBackups = backups.some(
+      (backup) =>
+        backup.spec?.storageRef?.name === storage.storageRef.name &&
+        !isBeingDeleted(backup)
     );
     const hasPitr = storage.pitr?.enabled ?? false;
     return hasSchedules || hasBackups || hasPitr;
   });
 
-// Backup settings with no storage and no volume snapshots configure nothing,
-// so they are dropped along with the last storage.
-export const withBackupStorages = (
-  instance: Instance,
-  storages: InstanceBackupStorage[]
-): Instance => {
-  const backup = instance.spec?.backup;
-  return backup
-    ? {
-        ...instance,
-        spec: {
-          ...instance.spec,
-          backup:
-            storages.length > 0 || backup.volumeSnapshot
-              ? { ...backup, storages }
-              : undefined,
-        },
-      }
-    : instance;
-};
-
 /**
- * Whether turning PITR off leaves the storage unused. False while the backups
- * are unknown (not loaded, or not readable), and for an instance created from
- * a backup, which the API requires to keep its backup settings.
+ * Drops the storages nothing uses any more. `removedStorageNames` lets the
+ * confirmation dialog name exactly what `updatedInstance` leaves out.
+ *
+ * Nothing is dropped while the backups are unknown (not loaded, or not
+ * readable), nor when that would leave an instance created from a backup with
+ * no storage: the API requires it to keep backups turned on, and some providers
+ * reject that without a storage.
  */
-export const isStorageUnusedWithoutPitr = (
+export const cleanUpStorages = (
   instance: Instance,
-  storage: InstanceBackupStorage,
+  storages: InstanceBackupStorage[],
   backups: Backup[] | undefined
-): boolean =>
-  backups !== undefined &&
-  !instance.spec?.dataSource &&
-  removeUnusedStorages([{ ...storage, pitr: undefined }], backups).length === 0;
+): { updatedInstance: Instance; removedStorageNames: string[] } => {
+  const inUse = backups ? removeUnusedStorages(storages, backups) : storages;
+  const kept =
+    inUse.length === 0 && instance.spec?.dataSource ? storages : inUse;
+  const backup = instance.spec?.backup;
+  // Backups turned on with no storage are an error for some providers, so the
+  // settings go along with the last storage unless volume snapshots use them.
+  const updatedBackup =
+    backup && (kept.length > 0 || backup.volumeSnapshot)
+      ? { ...backup, storages: kept }
+      : undefined;
+
+  return {
+    updatedInstance: {
+      ...instance,
+      spec: { ...instance.spec, backup: updatedBackup },
+    },
+    removedStorageNames: storages
+      .filter((storage) => !kept.includes(storage))
+      .map(({ storageRef }) => storageRef.name),
+  };
+};
 
 // PITR replays logs on top of a full backup in the same storage, so deleting
 // the last successful one leaves PITR on but nothing to restore from.

@@ -18,6 +18,14 @@ export const Messages = {
   noStoragesMessage:
     'To start using Backups, you need to add a backups storage first.',
   addStorage: 'Add storage',
+  storagesRemoved: (storageNames: string[]) => {
+    const names = storageNames.map((name) => `“${name}”`).join(', ');
+    const [storages, themselves] =
+      storageNames.length === 1
+        ? ['Backup storage', 'storage itself is']
+        : ['Backup storages', 'storages themselves are'];
+    return `${storages} ${names} will no longer be used by this instance and will be removed from it. The instance may restart and be briefly unavailable. The ${themselves} not deleted.`;
+  },
   scheduleDeleted: (name: string) =>
     `The schedule ${name} was deleted while you were editing it.`,
 };

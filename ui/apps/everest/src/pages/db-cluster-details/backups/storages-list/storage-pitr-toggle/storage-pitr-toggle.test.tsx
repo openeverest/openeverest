@@ -26,6 +26,7 @@ import {
   ScheduleModalContextType,
 } from '../../backups.types';
 import { Messages } from './storage-pitr-toggle.messages';
+import { Messages as BackupMessages } from '../../backups.messages';
 
 const mockUpdateInstance = vi.fn();
 const mockUseActiveBackupClass = vi.fn();
@@ -202,15 +203,19 @@ describe('StoragePitrToggle', () => {
     };
 
     it('removes only that storage when no backup uses it, and says so', () => {
-      const otherUnused = { storageRef: { name: 's2' } };
+      const otherInUse = {
+        storageRef: { name: 's2' },
+        schedules: withSchedule(true),
+      };
       mockUseBackupsList.mockReturnValue({ data: [backupOn('s3')] });
 
       const { dialogText, backup } = turnOff(
-        buildBackupInstance([pitrStorage, otherUnused])
+        buildBackupInstance([pitrStorage, otherInUse])
       );
 
-      expect(backup?.storages).toEqual([otherUnused]);
+      expect(backup?.storages).toEqual([otherInUse]);
       expect(dialogText).toContain(Messages.disable.bodyStorageRemoved('s1'));
+      expect(dialogText).toContain(BackupMessages.storagesRemoved(['s1']));
     });
 
     it('drops the backup settings along with the last storage', () => {
@@ -236,6 +241,7 @@ describe('StoragePitrToggle', () => {
         { ...pitrStorage, pitr: { enabled: false } },
       ]);
       expect(dialogText).toContain(Messages.disable.body('s1'));
+      expect(dialogText).not.toContain('restart');
     });
   });
 

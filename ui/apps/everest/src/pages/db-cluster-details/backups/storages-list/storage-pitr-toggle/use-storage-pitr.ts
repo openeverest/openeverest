@@ -23,14 +23,12 @@ import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
-import {
-  isStorageUnusedWithoutPitr,
-  withBackupStorages,
-} from '../../backups.utils';
+import { cleanUpStorages } from '../../backups.utils';
 import {
   buildPitrPayload,
   countPitrEnabledStorages,
   getPitrBlockReason,
+  setStoragePitr,
   withStoragePitr,
 } from '../../pitr.utils';
 import { Messages } from './storage-pitr-toggle.messages';
@@ -83,11 +81,16 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
     instance.metadata?.namespace ?? '',
     instance.metadata?.name ?? ''
   );
-  const disablingRemovesStorage = isStorageUnusedWithoutPitr(
-    instance,
-    storage,
-    backups
-  );
+  const { updatedInstance: disabledInstance, removedStorageNames } =
+    cleanUpStorages(
+      instance,
+      setStoragePitr(
+        storages,
+        storage.storageRef.name,
+        buildPitrPayload(storage.pitr, { enabled: false })
+      ),
+      backups
+    );
 
   const enable = () =>
     updateInstance(
@@ -98,21 +101,7 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
       )
     );
 
-  const disable = () =>
-    updateInstance(
-      disablingRemovesStorage
-        ? withBackupStorages(
-            instance,
-            storages.filter(
-              ({ storageRef }) => storageRef.name !== storage.storageRef.name
-            )
-          )
-        : withStoragePitr(
-            instance,
-            storage.storageRef.name,
-            buildPitrPayload(storage.pitr, { enabled: false })
-          )
-    );
+  const disable = () => updateInstance(disabledInstance);
 
   return {
     visible: supported,
@@ -122,7 +111,7 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
     showConfig: hasSchema,
     configDisabled: !enabled || !canUpdate,
     activeClass,
-    disablingRemovesStorage,
+    removedStorageNames,
     enable,
     disable,
   };

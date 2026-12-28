@@ -26,9 +26,9 @@ import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/use
 import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
-import { Instance } from 'shared-types/api.types';
 import { flattenSchedules } from 'utils/backup-schedules';
-import { removeUnusedStorages } from '../../backups.utils';
+import { cleanUpStorages } from '../../backups.utils';
+import { StorageRemovalNotice } from '../../storage-removal-notice';
 
 const ScheduledBackupsList = () => {
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
@@ -43,7 +43,7 @@ const ScheduledBackupsList = () => {
   const clusterName = useClusterName();
   const namespace = instance.metadata?.namespace ?? '';
   const instanceName = instance.metadata?.name ?? '';
-  const { data: backups = [] } = useBackupsList(
+  const { data: backups } = useBackupsList(
     clusterName,
     namespace,
     instanceName
@@ -63,36 +63,22 @@ const ScheduledBackupsList = () => {
     setOpenDeleteDialog(false);
   };
 
-  const handleConfirmDelete = (scheduleName: string) => {
+  const storagesWithoutSchedule = (instance.spec?.backup?.storages ?? []).map(
+    (storage) => ({
+      ...storage,
+      schedules: (storage.schedules ?? []).filter(
+        (schedule) => schedule.name !== selectedSchedule
+      ),
+    })
+  );
+  const { updatedInstance, removedStorageNames } = cleanUpStorages(
+    instance,
+    storagesWithoutSchedule,
+    backups
+  );
+
+  const handleConfirmDelete = () => {
     handleCloseDeleteDialog();
-    // Remove the schedule from its storage entry.
-    const storagesWithoutSchedule = (instance.spec?.backup?.storages ?? []).map(
-      (storage) => ({
-        ...storage,
-        schedules: (storage.schedules ?? []).filter(
-          (s) => s.name !== scheduleName
-        ),
-      })
-    );
-
-    const updatedStorages = removeUnusedStorages(
-      storagesWithoutSchedule,
-      backups
-    );
-
-    const updatedInstance: Instance = {
-      ...instance,
-      spec: {
-        ...instance.spec,
-        backup: {
-          ...instance.spec?.backup,
-          classRef: instance.spec?.backup?.classRef ?? { name: '' },
-          enabled: instance.spec?.backup?.enabled ?? true,
-          storages: updatedStorages,
-        },
-      },
-    };
-
     updateInstance(updatedInstance);
   };
 
@@ -212,6 +198,7 @@ const ScheduledBackupsList = () => {
           disabledButtons={updatingInstance}
         >
           {Messages.deleteModal.content(selectedSchedule)}
+          <StorageRemovalNotice storageNames={removedStorageNames} />
         </ConfirmDialog>
       )}
     </Stack>
