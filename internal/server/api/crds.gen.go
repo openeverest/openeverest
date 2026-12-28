@@ -1447,6 +1447,45 @@ func (e PluginSpecAccessWorkloadPermissionsVerb) Valid() bool {
 	}
 }
 
+// Defines values for PluginSpecFrontendExtensionPointsType.
+const (
+	PluginSpecFrontendExtensionPointsTypeClusterAction             PluginSpecFrontendExtensionPointsType = "clusterAction"
+	PluginSpecFrontendExtensionPointsTypeClusterCard               PluginSpecFrontendExtensionPointsType = "clusterCard"
+	PluginSpecFrontendExtensionPointsTypeClusterDetailTab          PluginSpecFrontendExtensionPointsType = "clusterDetailTab"
+	PluginSpecFrontendExtensionPointsTypeGlobalDashboardWidget     PluginSpecFrontendExtensionPointsType = "globalDashboardWidget"
+	PluginSpecFrontendExtensionPointsTypeInstanceCreateFormSection PluginSpecFrontendExtensionPointsType = "instanceCreateFormSection"
+	PluginSpecFrontendExtensionPointsTypeInstanceEditFormSection   PluginSpecFrontendExtensionPointsType = "instanceEditFormSection"
+	PluginSpecFrontendExtensionPointsTypeRoute                     PluginSpecFrontendExtensionPointsType = "route"
+	PluginSpecFrontendExtensionPointsTypeSettingsPanel             PluginSpecFrontendExtensionPointsType = "settingsPanel"
+	PluginSpecFrontendExtensionPointsTypeSidebarItem               PluginSpecFrontendExtensionPointsType = "sidebarItem"
+)
+
+// Valid indicates whether the value is a known member of the PluginSpecFrontendExtensionPointsType enum.
+func (e PluginSpecFrontendExtensionPointsType) Valid() bool {
+	switch e {
+	case PluginSpecFrontendExtensionPointsTypeClusterAction:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeClusterCard:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeClusterDetailTab:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeGlobalDashboardWidget:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeInstanceCreateFormSection:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeInstanceEditFormSection:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeRoute:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeSettingsPanel:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeSidebarItem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginSpecState.
 const (
 	PluginSpecStateDisabled PluginSpecState = "Disabled"
@@ -7794,7 +7833,8 @@ type ObjectMeta = metav1.ObjectMeta
 
 // Plugin Plugin is the Schema for the plugins API. It registers an external plugin
 // with the Everest platform, enabling its UI bundle to be loaded dynamically
-// and its backend to be reverse-proxied through the Everest server.
+// and its backend to be reverse-proxied through the Everest server. Its name
+// matches PluginNamePattern.
 type Plugin struct {
 	// ApiVersion APIVersion defines the versioned schema of this representation of an object.
 	// Servers should convert recognized schemas to the latest internal value, and
@@ -7891,13 +7931,20 @@ type Plugin struct {
 		// OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
 		// This is the API-compatibility gate: it guards the host application version,
 		// which bumps for backend reasons unrelated to the UI runtime.
+		//
+		// The range is one or more alternatives separated by "||", each one or
+		// more comparators separated by spaces, and a comparator an optional
+		// operator (>=, <=, >, <, =, ^ or ~) followed by a full SemVer 2.0
+		// version without a "v" prefix. Partial versions, "x" wildcards and
+		// hyphen ranges are not accepted.
 		CompatibleHostVersions *string `json:"compatibleHostVersions,omitempty"`
 
 		// CompatibleUiContractVersions CompatibleUIContractVersions is a SemVer range expression specifying which
 		// UI-contract versions this plugin's frontend supports (e.g. "^18.0.0"). The
 		// UI contract is the shared React major — the only runtime a bundled-MUI
 		// plugin shares with the host (see issue #2661) — so this is checked
-		// separately from CompatibleHostVersions at load time.
+		// separately from CompatibleHostVersions at load time. It follows the
+		// syntax of CompatibleHostVersions.
 		CompatibleUiContractVersions *string `json:"compatibleUiContractVersions,omitempty"`
 
 		// Description Description is a short human-readable description of what the plugin does.
@@ -7908,12 +7955,17 @@ type Plugin struct {
 
 		// Frontend Frontend defines the optional frontend contribution of the plugin.
 		Frontend *struct {
-			// BundleIntegrity BundleIntegrity is an optional SRI hash for verifying the bundle.
+			// BundleIntegrity BundleIntegrity is an optional Subresource Integrity hash for verifying
+			// the bundle: one SHA-256, SHA-384 or SHA-512 digest in base64, prefixed
+			// with its algorithm and a hyphen (e.g. "sha384-" and the digest).
 			BundleIntegrity *string `json:"bundleIntegrity,omitempty"`
 
 			// BundlePath BundlePath is the path on the backend that serves the plugin's
 			// frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
 			// this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+			// It is an absolute path of non-empty segments of unreserved URL
+			// characters, without "." or ".." segments, query or fragment, by the
+			// segment rule of PluginSpec.Icon.
 			BundlePath *string `json:"bundlePath,omitempty"`
 
 			// ExtensionPoints ExtensionPoints declares the UI extension points this plugin fills.
@@ -7930,7 +7982,10 @@ type Plugin struct {
 				// Label Label is the human-readable label displayed for this contribution.
 				Label *string `json:"label,omitempty"`
 
-				// Path Path is an optional sub-path (used by "route" and tab-type extension points).
+				// Path Path is an optional sub-path (used by "route" and tab-type extension
+				// points): an absolute route (e.g. "/my-plugin") or a relative slug
+				// (e.g. "inspector" for a clusterDetailTab), with the segment rule of
+				// PluginSpec.Icon.
 				Path *string `json:"path,omitempty"`
 
 				// Providers Providers is an optional list of Provider names this extension point
@@ -7941,11 +7996,10 @@ type Plugin struct {
 				// When omitted or empty, the extension point is shown for all providers.
 				Providers *[]string `json:"providers,omitempty"`
 
-				// Type Type is the kind of extension point (e.g. "route", "sidebarItem",
-				// "clusterDetailTab", "clusterAction", "clusterCard",
-				// "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
-				// "instanceEditFormSection", "themeOverride").
-				Type string `json:"type"`
+				// Type Type is the kind of extension point: one the UI implements. Types may
+				// be added, so a client ignores an extension point whose type it does
+				// not know.
+				Type PluginSpecFrontendExtensionPointsType `json:"type"`
 			} `json:"extensionPoints,omitempty"`
 		} `json:"frontend,omitempty"`
 
@@ -7974,7 +8028,8 @@ type Plugin struct {
 		// Vendor Vendor is the name of the plugin author or organisation.
 		Vendor *string `json:"vendor,omitempty"`
 
-		// Version Version is the SemVer version of the plugin.
+		// Version Version is the SemVer 2.0 version of the plugin (e.g. "1.2.0"), without
+		// a "v" prefix.
 		Version *string `json:"version,omitempty"`
 	} `json:"spec"`
 
@@ -8015,6 +8070,11 @@ type PluginSpecAccessDelegatedPermissionsVerb string
 
 // PluginSpecAccessWorkloadPermissionsVerb Verb is the exact RBAC action.
 type PluginSpecAccessWorkloadPermissionsVerb string
+
+// PluginSpecFrontendExtensionPointsType Type is the kind of extension point: one the UI implements. Types may
+// be added, so a client ignores an extension point whose type it does
+// not know.
+type PluginSpecFrontendExtensionPointsType string
 
 // PluginSpecState State controls whether the plugin is active. A Disabled plugin is
 // not returned by the list endpoint, its proxy routes are inactive and

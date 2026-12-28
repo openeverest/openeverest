@@ -15,10 +15,30 @@
 package v1alpha1
 
 import (
+	"regexp"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
+
+// PluginNamePattern is the canonical plugin name of spec 003 §7.1: a
+// lowercase letter, then at most 62 lowercase letters, digits and hyphens.
+// The name is part of the plugin's proxy routes
+// (/v1/clusters/<cluster>/plugins/<name>/...), of the subject of its tokens
+// and of its RBAC objects. The XValidation rule on Plugin spells the same
+// pattern and must stay identical to it.
+const PluginNamePattern = `^[a-z][a-z0-9-]{0,62}$`
+
+var pluginNameRegexp = regexp.MustCompile(PluginNamePattern)
+
+// IsValidPluginName reports whether name is a canonical plugin name. The
+// API server checks it wherever it derives a route, a token subject or an
+// RBAC object from a name, so a Plugin stored before the CRD enforced the
+// pattern is never served.
+func IsValidPluginName(name string) bool {
+	return pluginNameRegexp.MatchString(name)
+}
 
 // PluginSpec defines the desired state of Plugin
 type PluginSpec struct {
@@ -32,9 +52,11 @@ type PluginSpec struct {
 	// +optional
 	Description string `json:"description,omitempty"`
 
-	// Version is the SemVer version of the plugin.
+	// Version is the SemVer 2.0 version of the plugin (e.g. "1.2.0"), without
+	// a "v" prefix.
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`
 	Version string `json:"version,omitempty"`
 
 	// Vendor is the name of the plugin author or organisation.
@@ -66,17 +88,26 @@ type PluginSpec struct {
 	// OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
 	// This is the API-compatibility gate: it guards the host application version,
 	// which bumps for backend reasons unrelated to the UI runtime.
+	//
+	// The range is one or more alternatives separated by "||", each one or
+	// more comparators separated by spaces, and a comparator an optional
+	// operator (>=, <=, >, <, =, ^ or ~) followed by a full SemVer 2.0
+	// version without a "v" prefix. Partial versions, "x" wildcards and
+	// hyphen ranges are not accepted.
 	// +optional
 	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^((>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?( +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*( *\|\| *(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?( +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*)*)?$`
 	CompatibleHostVersions string `json:"compatibleHostVersions,omitempty"`
 
 	// CompatibleUIContractVersions is a SemVer range expression specifying which
 	// UI-contract versions this plugin's frontend supports (e.g. "^18.0.0"). The
 	// UI contract is the shared React major — the only runtime a bundled-MUI
 	// plugin shares with the host (see issue #2661) — so this is checked
-	// separately from CompatibleHostVersions at load time.
+	// separately from CompatibleHostVersions at load time. It follows the
+	// syntax of CompatibleHostVersions.
 	// +optional
 	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^((>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?( +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*( *\|\| *(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?( +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*)*)?$`
 	CompatibleUIContractVersions string `json:"compatibleUiContractVersions,omitempty"`
 
 	// Frontend defines the optional frontend contribution of the plugin.
@@ -124,14 +155,21 @@ type PluginFrontend struct {
 	// BundlePath is the path on the backend that serves the plugin's
 	// frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
 	// this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+	// It is an absolute path of non-empty segments of unreserved URL
+	// characters, without "." or ".." segments, query or fragment, by the
+	// segment rule of PluginSpec.Icon.
 	// +optional
 	// +kubebuilder:default="/main.js"
 	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))+$`
 	BundlePath string `json:"bundlePath,omitempty"`
 
-	// BundleIntegrity is an optional SRI hash for verifying the bundle.
+	// BundleIntegrity is an optional Subresource Integrity hash for verifying
+	// the bundle: one SHA-256, SHA-384 or SHA-512 digest in base64, prefixed
+	// with its algorithm and a hyphen (e.g. "sha384-" and the digest).
 	// +optional
 	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^(sha256|sha384|sha512)-[A-Za-z0-9+/]+={0,2}$`
 	BundleIntegrity string `json:"bundleIntegrity,omitempty"`
 
 	// ExtensionPoints declares the UI extension points this plugin fills.
@@ -146,11 +184,11 @@ type PluginFrontend struct {
 
 // PluginExtensionPoint declares a single UI extension point contribution.
 type PluginExtensionPoint struct {
-	// Type is the kind of extension point (e.g. "route", "sidebarItem",
-	// "clusterDetailTab", "clusterAction", "clusterCard",
-	// "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
-	// "instanceEditFormSection", "themeOverride").
+	// Type is the kind of extension point: one the UI implements. Types may
+	// be added, so a client ignores an extension point whose type it does
+	// not know.
 	// +required
+	// +kubebuilder:validation:Enum=route;sidebarItem;clusterDetailTab;clusterAction;clusterCard;globalDashboardWidget;settingsPanel;instanceCreateFormSection;instanceEditFormSection
 	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type"`
 
@@ -159,9 +197,13 @@ type PluginExtensionPoint struct {
 	// +kubebuilder:validation:MaxLength=63
 	Label string `json:"label,omitempty"`
 
-	// Path is an optional sub-path (used by "route" and tab-type extension points).
+	// Path is an optional sub-path (used by "route" and tab-type extension
+	// points): an absolute route (e.g. "/my-plugin") or a relative slug
+	// (e.g. "inspector" for a clusterDetailTab), with the segment rule of
+	// PluginSpec.Icon.
 	// +optional
 	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$`
 	Path string `json:"path,omitempty"`
 
 	// Icon is the path of an image on the plugin's backend shown with the
@@ -183,6 +225,7 @@ type PluginExtensionPoint struct {
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:items:MaxLength=253
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
 	Providers []string `json:"providers,omitempty"`
 }
 
@@ -318,10 +361,12 @@ type PluginStatus struct {
 // +kubebuilder:printcolumn:name="Service",type="string",JSONPath=".spec.backend.serviceRef.name"
 // +kubebuilder:printcolumn:name="Backend URL",type="string",JSONPath=".spec.backend.externalUrl"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z][a-z0-9-]{0,62}$')",message="a Plugin name must be a lowercase letter followed by at most 62 lowercase letters, digits and hyphens"
 
 // Plugin is the Schema for the plugins API. It registers an external plugin
 // with the Everest platform, enabling its UI bundle to be loaded dynamically
-// and its backend to be reverse-proxied through the Everest server.
+// and its backend to be reverse-proxied through the Everest server. Its name
+// matches PluginNamePattern.
 type Plugin struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional

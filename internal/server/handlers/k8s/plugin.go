@@ -39,7 +39,9 @@ func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.Plugi
 
 	descriptors := make(api.PluginDescriptorList, 0, len(plugins.Items))
 	for _, p := range plugins.Items {
-		if !p.Spec.IsEnabled() {
+		// A name that is not canonical was stored before the CRD refused
+		// it; the plugin proxy does not serve it, so it is not listed.
+		if !p.Spec.IsEnabled() || !extensionsv1alpha1.IsValidPluginName(p.Name) {
 			continue
 		}
 		var extPoints []api.PluginExtensionPoint

@@ -462,6 +462,10 @@ g, carol, role:staging`
 		{desc: "grant on another cluster", subject: "carol", target: "/v1/clusters/staging/plugins/sql-explorer/api/query"},
 		{desc: "served cluster spelled escaped", subject: "alice", target: "/v1/clusters/%6Dain/plugins/sql-explorer/api/query"},
 		{desc: "declared asset on another cluster", target: "/v1/clusters/staging/plugins/sql-explorer/dist/bundle.js"},
+		// A name that is not canonical is never served, nor authorised.
+		{desc: "a name with a dot", subject: "alice", target: "/v1/clusters/main/plugins/sql.explorer/api/query"},
+		{desc: "an upper-case name", subject: "alice", target: "/v1/clusters/main/plugins/SQL-explorer/api/query"},
+		{desc: "an asset of a name that is not canonical", target: "/v1/clusters/main/plugins/sql.explorer/dist/bundle.js"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
