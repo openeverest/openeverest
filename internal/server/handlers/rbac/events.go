@@ -25,12 +25,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/watch"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // ListEvents returns the lifecycle events the caller can read.
@@ -119,7 +119,6 @@ var eventRules = map[schema.GroupKind]eventRule{
 	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupStorage"}:             {rbac.ResourceBackupStorages, ownObjectGrants},
 	{Group: monitoringv1alpha1.GroupVersion.Group, Kind: "MonitoringDestination"}: {rbac.ResourceMonitoringDestinations, ownObjectGrants},
 	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "Plugin"}:                {rbac.ResourcePlugins, ownObjectGrants},
-	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "InstalledExtension"}:    {rbac.ResourceInstalledExtensions, ownObjectGrants},
 	{Group: corev1.GroupName, Kind: "Namespace"}:                                  {rbac.ResourceNamespaces, ownObjectGrants},
 }
 

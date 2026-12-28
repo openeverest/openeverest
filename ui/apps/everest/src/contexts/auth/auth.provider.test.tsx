@@ -38,7 +38,9 @@ const mockUserManager = {
   getUser: vi.fn(),
 };
 
-vi.mock('oidc-react', () => ({
+vi.mock('oidc-react', async (importOriginal) => ({
+  hasCodeInUrl: (await importOriginal<typeof import('oidc-react')>())
+    .hasCodeInUrl,
   AuthProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
@@ -111,12 +113,12 @@ vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
 // Mock consts
 vi.mock('consts', () => ({
   DEFAULT_CLUSTER_NAME: 'main',
-  EVEREST_JWT_ISSUER: 'everest',
+  EVEREST_JWT_ISSUER: 'openeverest',
 }));
 
 // Mock jwt-decode
 vi.mock('jwt-decode', () => ({
-  jwtDecode: () => ({ iss: 'everest', sub: 'admin:', exp: 9999999999 }),
+  jwtDecode: () => ({ iss: 'openeverest', sub: 'admin:', exp: 9999999999 }),
 }));
 
 const { default: Provider } = await import('./auth.provider');
@@ -537,4 +539,33 @@ describe('AuthProvider — cross-tab logout redirect', () => {
       );
     }
   );
+});
+
+describe('AuthProvider — SSO callback page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    mockGetAccessToken.mockReturnValue(null);
+    mockRefreshSession.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('bootstraps the callback page when SSO is not enabled', async () => {
+    window.history.replaceState({}, '', '/login-callback?code=abc&state=xyz');
+
+    render(
+      <Provider>
+        <RedirectProbe />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').textContent).toBe('loggedOut')
+    );
+    expect(mockRefreshSession).toHaveBeenCalledOnce();
+  });
 });

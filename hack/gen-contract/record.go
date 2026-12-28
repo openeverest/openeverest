@@ -87,7 +87,7 @@ func runRelease(root string, args []string) (string, error) {
 	if len(r.UpgradableFrom) > 0 {
 		msg += ", upgradable from " + strings.Join(r.UpgradableFrom, ", ")
 	}
-	return msg + "; run make gen-contract to publish it", nil
+	return msg + "; run make generate-contract to publish it", nil
 }
 
 // tagRecords returns the records of the releases versions, read from their

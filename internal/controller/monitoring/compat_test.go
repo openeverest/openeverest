@@ -20,9 +20,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 // eligibilityProvider is a Provider with the given monitoring component
@@ -56,9 +56,9 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			},
 		}
 	}
-	connections := monitoringv1alpha1.SourceRequirements{Connection: true}
-	databases := monitoringv1alpha1.SourceRequirements{Connection: true, Kinds: []string{"mongodb", "postgresql"}}
-	logs := monitoringv1alpha1.SourceRequirements{Logs: true}
+	connections := monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}}
+	databases := monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}, Kinds: []string{"mongodb", "postgresql"}}
+	logs := monitoringv1alpha1.SourceRequirements{Logs: &monitoringv1alpha1.LogsRequirement{}}
 	connectable := corev1alpha1.MonitoringComponentType{Connection: corev1alpha1.ConnectionSupported}
 	annotatable := corev1alpha1.MonitoringComponentType{Connection: corev1alpha1.ConnectionSupported, PodMetadata: corev1alpha1.PodMetadataSupported}
 	compatible := func(disruption monitoringv1alpha1.Disruption) monitoringv1alpha1.ProviderCompatibility {
@@ -234,7 +234,7 @@ func TestExtensionManagedEligibility(t *testing.T) {
 		{
 			name: "an optional log signal is not required for eligibility",
 			class: func() *monitoringv1alpha1.MonitoringClass {
-				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}}, false)
 				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
 					Metrics: &monitoringv1alpha1.MetricsSignal{},
 					Logs:    &monitoringv1alpha1.LogsSignal{},
@@ -252,7 +252,7 @@ func TestExtensionManagedEligibility(t *testing.T) {
 		{
 			name: "an optional log signal accounts for sidecar disruption",
 			class: func() *monitoringv1alpha1.MonitoringClass {
-				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}}, false)
 				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
 					Metrics: &monitoringv1alpha1.MetricsSignal{},
 					Logs:    &monitoringv1alpha1.LogsSignal{},
@@ -320,7 +320,7 @@ func TestExtensionManagedEligibility(t *testing.T) {
 		{
 			name: "a required signal counts even when signals leaves it out",
 			class: func() *monitoringv1alpha1.MonitoringClass {
-				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}}, false)
 				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{Logs: &monitoringv1alpha1.LogsSignal{}}
 				return c
 			}(),

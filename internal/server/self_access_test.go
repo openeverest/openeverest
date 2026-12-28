@@ -35,15 +35,15 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // reviewBody returns a review request with n items, the first expanded of
@@ -86,7 +86,7 @@ func newReviewServer(t *testing.T, policy string, objects ...ctrlclient.Object) 
 	e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
 	signedIn := func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			token := &jwt.Token{Claims: jwt.MapClaims{"sub": "alice", "iss": "test"}}
+			token := verifiedToken(jwt.MapClaims{"sub": "alice", "iss": "test"})
 			ctx := context.WithValue(c.Request().Context(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 			c.SetRequest(c.Request().WithContext(ctx))
 			return next(c)

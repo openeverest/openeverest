@@ -15,11 +15,13 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -29,6 +31,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 )
 
@@ -64,6 +67,11 @@ type apiMetrics struct {
 	// what the limit is tuned from.
 	reviewDuration *prometheus.HistogramVec
 	inFlight       prometheus.Gauge
+	// loginsThrottled counts the password logins refused for want of a
+	// password hashing slot, and passwordVerification times the password
+	// verifications: what PASSWORD_HASH_CONCURRENCY is tuned from.
+	loginsThrottled      prometheus.Counter
+	passwordVerification prometheus.Histogram
 }
 
 func newAPIMetrics() *apiMetrics {
@@ -111,6 +119,21 @@ func newAPIMetrics() *apiMetrics {
 					"replica, which the per-user in-flight limit (REVIEW_REQUESTS_IN_FLIGHT_PER_USER) let through.",
 			},
 		),
+		loginsThrottled: prometheus.NewCounter(
+			prometheus.CounterOpts{
+				Name: "openeverest_logins_throttled_total",
+				Help: "Password logins answered 503 because no password hashing slot (PASSWORD_HASH_CONCURRENCY) " +
+					"freed up in time on this API server replica.",
+			},
+		),
+		passwordVerification: prometheus.NewHistogram(
+			prometheus.HistogramOpts{
+				Name: "openeverest_password_verification_duration_seconds",
+				Help: "How long password verifications took on this API server replica, from when they got a password " +
+					"hashing slot. Every login attempt that reaches the accounts runs one, whoever the user is.",
+				Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+			},
+		),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
@@ -120,8 +143,28 @@ func newAPIMetrics() *apiMetrics {
 		m.eventStreamsThrottled,
 		m.reviewDuration,
 		m.inFlight,
+		m.loginsThrottled,
+		m.passwordVerification,
 	)
 	return m
+}
+
+// timedHasher returns next, observing the time of each verification in
+// passwordVerification.
+func (m *apiMetrics) timedHasher(next password.Hasher) *timedHasher {
+	return &timedHasher{Hasher: next, verification: m.passwordVerification}
+}
+
+type timedHasher struct {
+	password.Hasher
+
+	verification prometheus.Observer
+}
+
+func (h *timedHasher) Verify(ctx context.Context, encoded, pw string) (bool, bool, error) {
+	start := time.Now()
+	defer func() { h.verification.Observe(time.Since(start).Seconds()) }()
+	return h.Hasher.Verify(ctx, encoded, pw)
 }
 
 // handler serves the metrics at /metrics in the Prometheus exposition format.

@@ -25,8 +25,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // parameterConfiguration is the parameter the providers take a component's
@@ -87,26 +87,32 @@ func (b *component) replicas(m map[string]any, path, key string, def int32) *com
 	return b
 }
 
-// resources copies path.resources.
+// resources copies path.resources. Where the cluster sets none, the
+// component runs without limits or requests, which unlimited writes down.
 func (b *component) resources(m map[string]any, path string) *component {
 	if b.err != nil {
 		return b
 	}
-	raw := object(m, "resources")
-	if len(raw) == 0 {
-		return b
-	}
 	rr := &corev1.ResourceRequirements{}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, rr); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object(m, "resources"), rr); err != nil {
 		b.err = fmt.Errorf("%s.resources: %w", path, err)
 		return b
 	}
+	b.c.source(b.name, "resources", path+".resources")
 	if len(rr.Limits) == 0 && len(rr.Requests) == 0 {
+		b.unlimited()
 		return b
 	}
 	b.spec.Resources = rr
-	b.c.source(b.name, "resources", path+".resources")
 	return b
+}
+
+// unlimited sets the resources of a component that runs without limits or
+// requests to {}. The providers read {} as they read unset resources, as no
+// limits (spec 015, D-7), but {} says so in the Instance, as every value the
+// conversion writes does.
+func (b *component) unlimited() {
+	b.spec.Resources = &corev1.ResourceRequirements{}
 }
 
 // storage copies the size and class of the persistent volume claim pvc at
@@ -223,7 +229,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 	if t == "" {
 		return nil, nil //nolint:nilnil // no Service type: the provider's default
 	}
-	svc := &corev1alpha1.Service{ServiceType: corev1.ServiceType(t)}
+	svc := &corev1alpha1.Service{Type: corev1.ServiceType(t)}
 	for _, key := range []string{"annotations", "serviceAnnotations"} {
 		annotations, err := stringMap(expose, key)
 		if err != nil {
@@ -239,7 +245,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 		return nil, err
 	}
 	if len(ranges) > 0 {
-		svc.LoadBalancerService = &corev1alpha1.LoadBalancerService{SourceRanges: ranges}
+		svc.LoadBalancerSourceRanges = ranges
 	}
 	return svc, nil
 }

@@ -29,7 +29,7 @@ deploy-seaweedfs:
 	kubectl apply -f $(SEAWEEDFS_RESOURCE)
 
 PMM_HELM_CHART_VER=1.3.21
-HELM=go tool -modfile=$(REPO_ROOT)/go.mod helm
+HELM=GOWORK=off go tool -modfile=$(REPO_ROOT)/hack/tools/go.mod helm
 .PHONY: deploy-monitoring
 deploy-monitoring:     ## Deploy monitoring instances to K3D test cluster.
 	$(info Deploying PMM instances to K3D test cluster)

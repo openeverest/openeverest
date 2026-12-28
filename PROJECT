@@ -16,7 +16,7 @@ resources:
   domain: openeverest.io
   group: core
   kind: Provider
-  path: github.com/openeverest/openeverest/v2/api/core/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -24,7 +24,7 @@ resources:
   domain: openeverest.io
   group: core
   kind: Instance
-  path: github.com/openeverest/openeverest/v2/api/core/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -32,7 +32,7 @@ resources:
   domain: openeverest.io
   group: backup
   kind: BackupClass
-  path: github.com/openeverest/openeverest/v2/api/backup/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -41,7 +41,7 @@ resources:
   domain: openeverest.io
   group: backup
   kind: Backup
-  path: github.com/openeverest/openeverest/v2/api/backup/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -50,7 +50,7 @@ resources:
   domain: openeverest.io
   group: backup
   kind: Restore
-  path: github.com/openeverest/openeverest/v2/api/backup/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -59,7 +59,7 @@ resources:
   domain: openeverest.io
   group: backup
   kind: BackupStorage
-  path: github.com/openeverest/openeverest/v2/api/backup/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -68,16 +68,7 @@ resources:
   domain: openeverest.io
   group: extensions
   kind: Plugin
-  path: github.com/openeverest/openeverest/v2/api/extensions/v1alpha1
-  version: v1alpha1
-- api:
-    crdVersion: v1
-    namespaced: false
-  controller: true
-  domain: openeverest.io
-  group: extensions
-  kind: InstalledExtension
-  path: github.com/openeverest/openeverest/v2/api/extensions/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/extensions/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -85,7 +76,7 @@ resources:
   domain: openeverest.io
   group: core
   kind: InstancePreset
-  path: github.com/openeverest/openeverest/v2/api/core/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -94,14 +85,14 @@ resources:
   domain: openeverest.io
   group: backup
   kind: BackupImport
-  path: github.com/openeverest/openeverest/v2/api/backup/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
   domain: openeverest.io
   group: core
   kind: ClusterInstancePreset
-  path: github.com/openeverest/openeverest/v2/api/core/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -109,7 +100,7 @@ resources:
   domain: openeverest.io
   group: monitoring
   kind: MonitoringClass
-  path: github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -117,7 +108,7 @@ resources:
   domain: openeverest.io
   group: monitoring
   kind: MonitoringDestination
-  path: github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -125,7 +116,7 @@ resources:
   domain: openeverest.io
   group: monitoring
   kind: MonitoringBinding
-  path: github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -133,6 +124,6 @@ resources:
   domain: openeverest.io
   group: backup
   kind: BackupStorageClass
-  path: github.com/openeverest/openeverest/v2/api/backup/v1alpha1
+  path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
   version: v1alpha1
 version: "3"

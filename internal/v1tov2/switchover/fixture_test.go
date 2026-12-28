@@ -43,6 +43,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
@@ -50,7 +51,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 func TestMain(m *testing.M) {
@@ -392,10 +392,15 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	bs := f.create(t, object(bsGVK(), f.db, "s3", map[string]any{
 		"metadata": map[string]any{"finalizers": []any{inUseProtection, "everest.percona.com/other"}},
 	}))
+	// v1's finalizer that keeps the backup's files when it is deleted,
+	// which only v1's operator removes.
 	dcb := f.create(t, object(dcbGVK(), f.db, "db1-b1", map[string]any{
-		"metadata": map[string]any{"ownerReferences": []any{map[string]any{
-			"apiVersion": dc.APIVersion, "kind": dc.Kind, "name": dc.Name, "uid": string(dc.UID),
-		}}},
+		"metadata": map[string]any{
+			"ownerReferences": []any{map[string]any{
+				"apiVersion": dc.APIVersion, "kind": dc.Kind, "name": dc.Name, "uid": string(dc.UID),
+			}},
+			"finalizers": []any{"everest.percona.com/dbb-storage-protection"},
+		},
 	}))
 	l.V1Objects = []kube.ObjRef{dc, bs, dcb}
 

@@ -96,15 +96,20 @@
         "chart": {
           "channels": {
             "stable": {
-              "head": "0.1.0",
+              "head": "0.1.2",
               "ref": "oci://ghcr.io/openeverest/charts/monitoring-pmm",
               "releases": [
+                {
+                  "contractVersion": "2.0.0-alpha.2",
+                  "digest": "sha256:8bae92e3561b21d44b3fac2faedd4e5f6c642dd3f5b2ebe325e698c5264afc1a",
+                  "version": "0.1.2"
+                },
                 {
                   "digest": "sha256:2f7552e65890705d42b56aa1587d65e5d7d1d59e4e2e114dfb192b76afdccc94",
                   "version": "0.1.0"
                 }
               ],
-              "version": "0.1.0"
+              "version": "0.1.2"
             }
           },
           "defaultChannel": "stable"

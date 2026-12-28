@@ -25,10 +25,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 var (
@@ -243,15 +242,17 @@ func BackupLocation(backup *backupv1alpha1.Backup, bs *backupv1alpha1.BackupStor
 
 // RejectBackupStorage records that the provider cannot render the entry
 // naming the BackupStorage name, because of err. The reason comes from the
-// sentinel err wraps: backupstorageclasses.ErrUnsupportedParameter,
-// ErrImplementationUnsupported or ErrTLSOptionUnsupported, and
+// error err wraps: the reason a decoder's error carries, through a Reason
+// method, when it is UnsupportedParameter, as for
+// backupstorageclasses.ErrUnsupportedParameter;
+// ErrImplementationUnsupported or ErrTLSOptionUnsupported; and
 // BackupStorageNotAccepted for anything else. The entry is reported on
 // BackupConfigured and in status.backup.storages, and the provider applies
 // the hold rule to it as for any entry that is not Apply.
 func (c *Context) RejectBackupStorage(name string, err error) {
 	reason := v1alpha1.ReasonBackupStorageNotAccepted
 	switch {
-	case errors.Is(err, backupstorageclasses.ErrUnsupportedParameter):
+	case reasonOf(err) == v1alpha1.ReasonUnsupportedParameter:
 		reason = v1alpha1.ReasonUnsupportedParameter
 	case errors.Is(err, ErrImplementationUnsupported):
 		reason = v1alpha1.ReasonImplementationUnsupported
@@ -327,4 +328,14 @@ func (c *Context) BackupStorageTLS(bs *backupv1alpha1.BackupStorage, supported T
 		return StorageTLS{}, fmt.Errorf("CA Secret %q of BackupStorage %q has no key %q", ref.Name, bs.Name, ref.Key)
 	}
 	return StorageTLS{CA: pem, CASecretKeyRef: ref}, nil
+}
+
+// reasonOf returns the reason an error of a storage class carries, through
+// a Reason method on it or an error it wraps, or "".
+func reasonOf(err error) string {
+	var withReason interface{ Reason() string }
+	if errors.As(err, &withReason) {
+		return withReason.Reason()
+	}
+	return ""
 }

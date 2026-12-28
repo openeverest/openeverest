@@ -163,7 +163,7 @@ const adapter = (config: InternalAxiosRequestConfig) => {
 
 const jwt = (subject: string) =>
   `${btoa(JSON.stringify({ alg: 'none' }))}.${btoa(
-    JSON.stringify({ iss: 'everest', sub: subject })
+    JSON.stringify({ iss: 'openeverest', sub: subject })
   )}.signature`;
 
 const signIn = (subject: string) =>

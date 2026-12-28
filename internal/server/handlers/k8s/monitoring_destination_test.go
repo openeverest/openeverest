@@ -33,12 +33,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func TestK8s_MonitoringDestinationWrites(t *testing.T) {
@@ -100,7 +101,8 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		}
 	}
 	bob := context.WithValue(context.Background(), pkgcommon.UserCtxKey, &jwt.Token{ //nolint:staticcheck
-		Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
+		Header: map[string]any{"typ": string(session.KindSession)},
+		Claims: jwt.MapClaims{"sub": "bob", "iss": session.SessionManagerClaimsIssuer},
 	})
 
 	t.Run("create keeps only what a client may author, in the path namespace", func(t *testing.T) {

@@ -29,10 +29,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/backupadmission"
 )
 
@@ -53,10 +53,10 @@ func class(name string, compatibility backupv1alpha1.Compatibility, reason strin
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
 			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
-				ProviderRef:  common.ObjectRef{Name: provider},
-				SupportsPITR: true,
+				ProviderRef: common.ObjectRef{Name: provider},
+				PITR:        backupv1alpha1.BackupCapabilitySupported,
 			},
-			SupportsImport:       true,
+			BackupImport:         backupv1alpha1.BackupCapabilitySupported,
 			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: s3.Name}},
 		},
 		Status: backupv1alpha1.BackupClassStatus{
@@ -73,8 +73,8 @@ func snapshotClass() *backupv1alpha1.BackupClass {
 	c := class("snapshots", backupv1alpha1.CompatibilityCompatible, "")
 	c.Spec.BackupStorageClasses = nil
 	c.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
-	c.Spec.SupportsImport = false
-	c.Spec.ProviderManaged.SupportsPITR = false
+	c.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
+	c.Spec.ProviderManaged.PITR = backupv1alpha1.BackupCapabilityNone
 	return c
 }
 
@@ -333,7 +333,7 @@ func TestRestore(t *testing.T) {
 	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
 	physical := class("physical", backupv1alpha1.CompatibilityCompatible, "")
 	noPITR := class("no-pitr", backupv1alpha1.CompatibilityCompatible, "")
-	noPITR.Spec.ProviderManaged.SupportsPITR = false
+	noPITR.Spec.ProviderManaged.PITR = backupv1alpha1.BackupCapabilityNone
 	archiving := func(className, storageName string) *corev1alpha1.InstanceBackupSpec {
 		return &corev1alpha1.InstanceBackupSpec{
 			Enabled:  true,
@@ -603,7 +603,7 @@ func TestImport(t *testing.T) {
 
 	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
 	noImport := class("no-import", backupv1alpha1.CompatibilityCompatible, "")
-	noImport.Spec.SupportsImport = false
+	noImport.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
 	stalePBM := pbm.DeepCopy()
 	stalePBM.Generation = 2
 	newImport := func(className, storageName string) *backupv1alpha1.BackupImport {

@@ -30,14 +30,14 @@ import (
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 // testNow is the time of the tests' plans.
@@ -122,7 +122,7 @@ func percona(t *testing.T, pmm bool) []release {
 		)},
 	}
 	if pmm {
-		out = append(out, release{providers.PMM, testChart(t, "monitoring-pmm", "0.1.0",
+		out = append(out, release{providers.PMM, testChart(t, "monitoring-pmm", "0.1.2",
 			"convert/monitoring/testdata/monitoringclass-pmm.yaml",
 		)})
 	}

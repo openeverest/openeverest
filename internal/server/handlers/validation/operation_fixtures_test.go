@@ -23,8 +23,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // s3StorageClass is the BackupStorageClass of every judgedStorage.
@@ -40,10 +40,10 @@ func judgedClass(name, executor string, compatibility backupv1alpha1.Compatibili
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
 			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
-				ProviderRef:  common.ObjectRef{Name: executor},
-				SupportsPITR: true,
+				ProviderRef: common.ObjectRef{Name: executor},
+				PITR:        backupv1alpha1.BackupCapabilitySupported,
 			},
-			SupportsImport:       true,
+			BackupImport:         backupv1alpha1.BackupCapabilitySupported,
 			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: "s3"}},
 		},
 		Status: backupv1alpha1.BackupClassStatus{

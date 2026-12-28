@@ -25,8 +25,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
 )
 
 // BackupImportReconciler reconciles BackupImport resources.
@@ -90,7 +90,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		if apierrors.IsNotFound(err) {
 			imp.Status.State = backupv1alpha1.BackupImportStatePending
 			imp.Status.Message = fmt.Sprintf("backup class %s not found", imp.Spec.ClassRef.Name)
-			imp.Status.LastObservedGeneration = imp.GetGeneration()
+			imp.Status.ObservedGeneration = imp.GetGeneration()
 			return ctrl.Result{}, r.Client.Status().Update(ctx, imp)
 		}
 		return ctrl.Result{}, fmt.Errorf("failed to get backup class: %w", err)
@@ -100,7 +100,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if err := referents.ValidateBackupImportSupported(bc); err != nil {
 		imp.Status.State = backupv1alpha1.BackupImportStateFailed
 		imp.Status.Message = err.Error()
-		imp.Status.LastObservedGeneration = imp.GetGeneration()
+		imp.Status.ObservedGeneration = imp.GetGeneration()
 		if err := r.Client.Status().Update(ctx, imp); err != nil {
 			return ctrl.Result{}, err
 		}

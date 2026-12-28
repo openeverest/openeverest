@@ -37,11 +37,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/inventory"
 )
 
@@ -210,10 +210,6 @@ func TestReportCarriesNoUserChosenNames(t *testing.T) {
 		&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: secret + "-provider"}},
 		&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "valkey"}},
 		&extensionsv1alpha1.Plugin{ObjectMeta: metav1.ObjectMeta{Name: secret + "-plugin"}},
-		&extensionsv1alpha1.InstalledExtension{
-			ObjectMeta: metav1.ObjectMeta{Name: secret + "-ext"},
-			Spec:       extensionsv1alpha1.InstalledExtensionSpec{Type: extensionsv1alpha1.InstalledExtensionTypeProvider, CatalogID: secret + "-catalog"},
-		},
 		&corev1alpha1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: secret + "-db", Namespace: secret + "-ns"},
 			Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: secret + "-provider"}},

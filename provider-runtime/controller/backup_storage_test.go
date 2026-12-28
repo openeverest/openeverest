@@ -28,11 +28,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 func newBackupStorageTestContext(t *testing.T, objs ...client.Object) *Context {
@@ -70,7 +68,7 @@ func acceptedBackupStorage(tls *common.TLSConfig) *backupv1alpha1.BackupStorage 
 	return &backupv1alpha1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: "s3-prod", Namespace: "ns"},
 		Spec: backupv1alpha1.BackupStorageSpec{
-			BackupStorageClassRef: common.ObjectRef{Name: s3.ClassName},
+			BackupStorageClassRef: common.ObjectRef{Name: "s3"},
 			Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "backups"}},
 			TLS:                   tls,
 		},
@@ -96,7 +94,7 @@ func TestBackupStorages_PathAndRejection(t *testing.T) {
 	assert.Equal(t, "s3-prod", storages[0].Name())
 	assert.Equal(t, "backups/ns/orders/orders-uid/s3-prod", storages[0].Path)
 
-	c.RejectBackupStorage("s3-prod", fmt.Errorf("decode: %w", backupstorageclasses.ErrUnsupportedParameter))
+	c.RejectBackupStorage("s3-prod", fmt.Errorf("decode: %w", errUnsupportedParameter))
 	storages, err = c.BackupStorages()
 	require.NoError(t, err)
 	assert.False(t, storages[0].Apply())
@@ -111,7 +109,7 @@ func TestBackupStorages_Verdicts(t *testing.T) {
 	t.Parallel()
 
 	class := &backupv1alpha1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "pbm", UID: "pbm-uid", Generation: 3}}
-	storageClass := &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: s3.ClassName, UID: "s3-uid", Generation: 2}}
+	storageClass := &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-uid", Generation: 2}}
 	current := backupv1alpha1.BackupClassVerdictInputs{
 		ClassUID: "pbm-uid", ClassGeneration: 3, StorageClassUID: "s3-uid", StorageClassGeneration: 2,
 	}
@@ -214,7 +212,7 @@ func TestRejectBackupStorage_Reasons(t *testing.T) {
 		err  error
 		want string
 	}{
-		{err: backupstorageclasses.ErrUnsupportedParameter, want: v1alpha1.ReasonUnsupportedParameter},
+		{err: errUnsupportedParameter, want: v1alpha1.ReasonUnsupportedParameter},
 		{err: fmt.Errorf("gcs: %w", ErrImplementationUnsupported), want: v1alpha1.ReasonImplementationUnsupported},
 		{err: fmt.Errorf("ca: %w", ErrTLSOptionUnsupported), want: v1alpha1.ReasonTLSOptionUnsupported},
 		{err: errors.New("anything else"), want: v1alpha1.ReasonBackupStorageNotAccepted},
@@ -420,3 +418,12 @@ func TestBackupStorages_PathStyle(t *testing.T) {
 		})
 	}
 }
+
+// errUnsupportedParameter stands for the error a class decoder returns for
+// a parameter it does not know: the runtime reads only its Reason.
+var errUnsupportedParameter error = reasonError("UnsupportedParameter")
+
+type reasonError string
+
+func (e reasonError) Error() string  { return "unsupported parameter" }
+func (e reasonError) Reason() string { return string(e) }

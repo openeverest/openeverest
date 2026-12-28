@@ -27,9 +27,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // targetSpecYAML mirrors the chart's generated provider-spec.yaml: a bare
@@ -47,7 +47,7 @@ spec:
       defaultVersion: "8.0.12-4"
       versions:
         - version: "6.0.19-16"
-          deprecated: true
+          stage: Deprecated
           removedInVersion: "0.3"
         - version: "8.0.12-4"
   defaultVersion: "8.0.12"

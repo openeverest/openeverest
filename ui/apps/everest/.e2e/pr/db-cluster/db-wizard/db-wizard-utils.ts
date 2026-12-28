@@ -223,7 +223,7 @@ export const fillScheduleModalForm = async (
   if (retention === '0') {
     await page.getByTestId('radio-option-keep-all').click();
   } else {
-    await page.getByTestId('radio-option-count').click();
+    await page.getByTestId('radio-option-Count').click();
     const retentionCopiesField = page.getByTestId(
       'text-input-retention-copies'
     );

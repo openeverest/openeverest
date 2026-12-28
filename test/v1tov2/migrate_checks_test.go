@@ -56,8 +56,8 @@ func toolState() framework.Allow {
 // adoptAllowed allows what adopting d changes: the objects of d, which
 // are named after it in its namespace (its Instance, its Percona custom
 // resource and what the operator and the provider make for it, its users
-// Secret, its post-adoption backup), the import of v1's backups of its
-// storage, and core's count of the Instance's references. Nothing of
+// Secret, its post-adoption backup), the Backups its v1 backups are
+// converted to, and core's count of the Instance's references. Nothing of
 // another database.
 func adoptAllowed(d *framework.Database) []framework.Allow {
 	allow := []framework.Allow{toolState()}
@@ -76,12 +76,8 @@ func adoptAllowed(d *framework.Database) []framework.Allow {
 	}
 	return append(allow,
 		framework.Allow{
-			Group: backupImportGVK.Group, Kind: backupImportGVK.Kind, Namespace: d.Namespace,
-			Why: "the import of v1's backups of the storage",
-		},
-		framework.Allow{
 			Group: backupGVK.Group, Kind: backupGVK.Kind, Namespace: d.Namespace, Changes: []framework.Change{framework.Created},
-			Why: "the Backups the import makes of v1's backups, of every database of the storage",
+			Why: "the Backups adopt converts the database's v1 backups to, named as they are",
 		},
 		framework.Allow{
 			Group: "*.openeverest.io", Parts: inUseParts,

@@ -31,9 +31,9 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 )
 
 // The schemas the API server checks the converted objects against, and the
@@ -70,7 +70,7 @@ type schemaValidator struct {
 // crdSchema compiles the schema at path within the openAPIV3Schema of the
 // CRD core ships in file.
 func crdSchema(file string, path ...string) (*schemaValidator, error) {
-	data, err := bases.CRDs.ReadFile(file)
+	data, err := crds.CRDs.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}

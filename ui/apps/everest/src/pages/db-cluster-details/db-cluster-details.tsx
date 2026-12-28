@@ -28,10 +28,15 @@ import { DbInstanceContext } from './dbCluster.context';
 import { useContext, useMemo } from 'react';
 import DbActions from 'components/db-actions/db-actions';
 import { Messages } from './db-cluster-details.messages';
-import { InstanceStatus } from 'components/instance-status';
+import { InstanceStatusWithMaintenance } from 'components/instance-maintenance/instance-status-with-maintenance/instance-status-with-maintenance';
 import { usePlugins } from 'contexts/plugins';
 import type { ClusterDetailTabExtension } from '@openeverest/plugin-sdk';
 import { StatusAlert } from './status-alert';
+import { MaintenanceAlert } from './maintenance-alert';
+import { MaintenanceReviewButton } from 'components/instance-maintenance/maintenance-review-button/maintenance-review-button';
+import { MaintenanceReviewDialog } from 'components/instance-maintenance/maintenance-review-dialog/maintenance-review-dialog';
+import { useMaintenanceReview } from 'components/instance-maintenance/useMaintenanceReview';
+import { getInstanceMaintenance } from 'utils/instance-maintenance';
 
 const WithPermissionDetails = ({
   instanceName,
@@ -41,6 +46,8 @@ const WithPermissionDetails = ({
   tab: string;
 }) => {
   const { instance /*clusterDeleted */ } = useContext(DbInstanceContext);
+  const maintenance = getInstanceMaintenance(instance);
+  const maintenanceReview = useMaintenanceReview(instance);
   const navigate = useNavigate();
 
   // TODO RBAC
@@ -105,7 +112,10 @@ const WithPermissionDetails = ({
               alignItems: 'center',
             }}
           >
-            <InstanceStatus instance={instance} dataTestId={instanceName} />
+            <InstanceStatusWithMaintenance
+              instance={instance}
+              dataTestId={instanceName}
+            />
             <DbActions showStatusActions dbInstance={instance!} />
           </Box>
         </Box>
@@ -150,7 +160,31 @@ const WithPermissionDetails = ({
             {Messages.restoringDb}
           </Alert>
         )} */}
-        <StatusAlert instance={instance} />
+        <StatusAlert
+          instance={instance}
+          action={
+            maintenance.state === 'failed' &&
+            maintenanceReview.canReview && (
+              <MaintenanceReviewButton
+                label={Messages.retryMaintenance}
+                alertSeverity="error"
+                onClick={maintenanceReview.open}
+              />
+            )
+          }
+        />
+        <MaintenanceAlert
+          instance={instance}
+          onReview={
+            maintenanceReview.canReview ? maintenanceReview.open : undefined
+          }
+        />
+        {instance && maintenanceReview.isOpen && (
+          <MaintenanceReviewDialog
+            instance={instance}
+            closeModal={maintenanceReview.close}
+          />
+        )}
         <Outlet />
       </Box>
     </>

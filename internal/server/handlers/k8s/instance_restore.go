@@ -17,7 +17,7 @@ package k8s
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
 )
 
 // ListInstanceRestores returns list of restores for a specific instance.

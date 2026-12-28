@@ -25,9 +25,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 func newReferentTestClient(t *testing.T, objs ...client.Object) client.Client { //nolint:ireturn
@@ -45,7 +45,7 @@ func newReferentTestClient(t *testing.T, objs ...client.Object) client.Client { 
 func TestBackupReconcile_WaitsForClass(t *testing.T) {
 	t.Parallel()
 	backup := &backupv1alpha1.Backup{
-		ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: "team-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: "team-a", Generation: 2},
 		Spec: backupv1alpha1.BackupSpec{
 			Origin: backupv1alpha1.BackupOrigin{
 				Type:        backupv1alpha1.BackupOriginTypeInstance,
@@ -65,6 +65,7 @@ func TestBackupReconcile_WaitsForClass(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(backup), got))
 	assert.Equal(t, backupv1alpha1.BackupStatePending, got.Status.State)
 	assert.Equal(t, "backup class pbm not found", got.Status.Message)
+	assert.Equal(t, int64(2), got.Status.ObservedGeneration)
 }
 
 func TestRestoreReconcile_WaitsForSource(t *testing.T) {
@@ -121,7 +122,7 @@ func TestRestoreReconcile_WaitsForSource(t *testing.T) {
 func TestBackupImportReconcile_WaitsForClass(t *testing.T) {
 	t.Parallel()
 	imp := &backupv1alpha1.BackupImport{
-		ObjectMeta: metav1.ObjectMeta{Name: "import", Namespace: "team-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: "import", Namespace: "team-a", Generation: 2},
 		Spec: backupv1alpha1.BackupImportSpec{
 			ClassRef:   common.ObjectRef{Name: "pbm"},
 			StorageRef: common.ObjectRef{Name: "s3-prod"},
@@ -137,6 +138,7 @@ func TestBackupImportReconcile_WaitsForClass(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(imp), got))
 	assert.Equal(t, backupv1alpha1.BackupImportStatePending, got.Status.State)
 	assert.Equal(t, "backup class pbm not found", got.Status.Message)
+	assert.Equal(t, int64(2), got.Status.ObservedGeneration)
 }
 
 func TestRestoreReferentSelectors(t *testing.T) {

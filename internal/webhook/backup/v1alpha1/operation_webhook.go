@@ -27,7 +27,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/backupadmission"
 )
 
@@ -91,7 +91,7 @@ func (v *OperationValidator[T]) ValidateCreate(ctx context.Context, obj T) (admi
 }
 
 // ValidateUpdate admits every update: an operation's spec is judged once,
-// when it is created.
+// when it is created, and the CRD refuses to change it afterwards.
 func (v *OperationValidator[T]) ValidateUpdate(context.Context, T, T) (admission.Warnings, error) {
 	return nil, nil
 }

@@ -22,11 +22,11 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // TestOwnership_OnlyClaimedClasses checks that the runtime executes the
@@ -48,7 +48,7 @@ func TestOwnership_OnlyClaimedClasses(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tc.class.Spec.SupportsImport = true
+			tc.class.Spec.BackupImport = backupv1alpha1.BackupCapabilitySupported
 			in := readyTestInstance(nil)
 			backup := &backupv1alpha1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: in.Namespace},

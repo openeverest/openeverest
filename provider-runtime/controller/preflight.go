@@ -36,7 +36,7 @@ import (
 	goversion "github.com/hashicorp/go-version"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // UpgradeSeverity classifies an UpgradeIssue.
@@ -313,7 +313,7 @@ func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, co
 		return issue
 	}
 
-	if entry.Deprecated || entry.RemovedInVersion != "" {
+	if entry.Stage == v1alpha1.ComponentVersionStageDeprecated || entry.RemovedInVersion != "" {
 		issue.Severity = UpgradeWarning
 		issue.Reason = UpgradeReasonVersionDeprecated
 		if entry.RemovedInVersion != "" {

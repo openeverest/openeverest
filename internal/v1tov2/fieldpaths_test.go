@@ -57,13 +57,15 @@ import (
 // from deploy/crd.yaml of the operators the providers run (pxc-1.20.0,
 // psmdb-1.24.0, pg-3.1.1), and from config/crd/bases of everest-operator
 // v1.17.0, the oldest v1 the tool migrates, whose CRDs v1.18.0 keeps.
-// v2's are those of config/crd/bases, and OLM's those of the
+// v2's are those of api/crds, and OLM's those of the
 // operator-framework/api module.
 const (
 	pxcCRD          = "perconaxtradbclusters.pxc.percona.com"
 	psmdbCRD        = "perconaservermongodbs.psmdb.percona.com"
 	pgCRD           = "perconapgclusters.pgv2.percona.com"
 	pgBackupCRD     = "perconapgbackups.pgv2.percona.com"
+	psmdbBackupCRD  = "perconaservermongodbbackups.psmdb.percona.com"
+	pxcBackupCRD    = "perconaxtradbclusterbackups.pxc.percona.com"
 	dcCRD           = "databaseclusters.everest.percona.com"
 	dcbCRD          = "databaseclusterbackups.everest.percona.com"
 	dcrCRD          = "databaseclusterrestores.everest.percona.com"
@@ -74,7 +76,6 @@ const (
 	pspCRD          = "podschedulingpolicies.everest.percona.com"
 	instanceCRD     = "instances.core.openeverest.io"
 	backupCRD       = "backups.backup.openeverest.io"
-	importCRD       = "backupimports.backup.openeverest.io"
 	storageCRD      = "backupstorages.backup.openeverest.io"
 	destinationCRD  = "monitoringdestinations.monitoring.openeverest.io"
 	subscriptionCRD = "subscriptions.operators.coreos.com"
@@ -100,16 +101,20 @@ var scopes = map[string][]string{
 	"adopt.Database.usersSecret":       {pxcCRD, psmdbCRD},
 	"adopt.adoption.backupTo":          {backupCRD},
 	"adopt.adoption.checkConnection":   {instanceCRD},
-	"adopt.adoption.createOrReplace":   {backupCRD, importCRD},
-	"adopt.adoption.importBackups":     {importCRD},
+	"adopt.adoption.createConverted":   {backupCRD},
+	"adopt.adoption.createOrReplace":   {backupCRD},
 	"adopt.adoption.pgBackupAfter":     {pgBackupCRD},
+	"adopt.adoption.sourceMetadata":    {instanceCRD, dcCRD},
+	"adopt.adoption.v2Backup":          {pgBackupCRD},
 	"adopt.adoption.waitPITRWindow":    {instanceCRD},
-	"adopt.adoption.waitSucceeded":     {backupCRD, importCRD},
+	"adopt.adoption.waitSucceeded":     {backupCRD},
 	"adopt.backupClass":                {instanceCRD},
+	"adopt.backupCluster":              {pxcBackupCRD, psmdbBackupCRD, pgBackupCRD},
 	"adopt.backupStoragesPath":         {pxcCRD, psmdbCRD},
+	"adopt.backupType":                 {psmdbBackupCRD, pgBackupCRD},
 	"adopt.clusterState":               engineCRDs,
 	"adopt.instanceConditions":         {instanceCRD},
-	"adopt.listedBy":                   {backupCRD},
+	"adopt.marksOf":                    {pxcBackupCRD},
 	"adopt.pitrEnabledPath":            {pxcCRD},
 	"adopt.pitrStoragePath":            {pxcCRD},
 	"adopt.pitrStorages":               {instanceCRD},
@@ -117,12 +122,13 @@ var scopes = map[string][]string{
 	"adopt.pmmPath":                    engineCRDs,
 	"adopt.providerOf":                 {instanceCRD},
 	"adopt.repo1Storage":               {instanceCRD},
-	"adopt.retainedExternal":           {backupCRD},
 	"adopt.retargetPITR":               {pxcCRD},
+	"adopt.storageLocation":            {storageCRD},
 	"adopt.storagePITRStatus":          {instanceCRD},
-	"adopt.v1Backups":                  {dcbCRD},
+	"adopt.v1BackupsOf":                {dcbCRD},
 	"adopt.v1FieldOps":                 engineCRDs,
-	"adopt.v2Owner":                    {backupCRD, instanceCRD},
+	"assess.checkBufferPool":           {pxcCRD},
+	"assess.pxcMemory":                 {pxcCRD},
 	"cli.instanceReady":                {instanceCRD},
 
 	"convert/backup.ConvertInstanceBackup": {dcCRD},
@@ -136,29 +142,30 @@ var scopes = map[string][]string{
 	"convert/backup.storageParameters":     {v1StorageCRD},
 	"convert/backup.storageTLS":            {v1StorageCRD},
 
-	"convert/instance.component.perconaAffinity":          {pxcCRD, psmdbCRD},
-	"convert/instance.component.resources":                engineCRDs,
-	"convert/instance.converter.checkLoadBalancerConfig":  {dcCRD, lbcCRD},
-	"convert/instance.converter.checkPodSchedulingPolicy": {dcCRD, pspCRD},
-	"convert/instance.converter.checkPostgresVersion":     {pgCRD},
-	"convert/instance.converter.convertPSMDB":             {psmdbCRD},
-	"convert/instance.converter.convertPXC":               {pxcCRD},
-	"convert/instance.converter.convertPostgreSQL":        {pgCRD},
-	"convert/instance.converter.patroniParameters":        {pgCRD},
-	"convert/instance.converter.pgBouncer":                {pgCRD},
-	"convert/instance.converter.pgReplicasService":        {pgCRD},
-	"convert/instance.converter.pgTLS":                    {pgCRD},
-	"convert/instance.converter.pgUsers":                  {pgCRD},
-	"convert/instance.converter.proxySQLStorage":          {pxcCRD},
-	"convert/instance.converter.psmdbReplsets":            {psmdbCRD},
-	"convert/instance.converter.psmdbSecrets":             {psmdbCRD},
-	"convert/instance.converter.psmdbSharding":            {psmdbCRD},
-	"convert/instance.converter.psmdbTLS":                 {psmdbCRD},
-	"convert/instance.converter.pxcProxy":                 {pxcCRD},
-	"convert/instance.converter.pxcTLS":                   {pxcCRD},
-	"convert/instance.converter.topologyOf":               {psmdbCRD},
-	"convert/instance.issuerOf":                           engineCRDs,
-	"convert/instance.serviceOf":                          engineCRDs,
+	"convert/instance.component.perconaAffinity":           {pxcCRD, psmdbCRD},
+	"convert/instance.component.resources":                 engineCRDs,
+	"convert/instance.converter.checkLoadBalancerConfig":   {dcCRD, lbcCRD},
+	"convert/instance.converter.checkPodSchedulingPolicy":  {dcCRD, pspCRD},
+	"convert/instance.converter.checkPostgresVersion":      {pgCRD},
+	"convert/instance.converter.convertPSMDB":              {psmdbCRD},
+	"convert/instance.converter.convertPXC":                {pxcCRD},
+	"convert/instance.converter.convertPostgreSQL":         {pgCRD},
+	"convert/instance.converter.patroniParameters":         {pgCRD},
+	"convert/instance.converter.pgBouncer":                 {pgCRD},
+	"convert/instance.converter.pgReplicasService":         {pgCRD},
+	"convert/instance.converter.pgTLS":                     {pgCRD},
+	"convert/instance.converter.pgUsers":                   {pgCRD},
+	"convert/instance.converter.proxySQLStorage":           {pxcCRD},
+	"convert/instance.converter.psmdbBackupAgentResources": {psmdbCRD},
+	"convert/instance.converter.psmdbReplsets":             {psmdbCRD},
+	"convert/instance.converter.psmdbSecrets":              {psmdbCRD},
+	"convert/instance.converter.psmdbSharding":             {psmdbCRD},
+	"convert/instance.converter.psmdbTLS":                  {psmdbCRD},
+	"convert/instance.converter.pxcProxy":                  {pxcCRD},
+	"convert/instance.converter.pxcTLS":                    {pxcCRD},
+	"convert/instance.converter.topologyOf":                {psmdbCRD},
+	"convert/instance.issuerOf":                            engineCRDs,
+	"convert/instance.serviceOf":                           engineCRDs,
 
 	"convert/monitoring.convertConfig":  {v1MonitoringCRD},
 	"convert/monitoring.destinationTLS": {v1MonitoringCRD},
@@ -184,8 +191,9 @@ var scopes = map[string][]string{
 	"prepare.readBackup":               {dcbCRD},
 
 	"rollback.databasesNotReady":         append([]string{dcCRD}, engineCRDs...),
-	"rollback.deleteImports":             {backupCRD},
+	"rollback.deleteConverted":           {backupCRD},
 	"rollback.failedPlan":                {installPlanCRD},
+	"rollback.marksMutation":             {pxcBackupCRD},
 	"rollback.olmNamespace.approve":      {installPlanCRD},
 	"rollback.pendingCSVs":               {csvCRD},
 	"rollback.subscriptionsNotReady":     {subscriptionCRD},
@@ -534,7 +542,7 @@ func loadCRDs(t *testing.T) map[string]*apiextensionsv1.JSONSchemaProps {
 	} {
 		add(crd)
 	}
-	for _, glob := range []string{"testdata/crds/*.json", "../../config/crd/bases/*.yaml"} {
+	for _, glob := range []string{"testdata/crds/*.json", "../../api/crds/*.openeverest.io_*.yaml"} {
 		files, err := filepath.Glob(glob)
 		require.NoError(t, err)
 		require.NotEmptyf(t, files, "no CRDs at %s", glob)

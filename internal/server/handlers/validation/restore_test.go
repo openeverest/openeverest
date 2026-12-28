@@ -28,13 +28,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 func TestCreateRestore_Validation(t *testing.T) {
@@ -69,7 +69,7 @@ func TestCreateRestore_Validation(t *testing.T) {
 	streamInstanceNoPITR := newStreamInstance("no-pitr-class")
 	pitrClass := judgedClass("pitr-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
 	noPitrClass := judgedClass("no-pitr-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	noPitrClass.Spec.ProviderManaged.SupportsPITR = false
+	noPitrClass.Spec.ProviderManaged.PITR = backupv1alpha1.BackupCapabilityNone
 	unsupportedProviderClass := judgedClass("unsupported-provider-class", "other-provider", backupv1alpha1.CompatibilityCompatible, "")
 	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
 	streamStorage := judgedStorage("s1", namespace,

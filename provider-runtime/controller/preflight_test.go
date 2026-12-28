@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // targetSpec returns a target ProviderSpec modeled on a PSMDB upgrade:
@@ -39,8 +39,8 @@ func targetSpec() *v1alpha1.ProviderSpec {
 		},
 		ComponentTypes: map[string]v1alpha1.ComponentType{
 			"mongod": {DefaultVersion: "8.0.12-4", Versions: []v1alpha1.ComponentVersion{
-				{Version: "6.0.19-16", Deprecated: true, RemovedInVersion: "0.3"},
-				{Version: "7.0.18-11", Deprecated: true, RemovedInVersion: "0.5"},
+				{Version: "6.0.19-16", Stage: v1alpha1.ComponentVersionStageDeprecated, RemovedInVersion: "0.3"},
+				{Version: "7.0.18-11", Stage: v1alpha1.ComponentVersionStageDeprecated, RemovedInVersion: "0.5"},
 				{Version: "7.5.0-1", RemovedInVersion: "0.5"},
 				{Version: "8.0.12-4"},
 			}},

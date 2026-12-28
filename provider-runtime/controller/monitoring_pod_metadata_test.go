@@ -22,14 +22,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 func annotationDiscoveryClass(name string, prefixes ...string) *monitoringv1alpha1.MonitoringClass {
 	class := extensionManagedClass(name, false)
-	class.Spec.ExtensionManaged.Requires.Connection = true
+	class.Spec.ExtensionManaged.Requires.Connection = &monitoringv1alpha1.ConnectionRequirement{}
 	class.Spec.ExtensionManaged.PodMetadata = &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: prefixes}
 	return class
 }

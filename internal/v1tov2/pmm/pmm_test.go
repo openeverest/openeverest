@@ -16,8 +16,12 @@ package pmm
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -232,4 +236,99 @@ func TestVersionDoesntFollowRedirectsThroughAPortForward(t *testing.T) {
 	require.ErrorContains(t, err, "the server redirects to https://monitoring-service.pmm.svc.cluster.local/v1/version, "+
 		"which the tool can't follow through a port-forward",
 	)
+}
+
+// hangUp listens for connections and closes each on its request, as a
+// proxy that can't reach the server does. It returns the address.
+func hangUp(t *testing.T) string {
+	t.Helper()
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			// Hang up on the request, read whole: a close with unread
+			// data would be a reset, not EOF.
+			_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+			_, _ = io.Copy(io.Discard, conn)
+			_ = conn.Close()
+		}
+	}()
+	return l.Addr().String()
+}
+
+// TestVersionSaysHowItConnects says, when the server doesn't answer,
+// whether the request went directly or through a proxy, and which, and
+// marks the errors that got no answer.
+func TestVersionSaysHowItConnects(t *testing.T) {
+	t.Parallel()
+
+	down := hangUp(t)
+	s := Server{URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: apiKey}
+
+	// Directly: the name doesn't resolve here, or the connection fails.
+	direct := newClient(s)
+	direct.Transport.(*http.Transport).Proxy = nil //nolint:forcetypeassert // newClient's
+	_, err := version(t.Context(), direct, Server{URL: "http://" + down, APIKey: apiKey})
+	require.EqualError(t, err, "GET http://"+down+"/v1/version, directly to "+down+": EOF")
+	require.ErrorIs(t, err, ErrNoAnswer)
+
+	// Through a proxy that can't reach the server, its password redacted.
+	proxied := newClient(s)
+	proxyURL := &url.URL{Scheme: "http", User: url.UserPassword("user", "s3cret"), Host: down}
+	proxied.Transport.(*http.Transport).Proxy = http.ProxyURL(proxyURL) //nolint:forcetypeassert // newClient's
+	_, err = version(t.Context(), proxied, s)
+	require.EqualError(t, err, "GET http://monitoring-service.pmm.svc.cluster.local/v1/version, through proxy http://user:xxxxx@"+down+": EOF")
+	require.ErrorIs(t, err, ErrNoAnswer)
+	assert.NotContains(t, err.Error(), "s3cret")
+
+	// A proxy the environment sets wrong: its URL isn't shown.
+	wrong := newClient(s)
+	wrong.Transport.(*http.Transport).Proxy = func(*http.Request) (*url.URL, error) { //nolint:forcetypeassert // newClient's
+		return nil, errors.New(`invalid proxy address "http://user:s3cret@%zz"`)
+	}
+	_, err = version(t.Context(), wrong, s)
+	require.ErrorContains(t, err, "GET http://monitoring-service.pmm.svc.cluster.local/v1/version, through a proxy whose URL in the environment is wrong: ")
+
+	// Through a port-forward: the caller says which.
+	_, err = Version(t.Context(), Server{URL: s.URL, APIKey: apiKey, Address: down})
+	require.EqualError(t, err, "GET http://monitoring-service.pmm.svc.cluster.local/v1/version: EOF")
+	require.ErrorIs(t, err, ErrNoAnswer)
+}
+
+// TestVersionTellsAnswersFromNone marks only the errors that got no answer
+// with ErrNoAnswer: a server that answers wrongly, or whose certificate
+// the tool can't verify, is reached.
+func TestVersionTellsAnswersFromNone(t *testing.T) {
+	t.Parallel()
+
+	plain := httptest.NewServer(&pmmServer{version: "3.4.1"})
+	t.Cleanup(plain.Close)
+	tlsServer := httptest.NewTLSServer(&pmmServer{version: "3.4.1"})
+	t.Cleanup(tlsServer.Close)
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://pmm.example.com/v1/version", http.StatusMovedPermanently)
+	}))
+	t.Cleanup(redirecting.Close)
+
+	for name, s := range map[string]Server{
+		"a wrong API key":             {URL: plain.URL, APIKey: "nope"},
+		"an unverifiable certificate": {URL: tlsServer.URL, APIKey: apiKey, VerifyTLS: true},
+		"a redirect through a port-forward": {
+			URL: "http://monitoring-service.pmm.svc", APIKey: apiKey, Address: strings.TrimPrefix(redirecting.URL, "http://"),
+		},
+	} {
+		_, err := Version(t.Context(), s)
+		require.Error(t, err, name)
+		require.NotErrorIs(t, err, ErrNoAnswer, name)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := Version(ctx, Server{URL: plain.URL, APIKey: apiKey})
+	require.ErrorIs(t, err, context.Canceled)
 }

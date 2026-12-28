@@ -63,6 +63,7 @@ import {
   exchangeSsoToken,
   withSsoRenewLock,
   isReusableToken,
+  isSsoCallbackInProgress,
   POST_LOGIN_REDIRECT_KEY,
 } from './auth.utils';
 import type { HttpApi } from '@generated/api-types';
@@ -140,6 +141,9 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
           } else if (errorStatus === 429) {
             errorMsg =
               "Looks like you've made too many attempts. Try again later.";
+          } else if (errorStatus === 503) {
+            errorMsg =
+              'The server is busy logging other users in. Try again in a few seconds.';
           }
           enqueueSnackbar(errorMsg, {
             variant: 'error',
@@ -407,6 +411,13 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     };
 
     const bootstrapSession = async () => {
+      // The SSO callback page belongs to onSignIn (App.tsx), which exchanges the ID token and
+      // then leaves the page. Bootstrapping here would find no session yet and log out,
+      // invalidating the authorization lifecycle that onSignIn commits the new token against.
+      if (isSsoEnabled && (await isSsoCallbackInProgress(userManager))) {
+        return;
+      }
+
       // Try to restore an internal session: the in-memory access token is
       // lost on reload, but the HttpOnly refresh token cookie (if present)
       // can be exchanged for a fresh token pair.
@@ -434,7 +445,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     };
 
     bootstrapSession();
-  }, [authStatus, silentlyRenewToken, userManager]);
+  }, [authStatus, isSsoEnabled, silentlyRenewToken, userManager]);
 
   // Proactively rotates internal sessions shortly before the access token
   // expires, so requests rarely hit a 401.

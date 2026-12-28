@@ -17,7 +17,7 @@ package s3
 // StorageView is the spec of an s3 BackupStorage as the class's validations
 // see it: self in each rule. It has the JSON shape of BackupStorage.spec,
 // with parameters typed as Parameters, and carries the rules as XValidation
-// markers, which make gen writes into the class's validations. Each marker
+// markers, which make generate writes into the class's validations. Each marker
 // names in fieldPath the field it judges: a rule on .location reports
 // InvalidLocation, any other InvalidParameters.
 //

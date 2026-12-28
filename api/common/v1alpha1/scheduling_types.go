@@ -21,6 +21,12 @@ import (
 // SchedulingPolicy groups the pod-scheduling knobs that OpenEverest applies to
 // the pods of a single component.
 //
+// A set SchedulingPolicy replaces the provider's default placement as a
+// whole: nothing in it is merged with the default, so setting only a
+// nodeSelector drops the default anti-affinity. When the policy is absent,
+// the provider's documented default placement applies; an empty policy ({})
+// sets no constraints.
+//
 // It lives in the common package rather than next to ComponentSpec because
 // placement is not specific to an Instance: anything that runs pods on a user's
 // behalf, such as a Job-mode backup, eventually needs the same set of fields.
@@ -46,8 +52,8 @@ type SchedulingPolicy struct {
 	// Affinity constrains node selection, pod co-location and pod
 	// anti-affinity (spreading pods across nodes, zones or other topology
 	// domains for high availability).
-	// When omitted, the provider applies its default, which may require each
-	// replica on its own node; an empty affinity ({}) sets no constraints.
+	// When omitted from a set policy, no affinity applies: the provider's
+	// default anti-affinity applies only while the whole policy is absent.
 	// +optional
 	Affinity *corev1.Affinity `json:"affinity,omitempty"`
 
@@ -59,8 +65,8 @@ type SchedulingPolicy struct {
 
 	// TopologySpreadConstraints describe how the pods spread across topology
 	// domains. A constraint with neither labelSelector nor matchLabelKeys counts
-	// this component's pods. When omitted, the provider applies its default; an
-	// empty list sets no constraints.
+	// this component's pods. When omitted from a set policy, no constraints
+	// apply.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	TopologySpreadConstraints *[]corev1.TopologySpreadConstraint `json:"topologySpreadConstraints,omitempty"`

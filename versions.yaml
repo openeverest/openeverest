@@ -1,0 +1,30 @@
+# The Go modules this repository publishes, in the sets they are released
+# in, for hack/release-modules and the release workflow. Each module is the
+# directory of its go.mod, and is tagged <directory>/v<version> (the root
+# module v<version>).
+#
+# Every release of OpenEverest tags the core set at its version. A companion
+# set is tagged at that version too when any of its modules changed since
+# the set's latest tag; otherwise it keeps that tag, and the modules that
+# require it require that version. A module of this repository requires the
+# others at the version the release gives them: in the tree they are
+# replaced with their directories, which a module's dependents ignore.
+sets:
+  - name: core
+    always: true
+    modules:
+      - .
+      - api
+      - client
+  - name: sdk
+    modules:
+      - provider-runtime
+      - provider-sdk
+  - name: classes
+    modules:
+      - backupstorageclasses
+
+# Files other than go.mod that require modules of this repository, which
+# the release pins to their versions too.
+pins:
+  - provider-sdk/internal/scaffold/_template/go.mod.tmpl

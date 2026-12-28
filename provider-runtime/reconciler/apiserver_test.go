@@ -27,6 +27,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -34,10 +35,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // The tests in this file run against a real API server, as server-side
@@ -62,7 +63,7 @@ func TestMain(m *testing.M) {
 }
 
 // apiServerClient returns a client of the shared test API server, which
-// serves the CRDs of config/crd/bases, and a namespace of its own.
+// serves the CRDs of api/crds, and a namespace of its own.
 func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn // the client interface is what tests use
 	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -71,7 +72,7 @@ func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn //
 	s := &sharedAPIServer
 	s.once.Do(func() {
 		s.env = &envtest.Environment{
-			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "api", "crds")},
 			ErrorIfCRDPathMissing: true,
 		}
 		// Without snapshots of the watch cache, a list at an exact resource
@@ -104,7 +105,7 @@ spec:
   executionMode: ProviderManaged
   providerManaged:
     providerRef: {name: envtest-provider}
-    supportsPITR: true
+    pitr: Supported
     limits: {maxPITREnabledStorages: 1}
   backupStorageClasses:
   - name: s3
@@ -162,12 +163,12 @@ func TestAPIServer_ClaimRoundTrip(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, cond.Status, "relabelling is no drift")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 
-	got.Spec.SupportsImport = true
+	got.Spec.BackupImport = backupv1alpha1.BackupCapabilitySupported
 	require.NoError(t, c.Update(t.Context(), got))
 	got, cond = claim()
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
 	assert.Equal(t, backupv1alpha1.ReasonSpecDrift, cond.Reason)
-	assert.Contains(t, cond.Message, "spec.supportsImport")
+	assert.Contains(t, cond.Message, "spec.backupImport")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 }
 
@@ -240,6 +241,52 @@ func TestAPIServer_InstanceStatus(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), key, got))
 	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, coreCondition().Type), "core removes its own condition")
 	assert.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady))
+}
+
+// TestAPIServer_ComponentStorageSize checks, on a real API server, that the
+// storage size a provider reports is published in the component's status and
+// removed once the provider no longer reports it.
+func TestAPIServer_ComponentStorageSize(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := testProviderCR()
+	provider.Name = "envtest-storage-provider"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{
+		status: controller.Ready().WithStorageSize("engine", resource.MustParse("10Gi")),
+	}, name: provider.Name}
+
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		in.Spec.Version = "7.0"
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+
+	r := &ProviderReconciler{provider: p, Client: c}
+	r.pods.Store(client.Reader(c))
+	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	got := &v1alpha1.Instance{}
+	require.NoError(t, c.Get(t.Context(), key, got))
+	require.Len(t, got.Status.Components, 1)
+	require.NotNil(t, got.Status.Components[0].Storage)
+	require.NotNil(t, got.Status.Components[0].Storage.Size)
+	assert.Equal(t, "10Gi", got.Status.Components[0].Storage.Size.String())
+
+	p.status = controller.Ready()
+	_, err = r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	require.NoError(t, c.Get(t.Context(), key, got))
+	assert.Empty(t, got.Status.Components, "a component nothing reports on has no entry")
 }
 
 // TestAPIServer_RejectedSourcesFallBack checks that monitoring sources the
@@ -404,3 +451,116 @@ type namedTestProvider struct {
 }
 
 func (p *namedTestProvider) Name() string { return p.name }
+
+// TestAPIServer_RecordsTheTopology checks, on a real API server, that the
+// first pass records the topology an Instance that sets none resolves to,
+// without calling Sync, and that the next pass calls Sync and keeps it.
+func TestAPIServer_RecordsTheTopology(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := testProviderCR()
+	provider.Name = "envtest-topology-provider"
+	provider.Spec.Topologies = map[string]v1alpha1.Topology{
+		"replicaSet": {Components: map[string]v1alpha1.TopologyComponent{"engine": {}}},
+		"sharded":    {Components: map[string]v1alpha1.TopologyComponent{"engine": {}}},
+	}
+	provider.Spec.DefaultTopology = "replicaSet"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: provider.Name}
+
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{provider: p, Client: c}
+
+	res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+	got := &v1alpha1.Instance{}
+	require.NoError(t, c.Get(t.Context(), key, got))
+	require.NotNil(t, got.Status.Topology)
+	assert.Equal(t, "replicaSet", got.Status.Topology.Type)
+	assert.Zero(t, p.syncs, "Sync must not run before the topology is recorded")
+	assert.Positive(t, res.RequeueAfter)
+
+	_, err = r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+	require.NoError(t, c.Get(t.Context(), key, got))
+	assert.Equal(t, 1, p.syncs)
+	assert.Equal(t, "replicaSet", got.Status.Topology.Type)
+	assert.Nil(t, got.Spec.Topology, "the spec is not filled in")
+}
+
+// TestAPIServer_StorageTypeGuard checks, on a real API server, that the
+// first pass records the storage type the CRD defaults, without calling
+// Sync; that a later change of it, which the webhook did not refuse, stalls
+// the Instance without calling the provider, naming the recorded type; and
+// that setting it back lets the provider be called again.
+func TestAPIServer_StorageTypeGuard(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := storageTypeProviderObject()
+	provider.Name = "envtest-storage-type-provider"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: provider.Name}
+
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		// The CRD defaults the storage type to Persistent.
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {
+			Type: "valkey", Storage: &v1alpha1.Storage{Size: resource.MustParse("10Gi")},
+		}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{provider: p, Client: c}
+	pass := func() (*v1alpha1.Instance, reconcile.Result) {
+		t.Helper()
+		res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+		require.NoError(t, err)
+		got := &v1alpha1.Instance{}
+		require.NoError(t, c.Get(t.Context(), key, got))
+		return got, res
+	}
+
+	got, res := pass()
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got))
+	require.NotNil(t, got.Status.Topology, "recorded in the same pass")
+	assert.Equal(t, "replication", got.Status.Topology.Type)
+	assert.Zero(t, p.syncs, "Sync must not run before the storage type is recorded")
+	assert.Positive(t, res.RequeueAfter)
+
+	got, _ = pass()
+	assert.Equal(t, 1, p.syncs)
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got))
+
+	// The webhook fails open, so a change of type can be stored.
+	got.Spec.Components["engine"] = v1alpha1.ComponentSpec{Type: "valkey", Storage: &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral}}
+	require.NoError(t, c.Update(t.Context(), got))
+	got, _ = pass()
+	assert.Equal(t, 1, p.syncs, "Sync must not run")
+	ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
+	const refused = "spec.components[engine].storage.type: Forbidden: " +
+		"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent"
+	assert.Equal(t, refused, ready.Message)
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got), "the record stays")
+
+	got.Spec.Components["engine"] = v1alpha1.ComponentSpec{Type: "valkey", Storage: &v1alpha1.Storage{Size: resource.MustParse("10Gi")}}
+	require.NoError(t, c.Update(t.Context(), got))
+	got, _ = pass()
+	assert.Equal(t, 2, p.syncs, "set back, the spec is handed to the provider")
+	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+}

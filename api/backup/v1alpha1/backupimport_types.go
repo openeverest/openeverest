@@ -17,7 +17,7 @@ package v1alpha1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // BackupImportSpec defines the desired state of BackupImport.
@@ -42,20 +42,26 @@ type BackupImportStatus struct {
 	// DiscoveredCount is the number of restorable backups found in the
 	// storage.
 	// +optional
+	// +kubebuilder:validation:Minimum=0
 	DiscoveredCount int32 `json:"discoveredCount"`
 	// CreatedCount is the number of Backup CRs created. Backups are deduped on
 	// (storageRef, path), so the import does not create duplicates.
 	// +optional
+	// +kubebuilder:validation:Minimum=0
 	CreatedCount int32 `json:"createdCount"`
-	// LastObservedGeneration is the last observed generation of the BackupImport CR.
+	// ObservedGeneration is the .metadata.generation of the BackupImport the state
+	// and message were last computed for.
 	// +optional
-	LastObservedGeneration int64 `json:"lastObservedGeneration,omitempty"`
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// State is the current state of the backup import.
 	// +optional
 	State BackupImportState `json:"state,omitempty"`
 	// Message is a human-readable message about the current state.
 	// +optional
 	Message string `json:"message,omitempty"`
+	// Conditions is reserved for conditions in the standard
+	// metav1.Condition shape. Nothing sets one yet: State is the primary
+	// status of the operation, and conditions will be added alongside it.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -64,13 +70,16 @@ type BackupImportStatus struct {
 
 // BackupImportState is a type representing the state of a backup import request.
 //
-// +kubebuilder:validation:Enum=Pending;Succeeded;Failed;Error
+// +kubebuilder:validation:Enum=Pending;Running;Succeeded;Failed;Error
 type BackupImportState string
 
 const (
 	// BackupImportStatePending indicates the import waits for its backup class
 	// or backup storage to exist; Status.Message names the missing object.
 	BackupImportStatePending BackupImportState = "Pending"
+	// BackupImportStateRunning indicates the executor is discovering the
+	// backups in the storage.
+	BackupImportStateRunning BackupImportState = "Running"
 	// BackupImportStateSucceeded indicates the import completed and the
 	// corresponding Backup CRs have been created.
 	BackupImportStateSucceeded BackupImportState = "Succeeded"
@@ -83,11 +92,12 @@ const (
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=bimp
+// +kubebuilder:resource:shortName=bimp,categories=openeverest
 // +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.classRef.name"
 // +kubebuilder:printcolumn:name="Storage",type="string",JSONPath=".spec.storageRef.name"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.state"
 // +kubebuilder:printcolumn:name="Created",type="integer",JSONPath=".status.createdCount"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // BackupImport is the Schema for the backupimports API.
 type BackupImport struct {
@@ -118,5 +128,5 @@ type BackupImportList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	SchemeBuilder.Register(&BackupImport{}, &BackupImportList{})
+	objectTypes = append(objectTypes, new(BackupImport), new(BackupImportList))
 }

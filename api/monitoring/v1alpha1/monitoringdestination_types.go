@@ -20,7 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // Condition types for MonitoringDestination. Each type has exactly one writer.
@@ -166,7 +166,7 @@ type MonitoringDestinationStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=mdest
+// +kubebuilder:resource:shortName=mdest,categories=openeverest
 // +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.classRef.name"
 // +kubebuilder:printcolumn:name="Auth",type="string",JSONPath=".spec.authentication.mode"
 // +kubebuilder:printcolumn:name="Accepted",type="string",JSONPath=".status.conditions[?(@.type==\"Accepted\")].reason"
@@ -207,5 +207,5 @@ type MonitoringDestinationList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	SchemeBuilder.Register(&MonitoringDestination{}, &MonitoringDestinationList{})
+	objectTypes = append(objectTypes, new(MonitoringDestination), new(MonitoringDestinationList))
 }

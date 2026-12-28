@@ -178,14 +178,18 @@ func TestFetchCoreChartRetriesAGatewayTimeout(t *testing.T) {
 		http.Redirect(w, r, repoURL+r.URL.Path, http.StatusFound) //nolint:gosec // to the test's own server.
 	}))
 	t.Cleanup(srv.Close)
+	// Not the default client: each test's server, closing, closes the idle
+	// connections of http.DefaultTransport, which can break a request
+	// whose 504 is on its way.
+	c := srv.Client()
 
-	data, _, err := FetchCoreChart(t.Context(), nil, srv.URL, version)
+	data, _, err := FetchCoreChart(t.Context(), c, srv.URL, version)
 	require.NoError(t, err)
 	assert.Equal(t, archive, data)
 	assert.Equal(t, int32(1), downloads.Load())
 
 	requests := failures.Load()
-	_, _, err = FetchCoreChart(t.Context(), nil, srv.URL, "9.9.9")
+	_, _, err = FetchCoreChart(t.Context(), c, srv.URL, "9.9.9")
 	require.ErrorContains(t, err, "has no chart openeverest 9.9.9")
 	assert.Equal(t, requests+1, failures.Load(), "a missing version is read from the index once")
 }

@@ -326,6 +326,75 @@ func TestFinalizeRemovesV1(t *testing.T) {
 	assert.Contains(t, out.String(), "kept: pass --remove-olm-crds")
 }
 
+// TestFinalizeKeepsTheDataOfConvertedBackups: finalize deletes the v1
+// backup adopt converted to a v2 Backup without deleting its data. What
+// deletes a backup's files is the delete-backup finalizer of the
+// operator's backup, which v1 deletes with its DatabaseClusterBackup
+// unless that one has dbb-storage-protection. Even with both as v1 left
+// them, the operator's backup owned by the DatabaseClusterBackup and with
+// its finalizer, finalize orphans it: it deletes the DatabaseClusterBackup
+// with orphan propagation once nothing of v1 owns anything, and never
+// deletes the operator's backup, nor the converted Backup.
+func TestFinalizeKeepsTheDataOfConvertedBackups(t *testing.T) {
+	t.Parallel()
+
+	dbbGVK := schema.GroupVersionKind{Group: "everest.percona.com", Version: "v1alpha1", Kind: "DatabaseClusterBackup"}
+	system := v1test.NewNamespace(systemNS, nil)
+	system.UID = "system-uid"
+	dbb := newObject(dbbGVK, "a-b1", "foregroundDeletion")
+	native := newObject(schema.GroupVersionKind{Group: "pxc.percona.com", Version: "v1", Kind: "PerconaXtraDBClusterBackup"}, "a-b1",
+		"percona.com/delete-backup",
+	)
+	native.SetOwnerReferences([]metav1.OwnerReference{{
+		APIVersion: dbbGVK.GroupVersion().String(), Kind: dbbGVK.Kind, Name: "a-b1", UID: dbb.GetUID(),
+		Controller: new(true), BlockOwnerDeletion: new(true),
+	}})
+	converted := newObject(schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Backup"}, "a-b1")
+	converted.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: "a-b1"})
+	converted.Object["spec"] = map[string]any{
+		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": "a/dc/a-2026-12-21-13:56:00-full"}},
+		"deletionPolicy": "Retain",
+	}
+	objs := append([]client.Object{
+		system, v1test.NewDBNamespace(testNS), dbb, native, converted,
+		newCRD(dcGVK, "databaseclusters"), newCRD(dbbGVK, "databaseclusterbackups"), newDC("a"),
+	}, adopted("a", true)...,
+	)
+	d := &deletes{opts: make(map[string]*client.DeleteOptions)}
+	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), d.funcs())
+	sc, _ := newContext(t, c)
+	_, err := state.SaveSnapshot(t.Context(), c, systemNS, &state.Snapshot{
+		Namespace: testNS, Name: "a", Engine: "pxc",
+		CR: kube.ObjRef{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: testNS, Name: "a", UID: "PerconaXtraDBCluster-a"},
+	})
+	require.NoError(t, err)
+
+	opts := Options{SystemNamespace: systemNS, Timeout: time.Second, Poll: 10 * time.Millisecond, ReadyTimeout: time.Second}
+	r, err := Check(t.Context(), c, opts)
+	require.NoError(t, err)
+	res := &Result{}
+	for _, s := range Steps(opts, r, res) {
+		require.NoError(t, s.Run(t.Context(), sc), s.ID)
+	}
+
+	assert.Contains(t, res.StrippedFinalizers, "DatabaseClusterBackup db-a/a-b1")
+	assert.Contains(t, res.StrippedOwnerRefs, "PerconaXtraDBClusterBackup db-a/a-b1", "the operator's backup no longer goes with v1's")
+	do := d.opts["DatabaseClusterBackup/a-b1"]
+	require.NotNil(t, do, "finalize deletes the v1 backup")
+	require.NotNil(t, do.PropagationPolicy)
+	assert.Equal(t, metav1.DeletePropagationOrphan, *do.PropagationPolicy)
+	_, err = kube.Get(t.Context(), c, dbbGVK, testNS, "a-b1")
+	assert.True(t, apierrors.IsNotFound(err), "gone, not held by a finalizer")
+	for _, o := range []*unstructured.Unstructured{native, converted} {
+		assert.NotContains(t, d.opts, o.GetKind()+"/"+o.GetName(), "finalize never deletes the %s", o.GetKind())
+		_, err := kube.Get(t.Context(), c, o.GroupVersionKind(), testNS, o.GetName())
+		require.NoError(t, err, "the %s is kept", o.GetKind())
+	}
+	kept, err := kube.Get(t.Context(), c, native.GroupVersionKind(), testNS, native.GetName())
+	require.NoError(t, err)
+	assert.Empty(t, kept.GetOwnerReferences())
+}
+
 func TestFinalizeDropsUnadopted(t *testing.T) {
 	t.Parallel()
 

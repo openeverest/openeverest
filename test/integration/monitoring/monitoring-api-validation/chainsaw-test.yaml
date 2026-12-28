@@ -18,7 +18,7 @@ spec:
             controllerName: example.com/mon-api
             extensionManaged:
               requires:
-                metrics: true
+                metrics: {}
             authModes:
             - name: Anonymous
           EOF
@@ -171,7 +171,7 @@ spec:
             controllerName: openeverest.io/monitoring-coroot
             extensionManaged:
               requires:
-                connection: true
+                connection: {}
                 kinds: [mongodb, postgresql, microsoft.sql_server, example.com/engine]
               signals:
                 metrics: {}
@@ -232,7 +232,7 @@ spec:
             controllerName: example.com/mon-api
             extensionManaged:
               requires:
-                metrics: true
+                metrics: {}
             authModes:
             - name: Anonymous
     - script:

@@ -15,9 +15,9 @@
 // Command gen-authz generates the requirements table from the
 // x-everest-authz extensions of api/openapi/http-api.yaml (spec 013 §4.10):
 //
-//   - pkg/rbac/requirements.gen.go, the table the server enforces and
+//   - internal/rbac/requirements.gen.go, the table the server enforces and
 //     answers self-access reviews with;
-//   - pkg/rbac/resources.gen.go, the resource names, as gen-rbac-resources
+//   - internal/rbac/resources.gen.go, the resource names, as gen-rbac-resources
 //     generated them;
 //   - ui/api/authz.gen.ts, the operations a review may ask about, their
 //     params, and a helper that builds the params from a rendered object;
@@ -38,8 +38,8 @@ import (
 
 func main() {
 	specFile := flag.String("spec", "api/openapi/http-api.yaml", "the OpenAPI document")
-	requirementsFile := flag.String("requirements", "pkg/rbac/requirements.gen.go", "the Go requirements table to write")
-	resourcesFile := flag.String("resources", "pkg/rbac/resources.gen.go", "the Go resource names to write")
+	requirementsFile := flag.String("requirements", "internal/rbac/requirements.gen.go", "the Go requirements table to write")
+	resourcesFile := flag.String("resources", "internal/rbac/resources.gen.go", "the Go resource names to write")
 	tsFile := flag.String("ts", "ui/api/authz.gen.ts", "the TypeScript operations and helper to write")
 	gatesFile := flag.String("gates", "internal/server/handlers/rbac/gates.gen.go", "the Go RBAC handler gates to write")
 	flag.Parse()
@@ -83,7 +83,7 @@ func run(root, specFile string, out outputs) error {
 		return err
 	}
 	// The gates are generated last: reading handlers.Handler builds the
-	// packages it imports, pkg/rbac among them, from the files written
+	// packages it imports, internal/rbac among them, from the files written
 	// above.
 	handler, err := loadHandler(root)
 	if err != nil {

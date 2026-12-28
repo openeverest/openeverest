@@ -136,12 +136,6 @@
           "remedy": "In v1, point the backup schedules and point-in-time recovery that write to it at S3 storage, or remove those schedules and turn point-in-time recovery off, then run assess again."
         },
         {
-          "code": "NoMonitoringRelease",
-          "severity": "blocker",
-          "message": "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/monitoring-pmm/pull/22); no release has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27).",
-          "remedy": "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on. No release of monitoring-pmm has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27). Wait for one, and for a version of this tool that accepts it. Or turn monitoring off for the database in v1, or pass --ignore-blocker=NoMonitoringRelease to plan and the phases after it to migrate the database without its monitoring. Then run assess again."
-        },
-        {
           "code": "AzureBackups",
           "severity": "warning",
           "message": "1 backup of the database (mig-pxc-backup) is kept in BackupStorage mig-azure, which is Azure Blob Storage. v2 won't list it or restore from it. Its data stays in the Azure container mig-backups: the upgrade doesn't touch it.",
@@ -351,33 +345,21 @@
         "name": "monitoring-pmm",
         "entry": "monitoring-pmm",
         "floor": {
-          "needs": [
-            {
-              "issue": "https://github.com/openeverest/monitoring-pmm/issues/27",
-              "summary": "monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring"
-            }
-          ],
-          "note": "0.1.0, the only release, predates contract stamping and was never checked with adoption"
+          "version": "0.1.2",
+          "note": "the first release built for OpenEverest v2, checked to take over v1's PMM 3 monitoring"
         },
-        "reason": "no release meets every rule",
+        "chosen": {
+          "version": "0.1.2",
+          "chart": "oci://ghcr.io/openeverest/charts/monitoring-pmm",
+          "digest": "sha256:8bae92e3561b21d44b3fac2faedd4e5f6c642dd3f5b2ebe325e698c5264afc1a",
+          "contractVersion": "2.0.0-alpha.2"
+        },
+        "reason": "the newest release, and it meets every rule",
         "candidates": [
           {
-            "version": "0.1.0",
-            "rejections": [
-              {
-                "rule": "ContractWindow",
-                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/monitoring-pmm/pull/22)"
-              },
-              {
-                "rule": "AdoptionFloor",
-                "reason": "no release has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27)"
-              }
-            ]
+            "version": "0.1.2",
+            "contractVersion": "2.0.0-alpha.2"
           }
-        ],
-        "advice": [
-          "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on.",
-          "No release of monitoring-pmm has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27). Wait for one, and for a version of this tool that accepts it."
         ]
       }
     ]

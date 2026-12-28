@@ -17,11 +17,11 @@ package controller
 import (
 	corev1 "k8s.io/api/core/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/contract/definitions"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract/definitions"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // The identifiers below moved to the contract packages, which core and the
@@ -142,7 +142,7 @@ func ValidateBackupSucceeded(backup *backupv1alpha1.Backup) error {
 }
 
 // ValidateBackupImportSupported returns ErrBackupImportUnsupported if the
-// BackupClass does not advertise spec.supportsImport.
+// BackupClass does not set spec.backupImport to Supported.
 //
 // Deprecated: use contract/referents.ValidateBackupImportSupported; removed in
 // the next release.

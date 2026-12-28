@@ -21,8 +21,8 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 func deprecationTestProvider() *corev1alpha1.Provider {
@@ -35,7 +35,7 @@ func deprecationTestProvider() *corev1alpha1.Provider {
 			},
 			ComponentTypes: map[string]corev1alpha1.ComponentType{
 				"mongod": {DefaultVersion: "8.0.12-4", Versions: []corev1alpha1.ComponentVersion{
-					{Version: "6.0.19-16", Deprecated: true, RemovedInVersion: "0.3"},
+					{Version: "6.0.19-16", Stage: corev1alpha1.ComponentVersionStageDeprecated, RemovedInVersion: "0.3"},
 					{Version: "8.0.12-4"},
 				}},
 			},
@@ -143,7 +143,7 @@ func TestSetDeprecationCondition(t *testing.T) {
 		provider.Spec.ComponentTypes["mongod"] = corev1alpha1.ComponentType{
 			DefaultVersion: provider.Spec.ComponentTypes["mongod"].DefaultVersion,
 			Versions: append(provider.Spec.ComponentTypes["mongod"].Versions,
-				corev1alpha1.ComponentVersion{Version: "5.0.0-1", Deprecated: true, RemovedInVersion: "0.2"}),
+				corev1alpha1.ComponentVersion{Version: "5.0.0-1", Stage: corev1alpha1.ComponentVersionStageDeprecated, RemovedInVersion: "0.2"}),
 		}
 		in := deprecationTestInstance("5.0.0-1")
 		in.Status.Conditions = []metav1.Condition{{

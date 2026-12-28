@@ -20,7 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // BackupStorageClassSpec describes one object storage technology: how a
@@ -87,7 +87,7 @@ func (s *BackupStorageClassSpec) AuthModeNames() []string {
 }
 
 // +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Cluster,shortName=bsc
+// +kubebuilder:resource:scope=Cluster,shortName=bsc,categories=openeverest
 // +kubebuilder:printcolumn:name="Display Name",type="string",JSONPath=".spec.displayName"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="a BackupStorageClass name must be at most 63 characters"
@@ -117,5 +117,5 @@ type BackupStorageClassList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	SchemeBuilder.Register(&BackupStorageClass{}, &BackupStorageClassList{})
+	objectTypes = append(objectTypes, new(BackupStorageClass), new(BackupStorageClassList))
 }

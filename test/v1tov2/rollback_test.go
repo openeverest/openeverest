@@ -44,11 +44,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/rollback"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -80,10 +79,11 @@ const rollbackFromEnv = "E2E_ROLLBACK_FROM"
 // 1.18.0 by default; "none" skips it.
 const upgradeToEnv = "E2E_ROLLBACK_UPGRADE_TO"
 
-// adoptStepImport is the step of adopt before state.CreateInstanceStep,
-// which imports v1's backups: rollback deletes the imports, and the
-// Backups they made, keeping v1's backups.
-const adoptStepImport = "import"
+// adoptStepUnmark is the step of adopt before state.CreateInstanceStep,
+// after the one that converts v1's backups: rollback deletes the Backups
+// it made, keeping v1's backups, and puts back the marks it removed from
+// the operators' backups.
+const adoptStepUnmark = adopt.StepUnmarkBackups
 
 // installTimeout bounds each Helm install of switch in the scenarios that
 // make one fail, so that they don't wait out the default.
@@ -182,8 +182,8 @@ func TestRollback(t *testing.T) {
 		// prepare ran with the core chart: plan again with one whose images
 		// don't exist, then prepare again for the lockfile.
 		broken := brokenCoreChart(ctx, t)
-		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins, migration.ignore)...)
-		run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins)...)
+		run(ctx, t, tool, 0, nil, "prepare", "--yes")
 		res := runSwitch(ctx, t, tool, cli.ExitFailed, "", "--install-timeout", installTimeout)
 		assert.Contains(t, res.String(), ledger.StepInstallCore, "switch fails installing v2's core")
 	})
@@ -203,10 +203,11 @@ func TestRollback(t *testing.T) {
 		runSwitch(ctx, t, tool, 0, "")
 		b := backedUp(t)
 		scope := state.AdoptScope(b.Namespace, b.Name)
-		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepImport)}, "adopt", b.Key(), "--yes")
+		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepUnmark)}, "adopt", b.Key(), "--yes")
 		assert.NotEmpty(t, managedSecrets(ctx, t), "adopt copied the credentials and took its snapshot")
-		assert.NotEmpty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt imported v1's backups")
-		assert.NotEmpty(t, listOf(ctx, t, backupGVK, b.Namespace), "the import made Backups of v1's backups")
+		assert.Empty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt makes no BackupImport")
+		_, err := framework.Get(ctx, cluster.Client, backupGVK, b.Namespace, framework.BackupName(b))
+		assert.NoError(t, err, "adopt converted v1's backup %s", framework.BackupName(b))
 		// The scenario checks the rollback leaves none, every object of
 		// v1 as it was, and v1 backing up again.
 	})
@@ -471,7 +472,11 @@ func runSwitch(ctx context.Context, t *testing.T, tool *framework.Tool, exit int
 	if fault != "" {
 		env = []string{fault}
 	}
-	return run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	res := run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	if exit == 0 {
+		checkCoreImages(ctx, t)
+	}
+	return res
 }
 
 // rollbackV1 rolls back, breaking the lock a crash left.
@@ -497,8 +502,6 @@ func run(ctx context.Context, t *testing.T, tool *framework.Tool, exit int, env 
 type migrationArgs struct {
 	// pins are the --provider arguments of plan.
 	pins []string
-	// ignore are the --ignore-blocker arguments of plan and prepare.
-	ignore []string
 }
 
 // migration are the arguments of the lane's plans and prepares, which
@@ -510,17 +513,11 @@ var migration migrationArgs
 // planFor returns the arguments that plan and prepare the migration of
 // the installation as the switch lanes do: PostgreSQL on the release
 // pinned below the adoption floor (wantPinned), until
-// provider-percona-postgresql#152, and the monitoring blocker ignored
-// with PMM. It first deletes the databases no provider release takes
-// over yet.
+// provider-percona-postgresql#152. It first deletes the databases no
+// provider release takes over yet.
 func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationArgs {
 	t.Helper()
 	var m migrationArgs
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		m.ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
 	var pins map[inventory.Engine]string
 	pins, m.pins = planPins(ctx, t, tool)
 	if engines := unplannable(pins); len(engines) > 0 {
@@ -533,14 +530,16 @@ func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationA
 // prepare plans and prepares the migration, again after a rollback.
 func prepare(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
-	args, _ := coreChartArgs(ctx, t, t.TempDir())
-	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins, migration.ignore)...)
-	run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+	args, _ := coreChartArgs(ctx, t)
+	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins)...)
+	run(ctx, t, tool, 0, nil, "prepare", "--yes")
 }
 
 // serverImage is the server's image repository in the core chart's
-// values, which the controller's defaults to.
-var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/\S+$`)
+// values, which the controller's defaults to: the first image repository
+// set there, ghcr.io/openeverest/openeverest in a published chart and
+// openeverest.local/openeverest in the checkout's (make v1-to-v2-e2e-core).
+var serverImage = regexp.MustCompile(`(?m)^    repository: [a-z0-9.-]+/\S+$`)
 
 // brokenCoreChart returns the core chart with images that don't exist,
 // for switch to fail at install-core, as when a registry is unreachable:
@@ -548,7 +547,8 @@ var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/
 // that ran it could never uninstall v2.
 func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	in, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
+	c := coreChart(ctx, t)
+	in, err := os.ReadFile(c.Path)
 	require.NoError(t, err)
 	zr, err := gzip.NewReader(bytes.NewReader(in))
 	require.NoError(t, err)
@@ -579,7 +579,7 @@ func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	require.True(t, changed, "the core chart's values name its image repository")
 	require.NoError(t, tw.Close())
 	require.NoError(t, zw.Close())
-	p := filepath.Join(t.TempDir(), "openeverest-"+coreChartVersion()+".tgz")
+	p := filepath.Join(t.TempDir(), "openeverest-"+c.Version+".tgz")
 	require.NoError(t, os.WriteFile(p, out.Bytes(), 0o600))
 	return p
 }

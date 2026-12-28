@@ -34,15 +34,19 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/utils/clock"
 	clocktesting "k8s.io/utils/clock/testing"
 
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func kubeEvent(name, rv, kind, reason string, at time.Time) eventsv1.Event {
@@ -66,7 +70,22 @@ func (f fakeTokenBlocklist) IsBlocked(context.Context, *jwt.Token) (bool, error)
 
 // withToken stores a token with claims in ctx, as the JWT middleware does.
 func withToken(ctx context.Context, claims jwt.MapClaims) context.Context {
-	return context.WithValue(ctx, common.UserCtxKey, &jwt.Token{Claims: claims}) //nolint:staticcheck // the JWT middleware stores the token under this string key
+	return context.WithValue(ctx, common.UserCtxKey, verifiedToken(claims)) //nolint:staticcheck // the JWT middleware stores the token under this string key
+}
+
+// verifiedToken returns a token with claims, of the kind the server signs
+// such claims as, as the JWT middleware stores it once verified.
+func verifiedToken(claims jwt.MapClaims) *jwt.Token {
+	kind := session.KindSession
+	switch {
+	case claims[plugintoken.PrincipalTypeClaim] == plugintoken.PrincipalTypeDelegated:
+		kind = session.KindDelegated
+	case claims[plugintoken.PrincipalTypeClaim] == plugintoken.PrincipalTypePlugin:
+		kind = session.KindWorkload
+	case claims[session.OIDCIssuerClaim] != nil:
+		kind = session.KindSSO
+	}
+	return &jwt.Token{Header: map[string]any{"alg": "RS256", "typ": string(kind)}, Claims: claims}
 }
 
 func expiresAt(t time.Time) jwt.MapClaims {
@@ -301,6 +320,96 @@ func TestStreamEventsEnd(t *testing.T) {
 			assert.Equal(t, http.StatusUnauthorized, rec.Code)
 			next.AssertNotCalled(t, "WatchEvents", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
+	}
+}
+
+// A stream opened with a plugin's token follows its Plugin: it ends at the
+// first keepalive after the token stops being admitted, or its declared
+// permissions change, and otherwise at the token's expiry.
+func TestStreamEventsEndWithPlugin(t *testing.T) {
+	t.Parallel()
+
+	update := func(mutate func(*pluginv1alpha1.Plugin)) func(*testing.T, *workloadFixture) {
+		return func(t *testing.T, f *workloadFixture) {
+			t.Helper()
+			p := &pluginv1alpha1.Plugin{}
+			require.NoError(t, f.client.Get(t.Context(), types.NamespacedName{Name: "audit"}, p))
+			mutate(p)
+			require.NoError(t, f.client.Update(t.Context(), p))
+		}
+	}
+	for name, tc := range map[string]struct {
+		change    func(*testing.T, *workloadFixture)
+		endsAfter time.Duration
+		code      int
+		message   string
+	}{
+		"nothing changed": {
+			change:    func(*testing.T, *workloadFixture) {},
+			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
+		},
+		"something else about the plugin changed": {
+			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.DisplayName = "Audit log" }),
+			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
+		},
+		"disabled": {
+			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.State = pluginv1alpha1.PluginStateDisabled }),
+			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "no longer valid",
+		},
+		"declares less": {
+			change: update(func(p *pluginv1alpha1.Plugin) {
+				p.Spec.Access.Workload.Permissions = p.Spec.Access.Workload.Permissions[:1]
+				p.Spec.Access.Delegated.Permissions = nil
+			}),
+			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "declared permissions changed",
+		},
+		"can't be read": {
+			change:    func(_ *testing.T, f *workloadFixture) { f.failGets.Store(true) },
+			endsAfter: eventStreamKeepAlive, code: http.StatusInternalServerError, message: "could not be checked",
+		},
+	} {
+		for _, kind := range []string{plugintoken.PrincipalTypeDelegated, plugintoken.PrincipalTypePlugin} {
+			t.Run(kind+" "+name, func(t *testing.T) {
+				t.Parallel()
+				f := newWorkloadFixture(t)
+				start := time.Now()
+				fakeClock := clocktesting.NewFakeClock(start)
+				source := watch.NewFake()
+				next := &handlers.MockHandler{}
+				next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
+				srv := &EverestServer{
+					handler: next, clock: fakeClock, tokenBlocklist: fakeTokenBlocklist{}, l: zap.NewNop().Sugar(),
+					authorizer: noRevisions(), kubeConnector: f.kc, pluginTokens: f.tokens,
+				}
+
+				raw := f.mint(t)
+				if kind == plugintoken.PrincipalTypeDelegated {
+					raw = (&delegationFixture{key: f.key, tokens: f.tokens}).delegated(t, "audit")
+				}
+				claims := jwt.MapClaims{}
+				_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return f.key.Public(), nil })
+				require.NoError(t, err)
+				claims["exp"] = float64(start.Add(15 * time.Minute).Unix())
+				ctx, err := admitPluginToken(withToken(t.Context(), claims), f.tokens, f.kc, kind, claims)
+				require.NoError(t, err)
+
+				c, rec := newEventsRequest(ctx, t)
+				done := startStream(t, srv, c, source, "40", 41)
+				tc.change(t, f)
+				fakeClock.Step(tc.endsAfter - 2*time.Second)
+				select {
+				case err := <-done:
+					require.FailNow(t, "the stream ended early", "%v %s", err, rec.Body.String())
+				case <-time.After(50 * time.Millisecond):
+				}
+				fakeClock.Step(2 * time.Second)
+				waitForStreamEnd(t, done)
+
+				streamErr := lastStreamError(t, rec.Body.String())
+				assert.Equal(t, tc.code, streamErr.Code)
+				assert.Contains(t, streamErr.Message, tc.message)
+			})
+		}
 	}
 }
 

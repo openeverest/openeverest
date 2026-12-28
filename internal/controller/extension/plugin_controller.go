@@ -24,7 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -52,7 +52,7 @@ const (
 //
 // Phase 1 responsibilities:
 //   - Validate required fields (displayName) and surface errors as status conditions.
-//   - Set Available/Ready status conditions based on spec.enabled and spec.backend.
+//   - Set Available/Ready status conditions based on spec.state and spec.backend.
 //
 // Phase 2+ will add: serviceRef DNS resolution, health checks, RBAC auto-provisioning.
 // Phase 3+ will add: daemon token minting, NetworkPolicy generation.
@@ -121,10 +121,10 @@ func pluginConditions(plugin *pluginv1alpha1.Plugin) []metav1.Condition {
 		ObservedGeneration: plugin.Generation,
 	}
 	switch {
-	case !plugin.Spec.Enabled:
+	case !plugin.Spec.IsEnabled():
 		readyCond.Status = metav1.ConditionFalse
 		readyCond.Reason = reasonDisabled
-		readyCond.Message = "Plugin is disabled (spec.enabled=false)"
+		readyCond.Message = "Plugin is disabled (spec.state=Disabled)"
 	case plugin.Spec.Frontend == nil && plugin.Spec.Backend == nil:
 		readyCond.Status = metav1.ConditionFalse
 		readyCond.Reason = reasonNoBackend

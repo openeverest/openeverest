@@ -33,6 +33,7 @@ export const Messages = {
     deleting: 'Deleting',
     ok: 'OK',
   } satisfies Record<InstanceTone, string>,
+  maintenanceAwaitingApprovalFilter: 'Maintenance awaiting approval',
   statusProvider: {
     up: 'Up',
     down: 'Down',

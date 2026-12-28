@@ -39,8 +39,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -52,7 +52,7 @@ const otherFieldOwner = "openeverest-test-compatibility"
 // type, so each field manager owns its own conditions.
 func pluginTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ireturn // the fake client takes the interface
 	t.Helper()
-	raw, err := fs.ReadFile(bases.CRDs, "extensions.openeverest.io_plugins.yaml")
+	raw, err := fs.ReadFile(crds.CRDs, "extensions.openeverest.io_plugins.yaml")
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(raw, crd))
@@ -91,7 +91,7 @@ func testPlugin() *pluginv1alpha1.Plugin {
 		ObjectMeta: metav1.ObjectMeta{Name: "metrics"},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: "Metrics",
-			Enabled:     true,
+			State:       pluginv1alpha1.PluginStateEnabled,
 			Frontend:    &pluginv1alpha1.PluginFrontend{BundlePath: "/bundle.js"},
 		},
 	}
@@ -145,7 +145,7 @@ func TestPluginReconcile_Conditions(t *testing.T) {
 		},
 		{
 			name:            "disabled",
-			mutate:          func(p *pluginv1alpha1.Plugin) { p.Spec.Enabled = false },
+			mutate:          func(p *pluginv1alpha1.Plugin) { p.Spec.State = pluginv1alpha1.PluginStateDisabled },
 			wantAvailable:   metav1.ConditionTrue,
 			wantAvailReason: reasonReconciling,
 			wantReady:       metav1.ConditionFalse,
@@ -317,7 +317,7 @@ func TestPluginReconcileDoesNotAddFinalizer(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: key.Name},
 			Spec: pluginv1alpha1.PluginSpec{
 				DisplayName: "Plugin Hub",
-				Enabled:     true,
+				State:       pluginv1alpha1.PluginStateEnabled,
 				Frontend:    &pluginv1alpha1.PluginFrontend{},
 			},
 		}).

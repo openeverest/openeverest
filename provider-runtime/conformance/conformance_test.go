@@ -24,9 +24,9 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func testSpec() *corev1alpha1.ProviderSpec {
@@ -139,7 +139,7 @@ func TestResolveLeaf(t *testing.T) {
 		"string map on the instance":      {"spec.components.engine.service.annotations", leafStringMap},
 		"string map in a declared schema": {"spec.components.engine.parameters.labels", leafStringMap},
 		"string list on the instance": {
-			"spec.components.engine.service.loadBalancerService.sourceRanges", leafStringList,
+			"spec.components.engine.service.loadBalancerSourceRanges", leafStringList,
 		},
 		"string list in a declared schema":  {"spec.components.engine.parameters.args", leafStringList},
 		"integer list in a declared schema": {"spec.components.engine.parameters.ports", leafIntegerList},
@@ -385,8 +385,8 @@ func (p *sourceRangesProvider) Status(*controller.Context) (controller.Status, e
 func (p *sourceRangesProvider) Sync(c *controller.Context) error {
 	data := make(map[string]string)
 	service := c.Instance().Spec.Components["engine"].Service
-	if p.readsSourceRanges && service != nil && service.LoadBalancerService != nil {
-		data["sourceRanges"] = strings.Join(service.LoadBalancerService.SourceRanges, ",")
+	if p.readsSourceRanges && service != nil && len(service.LoadBalancerSourceRanges) > 0 {
+		data["sourceRanges"] = strings.Join(service.LoadBalancerSourceRanges, ",")
 	}
 	return c.Apply(&corev1.ConfigMap{ObjectMeta: c.ObjectMeta("probe"), Data: data})
 }
@@ -410,7 +410,7 @@ func TestProbePathSetsAStringListWhole(t *testing.T) {
 
 			got := probePath(
 				Config{Provider: &sourceRangesProvider{readsSourceRanges: tt.reads}},
-				testSpec(), "simple", "spec.components.engine.service.loadBalancerService.sourceRanges",
+				testSpec(), "simple", "spec.components.engine.service.loadBalancerSourceRanges",
 			)
 			assert.Equal(t, tt.want, got.outcome, got.detail)
 		})

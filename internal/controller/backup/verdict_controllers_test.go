@@ -33,10 +33,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 )
 
 // backupTypeConverter types server-side apply on backup objects with their
@@ -45,7 +45,7 @@ func backupTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ir
 	t.Helper()
 	models := make(map[string]*spec.Schema)
 	for _, plural := range []string{"backupclasses", "backupstorages", "backupstorageclasses"} {
-		raw, err := fs.ReadFile(bases.CRDs, "backup.openeverest.io_"+plural+".yaml")
+		raw, err := fs.ReadFile(crds.CRDs, "backup.openeverest.io_"+plural+".yaml")
 		require.NoError(t, err)
 		crd := &apiextensionsv1.CustomResourceDefinition{}
 		require.NoError(t, yaml.Unmarshal(raw, crd))

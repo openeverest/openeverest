@@ -29,10 +29,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 const restoreRuntimeFinalizer = "everest.percona.com/restore-runtime-finalizer"
@@ -310,7 +310,7 @@ func (r *restoreRuntimeReconciler) updateStatus(
 	if bc != nil {
 		restore.Status.ExecutionMode = bc.Spec.ExecutionMode
 	}
-	restore.Status.LastObservedGeneration = restore.Generation
+	restore.Status.ObservedGeneration = restore.Generation
 	return r.client.Status().Update(ctx, restore)
 }
 

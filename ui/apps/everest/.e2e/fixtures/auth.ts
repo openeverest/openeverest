@@ -129,7 +129,7 @@ export const test = base.extend<AuthOptions, AuthWorkerFixtures>({
       // Verify that the refresh token cookie was set.
       const cookies = (await context.storageState()).cookies;
       expect(
-        cookies.find((c) => c.name === 'everest_refresh_token')
+        cookies.find((c) => c.name === 'openeverest_refresh_token')
       ).not.toBeUndefined();
 
       await context.storageState({ path: stateFile });

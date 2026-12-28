@@ -27,9 +27,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
@@ -252,7 +252,7 @@ func retention(copies int32) *corev1alpha1.BackupScheduleRetention {
 // convertPITR puts the enabled PITR of v1 on the storage, or storages, v1
 // streams to.
 func convertPITR(engine inventory.Engine, v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.BackupClass, object string, n *notes) error {
-	if class != nil && (class.Spec.ProviderManaged == nil || !class.Spec.ProviderManaged.SupportsPITR) {
+	if class != nil && !class.Spec.SupportsPITR() {
 		n.dropf(object, "spec.backup.pitr", "the BackupClass %s has no point-in-time recovery", class.Name)
 		return nil
 	}

@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // BackupReconciler reconciles Backup resources. The provider that executes a
@@ -107,7 +107,7 @@ func (r *BackupReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		if apierrors.IsNotFound(err) {
 			backup.Status.State = backupv1alpha1.BackupStatePending
 			backup.Status.Message = fmt.Sprintf("backup class %s not found", backup.Spec.ClassRef.Name)
-			backup.Status.LastObservedGeneration = backup.GetGeneration()
+			backup.Status.ObservedGeneration = backup.GetGeneration()
 			return ctrl.Result{}, r.Client.Status().Update(ctx, backup)
 		}
 		return ctrl.Result{}, fmt.Errorf("failed to get backup class: %w", err)

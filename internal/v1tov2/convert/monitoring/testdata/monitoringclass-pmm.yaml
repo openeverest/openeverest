@@ -3,15 +3,15 @@ kind: MonitoringClass
 metadata:
   name: pmm
   labels:
-    helm.sh/chart: monitoring-pmm-0.1.0
+    helm.sh/chart: monitoring-pmm-0.1.2
     app.kubernetes.io/name: monitoring-pmm
     app.kubernetes.io/instance: monitoring-pmm
-    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/version: "0.1.2"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: openeverest
     openeverest.io/extension-type: monitoring
   annotations:
-    openeverest.io/contract-version: "2.0.0-alpha.1.next"
+    openeverest.io/contract-version: "2.0.0-alpha.2"
 spec:
   controllerName: "openeverest.io/monitoring-pmm"
   displayName: "Percona Monitoring and Management"

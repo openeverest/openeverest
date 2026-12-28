@@ -55,7 +55,7 @@ describe('useRestoreNavigationState', () => {
     const restoreDataSource = {
       type: 'PointInTime',
       storageName: 's3-main',
-      recoveryTarget: 'date',
+      recoveryTarget: 'Date',
       date: '2026-07-29T10:15:00Z',
       sourceInstanceName: 'source-db',
     };
@@ -82,7 +82,7 @@ describe('useRestoreNavigationState', () => {
         restoreDataSource: {
           type: 'PointInTime',
           storageName: 's3-main',
-          recoveryTarget: 'date',
+          recoveryTarget: 'Date',
         },
       },
     });

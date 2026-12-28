@@ -25,11 +25,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
 )
 
 // ResolvedBinding is one MonitoringBinding of the Instance with the objects
@@ -253,7 +253,7 @@ func (c *Context) RequiredSources() (RequiredSources, error) {
 		Metrics: metrics,
 		Logs:    logs,
 		Connections: sourceRequirement(bindings, entries, func(em *monitoringv1alpha1.ExtensionManagedFulfilment) bool {
-			return em.Requires.Connection
+			return em.Requires.Connection != nil
 		}),
 		Integrations: integrationRequirements(c.knownIntegrations(spec), bindings, entries),
 	}, nil

@@ -17,8 +17,8 @@ package rbac
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // backupClassReadable is a hook of createBackup: the caller must read the

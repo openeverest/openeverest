@@ -30,11 +30,11 @@ import (
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 )
 
-// backupClassCRD is the file of the BackupClass CRD in bases.CRDs.
+// backupClassCRD is the file of the BackupClass CRD in crds.CRDs.
 const backupClassCRD = "backup.openeverest.io_backupclasses.yaml"
 
 // Claim returns the Accepted condition provider sets on class, a class that
@@ -187,7 +187,7 @@ func Capabilities(spec *backupv1alpha1.BackupClassSpec) (map[string]any, error) 
 // specSchema returns the schema of BackupClass.spec in the CRD this binary
 // was built with.
 var specSchema = sync.OnceValues(func() (*apiextensionsv1.JSONSchemaProps, error) { //nolint:gochecknoglobals // parsed once, read-only
-	data, err := bases.CRDs.ReadFile(backupClassCRD)
+	data, err := crds.CRDs.ReadFile(backupClassCRD)
 	if err != nil {
 		return nil, err
 	}

@@ -33,12 +33,12 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // Environment of the child process of the crash tests.
@@ -304,6 +304,7 @@ func assertSwitched(t *testing.T, f *fixture) {
 	assert.Equal(t, map[string][]string{
 		"DatabaseCluster/db1":               {"everest.percona.com/upstream-cluster-cleanup", "foregroundDeletion"},
 		"BackupStorage/s3":                  {"everest.percona.com/other"},
+		"DatabaseClusterBackup/db1-b1":      {"everest.percona.com/dbb-storage-protection"},
 		"PerconaServerMongoDBBackup/db1-b1": {"percona.com/delete-backup"},
 	}, finalizers,
 	)
