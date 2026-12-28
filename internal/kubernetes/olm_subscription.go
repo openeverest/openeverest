@@ -15,34 +15,3 @@
 // limitations under the License.
 
 package kubernetes
-
-import (
-	"context"
-
-	olmv1alpha1 "github.com/operator-framework/api/pkg/operators/v1alpha1"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-)
-
-// GetSubscription returns OLM subscription that matches the criteria.
-func (k *Kubernetes) GetSubscription(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.Subscription, error) {
-	result := &olmv1alpha1.Subscription{}
-	if err := k.k8sClient.Get(ctx, key, result); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-// ListSubscriptions lists OLM subscriptions that match the criteria.
-// This method returns a list of full objects (meta and spec).
-func (k *Kubernetes) ListSubscriptions(ctx context.Context, opts ...ctrlclient.ListOption) (*olmv1alpha1.SubscriptionList, error) {
-	result := &olmv1alpha1.SubscriptionList{}
-	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-// DeleteSubscription deletes OLM subscription that matches the criteria.
-func (k *Kubernetes) DeleteSubscription(ctx context.Context, obj *olmv1alpha1.Subscription) error {
-	return k.k8sClient.Delete(ctx, obj)
-}

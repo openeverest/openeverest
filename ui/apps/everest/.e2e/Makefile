@@ -18,7 +18,7 @@ init:     ## Install tests dependencies.
 	$(info Install Chromium for Playwright)
 	npx playwright install --with-deps chromium
 
-CI_INIT_DEPS := init deploy-seaweedfs create-db-namespaces deploy-monitoring
+CI_INIT_DEPS := init deploy-seaweedfs deploy-monitoring
 .PHONY: ci-init
 ci-init: $(CI_INIT_DEPS) 	## Prepare environment for running tests.
 
@@ -40,13 +40,6 @@ deploy-monitoring:     ## Deploy monitoring instances to K3D test cluster.
 #port-forward-monitoring:
 #	$(info Port-forwarding PMM instances to localhost)
 #	kubectl port-forward --namespace default svc/monitoring-service 8070:443 &
-
-.PHONY: create-db-namespaces
-# Run from the repo root so the root Makefile's LOCALBIN (repo-relative bin/)
-# resolves to <repo>/bin/everestctl, not <repo>/.e2e/bin.
-create-db-namespaces:
-	$(info Creating DB namespaces in Everest)
-	cd $(REPO_ROOT) && $(MAKE) -f $(REPO_ROOT_MAKEFILE) add-shared-everest-namespace DB_NAMESPACES=everest
 
 #EVERESTCTL=$(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))/../bin/everestctl
 #.PHONY: create-test-users

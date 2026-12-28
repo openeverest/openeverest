@@ -5,7 +5,6 @@ package kubernetes
 import (
 	"context"
 
-	goversion "github.com/hashicorp/go-version"
 	olmv1alpha1 "github.com/operator-framework/api/pkg/operators/v1alpha1"
 	enginefeaturesv1alpha1 "github.com/percona/everest-operator/api/enginefeatures.everest/v1alpha1"
 	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
@@ -14,7 +13,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	storagev1 "k8s.io/api/storage/v1"
-	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
@@ -54,9 +52,6 @@ type KubernetesConnector interface {
 	UpdateBackupStorageV1(ctx context.Context, storage *everestv1alpha1.BackupStorage) (*everestv1alpha1.BackupStorage, error)
 	// DeleteBackupStorageV1 deletes backup storage by provided name and namespace.
 	DeleteBackupStorageV1(ctx context.Context, obj *everestv1alpha1.BackupStorage) error
-	// DeleteBackupStoragesV1 deletes all backup storages in provided namespace.
-	// This function will wait until all storages are deleted.
-	DeleteBackupStoragesV1(ctx context.Context, opts ...ctrlclient.ListOption) error
 	// ListBackupStorages returns list of backup storages in a given namespace.
 	ListBackupStorages(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1alpha1.BackupStorageList, error)
 	// GetBackupStorage returns a backup storage by name and namespace.
@@ -95,10 +90,6 @@ type KubernetesConnector interface {
 	CreateBackupImport(ctx context.Context, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error)
 	// DeleteBackupImport deletes backup import that matches the criteria.
 	DeleteBackupImport(ctx context.Context, obj *backupv1alpha1.BackupImport) error
-	// GetCatalogSource returns catalog source that matches the criteria.
-	GetCatalogSource(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.CatalogSource, error)
-	// DeleteCatalogSource deletes catalog source that matches the criteria.
-	DeleteCatalogSource(ctx context.Context, obj *olmv1alpha1.CatalogSource) error
 	// ListConfigMaps returns list of configmaps that match the criteria.
 	ListConfigMaps(ctx context.Context, opts ...ctrlclient.ListOption) (*corev1.ConfigMapList, error)
 	// GetConfigMap returns k8s configmap that matches the criteria.
@@ -109,22 +100,14 @@ type KubernetesConnector interface {
 	UpdateConfigMap(ctx context.Context, config *corev1.ConfigMap) (*corev1.ConfigMap, error)
 	// DeleteConfigMap deletes a configmap.
 	DeleteConfigMap(ctx context.Context, obj *corev1.ConfigMap) error
-	// GetClusterServiceVersion retrieves a ClusterServiceVersion that matches the criteria.
-	GetClusterServiceVersion(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.ClusterServiceVersion, error)
 	// ListClusterServiceVersion list all CSVs that match the criteria.
 	// This method returns a list of full objects (meta and spec).
 	ListClusterServiceVersion(ctx context.Context, opts ...ctrlclient.ListOption) (*olmv1alpha1.ClusterServiceVersionList, error)
-	// DeleteClusterServiceVersion deletes a ClusterServiceVersion that matches the criteria.
-	DeleteClusterServiceVersion(ctx context.Context, obj *olmv1alpha1.ClusterServiceVersion) error
 	// DeleteClusterServiceVersions deletes all ClusterServiceVersion that match the criteria.
 	// This function will wait until all ClusterServiceVersion are deleted.
 	//
 	//nolint:dupl // per-resource client wrappers are intentionally similar
 	DeleteClusterServiceVersions(ctx context.Context, opts ...ctrlclient.ListOption) error
-	// ListCRDs lists all CRDs that match the criteria.
-	ListCRDs(ctx context.Context, opts ...ctrlclient.ListOption) (*apiextv1.CustomResourceDefinitionList, error)
-	// DeleteCRD deletes a CRD that matches the criteria.
-	DeleteCRD(ctx context.Context, obj *apiextv1.CustomResourceDefinition) error
 	// ListDatabaseClusters returns list of managed database clusters that match the criteria.
 	// This method returns a list of full objects (meta and spec).
 	ListDatabaseClusters(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.DatabaseClusterList, error)
@@ -136,11 +119,6 @@ type KubernetesConnector interface {
 	CreateDatabaseCluster(ctx context.Context, cluster *everestv1alpha1.DatabaseCluster) (*everestv1alpha1.DatabaseCluster, error)
 	// UpdateDatabaseCluster updates database cluster.
 	UpdateDatabaseCluster(ctx context.Context, cluster *everestv1alpha1.DatabaseCluster) (*everestv1alpha1.DatabaseCluster, error)
-	// DeleteDatabaseClusters deletes all database clusters that match the criteria.
-	// This function will wait until all clusters are deleted.
-	DeleteDatabaseClusters(ctx context.Context, opts ...ctrlclient.ListOption) error
-	// DatabasesExist checks if there are databases that match criteria exist.
-	DatabasesExist(ctx context.Context, opts ...ctrlclient.ListOption) (bool, error)
 	// GetDatabaseClusterBackup returns database cluster backup that matches the criteria.
 	// This method returns a list of full objects (meta and spec).
 	GetDatabaseClusterBackup(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.DatabaseClusterBackup, error)
@@ -182,15 +160,8 @@ type KubernetesConnector interface {
 	GetDeployment(ctx context.Context, key ctrlclient.ObjectKey) (*appsv1.Deployment, error)
 	// UpdateDeployment updates a deployment and returns the updated object.
 	UpdateDeployment(ctx context.Context, deployment *appsv1.Deployment) (*appsv1.Deployment, error)
-	// ListDeployments returns a list of deployments that match the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListDeployments(ctx context.Context, opts ...ctrlclient.ListOption) (*appsv1.DeploymentList, error)
-	// DeleteDeployment deletes a deployment that matches the criteria.
-	DeleteDeployment(ctx context.Context, obj *appsv1.Deployment) error
 	// RestartDeployment restarts deployment that matches the criteria.
 	RestartDeployment(ctx context.Context, key ctrlclient.ObjectKey) error
-	// WaitForRollout waits for rollout of deployment that matches the criteria.
-	WaitForRollout(ctx context.Context, key ctrlclient.ObjectKey) error
 	// ListInstanceBackups returns backups for the specified instance.
 	ListInstanceBackups(ctx context.Context, namespace, instance string) (*backupv1alpha1.BackupList, error)
 	// ListInstanceRestores returns restores performed for the specified instance.
@@ -218,11 +189,6 @@ type KubernetesConnector interface {
 	Namespace() string
 	// GetEverestID returns the ID of the namespace where everest is deployed.
 	GetEverestID(ctx context.Context) (string, error)
-	// GetClusterType tries to guess the underlying kubernetes cluster based on storage class.
-	GetClusterType(ctx context.Context) (ClusterType, error)
-	// ListLegacyMonitoringConfigs returns the metadata of every MonitoringConfig in the cluster.
-	// The list is empty when the cluster no longer serves the MonitoringConfig kind.
-	ListLegacyMonitoringConfigs(ctx context.Context) (*metav1.PartialObjectMetadataList, error)
 	// ListMonitoringClasses returns list of monitoring classes that match the criteria.
 	ListMonitoringClasses(ctx context.Context, opts ...ctrlclient.ListOption) (*monitoringv1alpha1.MonitoringClassList, error)
 	// GetMonitoringClass returns monitoring class that matches the criteria.
@@ -237,38 +203,20 @@ type KubernetesConnector interface {
 	UpdateMonitoringDestination(ctx context.Context, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error)
 	// DeleteMonitoringDestination deletes a monitoring destination.
 	DeleteMonitoringDestination(ctx context.Context, obj *monitoringv1alpha1.MonitoringDestination) error
-	// DeleteUnusedMonitoringDestinations deletes the monitoring destinations that
-	// match the criteria and that no Instance lists. The API server refuses
-	// deleting the others while they are in use: they go with their namespace,
-	// or stay with the Instances that use them.
-	DeleteUnusedMonitoringDestinations(ctx context.Context, opts ...ctrlclient.ListOption) error
 	// ListMonitoringBindings returns list of monitoring bindings that match the criteria.
 	ListMonitoringBindings(ctx context.Context, opts ...ctrlclient.ListOption) (*monitoringv1alpha1.MonitoringBindingList, error)
 	// GetMonitoringBinding returns a monitoring binding by name and namespace.
 	GetMonitoringBinding(ctx context.Context, key ctrlclient.ObjectKey) (*monitoringv1alpha1.MonitoringBinding, error)
-	// CreateNamespace creates the given namespace.
-	CreateNamespace(ctx context.Context, namespace *corev1.Namespace) (*corev1.Namespace, error)
 	// GetNamespace returns a namespace that matches the criteria.
 	GetNamespace(ctx context.Context, key ctrlclient.ObjectKey) (*corev1.Namespace, error)
 	// GetDBNamespaces returns namespaces that can be used to manage databases.
 	// Filters out Kubernetes system namespaces, Everest core namespaces, and cloud provider-specific namespaces.
 	GetDBNamespaces(ctx context.Context, opts ...ctrlclient.ListOption) (*corev1.NamespaceList, error)
-	// DeleteNamespace deletes a namespace that matches the criteria.
-	DeleteNamespace(ctx context.Context, obj *corev1.Namespace) error
 	// ListNamespaces lists all namespaces that match the criteria.
 	// This method returns a list of full objects (meta and spec).
 	ListNamespaces(ctx context.Context, opts ...ctrlclient.ListOption) (*corev1.NamespaceList, error)
-	// UpdateNamespace updates the given namespace.
-	UpdateNamespace(ctx context.Context, namespace *corev1.Namespace) (*corev1.Namespace, error)
-	// ApplyManifestFile accepts manifest file contents, parses into []runtime.Object
-	// and applies them against the cluster.
-	ApplyManifestFile(ctx context.Context, fileBytes []byte, namespace string, ignoreObjects ...ctrlclient.Object) error
 	// ApplyObject applies object.
 	ApplyObject(obj runtime.Object) error
-	// GetInstalledOperatorVersion returns the version of installed operator that matches the criteria.
-	GetInstalledOperatorVersion(ctx context.Context, key ctrlclient.ObjectKey) (*goversion.Version, error)
-	// ListInstalledOperators returns the list of installed operators that match the criteria.
-	ListInstalledOperators(ctx context.Context, opts ...ctrlclient.ListOption) (*olmv1alpha1.SubscriptionList, error)
 	// CreateRSAKeyPair creates a new RSA key pair and stores it in a secret.
 	CreateRSAKeyPair(ctx context.Context) error
 	// UpdateEverestSettings accepts the full list of Everest settings and updates the settings.
@@ -343,13 +291,6 @@ type KubernetesConnector interface {
 	DeleteSplitHorizonDNSConfig(ctx context.Context, shdc *enginefeaturesv1alpha1.SplitHorizonDNSConfig) error
 	// GetSplitHorizonDNSConfig retrieves a SplitHorizonDNSConfig resource from Kubernetes by its namespaced name.
 	GetSplitHorizonDNSConfig(ctx context.Context, key ctrlclient.ObjectKey) (*enginefeaturesv1alpha1.SplitHorizonDNSConfig, error)
-	// GetSubscription returns OLM subscription that matches the criteria.
-	GetSubscription(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.Subscription, error)
-	// ListSubscriptions lists OLM subscriptions that match the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListSubscriptions(ctx context.Context, opts ...ctrlclient.ListOption) (*olmv1alpha1.SubscriptionList, error)
-	// DeleteSubscription deletes OLM subscription that matches the criteria.
-	DeleteSubscription(ctx context.Context, obj *olmv1alpha1.Subscription) error
 	// ListPods returns list of pods that match the criteria.
 	// This method returns a list of full objects (meta and spec).
 	ListPods(ctx context.Context, opts ...ctrlclient.ListOption) (*corev1.PodList, error)

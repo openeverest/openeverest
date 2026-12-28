@@ -88,15 +88,9 @@ jobs:
         shell: bash
         run: ./dev/setup-sso-e2e.sh
 
-      - name: Add everest namespace
+      - name: Create the everest namespace
         shell: bash
-        run: |
-          ./bin/everestctl namespaces add everest -v \
-          --operator.mongodb=true \
-          --operator.postgresql=true \
-          --operator.mysql=true \
-          --take-ownership \
-          --skip-wizard
+        run: kubectl create namespace everest
 
       - name: Get Everest admin password
         shell: bash

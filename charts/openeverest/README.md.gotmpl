@@ -61,7 +61,7 @@ Notes:
   ```sh
   kubectl logs -n everest-system job/openeverest-controller-uninstall-check
   ```
-  Delete those objects, or the namespaces holding them, while OpenEverest is still running, so that it releases them, then uninstall again. `everestctl uninstall` does this for the database namespaces.
+  Delete those objects, or the namespaces holding them, while OpenEverest is still running, so that it releases them, then uninstall again.
 * To uninstall anyway, run `helm uninstall --no-hooks`, then remove the finalizers from the objects left by hand.
 
 ### 5. Upgrade

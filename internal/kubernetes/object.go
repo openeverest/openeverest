@@ -17,85 +17,18 @@
 package kubernetes
 
 import (
-	"bytes"
-	"context"
-	"slices"
-
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	yamlSerializer "k8s.io/apimachinery/pkg/runtime/serializer/yaml"
-	"k8s.io/apimachinery/pkg/types"
-	yamlutil "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/cli-runtime/pkg/resource"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
 	defaultAPIURIPath  = "/api"
 	defaultAPIsURIPath = "/apis"
-	objectsBufferSize  = 100
 )
-
-// ApplyManifestFile accepts manifest file contents, parses into []runtime.Object
-// and applies them against the cluster.
-func (k *Kubernetes) ApplyManifestFile(ctx context.Context, fileBytes []byte, namespace string, ignoreObjects ...ctrlclient.Object) error {
-	objs, err := k.getObjects(fileBytes)
-	if err != nil {
-		return err
-	}
-	for i := range objs {
-		o := objs[i]
-
-		// Check if this object should be ignored?
-		if slices.ContainsFunc(ignoreObjects, func(ign ctrlclient.Object) bool {
-			return o.GetKind() == ign.GetObjectKind().GroupVersionKind().Kind &&
-				o.GetName() == ign.GetName() &&
-				ign.GetNamespace() == namespace
-		}) {
-			continue
-		}
-
-		if err := k.applyTemplateCustomization(ctx, o, namespace); err != nil {
-			return err
-		}
-		err := k.ApplyObject(o)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (k *Kubernetes) getObjects(f []byte) ([]*unstructured.Unstructured, error) {
-	var objs []*unstructured.Unstructured
-	decoder := yamlutil.NewYAMLOrJSONDecoder(bytes.NewReader(f), objectsBufferSize)
-	var err error
-	for {
-		var rawObj runtime.RawExtension
-		if err = decoder.Decode(&rawObj); err != nil {
-			break
-		}
-
-		obj, _, err := yamlSerializer.NewDecodingSerializer(unstructured.UnstructuredJSONScheme).Decode(rawObj.Raw, nil, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		unstructuredMap, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
-		if err != nil {
-			return nil, err
-		}
-
-		objs = append(objs, &unstructured.Unstructured{Object: unstructuredMap})
-	}
-
-	return objs, nil //nolint:nilerr // the decode loop intentionally stops at the first error (typically io.EOF) and returns the objects decoded so far
-}
 
 // ApplyObject applies object.
 func (k *Kubernetes) ApplyObject(obj runtime.Object) error {
@@ -133,76 +66,6 @@ func (k *Kubernetes) applyObject(helper *resource.Helper, namespace, name string
 	} else {
 		_, err = helper.Replace(namespace, name, true, obj)
 		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (k *Kubernetes) applyTemplateCustomization(ctx context.Context, u *unstructured.Unstructured, namespace string) error {
-	if err := unstructured.SetNestedField(u.Object, namespace, "metadata", "namespace"); err != nil {
-		return err
-	}
-
-	kind, ok, err := unstructured.NestedString(u.Object, "kind")
-	if err != nil {
-		return err
-	}
-
-	if ok && kind == "ClusterRoleBinding" {
-		if err := k.updateClusterRoleBinding(u, namespace); err != nil {
-			return err
-		}
-	}
-	if ok && kind == "Service" {
-		// During installation or upgrading of the everest API Server
-		// CLI should keep spec.type untouched to prevent overriding of it.
-		if err := k.setEverestServiceType(ctx, u, namespace); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (k *Kubernetes) updateClusterRoleBinding(u *unstructured.Unstructured, namespace string) error {
-	sub, ok, err := unstructured.NestedFieldNoCopy(u.Object, "subjects")
-	if err != nil {
-		return err
-	}
-
-	if !ok {
-		return nil
-	}
-
-	subjects, ok := sub.([]any)
-	if !ok {
-		return nil
-	}
-
-	for _, s := range subjects {
-		sub, ok := s.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		if err := unstructured.SetNestedField(sub, namespace, "namespace"); err != nil {
-			return err
-		}
-	}
-	return unstructured.SetNestedSlice(u.Object, subjects, "subjects")
-}
-
-func (k *Kubernetes) setEverestServiceType(ctx context.Context, u *unstructured.Unstructured, namespace string) error {
-	s, err := k.GetService(ctx, types.NamespacedName{Namespace: namespace, Name: "everest"})
-	if err != nil && !apierrors.IsNotFound(err) {
-		return err
-	}
-	if err != nil && apierrors.IsNotFound(err) {
-		return nil
-	}
-	if s != nil && s.Name != "" {
-		if err := unstructured.SetNestedField(u.Object, string(s.Spec.Type), "spec", "type"); err != nil {
 			return err
 		}
 	}

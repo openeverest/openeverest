@@ -171,11 +171,7 @@ copyright-run:
 	echo "Processing copyright headers for changed files..."; \
 	python3 hack/add_copyright.py $(COPYRIGHT_FLAGS) --paths-nul-file "$$TMP_FILES_LIST"
 
-.PHONY: charts
 HELM=$(TOOL) helm
-charts:        ## Install Helm dependency charts for Everest CLI.
-	$(HELM) repo add openeverest https://openeverest.github.io/helm-charts/
-	$(HELM) repo update
 
 ##@ Build
 # GOOS and GOARCH default to the host but may be overridden from the
@@ -244,7 +240,7 @@ CLI_GC_FLAGS =
 
 # Helper target to build Everest CLI binary.
 .PHONY: build-cli-helper
-build-cli-helper: ensure-localbin charts
+build-cli-helper: ensure-localbin
 	$(info Building Everest CLI for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
 	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(LOCALBIN)/everestctl" ./cmd/openeverest
 
@@ -253,10 +249,9 @@ build-cli: CLI_LD_FLAGS += -s -w
 build-cli: build-cli-helper	## Build Everest CLI binary.
 
 .PHONY: build-cli-debug
-build-cli-debug: CLI_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/internal/version.EverestChannelOverride=fast-v0'
 build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
-build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
+build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols.
 
 # everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
 # v2 in place. It is removed when v1 reaches end of life (#3923).
@@ -556,16 +551,6 @@ undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from OPENEVEREST_N
 	$(if $(strip $(DB_NAMESPACE_LIST)),kubectl delete namespace $(DB_NAMESPACE_LIST) --ignore-not-found --wait)
 	$(HELM) uninstall $(OPENEVEREST_RELEASE) --namespace $(OPENEVEREST_NAMESPACE) --ignore-not-found --wait
 	kubectl delete namespace $(OPENEVEREST_NAMESPACE) --ignore-not-found
-
-.PHONY: add-shared-everest-namespace
-add-shared-everest-namespace: ## Add shared Everest namespace with all operators (usage: DB_NAMESPACES=everest make add-shared-everest-namespace).
-	$(info Adding shared namespaces=${DB_NAMESPACES} to Everest using everestctl)
-	"$(LOCALBIN)/everestctl" namespaces add $(DB_NAMESPACES) -v \
-	--operator.mongodb=true \
-	--operator.postgresql=true \
-	--operator.mysql=true \
-	--take-ownership \
-	--skip-wizard
 
 PXC_PROVIDER_DIR ?= ../provider-percona-xtradb-cluster
 PXC_PROVIDER_IMG ?= ghcr.io/openeverest/provider-percona-xtradb-cluster-dev:latest

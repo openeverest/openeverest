@@ -31,8 +31,6 @@ var (
 	Version string //nolint:gochecknoglobals
 	// FullCommit is a git commit hash.
 	FullCommit string //nolint:gochecknoglobals
-	// EverestChannelOverride overrides the default olm channel for Everest operator.
-	EverestChannelOverride string //nolint:gochecknoglobals
 )
 
 // IsRC checks if the version is a release candidate.

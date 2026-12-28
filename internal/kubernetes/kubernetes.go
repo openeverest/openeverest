@@ -74,8 +74,6 @@ const (
 	// OLMNamespace is the namespace where OLM is installed.
 	OLMNamespace = "everest-olm"
 
-	openShiftCatalogNamespace = "openshift-marketplace"
-
 	pollInterval = 5 * time.Second
 	pollTimeout  = 15 * time.Minute
 
@@ -266,35 +264,6 @@ func (k *Kubernetes) GetEverestID(ctx context.Context) (string, error) {
 	return string(namespace.UID), nil
 }
 
-// GetClusterType tries to guess the underlying kubernetes cluster based on storage class.
-func (k *Kubernetes) GetClusterType(ctx context.Context) (ClusterType, error) {
-	if ok, err := k.isOpenshift(ctx); err != nil {
-		return ClusterTypeUnknown, err
-	} else if ok {
-		return ClusterTypeOpenShift, nil
-	}
-
-	// For other types, we will check the storage classes.
-	storageClasses, err := k.ListStorageClasses(ctx)
-	if err != nil {
-		return ClusterTypeUnknown, err
-	}
-	for _, storageClass := range storageClasses.Items {
-		if strings.Contains(storageClass.Provisioner, "aws") {
-			return ClusterTypeEKS, nil
-		}
-		if strings.Contains(storageClass.Provisioner, "gke") {
-			return ClusterTypeGKE, nil
-		}
-		if strings.Contains(storageClass.Provisioner, "minikube") ||
-			strings.Contains(storageClass.Provisioner, "kubevirt.io/hostpath-provisioner") ||
-			strings.Contains(storageClass.Provisioner, "standard") {
-			return ClusterTypeMinikube, nil
-		}
-	}
-	return ClusterTypeGeneric, nil
-}
-
 //nolint:ireturn // lazily initializes and returns the discovery client interface
 func (k *Kubernetes) getDiscoveryClient() discovery.DiscoveryInterface {
 	k.discoveryOnce.Do(func() {
@@ -309,14 +278,6 @@ func (k *Kubernetes) getDiscoveryClient() discovery.DiscoveryInterface {
 		}
 	})
 	return k.discoveryClient
-}
-
-func (k *Kubernetes) isOpenshift(ctx context.Context) (bool, error) {
-	ns, err := k.GetNamespace(ctx, types.NamespacedName{Name: openShiftCatalogNamespace})
-	if err != nil {
-		return false, ctrlclient.IgnoreNotFound(err)
-	}
-	return ns != nil, nil
 }
 
 func mergeNamespacesEnvVar(str1, str2 string) string {
