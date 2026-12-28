@@ -27,6 +27,10 @@ import type {
 import AuthContext from 'contexts/auth/auth.context';
 import { getAuthToken } from 'api/session-token';
 import { satisfiesHostVersion, satisfiesUiContract } from './plugin-version';
+import {
+  extensionCatalogLinks,
+  type ExtensionCatalogLink,
+} from './extension-catalogs';
 import { useClusterName } from 'hooks/api/useClusterName';
 
 export interface PluginRegistration {
@@ -56,11 +60,16 @@ interface PluginDescriptor {
 interface PluginContextValue {
   plugins: PluginRegistration[];
   loading: boolean;
+  // Catalogs declared by compatible plugins, read from the plugin list without
+  // loading any bundle: available as soon as the list is, never waiting on
+  // a plugin.
+  extensionCatalogs: ExtensionCatalogLink[];
 }
 
 const PluginContext = createContext<PluginContextValue>({
   plugins: [],
   loading: true,
+  extensionCatalogs: [],
 });
 
 export const usePlugins = () => useContext(PluginContext);
@@ -131,6 +140,26 @@ function getAuthHeaders(): Record<string, string> {
   return {};
 }
 
+// Why the host can't load a plugin's bundle, if it can't. Two independent
+// gates, each guarding its own axis (see issue #2661).
+function incompatibility(descriptor: PluginDescriptor): string | undefined {
+  // UI gate: the React major is the only runtime a bundled-MUI plugin shares
+  // with the host, so a mismatch is what actually breaks it.
+  if (
+    !satisfiesUiContract(React.version, descriptor.compatibleUiContractVersions)
+  ) {
+    return `needs UI contract (React) ${descriptor.compatibleUiContractVersions}, host is React ${UI_CONTRACT_VERSION}.`;
+  }
+  // API gate: the host application version is a separate, coarser axis (it
+  // bumps for backend reasons unrelated to the UI runtime).
+  if (
+    !satisfiesHostVersion(getHostVersion(), descriptor.compatibleHostVersions)
+  ) {
+    return `requires host ${descriptor.compatibleHostVersions}, host is ${getHostVersion()}.`;
+  }
+  return undefined;
+}
+
 async function loadPluginDescriptors(
   clusterName: string
 ): Promise<PluginDescriptor[]> {
@@ -148,6 +177,9 @@ async function loadPluginDescriptors(
 export const PluginProvider = ({ children }: { children: ReactNode }) => {
   const [plugins, setPlugins] = useState<PluginRegistration[]>([]);
   const [loading, setLoading] = useState(true);
+  const [extensionCatalogs, setExtensionCatalogs] = useState<
+    ExtensionCatalogLink[]
+  >([]);
   const { authStatus } = useContext(AuthContext);
   const clusterName = useClusterName();
 
@@ -160,37 +192,22 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
 
     (async () => {
       const descriptors = await loadPluginDescriptors(clusterName);
+      if (cancelled) {
+        return;
+      }
+      setExtensionCatalogs(
+        extensionCatalogLinks(
+          descriptors.filter((descriptor) => !incompatibility(descriptor))
+        )
+      );
       const registrations: PluginRegistration[] = [];
 
       for (const descriptor of descriptors) {
         try {
-          // Two independent gates, each guarding its own axis (see issue #2661).
-          // UI gate: the React major is the only runtime a bundled-MUI plugin
-          // shares with the host, so a mismatch is what actually breaks it.
-          if (
-            !satisfiesUiContract(
-              React.version,
-              descriptor.compatibleUiContractVersions
-            )
-          ) {
+          const reason = incompatibility(descriptor);
+          if (reason) {
             // eslint-disable-next-line no-console
-            console.error(
-              `[plugins] Skipping "${descriptor.name}": needs UI contract (React) ${descriptor.compatibleUiContractVersions}, host is React ${UI_CONTRACT_VERSION}.`
-            );
-            continue;
-          }
-          // API gate: the host application version is a separate, coarser axis
-          // (it bumps for backend reasons unrelated to the UI runtime).
-          if (
-            !satisfiesHostVersion(
-              getHostVersion(),
-              descriptor.compatibleHostVersions
-            )
-          ) {
-            // eslint-disable-next-line no-console
-            console.error(
-              `[plugins] Skipping "${descriptor.name}": requires host ${descriptor.compatibleHostVersions}, host is ${getHostVersion()}.`
-            );
+            console.error(`[plugins] Skipping "${descriptor.name}": ${reason}`);
             continue;
           }
           const mod = await import(/* @vite-ignore */ descriptor.bundleUrl);
@@ -246,7 +263,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
   }, [authStatus, clusterName]);
 
   return (
-    <PluginContext.Provider value={{ plugins, loading }}>
+    <PluginContext.Provider value={{ plugins, loading, extensionCatalogs }}>
       {children}
     </PluginContext.Provider>
   );
