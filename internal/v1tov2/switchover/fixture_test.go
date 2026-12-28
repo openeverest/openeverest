@@ -43,7 +43,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
@@ -497,15 +497,15 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	l.Webhooks = []kube.ObjRef{hook}
 
 	// The platform objects, rendered by v1's release.
-	platform := []client.Object{
+	platformObjs := []client.Object{
 		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestAccountsSecretName, Annotations: helm, Labels: map[string]string{managedByLabel: helmManagedBy}},
+			ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: platform.V1AccountsSecretName, Annotations: helm, Labels: map[string]string{managedByLabel: helmManagedBy}},
 			Data:       map[string][]byte{"users.yaml": []byte("admin: v1-hash")},
 		},
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestJWTSecretName, Annotations: helm}, Data: map[string][]byte{"id_rsa": []byte("v1-key")}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: platform.V1JWTSecretName, Annotations: helm}, Data: map[string][]byte{"id_rsa": []byte("v1-key")}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "my-tls", Annotations: helm}, Data: map[string][]byte{"tls.crt": []byte("crt"), "tls.key": []byte("key")}},
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestRBACConfigMapName, Annotations: helm}, Data: map[string]string{"enabled": "true", "policy.csv": "v1"}},
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestSettingsConfigMapName, Annotations: helm}, Data: map[string]string{"oidc.config": "v1"}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: platform.V1RBACConfigMapName, Annotations: helm}, Data: map[string]string{"enabled": "true", "policy.csv": "v1"}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: platform.V1SettingsConfigMapName, Annotations: helm}, Data: map[string]string{"oidc.config": "v1"}},
 		// The server's Service, whose address must stay.
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "everest", Annotations: helm, Labels: map[string]string{managedByLabel: helmManagedBy}},
@@ -518,7 +518,7 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	}
 	objects := make([]kube.ObjRef, 0, 16)
 	objects = append(objects, operator, server, svc)
-	for _, o := range platform {
+	for _, o := range platformObjs {
 		objects = append(objects, f.create(t, o))
 		if svc, ok := o.(*corev1.Service); ok {
 			f.server = svc.DeepCopy()
@@ -587,10 +587,10 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 			RemoveOwnerReferences: []metav1.OwnerReference{controllerRef(bs)}, Storages: []string{"s3"},
 		}}},
 		PlatformConfigMaps: []*unstructured.Unstructured{
-			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, common.EverestRBACConfigMapName,
+			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, platform.V1RBACConfigMapName,
 				map[string]any{"data": map[string]any{"enabled": "true", "policy.csv": "v2"}},
 			),
-			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, common.EverestSettingsConfigMapName,
+			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, platform.V1SettingsConfigMapName,
 				map[string]any{"data": map[string]any{"oidc.config": "v1"}},
 			),
 		},

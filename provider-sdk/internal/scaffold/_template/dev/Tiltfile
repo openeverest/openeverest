@@ -117,7 +117,7 @@ if install_openeverest:
     helm_resource(
         'openeverest',
         'openeverest-repo/openeverest',
-        release_name='everest',
+        release_name='openeverest',
         namespace=everest_namespace,
         flags=core_flags,
         port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],

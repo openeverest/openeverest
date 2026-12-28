@@ -492,8 +492,10 @@ DB_NAMESPACES = everest
 # Comma- or space-separated; the list form is for kubectl.
 comma := ,
 DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
-# Namespace, and Helm release name, of the dev install.
+# Namespace of the dev install.
 EVEREST_NAMESPACE ?= everest-system
+# Helm release name of the dev install.
+EVEREST_RELEASE ?= openeverest
 # The Helm chart of OpenEverest.
 CHART_DIR = charts/openeverest
 DEV_CHART_DIR ?= $(LOCALBIN)/dev-chart
@@ -514,7 +516,7 @@ dev-chart: ## Copy the Helm chart in charts/openeverest to DEV_CHART_DIR and bui
 .PHONY: helm-install-dev
 helm-install-dev: dev-chart ## Install the dev chart and image into EVEREST_NAMESPACE, then create DB_NAMESPACES.
 	$(info Installing OpenEverest ($(IMG)) into namespace $(EVEREST_NAMESPACE) with Helm)
-	$(HELM) upgrade --install $(EVEREST_NAMESPACE) "$(DEV_CHART_DIR)" \
+	$(HELM) upgrade --install $(EVEREST_RELEASE) "$(DEV_CHART_DIR)" \
 	--namespace $(EVEREST_NAMESPACE) --create-namespace \
 	--set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
 	--set server.image.tag=$(IMAGE_TAG) \
@@ -522,8 +524,8 @@ helm-install-dev: dev-chart ## Install the dev chart and image into EVEREST_NAME
 	--set upgrade.preflightChecks=false \
 	--set dbNamespace.enabled=false \
 	$(HELM_ARGS)
-	kubectl rollout status deployment/everest-server --namespace $(EVEREST_NAMESPACE) --timeout=10m
-	kubectl rollout status deployment/everest-controller --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/openeverest-server --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/openeverest-controller --namespace $(EVEREST_NAMESPACE) --timeout=10m
 	@for ns in $(DB_NAMESPACE_LIST); do \
 		kubectl create namespace "$$ns" --dry-run=client -o yaml | kubectl apply -f -; \
 	done
@@ -552,7 +554,7 @@ undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from EVEREST_NAMES
 	@# The database namespaces go first, while the controller still runs to
 	@# release its in-use finalizers; the chart's pre-delete hook refuses otherwise.
 	$(if $(strip $(DB_NAMESPACE_LIST)),kubectl delete namespace $(DB_NAMESPACE_LIST) --ignore-not-found --wait)
-	$(HELM) uninstall $(EVEREST_NAMESPACE) --namespace $(EVEREST_NAMESPACE) --ignore-not-found --wait
+	$(HELM) uninstall $(EVEREST_RELEASE) --namespace $(EVEREST_NAMESPACE) --ignore-not-found --wait
 	kubectl delete namespace $(EVEREST_NAMESPACE) --ignore-not-found
 
 .PHONY: add-shared-everest-namespace
@@ -601,7 +603,7 @@ kind-upload-pxc-provider-image:
 
 .PHONY: expose
 expose:
-	kubectl patch svc -n $(EVEREST_NAMESPACE) everest --type=merge \
+	kubectl patch svc -n $(EVEREST_NAMESPACE) openeverest-server --type=merge \
 	-p '{"spec": {"type": "NodePort", "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": 8080, "nodePort": 30080}]}}'
 
 .PHONY: k3d-cluster-up

@@ -42,8 +42,8 @@ import (
 const namespace = "everest-system"
 
 const (
-	controllerServiceAccount = "everest-controller-manager"
-	apiServerServiceAccount  = "everest-admin"
+	controllerServiceAccount = "openeverest-controller"
+	apiServerServiceAccount  = "openeverest-server"
 )
 
 func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint:ireturn // the fake is used through the client interface
@@ -152,13 +152,13 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 	actor, ok := names["lifecycle-actor-authoring.openeverest.io"]
 	require.True(t, ok, "the lifecycle policies are applied")
 	require.Len(t, actor.Spec.Validations, 1)
-	assert.Contains(t, actor.Spec.Validations[0].Expression, `"system:serviceaccount:everest-system:everest-admin"`,
+	assert.Contains(t, actor.Spec.Validations[0].Expression, `"system:serviceaccount:everest-system:openeverest-server"`,
 		"the policy names the API server of this namespace",
 	)
 	event, ok := names["lifecycle-event-authoring.openeverest.io"]
 	require.True(t, ok, "the lifecycle event policy is applied")
 	assert.Contains(t, event.Spec.Validations[0].Expression,
-		`"system:serviceaccount:everest-system:everest-controller-manager"`,
+		`"system:serviceaccount:everest-system:openeverest-controller"`,
 		"the policy names the authenticated controller ServiceAccount",
 	)
 

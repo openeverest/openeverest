@@ -64,13 +64,15 @@ func TestSetLabels(t *testing.T) {
 func TestRenameLine(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"  name: manager-role\n":                "  name: everest-controller-manager-role\n",
-		"  name: manager-rolebinding\n":         "  name: everest-controller-manager-rolebinding\n",
-		"  name: controller-manager":            "  name: everest-controller-manager",
-		"  name: leader-election-role\n":        "  name: everest-controller-leader-election-role\n",
+		"  name: manager-role\n":                "  name: openeverest-controller\n",
+		"  name: manager-rolebinding\n":         "  name: openeverest-controller\n",
+		"  name: controller-manager":            "  name: openeverest-controller",
+		"  name: controller-manager-extra\n":    "  name: controller-manager-extra\n",
+		"  name: leader-election-role\n":        "  name: openeverest-controller-leader-election\n",
 		"  name: leader-election-role-extra\n":  "  name: leader-election-role-extra\n",
 		"  namespace: system\n":                 "  namespace: {{ include \"everest.namespace\" . }}\n",
-		"  name: builtin-manifests-rolebinding": "  name: everest-controller-builtin-manifests-rolebinding",
+		"  name: builtin-manifests-rolebinding": "  name: openeverest-controller-builtin-manifests",
+		"  name: metrics-reader\n":              "  name: openeverest-metrics-reader\n",
 	} {
 		assert.Equal(t, want, renameLine(in), in)
 	}
@@ -114,7 +116,7 @@ func TestRun(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 
 	assert.Equal(t, "{{- if .Values.controller.enabled }}\n"+generatedHeader("config/rbac/")+
-		"metadata:\n  name: everest-controller-manager\n  namespace: {{ include \"everest.namespace\" . }}\n{{- end }}\n",
+		"metadata:\n  name: openeverest-controller\n  namespace: {{ include \"everest.namespace\" . }}\n{{- end }}\n",
 		read(t, filepath.Join(chart, "templates", "everest-controller", "serviceaccount.yaml")))
 
 	assert.Equal(t, generatedHeader("config/backupstorageclasses/")+"kind: BackupStorageClass\n",

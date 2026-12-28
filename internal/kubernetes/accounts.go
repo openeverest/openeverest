@@ -67,7 +67,7 @@ func (k *Kubernetes) AccountsWithHasher(hasher password.Hasher) accounts.Interfa
 	return &configMapsClient{k: k, l: k.l, hasher: hasher}
 }
 
-// NewInitialAccountsSecret returns the everest-accounts Secret for
+// NewInitialAccountsSecret returns the openeverest-accounts Secret for
 // namespace, holding only the admin account with passwordHash, a PHC hash
 // of the initial admin password.
 func NewInitialAccountsSecret(namespace, passwordHash string) (*corev1.Secret, error) {

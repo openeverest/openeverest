@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -483,12 +483,12 @@ func owners(r state.OwnerRefRecord) string {
 // certificate when it serves HTTPS.
 func (a *actions) platformObjects() map[string]bool {
 	m := make(map[string]bool)
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName, a.in.ServerTLSSecret} {
+	for _, name := range []string{platform.V1AccountsSecretName, platform.V1JWTSecretName, platform.V1BlocklistSecretName, a.in.ServerTLSSecret} {
 		if name != "" {
 			m[kindSecret+"/"+a.in.SystemNamespace+"/"+name] = true
 		}
 	}
-	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
+	for _, name := range []string{platform.V1RBACConfigMapName, platform.V1SettingsConfigMapName} {
 		m["ConfigMap/"+a.in.SystemNamespace+"/"+name] = true
 	}
 	return m

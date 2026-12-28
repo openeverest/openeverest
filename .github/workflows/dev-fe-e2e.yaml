@@ -177,7 +177,7 @@ jobs:
         run: |
           kubectl -n everest-system describe pods
           kubectl -n everest-monitoring describe pods
-          kubectl -n everest-system logs deploy/everest-server
+          kubectl -n everest-system logs deploy/openeverest-server
           kubectl -n dex logs deploy/dex
 
       - name: Archive report

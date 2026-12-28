@@ -2,7 +2,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: "everest-settings"
+  name: openeverest-settings
   namespace: {{ include  "everest.namespace" . }}
   annotations:
     helm.sh/resource-policy: keep

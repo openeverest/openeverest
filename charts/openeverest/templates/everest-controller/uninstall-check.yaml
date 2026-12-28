@@ -1,5 +1,5 @@
 {{- if .Values.controller.enabled }}
-{{- $hookName := "everest-controller-uninstall-check" }}
+{{- $hookName := "openeverest-controller-uninstall-check" }}
 {{- $namespace := include "everest.namespace" . }}
 # Refuses deleting the release while OpenEverest still protects objects in
 # use (MonitoringDestinations, BackupStorages, Secrets) with a finalizer

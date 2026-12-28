@@ -4,7 +4,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: everest-controller-builtin-manifests-role
+  name: openeverest-controller-builtin-manifests
 rules:
 - apiGroups:
   - admissionregistration.k8s.io

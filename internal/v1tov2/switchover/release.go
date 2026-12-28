@@ -29,7 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -59,12 +59,12 @@ func platformObjects(systemNamespace, tlsSecret, serverService string) []kube.Ob
 		return kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: systemNamespace, Name: name}
 	}
 	return []kube.ObjRef{
-		ref(kindSecret, common.EverestAccountsSecretName),
-		ref(kindSecret, common.EverestJWTSecretName),
-		ref(kindSecret, common.EverestBlocklistSecretName),
+		ref(kindSecret, platform.V1AccountsSecretName),
+		ref(kindSecret, platform.V1JWTSecretName),
+		ref(kindSecret, platform.V1BlocklistSecretName),
 		ref(kindSecret, tlsSecret),
-		ref("ConfigMap", common.EverestRBACConfigMapName),
-		ref("ConfigMap", common.EverestSettingsConfigMapName),
+		ref("ConfigMap", platform.V1RBACConfigMapName),
+		ref("ConfigMap", platform.V1SettingsConfigMapName),
 		ref(kindService, serverService),
 	}
 }

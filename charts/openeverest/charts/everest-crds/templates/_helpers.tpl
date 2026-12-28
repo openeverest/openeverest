@@ -168,7 +168,7 @@ spec:
         image: {{ printf "%s:%s" $check.image.repository ($check.image.tag | default .release) | quote }}
         imagePullPolicy: {{ $check.image.pullPolicy }}
         command:
-        - /everest-controller
+        - /openeverest-controller
         args:
         - upgrade-check
         - {{ printf "--release=%s" .release | quote }}

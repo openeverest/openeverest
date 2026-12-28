@@ -20,7 +20,7 @@ helm repo update
 
 ### 2. Install Everest
 ```sh
-helm install everest-core openeverest/openeverest \
+helm install openeverest openeverest/openeverest \
     --namespace everest-system \
     --create-namespace
 ```
@@ -39,27 +39,27 @@ kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonp
 You may open the OpenEverest UI by port-forwarding the service to your local machine:
 
 ```sh
-kubectl port-forward svc/everest -n everest-system 8080:8080
+kubectl port-forward svc/openeverest-server -n everest-system 8080:8080
 ```
 
 Notes:
 * The default username to login to the OpenEverest UI is `admin`.
 * You may specify the initial admin password using the `server.initialAdminPassword` parameter during installation. Otherwise the server generates a random one when it first starts.
-* The server stores only PBKDF2 hashes of passwords, in the `everest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `everestctl accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
+* The server stores only PBKDF2 hashes of passwords, in the `openeverest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `everestctl accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
 
 ### 4. Uninstall
 
 #### 4.1 Uninstalling Everest
 
 ```sh
-helm uninstall everest-core -n everest-system
+helm uninstall openeverest -n everest-system
 kubectl delete ns everest-system
 ```
 
 Notes:
 * `helm uninstall` is refused while OpenEverest still protects objects in use: `MonitoringDestination`s, `BackupStorage`s and Secrets carrying a finalizer that only the OpenEverest controller removes. Uninstalled, it would leave them, and the namespaces holding them, impossible to delete. A `pre-delete` hook Job checks this without changing anything; when it fails, its log lists the objects held:
   ```sh
-  kubectl logs -n everest-system job/everest-controller-uninstall-check
+  kubectl logs -n everest-system job/openeverest-controller-uninstall-check
   ```
   Delete those objects, or the namespaces holding them, while OpenEverest is still running, so that it releases them, then uninstall again. `everestctl uninstall` does this for the database namespaces.
 * To uninstall anyway, run `helm uninstall --no-hooks`, then remove the finalizers from the objects left by hand.
@@ -102,7 +102,7 @@ helm upgrade --install everest-crds \
 
 Upgrade the Helm release for Everest (core components):
 ```sh
-helm upgrade everest-core openeverest/openeverest --namespace everest-system --version $(VERSION)
+helm upgrade openeverest openeverest/openeverest --namespace everest-system --version $(VERSION)
 ```
 
 Notes:
@@ -120,7 +120,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 |-----|------|---------|-------------|
 | compatibility.openshift | bool | `false` | Treat the cluster as OpenShift: pods leave runAsUser to the restricted-v2 SCC, which assigns a UID from the namespace range. Detected automatically from the SecurityContextConstraints API; set it when rendering without cluster access (helm template). |
 | controller.affinity | object | `{}` | Affinity settings for the controller pods. When empty and `controller.replicas` is above 1, the replicas prefer different nodes. |
-| controller.command | string | `"/everest-controller"` | Command to run in the controller container. |
+| controller.command | string | `"/openeverest-controller"` | Command to run in the controller container. |
 | controller.enabled | bool | `true` | If set, enables the Everest controller manager. |
 | controller.env | list | `[]` | Additional environment variables to pass to the controller deployment. |
 | controller.healthProbeBindAddress | string | `":8081"` | Health probe address for the controller. |
@@ -132,7 +132,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | controller.metrics.serviceMonitor.enabled | bool | `false` | Creates a Prometheus Operator ServiceMonitor for the controller's metrics endpoint. Needs the monitoring.coreos.com CRDs. |
 | controller.metrics.serviceMonitor.interval | string | `""` | Scrape interval. Empty: the Prometheus default. |
 | controller.metrics.serviceMonitor.labels | object | `{}` | Additional labels for the ServiceMonitor, e.g. the ones your Prometheus selects ServiceMonitors by. |
-| controller.metricsBindAddress | string | `":8443"` | Address of the controller's metrics endpoint, served over HTTPS to clients Kubernetes authenticates and authorizes: bind the `everest-metrics-reader` ClusterRole to the service account that scrapes it. The endpoint also exposes the openeverest_* inventory metrics. "0" turns it off. |
+| controller.metricsBindAddress | string | `":8443"` | Address of the controller's metrics endpoint, served over HTTPS to clients Kubernetes authenticates and authorizes: bind the `openeverest-metrics-reader` ClusterRole to the service account that scrapes it. The endpoint also exposes the openeverest_* inventory metrics. "0" turns it off. |
 | controller.replicas | int | `2` | Number of controller manager replicas. The controllers run on the elected leader only, while every replica serves the admission webhooks, which fail closed: with more than one replica, Backup, Restore and BackupImport creates keep working while a replica restarts. More than one replica requires `controller.leaderElection.enabled`. |
 | controller.resources | object | `{"limits":{"cpu":"500m","memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}` | Resources to allocate for the controller container. |
 | controller.webhook.certs | object | `{"ca.crt":"","tls.crt":"","tls.key":""}` | Certificates to use for the webhook server. The values must be base64 encoded. If unset, uses self-signed certificates. |
@@ -143,7 +143,8 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | ingress.ingressClassName | string | `""` | Ingress class name. This is used to specify which ingress controller should handle this ingress. |
 | ingress.tls | list | `[]` | Each entry in the list specifies a TLS certificate and the hosts it applies to. |
 | namespaceOverride | string | `""` | Namespace override. Defaults to the value of .Release.Namespace. |
-| plugin-hub | object | `{"installer":{"enabled":true}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
+| plugin-hub | object | `{"everestAPIURL":"http://openeverest-server.everest-system.svc.cluster.local:8080","installer":{"enabled":true}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
+| plugin-hub.everestAPIURL | string | `"http://openeverest-server.everest-system.svc.cluster.local:8080"` | URL of the server's API, for the Plugin Hub's backend. Without it, the backend falls back to v1's `everest` Service. Change it when you change `server.service.name`, the namespace or `server.service.port`. |
 | plugin-hub.installer.enabled | bool | `true` | One-click install/upgrade/uninstall of plugins and providers from the Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to `cluster-admin` so it can install providers' CRDs and cluster roles. Opt out with `--set plugin-hub.installer.enabled=false` to keep the hub browse-only (copy-paste Helm commands). |
 | plugins | object | `{"hub":{"enabled":true}}` | Configuration for OpenEverest plugins bundled with this chart. |
 | plugins.hub | object | `{"enabled":true}` | Plugin Hub settings. |
@@ -155,30 +156,30 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | secretProtection.enabled | bool | `true` | Protects the Secrets that monitoring destinations and backup storages use, their credentials and CA bundles labelled `openeverest.io/definition`: the controller counts the objects using each one in annotations and holds the `openeverest.io/in-use-protection` finalizer while any does, and the `secret-in-use.openeverest.io` admission policy refuses deleting a Secret in use. Set to false to turn it off: the controller gets `--secret-protection=false` and removes its finalizer and counts from every Secret at start, and the policy binding is not installed. |
 | server.affinity | object | `{}` | Affinity settings for the server pod. |
 | server.apiRequestsRateLimit | int | `100` | Set the allowed number of requests per second. |
-| server.command | string | `"/everest-api"` | Command to run in the server container. |
+| server.command | string | `"/openeverest-server"` | Command to run in the server container. |
 | server.env | list | `[]` | Additional environment variables to pass to the server deployment. |
 | server.image | object | `{"pullPolicy":"IfNotPresent","repository":"ghcr.io/openeverest/openeverest","tag":""}` | Image to use for the server container. |
 | server.image.pullPolicy | string | `"IfNotPresent"` | Pull policy for the server image. |
 | server.image.repository | string | `"ghcr.io/openeverest/openeverest"` | Repository for the server image. |
 | server.image.tag | string | `""` | Tag for the server image. Defaults to `.Chart.AppVersion` if not set. |
-| server.initialAdminPassword | string | `""` | The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `everest-accounts` Secret when it first starts. If unset, the server generates a random password and creates that Secret with it. It is strongly recommended to reset the admin password after installation, which deletes the Secret. |
-| server.jwtKey | string | `""` | Key for signing JWT tokens. This needs to be an RSA private key. This is created during installation only. To update the key after installation, you need to manually update the `everest-jwt` Secret or use everestctl. |
+| server.initialAdminPassword | string | `""` | The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `openeverest-accounts` Secret when it first starts. If unset, the server generates a random password and creates that Secret with it. It is strongly recommended to reset the admin password after installation, which deletes the Secret. |
+| server.jwtKey | string | `""` | Key for signing JWT tokens. This needs to be an RSA private key. This is created during installation only. To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use everestctl. |
 | server.metrics.enabled | bool | `false` | Serves the API server's Prometheus metrics (`openeverest_rbac_*`, Go and process metrics) on their own port. |
 | server.metrics.port | int | `8443` | Port of the metrics endpoint. |
-| server.metrics.secure | bool | `true` | Serves the metrics over HTTPS with a self-signed certificate, letting through only a scrape whose token the Kubernetes API authenticates and authorizes to get `/metrics`: bind the `everest-metrics-reader` ClusterRole to the service account that scrapes it. false serves plain HTTP to anyone who can reach the port. |
+| server.metrics.secure | bool | `true` | Serves the metrics over HTTPS with a self-signed certificate, letting through only a scrape whose token the Kubernetes API authenticates and authorizes to get `/metrics`: bind the `openeverest-metrics-reader` ClusterRole to the service account that scrapes it. false serves plain HTTP to anyone who can reach the port. |
 | server.metrics.serviceMonitor.enabled | bool | `false` | Creates a Prometheus Operator ServiceMonitor for the API server's metrics endpoint. It scrapes every replica, as each counts its own requests. Needs the monitoring.coreos.com CRDs. |
 | server.metrics.serviceMonitor.interval | string | `""` | Scrape interval. Empty: the Prometheus default. |
 | server.metrics.serviceMonitor.labels | object | `{}` | Additional labels for the ServiceMonitor, e.g. the ones your Prometheus selects ServiceMonitors by. |
 | server.nodeSelector | object | `{}` | Node selector for the server pod. |
-| server.oidc | object | `{}` | OIDC configuration for Everest. These settings are applied during installation only. To change the settings after installation, you need to manually update the `everest-settings` ConfigMap. |
-| server.rbac | object | `{"enabled":false,"policy":"g, admin, role:admin\n"}` | Settings for RBAC. These settings are applied during installation only. To change the settings after installation, you need to manually update the `everest-rbac` ConfigMap. |
+| server.oidc | object | `{}` | OIDC configuration for Everest. These settings are applied during installation only. To change the settings after installation, you need to manually update the `openeverest-settings` ConfigMap. |
+| server.rbac | object | `{"enabled":false,"policy":"g, admin, role:admin\n"}` | Settings for RBAC. These settings are applied during installation only. To change the settings after installation, you need to manually update the `openeverest-rbac` ConfigMap. |
 | server.rbac.enabled | bool | `false` | If set, enables RBAC for Everest. |
 | server.rbac.policy | string | `"g, admin, role:admin\n"` | RBAC policy configuration. Ignored if `rbac.enabled` is false. |
 | server.resources | object | `{"limits":{"cpu":"200m","memory":"500Mi"},"requests":{"cpu":"100m","memory":"20Mi"}}` | Resources to allocate for the server container. |
 | server.reviewRequestsInFlightPerUser | int | `16` | The most self-access reviews and authorization dry runs (`dryRun=Authorization`) a user may have in flight at once on each API server replica; above it the replica answers 429 with `Retry-After`. It is a per-replica limit, as the kube-apiserver's in-flight limits are: with N replicas a user may have up to N times as many in flight across them. Normal use of the UI never reaches it. |
-| server.service | object | `{"loadBalancerClass":"","name":"everest","port":8080,"type":"ClusterIP"}` | Service configuration for the server. |
+| server.service | object | `{"loadBalancerClass":"","name":"openeverest-server","port":8080,"type":"ClusterIP"}` | Service configuration for the server. |
 | server.service.loadBalancerClass | string | `""` | LoadBalancer class for the service. Only applies when `service.type=LoadBalancer`. Ref: https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class |
-| server.service.name | string | `"everest"` | Name of the service for everest |
+| server.service.name | string | `"openeverest-server"` | Name of the server's Service. A self-signed certificate (`tls.enabled=true` without `tls.secret.certs` or `tls.certificate.create`) is valid for the default name only. |
 | server.service.port | int | `8080` | Port to expose on the service. If `tls.enabled=true`, then the service is exposed on port 443. |
 | server.service.type | string | `"ClusterIP"` | Type of service to create. |
 | server.tls.certificate.additionalHosts | list | `[]` | Certificate Subject Alternate Names (SANs) |
@@ -199,7 +200,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | server.tls.certificate.usages | list | `[]` | Usages for the certificate ## Ref: https://cert-manager.io/docs/reference/api-docs/#cert-manager.io/v1.KeyUsage |
 | server.tls.enabled | bool | `false` | If set, enables TLS for the Everest server. Setting tls.enabled=true creates a Secret containing the TLS certificates. Along with certificate.create, it creates a Certificate resource instead. |
 | server.tls.secret.certs | object | `{"tls.crt":"","tls.key":""}` | Use the specified tls.crt and tls.key in the Secret. If unspecified, the server creates a self-signed certificate (not recommended for production). |
-| server.tls.secret.name | string | `"everest-server-tls"` | Name of the Secret containing the TLS certificates. This Secret is created if tls.enabled=true and certificate.create=false. |
+| server.tls.secret.name | string | `"openeverest-server-tls"` | Name of the Secret containing the TLS certificates. This Secret is created if tls.enabled=true and certificate.create=false. |
 | server.tolerations | list | `[]` | Tolerations for the server pod. |
 | server.topologySpreadConstraints | list | `[]` | Topology spread constraints for the server pod. |
 | server.workloadTokenAudience | string | `""` | Audience of the projected ServiceAccount tokens that plugin daemons exchange at `POST /v1/auth/token` for an OpenEverest workload token. Defaults to `openeverest-workload:<namespace>`, where `<namespace>` is the namespace OpenEverest is installed in, if not set. Plugin charts must project their ServiceAccount tokens with exactly this audience; the server rejects any other. Keep it specific to this installation, and never set it to an audience the Kubernetes API server accepts (such as `https://kubernetes.default.svc`): a token with that audience could also be used against the Kubernetes API. Changing it invalidates the tokens of running plugin daemons until they are redeployed with the new audience. |

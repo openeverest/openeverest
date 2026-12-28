@@ -4,13 +4,13 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: everest-controller-builtin-manifests-rolebinding
+  name: openeverest-controller-builtin-manifests
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: everest-controller-builtin-manifests-role
+  name: openeverest-controller-builtin-manifests
 subjects:
 - kind: ServiceAccount
-  name: everest-controller-manager
+  name: openeverest-controller
   namespace: {{ include "everest.namespace" . }}
 {{- end }}

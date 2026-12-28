@@ -3,9 +3,8 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: everest-controller
-  name: everest-controller-webhook-service
+    {{- include "openeverest.labels" "controller-webhook" | nindent 4 }}
+  name: openeverest-controller-webhook
   namespace: {{ include "everest.namespace" . }}
 spec:
   ports:
@@ -13,5 +12,5 @@ spec:
     protocol: TCP
     targetPort: 9443
   selector:
-    app: everest-controller
+    {{- include "openeverest.selectorLabels" "controller" | nindent 4 }}
 {{- end }}
