@@ -72,6 +72,14 @@ const (
 	// reader, an extension chart rendering included, see the same live list.
 	AcknowledgedExtensionsAnnotation = "openeverest.io/acknowledged-extensions"
 
+	// SwitchedAnnotation marks the system Namespace of a v1 installation
+	// that openeverest-v1-to-v2 is moving to v2. Its value is the ID of the
+	// migration. The migration's switch sets it before it installs core, and
+	// its rollback removes it: while v1's CRDs still exist, core's render
+	// time and run time guards against running next to v1 accept an
+	// installation whose system Namespace carries it.
+	SwitchedAnnotation = "migration.openeverest.io/switched"
+
 	// IncompatiblePluginsAnnotation carries, on the
 	// plugins.extensions.openeverest.io CRD, the core chart's policy for a
 	// Plugin that is ExtensionTooOld: IncompatiblePluginsBlock or

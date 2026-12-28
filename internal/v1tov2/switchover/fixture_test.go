@@ -475,6 +475,9 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 
 	// The v1 control plane.
 	helm := map[string]string{helmReleaseNameAnnotation: f.release, helmReleaseNamespaceAnnotation: f.sys}
+	// fixtureUsers are v1's accounts: admin's generated password in plain
+	// text, and alice's hash.
+	const fixtureUsers = "admin:\n  passwordHash: v1-admin-password\n  enabled: true\nalice:\n  passwordHash: v1-alice-hash\n  enabled: true\n"
 	operator := f.create(t, deployment(f.sys, "everest-operator", "ghcr.io/openeverest/openeverest-operator:1.17.1", nil))
 	server := f.create(t, deployment(f.sys, "everest-server", "ghcr.io/openeverest/openeverest:1.17.1", nil))
 	l.Workloads = []state.WorkloadRecord{{ObjRef: operator, Replicas: 1}, {ObjRef: server, Replicas: 1}}
@@ -499,8 +502,13 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	// The platform objects, rendered by v1's release.
 	platformObjs := []client.Object{
 		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: names.V1(names.Accounts), Annotations: helm, Labels: map[string]string{managedByLabel: helmManagedBy}},
-			Data:       map[string][]byte{"users.yaml": []byte("admin: v1-hash")},
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: f.sys, Name: names.V1(names.Accounts), Labels: map[string]string{managedByLabel: helmManagedBy},
+				Annotations: map[string]string{
+					helmReleaseNameAnnotation: f.release, helmReleaseNamespaceAnnotation: f.sys, "insecure-password/admin": "true",
+				},
+			},
+			Data: map[string][]byte{"users.yaml": []byte(fixtureUsers)},
 		},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: names.V1(names.JWT), Annotations: helm}, Data: map[string][]byte{"id_rsa": []byte("v1-key")}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "my-tls", Annotations: helm}, Data: map[string][]byte{"tls.crt": []byte("crt"), "tls.key": []byte("key")}},
@@ -587,10 +595,10 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 			RemoveOwnerReferences: []metav1.OwnerReference{controllerRef(bs)}, Storages: []string{"s3"},
 		}}},
 		PlatformConfigMaps: []*unstructured.Unstructured{
-			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, names.V1(names.RBAC),
+			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, names.V2(names.RBAC),
 				map[string]any{"data": map[string]any{"enabled": "true", "policy.csv": "v2"}},
 			),
-			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, names.V1(names.Settings),
+			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, names.V2(names.Settings),
 				map[string]any{"data": map[string]any{"oidc.config": "v1"}},
 			),
 		},

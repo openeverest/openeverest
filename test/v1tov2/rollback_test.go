@@ -141,10 +141,8 @@ var rollbackAllow = []framework.Allow{
 	{Kind: "Service", Name: "percona-xtradb-cluster-operator", Why: "the PXC operator creates its webhook's Service when it starts"},
 	{Kind: "Secret", Namespace: "everest-system", Name: "webhook-server-cert", Changes: []framework.Change{framework.Replaced}, Why: "v1's release generates its operator's webhook certificate again"},
 	{Group: "networking.k8s.io", Kind: "IPAddress", Why: "the cluster IPs of the Services created again"},
-	{
-		Kind: "Secret", Namespace: "everest-system", Name: "everest-*", Changes: []framework.Change{framework.Changed}, Parts: []string{framework.PartAnnotations},
-		Why: "the platform Secrets get Helm's annotations back, but for the resource policy switch added in the annotations hash",
-	},
+	// None for v1's platform Secrets and ConfigMaps: switch leaves them as
+	// they are, and v2 has its own, which rollback deletes.
 }
 
 // TestRollback rolls back from a switch crashed after each step in turn, a

@@ -743,7 +743,7 @@ func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap,
 	if err != nil {
 		return nil, fmt.Errorf("v1 rejects the RBAC policy in the %s, so it enforces an earlier one or none: fix it in v1 first: %w", object, err)
 	}
-	cm := newConfigMap(in.Namespace, names.V1(names.RBAC))
+	cm := newConfigMap(in.Namespace, names.V2(names.RBAC))
 	cm.Data = maps.Clone(in.RBAC.Data)
 	cm.Data[PolicyKey] = t.text
 	validation, err := validateV2(ctx, cm)

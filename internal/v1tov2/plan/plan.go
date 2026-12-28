@@ -597,6 +597,11 @@ func (b *builder) platform(ctx context.Context) error {
 		return err
 	}
 	b.serverTLS = tls
+	var namespace corev1.Namespace
+	if err := b.c.Get(ctx, client.ObjectKey{Name: ns}, &namespace); err != nil {
+		return fmt.Errorf("get the Namespace %s: %w", ns, err)
+	}
+	in.NamespaceUID = namespace.UID
 	secrets := []struct {
 		name string
 		into **corev1.Secret
