@@ -106,8 +106,17 @@ func pmmVersionServer(t *testing.T, version string) *httptest.Server {
 func TestAssessAsksThePMMServer(t *testing.T) {
 	t.Parallel()
 
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
+	// down accepts connections and drops them without an answer. It stays
+	// up, holding its port: a closed server's port can be handed to one of
+	// the version servers below, which then answers in its place.
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if h, ok := w.(http.Hijacker); ok {
+			if conn, _, err := h.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+	}))
+	t.Cleanup(down.Close)
 	inCluster := pmmVersionServer(t, "3.5.0")
 	testCases := []struct {
 		name        string
