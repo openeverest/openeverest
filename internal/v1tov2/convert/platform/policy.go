@@ -33,6 +33,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 // v1's RBAC resources, from pkg/rbac on the v1.x branch.
@@ -733,7 +734,7 @@ func credentials(g grant, kind string) ([]addition, []grant) {
 // convertRBAC converts the RBAC ConfigMap: its keys are copied, and its
 // policy translated and validated as v2 validates it.
 func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap, error) {
-	object := "ConfigMap " + in.Namespace + "/" + V1RBACConfigMapName
+	object := "ConfigMap " + in.Namespace + "/" + names.V1(names.RBAC)
 	policy, ok := in.RBAC.Data[PolicyKey]
 	if !ok {
 		return nil, fmt.Errorf("the %s has no key %s, which v1 requires", object, PolicyKey)
@@ -742,7 +743,7 @@ func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap,
 	if err != nil {
 		return nil, fmt.Errorf("v1 rejects the RBAC policy in the %s, so it enforces an earlier one or none: fix it in v1 first: %w", object, err)
 	}
-	cm := newConfigMap(in.Namespace, V1RBACConfigMapName)
+	cm := newConfigMap(in.Namespace, names.V1(names.RBAC))
 	cm.Data = maps.Clone(in.RBAC.Data)
 	cm.Data[PolicyKey] = t.text
 	validation, err := validateV2(ctx, cm)

@@ -26,8 +26,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -35,7 +35,7 @@ import (
 // defaultServerService is the name of the server's Service when v1's
 // values don't give one. CoreValues sets it in v2's values, so v2's chart
 // renders the Service under the same name.
-const defaultServerService = platform.DefaultServerServiceName
+const defaultServerService = names.DefaultServerService
 
 // kindService is the kind of a Service.
 const kindService = "Service"

@@ -78,14 +78,26 @@ type helmRelease struct {
 			Version    string `json:"version"`
 			AppVersion string `json:"appVersion"`
 		} `json:"metadata"`
+		Values map[string]any `json:"values"`
 	} `json:"chart"`
-	Manifest string `json:"manifest"`
+	Config   map[string]any `json:"config"`
+	Manifest string         `json:"manifest"`
 }
 
 // readRelease returns the latest revision of the Helm release name in
 // namespace, read from its Secret. It returns errNoRelease if the release
 // has no revision.
 func readRelease(ctx context.Context, c client.Reader, namespace, name string) (*Release, error) {
+	latest, err := latestRecord(ctx, c, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	return releaseOf(latest)
+}
+
+// latestRecord returns the Secret of the latest revision of the Helm
+// release name in namespace, or errNoRelease.
+func latestRecord(ctx context.Context, c client.Reader, namespace, name string) (*corev1.Secret, error) {
 	var l corev1.SecretList
 	labels := client.MatchingLabels{helmOwnerLabel: helmOwner, helmNameLabel: name}
 	if err := c.List(ctx, &l, client.InNamespace(namespace), labels); err != nil {
@@ -106,7 +118,7 @@ func readRelease(ctx context.Context, c client.Reader, namespace, name string) (
 	if latest == nil {
 		return nil, errNoRelease
 	}
-	return releaseOf(latest)
+	return latest, nil
 }
 
 // releaseOf decodes the revision the Secret s holds. Its namespace is the

@@ -49,6 +49,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -600,7 +601,7 @@ func (b *builder) platform(ctx context.Context) error {
 		name string
 		into **corev1.Secret
 	}{
-		{"everest-accounts", &in.Accounts}, {"everest-jwt", &in.JWT}, {"everest-blocklist", &in.Blocklist}, {tls, &in.ServerTLS},
+		{names.V1(names.Accounts), &in.Accounts}, {names.V1(names.JWT), &in.JWT}, {names.V1(names.Blocklist), &in.Blocklist}, {tls, &in.ServerTLS},
 	}
 	for _, s := range secrets {
 		if s.name == "" {
@@ -616,7 +617,7 @@ func (b *builder) platform(ctx context.Context) error {
 	for _, cm := range []struct {
 		name string
 		into **corev1.ConfigMap
-	}{{"everest-settings", &in.Settings}, {"everest-rbac", &in.RBAC}} {
+	}{{names.V1(names.Settings), &in.Settings}, {names.V1(names.RBAC), &in.RBAC}} {
 		var obj corev1.ConfigMap
 		if err := b.c.Get(ctx, client.ObjectKey{Namespace: ns, Name: cm.name}, &obj); err == nil {
 			*cm.into = &obj

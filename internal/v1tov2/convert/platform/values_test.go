@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chartutil"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 func TestCoreValues(t *testing.T) {
@@ -39,9 +41,9 @@ func TestCoreValues(t *testing.T) {
 	got, dropped := CoreValues(v1)
 	assert.Equal(t, map[string]any{
 		"server": map[string]any{
-			"tls":       map[string]any{"enabled": true, "secret": map[string]any{"name": DefaultServerTLSSecretName}},
+			"tls":       map[string]any{"enabled": true, "secret": map[string]any{"name": names.DefaultServerTLSSecret}},
 			"resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
-			"service":   map[string]any{"name": DefaultServerServiceName},
+			"service":   map[string]any{"name": names.DefaultServerService},
 		},
 		"ingress":    map[string]any{"enabled": true},
 		"telemetry":  map[string]any{"enabled": true},
@@ -58,8 +60,8 @@ func TestCoreValues(t *testing.T) {
 	got, dropped = CoreValues(nil)
 	assert.Equal(t, map[string]any{
 		"server": map[string]any{
-			"tls":     map[string]any{"secret": map[string]any{"name": DefaultServerTLSSecretName}},
-			"service": map[string]any{"name": DefaultServerServiceName},
+			"tls":     map[string]any{"secret": map[string]any{"name": names.DefaultServerTLSSecret}},
+			"service": map[string]any{"name": names.DefaultServerService},
 		},
 		"plugin-hub": map[string]any{"everestAPIURL": "http://everest.everest-system.svc.cluster.local:8080"},
 	}, got, "only the names a migrated install keeps, and the URL of its Service")

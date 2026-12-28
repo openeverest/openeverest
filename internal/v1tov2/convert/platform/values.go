@@ -21,6 +21,8 @@ import (
 	"strings"
 
 	"helm.sh/helm/v3/pkg/chartutil"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 // keyServer is the values key of the server, in v1 and v2 alike.
@@ -60,8 +62,8 @@ func keptNames() []struct {
 		path []string
 		v1   string
 	}{
-		{[]string{keyServer, "service", "name"}, DefaultServerServiceName},
-		{[]string{keyServer, "tls", "secret", "name"}, DefaultServerTLSSecretName},
+		{[]string{keyServer, "service", "name"}, names.DefaultServerService},
+		{[]string{keyServer, "tls", "secret", "name"}, names.DefaultServerTLSSecret},
 	}
 }
 

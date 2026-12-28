@@ -29,9 +29,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -58,15 +58,13 @@ func platformObjects(systemNamespace, tlsSecret, serverService string) []kube.Ob
 	ref := func(kind, name string) kube.ObjRef {
 		return kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: systemNamespace, Name: name}
 	}
-	return []kube.ObjRef{
-		ref(kindSecret, platform.V1AccountsSecretName),
-		ref(kindSecret, platform.V1JWTSecretName),
-		ref(kindSecret, platform.V1BlocklistSecretName),
-		ref(kindSecret, tlsSecret),
-		ref("ConfigMap", platform.V1RBACConfigMapName),
-		ref("ConfigMap", platform.V1SettingsConfigMapName),
-		ref(kindService, serverService),
+	var out []kube.ObjRef
+	for _, kind := range []string{kindSecret, kindConfigMap} {
+		for _, name := range names.V1Platform(kind) {
+			out = append(out, ref(kind, name))
+		}
 	}
+	return append(out, ref(kindSecret, tlsSecret), ref(kindService, serverService))
 }
 
 // deleteReason says why remove-v1-release deletes r, where the user must

@@ -29,6 +29,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -109,7 +110,7 @@ func TestCoreValues(t *testing.T) {
 		"server": map[string]any{
 			"tls": map[string]any{"enabled": true, "secret": map[string]any{"name": "my-tls"}},
 			// v1's default, which v2's chart doesn't share: the Service is handed over in place.
-			"service": map[string]any{"type": "LoadBalancer", "name": platform.DefaultServerServiceName},
+			"service": map[string]any{"type": "LoadBalancer", "name": names.DefaultServerService},
 		},
 		"ingress":   map[string]any{"enabled": true},
 		"telemetry": map[string]any{"enabled": false},

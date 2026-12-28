@@ -74,6 +74,9 @@ type Inventory struct {
 	// NamespaceGitOps is the GitOps controller that applies Namespace, as
 	// its metadata shows.
 	NamespaceGitOps *GitOps `json:"namespaceGitOps,omitempty"`
+	// Platform is what v1's server keeps in Namespace that the migration
+	// keeps or gives a v2 name.
+	Platform *Platform `json:"platform,omitempty"`
 	// Operators are the Percona operators installed in the DB namespaces,
 	// sorted by namespace, engine and version.
 	Operators []Operator `json:"operators"`
@@ -159,6 +162,9 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 		inv.NamespaceGitOps = GitOpsOf(&system)
 	case !apierrors.IsNotFound(err):
 		return nil, fmt.Errorf("read namespace %s: %w", namespace, err)
+	}
+	if inv.Platform, err = discoverPlatform(ctx, c, namespace, inv.Release); err != nil {
+		return nil, err
 	}
 	namespaces, err := dbNamespaceObjects(ctx, c)
 	if err != nil {
