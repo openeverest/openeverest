@@ -21,7 +21,7 @@ const register: PluginRegisterFn = (api) => {
     type: 'clusterDetailTab',
     label: 'Query',
     path: 'query',
-    providers: ['provider-percona-postgresql'],
+    providers: ['percona-postgresql'],
     component: QueryTab,
   });
 };

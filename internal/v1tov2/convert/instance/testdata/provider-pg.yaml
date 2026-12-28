@@ -3,7 +3,7 @@
 apiVersion: core.openeverest.io/v1alpha1
 kind: Provider
 metadata:
-  name: provider-percona-postgresql
+  name: percona-postgresql
 spec:
   componentTypes:
     fluentbit:

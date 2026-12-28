@@ -95,7 +95,7 @@ spec:
             type: number
         type: object
     providerRef:
-      name: provider-percona-postgresql
+      name: percona-postgresql
     pitr: Supported
   restoreParametersSchema:
     openAPIV3Schema:

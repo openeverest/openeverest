@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -106,6 +107,9 @@ func Assemble(defDir string) (*AssembledConfig, error) {
 	// Provider name.
 	if name, ok := provider["name"].(string); ok {
 		cfg.Name = name
+	}
+	if err := checkProviderName(cfg.Name); err != nil {
+		return nil, fmt.Errorf("invalid provider.yaml: %w", err)
 	}
 
 	if dt, ok := provider["defaultTopology"].(string); ok {
@@ -284,6 +288,21 @@ func buildTopologySpec(configMap map[string]any, typeRefs map[string]bool) map[s
 	}
 
 	return result
+}
+
+// providerPrefix starts the name of a provider's repository, chart and
+// image, never the name of its Provider.
+const providerPrefix = "provider-"
+
+// checkProviderName refuses a Provider named provider-<x>: a Provider is
+// named after its bare engine, <x>, which is the value of
+// spec.providerRef.name on every Instance and can't change once released.
+func checkProviderName(name string) error {
+	if bare, found := strings.CutPrefix(name, providerPrefix); found {
+		return fmt.Errorf("name %q: a Provider is named after its bare engine, without the %q prefix of its repository "+
+			"and chart; name it %q", name, providerPrefix, bare)
+	}
+	return nil
 }
 
 func readYAML(path string) (map[string]any, error) {

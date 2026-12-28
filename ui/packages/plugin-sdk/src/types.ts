@@ -48,12 +48,12 @@ export interface ClusterDetailTabExtension {
   /**
    * Optional list of Provider names this tab applies to.
    * Values match `spec.providerRef.name` on the Instance CR, e.g.
-   * `"provider-percona-postgresql"`, `"percona-server-mongodb"`,
-   * `"percona-xtradb-cluster"`. Provider names are not prefix-consistent
-   * across providers; check the target provider's own definition.
+   * `"percona-postgresql"`, `"percona-server-mongodb"`,
+   * `"percona-xtradb-cluster"`. A Provider is named after its bare engine,
+   * without the `provider-` prefix of its repository and chart.
    * When omitted (or empty) the tab is shown for all providers.
    *
-   * @example providers: ["provider-percona-postgresql"]  // PostgreSQL only
+   * @example providers: ["percona-postgresql"]  // PostgreSQL only
    * @example providers: ["percona-server-mongodb", "percona-xtradb-cluster"]  // MongoDB and MySQL only
    */
   providers?: string[];

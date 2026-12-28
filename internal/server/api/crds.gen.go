@@ -7929,9 +7929,9 @@ type Plugin struct {
 
 				// Providers Providers is an optional list of Provider names this extension point
 				// applies to. Values match spec.providerRef.name on the Instance CR, e.g.
-				// "provider-percona-postgresql", "percona-server-mongodb",
-				// "percona-xtradb-cluster". Provider names are not prefix-consistent
-				// across providers; check the target provider's own definition.
+				// "percona-postgresql", "percona-server-mongodb",
+				// "percona-xtradb-cluster". A Provider is named after its bare engine,
+				// without the provider- prefix of its repository and chart.
 				// When omitted or empty, the extension point is shown for all providers.
 				Providers *[]string `json:"providers,omitempty"`
 

@@ -13,7 +13,7 @@
       "type": "provider",
       "displayName": "ClickHouse",
       "provider": {
-        "providerName": "provider-altinity-clickhouse",
+        "providerName": "altinity-clickhouse",
         "supportedEngines": [
           "clickhouse"
         ]
@@ -121,7 +121,7 @@
       "type": "provider",
       "displayName": "PostgreSQL",
       "provider": {
-        "providerName": "provider-percona-postgresql",
+        "providerName": "percona-postgresql",
         "supportedEngines": [
           "postgresql"
         ]

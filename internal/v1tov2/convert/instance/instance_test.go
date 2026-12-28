@@ -112,7 +112,7 @@ func TestConvert(t *testing.T) {
 		{
 			name:     "exported PostgreSQL",
 			fixture:  exportedPG,
-			provider: "provider-percona-postgresql",
+			provider: "percona-postgresql",
 			version:  "17.11.1-3",
 			topology: topologyCluster,
 			check: func(t *testing.T, _ Input, spec corev1alpha1.InstanceSpec) {
@@ -221,7 +221,7 @@ func TestConvert(t *testing.T) {
 		{
 			name:     "tuned PostgreSQL with a load balancer and a scheduling policy",
 			fixture:  tunedPG,
-			provider: "provider-percona-postgresql",
+			provider: "percona-postgresql",
 			version:  "16.13-1",
 			topology: topologyCluster,
 			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
@@ -754,13 +754,13 @@ func TestConvertRefuses(t *testing.T) {
 				sets := list(in.Database.Percona.Object.Object, "spec", "instances")
 				set(in.Database.Percona.Object.Object, "spec.instances", append(sets, map[string]any{"name": "instance2"}))
 			},
-			err: "spec.instances has 2 instance sets, and provider provider-percona-postgresql renders one, instance1",
+			err: "spec.instances has 2 instance sets, and provider percona-postgresql renders one, instance1",
 		},
 		{
 			name:    "a PostgreSQL major the bundle doesn't have",
 			fixture: exportedPG,
 			mutate:  setCR("spec.postgresVersion", int64(16)),
-			err:     `spec.postgresVersion is 16, and provider provider-percona-postgresql derives "17" from engine 17.11.1-3`,
+			err:     `spec.postgresVersion is 16, and provider percona-postgresql derives "17" from engine 17.11.1-3`,
 		},
 		{
 			name:    "no custom resource",
@@ -1249,7 +1249,7 @@ func TestResourceRuleErrors(t *testing.T) {
 			fixture: exportedPG,
 			mutate:  setCR("spec.instances[0].resources", map[string]any{"requests": map[string]any{"cpu": "1", "memory": "2G"}}),
 			err: []string{
-				"spec.instances[0].resources sets resources without a memory limit, and provider provider-percona-postgresql 0.8.0 admits the engine's resources only with one: set a memory limit on the engine in v1 first",
+				"spec.instances[0].resources sets resources without a memory limit, and provider percona-postgresql 0.8.0 admits the engine's resources only with one: set a memory limit on the engine in v1 first",
 			},
 		},
 		{
