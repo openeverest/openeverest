@@ -721,3 +721,165 @@ describe('SectionEditModal dataSource field disabled on edit', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('SectionEditModal storage size', () => {
+  const SIZE_PATH = 'spec.components.engine.storage.size';
+  const ERROR = 'Disk size cannot be decreased';
+
+  const quantityDisk: Component = {
+    uiType: FieldType.Quantity,
+    path: SIZE_PATH,
+    fieldParams: { label: 'Disk', unit: 'Gi' },
+    validation: {
+      required: true,
+      modes: {
+        [FormMode.Edit]: {
+          celExpressions: [
+            {
+              celExpr: `${SIZE_PATH} >= original.${SIZE_PATH}`,
+              message: ERROR,
+            },
+          ],
+        },
+      },
+    },
+  };
+  const badgedDisk: Component = {
+    uiType: FieldType.Number,
+    path: SIZE_PATH,
+    fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
+    validation: { required: true },
+  };
+
+  const renderModal = ({
+    disk = quantityDisk,
+    requested,
+    provisioned,
+    sectionKey = 'resources',
+  }: {
+    disk?: Component;
+    requested?: string;
+    provisioned?: string;
+    sectionKey?: string;
+  }) => {
+    mutate.mockClear();
+    const sections: Record<string, Section> = {
+      resources: {
+        label: 'Resources',
+        components: {
+          replicas: makeNumber('spec.components.engine.replicas', 'Replicas'),
+          disk,
+        },
+      },
+      advanced: {
+        label: 'Advanced',
+        components: {
+          connections: makeNumber(
+            'spec.parameters.maxConnections',
+            'Max connections'
+          ),
+        },
+      },
+    };
+    const instance: Instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        providerRef: { name: 'test' },
+        components: {
+          engine: { replicas: 3, storage: { size: requested } },
+        },
+      },
+      status: {
+        components: [{ name: 'engine', storage: { size: provisioned } }],
+      },
+    };
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey={sectionKey}
+          sections={sections}
+          instance={instance}
+          provider={{ metadata: { name: 'test' }, spec: {} }}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+  };
+
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  const save = async () => {
+    const button = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    return mutate.mock.calls[0][0].spec;
+  };
+
+  it.each([
+    ['quantity', quantityDisk],
+    ['badged number', badgedDisk],
+  ])(
+    'fills an unset %s size from the status and saves it with another field',
+    async (_kind, disk) => {
+      renderModal({ disk, provisioned: '10Gi' });
+
+      expect(screen.getByLabelText('Disk')).toHaveValue(10);
+      expect(screen.getByText(/no disk size set.*10 Gi/)).toBeInTheDocument();
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10Gi' },
+      });
+    }
+  );
+
+  it('saves an unset size with an edit of a section that has no disk field', async () => {
+    renderModal({ provisioned: '10Gi', sectionKey: 'advanced' });
+
+    type('Max connections', '200');
+
+    expect(await save()).toMatchObject({
+      parameters: { maxConnections: 200 },
+      components: { engine: { replicas: 3, storage: { size: '10Gi' } } },
+    });
+  });
+
+  it('still asks for the size when the provider does not report it', async () => {
+    renderModal({});
+
+    type('Replicas', '5');
+
+    await waitFor(() =>
+      expect(screen.getByTestId('form-dialog-save')).toBeDisabled()
+    );
+    expect(screen.queryByText(/no disk size set/)).not.toBeInTheDocument();
+  });
+
+  it('goes back to the size the volumes kept after a failed resize, but not below', async () => {
+    renderModal({ requested: '25Gi', provisioned: '10Gi' });
+
+    type('Disk', '9');
+    expect(await screen.findByText(ERROR)).toBeInTheDocument();
+    expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
+
+    type('Disk', '10');
+    expect((await save()).components.engine.storage).toEqual({ size: '10Gi' });
+    expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+  });
+
+  it('keeps the requested size valid and as it is when the volumes are larger', async () => {
+    renderModal({ requested: '10Gi', provisioned: '12Gi' });
+
+    type('Replicas', '5');
+
+    expect((await save()).components.engine).toEqual({
+      replicas: 5,
+      storage: { size: '10Gi' },
+    });
+  });
+});

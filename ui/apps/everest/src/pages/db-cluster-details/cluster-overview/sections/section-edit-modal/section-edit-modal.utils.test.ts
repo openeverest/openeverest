@@ -74,6 +74,37 @@ describe('applyRuntimeOverrides', () => {
     );
   });
 
+  it.each([
+    ['25Gi', undefined],
+    ['10Gi', true],
+  ])(
+    'without volume expansion, a disk of 10Gi with %s requested has disabled: %s',
+    (requested, disabled) => {
+      const instance: Instance = {
+        spec: {
+          providerRef: { name: 'test' },
+          components: {
+            engine: { storage: { storageClass: 'standard', size: requested } },
+          },
+        },
+        status: {
+          components: [{ name: 'engine', storage: { size: '10Gi' } }],
+        },
+      };
+
+      const result = applyRuntimeOverrides(
+        makeSections(),
+        instance,
+        makeStorageClasses('standard', false)
+      );
+
+      const component = result.resources.components.diskSize;
+      expect(
+        'fieldParams' in component && component.fieldParams?.disabled
+      ).toBe(disabled);
+    }
+  );
+
   it('does not modify sections when allowVolumeExpansion is true', () => {
     const sections = makeSections();
     const result = applyRuntimeOverrides(
