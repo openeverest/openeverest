@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List backup storages",
-		Long: `List BackupStorage resources via the Everest API.
+		Long: `List BackupStorage resources via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, CLASS (the BackupStorageClass),
 BUCKET (bucket/prefix), AUTH (the authentication mode), ACCEPTED (whether

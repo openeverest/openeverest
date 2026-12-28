@@ -51,7 +51,7 @@ var (
 
 func init() {
 	// local command flags
-	settingsRBACValidateCmd.Flags().StringVar(&rbacValidatePolicyFilePath, cli.FlagRBACPolicyFile, "", "Path to the policy file to use, otherwise use policy from Everest deployment.")
+	settingsRBACValidateCmd.Flags().StringVar(&rbacValidatePolicyFilePath, cli.FlagRBACPolicyFile, "", "Path to the policy file to use, otherwise use policy from OpenEverest deployment.")
 }
 
 func settingsRBACValidatePreRun(cmd *cobra.Command, _ []string) {
@@ -103,7 +103,7 @@ func printValidation(w io.Writer, validation rbac.Validation, err error) bool {
 		return false
 	}
 	for _, d := range validation.Dropped {
-		_, _ = fmt.Fprint(w, output.Warn("Line %s; Everest ignores it", d))
+		_, _ = fmt.Fprint(w, output.Warn("Line %s; OpenEverest ignores it", d))
 	}
 	for _, warning := range validation.Warnings {
 		_, _ = fmt.Fprint(w, output.Warn("Line %s", warning))

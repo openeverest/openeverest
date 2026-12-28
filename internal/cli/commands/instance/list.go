@@ -33,7 +33,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List instances",
-		Long: `List Instance resources via the Everest API.
+		Long: `List Instance resources via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, PROVIDER, VERSION, STATUS, AVAILABLE,
 and AGE. STATUS says what is happening to the instance (Ready, Creating,

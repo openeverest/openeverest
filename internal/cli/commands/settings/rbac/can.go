@@ -33,34 +33,43 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
-const canCmdExamples = `
-Examples:
-# Check if user 'alice' can get 'cluster-1' in namespace 'my-namespace'
-$ openeverest settings rbac can alice read database-clusters my-namespace/cluster-1
+const canCmdLong = `Test whether a subject, a user or a role such as role:admin, may perform an
+action on an object of an RBAC resource, according to OpenEverest's RBAC
+policy.
 
-# Check if user 'alice' can perform all/any actions on 'cluster-1' in namespace 'my-namespace'
-$ openeverest settings rbac can alice '*' database-clusters my-namespace/cluster-1
+The object is cluster/namespace/name for a resource in a namespace, such as
+instances, backups and restores; cluster/name for a resource of a cluster,
+such as providers and backup-classes; and name for clusters. Any segment may
+be a pattern, such as dev-*, and '*' or 'all' stands for every object of the
+resource. The cluster OpenEverest runs in is named main.
 
-# Check if role 'role:admin' can update backup 'prod-backup-1' in namespace 'prod-namespace'
-$ openeverest settings rbac can role:admin update database-cluster-backups prod-namespace/prod-backup-1
+The shell expands an unquoted asterisk (*), so quote it.`
 
-# Check if user 'bob' can delete all/any backups in namespace 'prod-namespace'
-$ openeverest settings rbac can bob delete database-cluster-backups prod-namespace/*
+const canCmdExamples = `  # Can user alice read instance mongo-1 in namespace dev?
+  openeverest settings rbac can alice read instances main/dev/mongo-1
 
-# Check if user 'alice' can perform all/any actions on all backups in all namespaces
-$ openeverest settings rbac can alice '*' database-cluster-backups '*'
+  # Can alice perform every action on that instance?
+  openeverest settings rbac can alice '*' instances main/dev/mongo-1
 
-NOTE: The asterisk character (*) holds a special meaning in the unix shell.
-To prevent misinterpretation, you need to add single quotes around it.
-`
+  # Can role:admin update backup nightly-1 in namespace prod?
+  openeverest settings rbac can role:admin update backups main/prod/nightly-1
+
+  # Can user bob delete every backup in namespace prod?
+  openeverest settings rbac can bob delete backups 'main/prod/*'
+
+  # Can bob create a restore in every namespace of every cluster?
+  openeverest settings rbac can bob create restores all
+
+  # Can alice read every provider? Providers belong to a cluster: cluster/name.
+  openeverest settings rbac can alice read providers 'main/*'`
 
 var (
 	settingsRBACCanCmd = &cobra.Command{
-		Use:     "can <subject> <action> <resource> <subresource> [flags]",
+		Use:     "can <subject> <action> <resource> <object> [flags]",
 		Args:    cobra.ExactArgs(4),
-		Long:    `Test RBAC policy.` + "\n" + canCmdExamples,
+		Long:    canCmdLong,
 		Short:   "Test RBAC policy",
-		Example: "openeverest settings rbac can alice read database-clusters all",
+		Example: canCmdExamples,
 		PreRunE: settingsRBACCanPreRunE,
 		Run:     settingsRBACCanRun,
 	}
@@ -71,7 +80,7 @@ var (
 
 func init() {
 	// local command flags
-	settingsRBACCanCmd.Flags().StringVar(&rbacCanPolicyFilePath, cli.FlagRBACPolicyFile, "", "Path to the policy file to use, otherwise use policy from Everest deployment.")
+	settingsRBACCanCmd.Flags().StringVar(&rbacCanPolicyFilePath, cli.FlagRBACPolicyFile, "", "Path to the policy file to use, otherwise use policy from OpenEverest deployment.")
 }
 
 func settingsRBACCanPreRunE(cmd *cobra.Command, args []string) error {

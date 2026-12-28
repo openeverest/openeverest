@@ -39,7 +39,7 @@ var (
 		Use:   "create [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Create an on-demand backup",
-		Long: `Create an on-demand Backup for an instance via the Everest API.
+		Long: `Create an on-demand Backup for an instance via the OpenEverest API.
 
 The instance, namespace and class flags are required, and so is one of
 --storage, for a backup written to a BackupStorage, or --volume-snapshot,

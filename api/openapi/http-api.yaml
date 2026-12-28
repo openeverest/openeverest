@@ -6,9 +6,9 @@ info:
   title: OpenEverest schema
   description: |
     # Authentication
-    All requests to Everest API require `Authorization: Bearer <token>` header with a valid token in plain-text.
-    
-    The token can be obtained by using `everestctl token reset` which resets the token and prints it to the screen.
+    All requests to the OpenEverest API require an `Authorization: Bearer <token>` header with a valid access token in plain text.
+
+    Obtain an access token from `POST /v1/auth/token`, for example with the `password` grant, or log in with `openeverest auth login`, which stores the token and refreshes it.
 
     # Warnings
     A response carries one `Warning` header per distinct warning Kubernetes raised while handling the request, whether it succeeds or fails: an admission webhook warning on a write, for example, or the deprecation of a resource version.

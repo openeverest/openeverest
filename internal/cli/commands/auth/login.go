@@ -37,8 +37,8 @@ var (
 		Use:     "login [flags]",
 		Args:    cobra.NoArgs,
 		Example: "openeverest auth login --server http://localhost:8080 --username admin",
-		Short:   "Log in to an Everest server",
-		Long: `Authenticate with an Everest server and store credentials locally.
+		Short:   "Log in to an OpenEverest server",
+		Long: `Authenticate with an OpenEverest server and store credentials locally.
 
 Exchanges your username and password for an access token and refresh token,
 persisted to ~/.config/everest/config.yaml, or the file OPENEVEREST_CONFIG
@@ -56,7 +56,7 @@ over its variable, and anything still missing is prompted for.`,
 )
 
 func init() {
-	loginCmd.Flags().StringVar(&loginOpts.Server, cli.FlagAuthServer, "", "Everest server URL (e.g. http://localhost:8080; default: $OPENEVEREST_URL)")
+	loginCmd.Flags().StringVar(&loginOpts.Server, cli.FlagAuthServer, "", "OpenEverest server URL (e.g. http://localhost:8080; default: $OPENEVEREST_URL)")
 	loginCmd.Flags().StringVarP(&loginOpts.Username, cli.FlagAccountsUsername, "u", "", "Username (default: $OPENEVEREST_USERNAME)")
 	loginCmd.Flags().StringVarP(&loginOpts.Password, cli.FlagAccountsCreatePassword, "p", "", "Password (default: $OPENEVEREST_PASSWORD)")
 	loginCmd.Flags().StringVar(&loginOpts.ContextName, cli.FlagAuthContextName, "", "Context name (default: server hostname)")
@@ -69,7 +69,7 @@ func loginPreRun(cmd *cobra.Command, _ []string) { //nolint:revive
 	loginOpts.Password = cmp.Or(loginOpts.Password, os.Getenv(contract.PasswordEnv))
 
 	if loginOpts.Server == "" {
-		server, err := tui.NewInput(cmd.Context(), "Everest server URL").Run()
+		server, err := tui.NewInput(cmd.Context(), "OpenEverest server URL").Run()
 		if err != nil {
 			output.PrintError(err, logger.GetLogger(), loginCfg.Pretty)
 			os.Exit(1)

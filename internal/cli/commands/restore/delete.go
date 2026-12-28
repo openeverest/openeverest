@@ -35,7 +35,7 @@ var (
 		Use:   "delete [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Delete a restore",
-		Long: `Delete a Restore record through the Everest API.
+		Long: `Delete a Restore record through the OpenEverest API.
 
 The name and namespace flags are required. Deleting a Restore only removes
 the history record; no stored backup data is touched.

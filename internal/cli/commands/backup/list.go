@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List backups for an instance",
-		Long: `List Backup resources for an instance via the Everest API.
+		Long: `List Backup resources for an instance via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, INSTANCE, STORAGE, STATE, SIZE, and
 AGE. Scheduled backups (those with spec.scheduleName set) appear alongside

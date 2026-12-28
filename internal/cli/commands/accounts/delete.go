@@ -33,8 +33,8 @@ var (
 		Use:     "delete [flags]",
 		Args:    cobra.NoArgs,
 		Example: "openeverest accounts delete --username user1",
-		Short:   "Delete an existing Everest user account",
-		Long:    "Delete an existing Everest user account",
+		Short:   "Delete an existing OpenEverest user account",
+		Long:    "Delete an existing OpenEverest user account",
 		PreRun:  accountsDeletePreRun,
 		Run:     accountsDeleteRun,
 	}

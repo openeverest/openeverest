@@ -23,10 +23,11 @@ import (
 )
 
 var restoreCmd = &cobra.Command{
-	Use:   "restore <command> [flags]",
-	Args:  common.NoSubcommandArgs,
-	Short: "Manage Everest restores",
-	Long:  "Manage Everest restores",
+	Use:     "restore <command> [flags]",
+	GroupID: groupAPI,
+	Args:    common.NoSubcommandArgs,
+	Short:   "Manage OpenEverest restores",
+	Long:    "Manage OpenEverest restores",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -37,4 +38,5 @@ func init() {
 	restoreCmd.AddCommand(restore.GetListCmd())
 	restoreCmd.AddCommand(restore.GetCreateCmd())
 	restoreCmd.AddCommand(restore.GetDeleteCmd())
+	markPreview(restoreCmd)
 }

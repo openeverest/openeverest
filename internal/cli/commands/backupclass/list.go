@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List backup classes",
-		Long: `List BackupClass resources via the Everest API.
+		Long: `List BackupClass resources via the OpenEverest API.
 
 Displays a table with NAME, PROVIDER, EXECUTION MODE, and AGE. Details such
 as job specs, config schemas, and UI hints remain available via -o json / --verbose.`,

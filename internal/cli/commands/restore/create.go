@@ -38,7 +38,7 @@ var (
 		Use:   "create [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Restore an instance from a backup",
-		Long: `Create a Restore for an instance from an existing Backup via the Everest API.
+		Long: `Create a Restore for an instance from an existing Backup via the OpenEverest API.
 
 The instance, namespace, and backup flags are required. The backup must be an
 existing Backup CR in the same namespace. Only full-backup restores are

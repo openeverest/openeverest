@@ -35,8 +35,8 @@ var (
 		Use:     "create [flags]",
 		Args:    cobra.NoArgs,
 		Example: "openeverest accounts create --username user1 --password $USER_PASS",
-		Short:   "Create a new Everest user account",
-		Long:    "Create a new Everest user account",
+		Short:   "Create a new OpenEverest user account",
+		Long:    "Create a new OpenEverest user account",
 		PreRun:  accountsCreatePreRun,
 		Run:     accountsCreateRun,
 	}
