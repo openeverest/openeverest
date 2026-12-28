@@ -677,6 +677,7 @@ jobs:
         run: |
           pnpm --filter "@openeverest/utils" test
           pnpm --filter "@openeverest/ui-lib" test
+          pnpm --filter "@openeverest/plugin-theme" test
           pnpm --filter "@openeverest/everest" test:unit
 
   fe_browser_tests:
