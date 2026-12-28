@@ -14,7 +14,10 @@
 
 import { extractWizardBackup } from 'pages/database-form/database-form-body/steps/backup-step/backup-step.utils';
 import { ClusterInstancePreset, InstancePreset } from 'shared-types/api.types';
-import { PRESET_ANNOTATION_BY_SCOPE } from './preset-selection.constants';
+import {
+  DEFAULT_PRESET_LABEL,
+  PRESET_ANNOTATION_BY_SCOPE,
+} from './preset-selection.constants';
 import {
   DroppedPreset,
   PresetIdParts,
@@ -68,13 +71,25 @@ const toSelectablePresets = (
 ): SelectablePreset[] =>
   presets.flatMap(({ metadata, spec }) =>
     metadata?.name
-      ? [{ id: getId(metadata.name), scope, name: metadata.name, spec }]
+      ? [
+          {
+            id: getId(metadata.name),
+            scope,
+            name: metadata.name,
+            // Only a cluster preset can be a default.
+            isDefault:
+              scope === PresetScope.Cluster &&
+              metadata.labels?.[DEFAULT_PRESET_LABEL] === 'true',
+            spec,
+          },
+        ]
       : []
   );
 
 // Cluster presets first: they are known before a namespace is, so namespace
-// presets are appended without moving the cards already on screen. The scope
-// comes from the endpoint each list was read from, never from the items.
+// presets are appended without moving the cards already on screen. Defaults
+// lead them, so their cards are not hidden behind "Browse all". The scope comes
+// from the endpoint each list was read from, never from the items.
 export const mergePresets = (
   clusterPresets: ClusterInstancePreset[] = [],
   namespacePresets: InstancePreset[] = [],
@@ -84,11 +99,32 @@ export const mergePresets = (
     clusterPresets,
     PresetScope.Cluster,
     getClusterPresetId
-  ),
+  ).sort((a, b) => Number(b.isDefault) - Number(a.isDefault)),
   ...toSelectablePresets(namespacePresets, PresetScope.Namespace, (name) =>
     getNamespacePresetId(namespace, name)
   ),
 ];
+
+// The presets that claim to be the default for the provider and topology. The
+// CLI applies the same rule. Only a single match can be used.
+export const findDefaultPresets = (
+  presets: SelectablePreset[],
+  provider: string,
+  topology: string
+): SelectablePreset[] =>
+  presets.filter(
+    ({ isDefault, spec }) =>
+      isDefault &&
+      spec.providerRef.name === provider &&
+      spec.topology?.type === topology
+  );
+
+export const findDefaultPreset = (
+  ...args: Parameters<typeof findDefaultPresets>
+): SelectablePreset | null => {
+  const matches = findDefaultPresets(...args);
+  return matches.length === 1 ? matches[0] : null;
+};
 
 // The backups a preset will run, in the wizard's form shape. A preset is
 // deployed as is, so what it switches off is left out instead of being shown
@@ -103,6 +139,14 @@ export const getPresetBackupFormValues = (spec: SelectablePreset['spec']) => {
     schedules: backup.schedules.filter(({ enabled }) => enabled),
   };
 };
+
+// Records on the Instance which preset it was created from.
+export const getPresetAnnotations = ({
+  scope,
+  name,
+}: SelectablePreset): Record<string, string> => ({
+  [PRESET_ANNOTATION_BY_SCOPE[scope]]: name,
+});
 
 interface BuildPresetCreateArgsInput {
   selectedPreset: SelectablePreset;
@@ -139,7 +183,5 @@ export const buildPresetCreateArgs = ({
     k8sNamespace,
     spec: selectedPreset.spec,
   },
-  annotations: {
-    [PRESET_ANNOTATION_BY_SCOPE[selectedPreset.scope]]: selectedPreset.name,
-  },
+  annotations: getPresetAnnotations(selectedPreset),
 });

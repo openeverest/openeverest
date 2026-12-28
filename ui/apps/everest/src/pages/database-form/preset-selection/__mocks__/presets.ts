@@ -87,6 +87,7 @@ export const clusterPreset: SelectablePreset = {
   id: getClusterPresetId(PRESET_NAME),
   scope: PresetScope.Cluster,
   name: PRESET_NAME,
+  isDefault: false,
   spec: clusterPresetSpec,
 };
 
@@ -94,5 +95,6 @@ export const teamAPreset: SelectablePreset = {
   id: getNamespacePresetId(TEAM_A, PRESET_NAME),
   scope: PresetScope.Namespace,
   name: PRESET_NAME,
+  isDefault: false,
   spec: teamAPresetSpec,
 };

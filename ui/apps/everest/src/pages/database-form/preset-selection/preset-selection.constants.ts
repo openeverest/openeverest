@@ -15,6 +15,10 @@
 import { CardPickerBadge } from '@percona/ui-lib';
 import { PresetScope } from './preset-selection.types';
 
+// Marks, with the value "true", the ClusterInstancePreset that is the default
+// for its provider and topology.
+export const DEFAULT_PRESET_LABEL = 'openeverest.io/default-preset';
+
 // Records which preset an Instance was created from (provenance). The server
 // accepts only one of the two on an Instance and checks the spec against the
 // preset of that kind.

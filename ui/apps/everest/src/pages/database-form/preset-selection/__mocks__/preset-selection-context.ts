@@ -18,12 +18,15 @@ import { PresetSelectionContextType } from '../preset-selection-context';
 export const noPresetsContext: PresetSelectionContextType = {
   presets: [],
   isLoadingPresets: false,
+  isLoadingClusterPresets: false,
   isError: false,
   retryFailedLists: () => {},
   isRetrying: false,
   presetId: '',
   selectedPreset: null,
   status: 'none',
+  basePreset: null,
+  clashingDefaultPresets: [],
   droppedPreset: null,
   dismissDroppedPreset: () => {},
 };

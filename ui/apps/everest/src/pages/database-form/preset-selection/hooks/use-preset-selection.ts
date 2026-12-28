@@ -57,14 +57,15 @@ export const usePresetSelection = (
   // The cards first appear once both lists have arrived, so the form is not
   // pushed down twice. After that a namespace switch reloads only the
   // namespace presets, and the cluster ones must stay on screen meanwhile.
+  const isLoadingClusterPresets = clusterPresetsQuery.isLoading;
   const isLoadingAnyList =
-    clusterPresetsQuery.isLoading || namespacePresetsQuery.isLoading;
+    isLoadingClusterPresets || namespacePresetsQuery.isLoading;
   const [hasShownPresets, setHasShownPresets] = useState(false);
   if (!hasShownPresets && !isLoadingAnyList) {
     setHasShownPresets(true);
   }
   const isLoadingPresets = hasShownPresets
-    ? clusterPresetsQuery.isLoading
+    ? isLoadingClusterPresets
     : isLoadingAnyList;
 
   const pickedId = parsePresetId(presetId);
@@ -113,6 +114,7 @@ export const usePresetSelection = (
     () => ({
       presets,
       isLoadingPresets,
+      isLoadingClusterPresets,
       isError: clusterListFailed || namespaceListFailed,
       retryFailedLists,
       isRetrying,
@@ -123,6 +125,7 @@ export const usePresetSelection = (
     [
       presets,
       isLoadingPresets,
+      isLoadingClusterPresets,
       clusterListFailed,
       namespaceListFailed,
       retryFailedLists,

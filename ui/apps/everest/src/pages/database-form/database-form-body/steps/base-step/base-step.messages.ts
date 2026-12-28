@@ -16,7 +16,7 @@ export const Messages = {
   pageTitle: 'Create an instance',
   pageDescription: 'Provide the basic information for your new instance.',
   pageDescriptionWithPresets:
-    'Start from a preset, or configure everything from scratch.',
+    'Pick a preset, or configure the instance yourself.',
   labels: {
     dbName: 'Display name',
     k8sNamespace: 'Namespace',

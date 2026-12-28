@@ -83,7 +83,7 @@ const setup = () => {
         topology: { type: 'replicaSet' },
       },
     });
-    const { control, reset, getValues, setValue } = methods;
+    const { control, reset, getValues, getFieldState, setValue } = methods;
     const selectedNamespace = useWatch({
       control,
       name: DbWizardFormFields.k8sNamespace,
@@ -99,13 +99,16 @@ const setup = () => {
       mode: FormMode.New,
       uiSchema,
       defaultValues: FORM_DEFAULTS,
+      filledValues: methods.formState.defaultValues,
       defaultTopology: 'replicaSet',
       selectedTopology: 'replicaSet',
       defaultNamespace: TEAM_A,
       namespace: selectedNamespace || '',
+      provider: PRESET_PROVIDER,
       preset: selection,
       reset,
       getValues,
+      getFieldState,
       setValue,
     });
     return { methods, selection, notice };

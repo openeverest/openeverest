@@ -26,9 +26,11 @@ import {
   teamAPresetSpec,
   teamBPresetItem,
 } from './__mocks__/presets';
+import { DEFAULT_PRESET_LABEL } from './preset-selection.constants';
 import { PresetScope, SelectablePreset } from './preset-selection.types';
 import {
   buildPresetCreateArgs,
+  findDefaultPresets,
   getClusterPresetId,
   getNamespacePresetId,
   getPresetBackupFormValues,
@@ -110,6 +112,44 @@ describe('mergePresets', () => {
         TEAM_A
       )
     ).toEqual([]);
+  });
+});
+
+describe('findDefaultPresets', () => {
+  const labelled = (
+    name: string,
+    spec: SelectablePreset['spec'] = clusterPresetSpec,
+    value = 'true'
+  ) => ({
+    metadata: { name, labels: { [DEFAULT_PRESET_LABEL]: value } },
+    spec,
+  });
+
+  it('matches cluster presets by label, provider and topology', () => {
+    const presets = mergePresets(
+      [
+        clusterPresetItem,
+        labelled('default'),
+        labelled('label-off', clusterPresetSpec, 'false'),
+        labelled('other-provider', {
+          ...clusterPresetSpec,
+          providerRef: { name: 'postgresql' },
+        }),
+        labelled('other-topology', {
+          ...clusterPresetSpec,
+          topology: { type: 'sharded' },
+        }),
+        labelled('no-topology', { ...clusterPresetSpec, topology: undefined }),
+      ],
+      [labelled('namespace-default')],
+      TEAM_A
+    );
+
+    expect(
+      findDefaultPresets(presets, PRESET_PROVIDER, 'replicaSet').map(
+        ({ name }) => name
+      )
+    ).toEqual(['default']);
   });
 });
 

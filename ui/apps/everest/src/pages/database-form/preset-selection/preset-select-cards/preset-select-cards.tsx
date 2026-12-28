@@ -20,6 +20,7 @@ import ActionableAlert from 'components/actionable-alert';
 import { DbWizardFormFields } from 'consts';
 import { usePresetSelectionContext } from '../preset-selection-context';
 import {
+  getDefaultPresetsClashMessage,
   getDroppedPresetMessage,
   presetToCardItem,
 } from './preset-select-cards.utils';
@@ -35,6 +36,8 @@ export const PresetSelectCards = () => {
     isError,
     retryFailedLists,
     isRetrying,
+    basePreset,
+    clashingDefaultPresets,
     droppedPreset,
     dismissDroppedPreset,
   } = usePresetSelectionContext();
@@ -66,8 +69,10 @@ export const PresetSelectCards = () => {
         }
         leadCard={{
           id: '',
-          title: Messages.scratchTitle,
-          subtitle: Messages.scratchCaption,
+          title: Messages.customTitle,
+          subtitle: basePreset
+            ? Messages.prefilledCaption(basePreset.name)
+            : Messages.customCaption,
         }}
         messages={{
           searchPlaceholder: Messages.searchPlaceholder,
@@ -87,6 +92,11 @@ export const PresetSelectCards = () => {
           buttonProps={{ loading: isRetrying }}
           onClick={retryFailedLists}
         />
+      )}
+      {clashingDefaultPresets.length > 0 && (
+        <Alert severity="warning">
+          {getDefaultPresetsClashMessage(clashingDefaultPresets)}
+        </Alert>
       )}
       {/* Not an error: the form is valid, the pick just no longer applies. */}
       {droppedPreset && (

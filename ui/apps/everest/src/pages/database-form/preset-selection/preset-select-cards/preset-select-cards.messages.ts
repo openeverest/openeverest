@@ -16,12 +16,15 @@ import { pluralize } from '@percona/utils';
 import { PresetScope } from '../preset-selection.types';
 
 export const Messages = {
-  scratchTitle: 'Start from scratch',
-  scratchCaption: 'Configure everything manually.',
+  customTitle: 'Custom configuration',
+  customCaption: 'Set every field yourself.',
+  prefilledCaption: (presetName: string) =>
+    `Pre-filled from the default preset “${presetName}”. You can change any field.`,
   scope: {
     [PresetScope.Cluster]: 'Cluster-wide',
     [PresetScope.Namespace]: 'Namespace',
   },
+  defaultBadge: (scope: string) => `${scope} · Default`,
   summary: {
     nodes: (count: number) => pluralize(count, 'node'),
     cpu: (value: string) => `${value} CPU`,
@@ -36,10 +39,14 @@ export const Messages = {
   loadError: "Presets didn't load.",
   partialLoadError: "Some presets didn't load.",
   retry: 'Retry',
+  defaultPresetsClash: (names: string[], topology: string) =>
+    `Several presets are marked as the default for “${topology}”: ${names.map((name) => `“${name}”`).join(', ')}. None of them was used to pre-fill the form.`,
+  defaultPresetsClashHint: (label: string) =>
+    `An administrator can fix this by keeping the label “${label}” on one of them.`,
   presetUnavailable: (name: string) =>
     `Preset “${name}” is no longer available.`,
   presetDroppedHint:
-    'The form is back to its defaults. Pick another preset or continue from scratch.',
+    'The form is back to its defaults. Pick another preset or continue with a custom configuration.',
   presetFromOtherNamespace: (
     name: string,
     ownerNamespace: string,
