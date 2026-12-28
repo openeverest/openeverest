@@ -107,7 +107,7 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
 	//   // Operations: name every long operation. A wait with no name is
 	//   // reported as stalled after 30 minutes.
 	//   if cr.Status.Version != cr.Spec.Version {
-	//       status = status.WithOperation(v1alpha1.ConditionUpgrading, "RollingUpdate",
+	//       status = status.WithOperation(oecorev1.ConditionUpgrading, "RollingUpdate",
 	//           "Upgrading to "+cr.Spec.Version)
 	//   }
 	//

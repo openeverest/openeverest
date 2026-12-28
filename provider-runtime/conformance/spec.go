@@ -24,12 +24,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // loadProviderSpec reads the generated Provider CR — the artifact that ships in
 // the Helm chart and that the UI actually consumes.
-func loadProviderSpec(path string) (*corev1alpha1.ProviderSpec, error) {
+func loadProviderSpec(path string) (*oecorev1.ProviderSpec, error) {
 	if path == "" {
 		located, err := findProviderSpec()
 		if err != nil {
@@ -44,7 +44,7 @@ func loadProviderSpec(path string) (*corev1alpha1.ProviderSpec, error) {
 	}
 
 	var doc struct {
-		Spec corev1alpha1.ProviderSpec `json:"spec"`
+		Spec oecorev1.ProviderSpec `json:"spec"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
@@ -91,7 +91,7 @@ func findProviderSpec() (string, error) {
 // uiPaths returns the Instance fields the topology's UI schema binds form
 // controls to. Only `path` values count: a field merely referenced by a CEL
 // expression is read by the form, not written by it.
-func uiPaths(spec *corev1alpha1.ProviderSpec, topology string) ([]string, error) {
+func uiPaths(spec *oecorev1.ProviderSpec, topology string) ([]string, error) {
 	if spec.UISchema == nil || len(spec.UISchema.Raw) == 0 {
 		return nil, nil
 	}
@@ -155,8 +155,8 @@ func dedupe(in []string) []string {
 
 // providerObject rebuilds the Provider CR from the generated spec so providers
 // that resolve images or schemas from it behave as they do in a cluster.
-func providerObject(name string, spec *corev1alpha1.ProviderSpec) *corev1alpha1.Provider {
-	return &corev1alpha1.Provider{
+func providerObject(name string, spec *oecorev1.ProviderSpec) *oecorev1.Provider {
+	return &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec:       *spec,
 	}

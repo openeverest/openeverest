@@ -19,7 +19,7 @@ import (
 	"path"
 	"strings"
 
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -41,7 +41,7 @@ func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.Plugi
 	for _, p := range plugins.Items {
 		// A name that is not canonical was stored before the CRD refused
 		// it; the plugin proxy does not serve it, so it is not listed.
-		if !p.Spec.IsEnabled() || !extensionsv1alpha1.IsValidPluginName(p.Name) {
+		if !p.Spec.IsEnabled() || !extensionsv1.IsValidPluginName(p.Name) {
 			continue
 		}
 		var extPoints []api.PluginExtensionPoint
@@ -99,7 +99,7 @@ func (h *k8sHandler) GetPluginContext(ctx context.Context, cluster string) (*api
 // PluginBundleURL returns the URL the UI imports a plugin's frontend bundle
 // from. The plugin proxy serves exactly this URL, and the plugin's icons,
 // without authentication, so it must agree with what ListPlugins advertises.
-func PluginBundleURL(cluster string, p *extensionsv1alpha1.Plugin) string {
+func PluginBundleURL(cluster string, p *extensionsv1.Plugin) string {
 	bundlePath := defaultPluginBundlePath
 	if p.Spec.Frontend != nil && p.Spec.Frontend.BundlePath != "" {
 		bundlePath = p.Spec.Frontend.BundlePath

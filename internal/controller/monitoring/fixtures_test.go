@@ -40,10 +40,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 const (
@@ -56,8 +56,8 @@ func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
 	// The builder sets resourceVersion on the objects it is given, which
 	// parallel tests share.
 	seeded := make([]client.Object, 0, len(objs))
@@ -71,12 +71,12 @@ func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint
 		WithTypeConverters(crdTypeConverter(t), managedfields.NewDeducedTypeConverter()).
 		WithObjects(seeded...).
 		WithStatusSubresource(
-			&monitoringv1alpha1.MonitoringClass{},
-			&monitoringv1alpha1.MonitoringDestination{},
-			&monitoringv1alpha1.MonitoringBinding{},
+			&monitoringv1.MonitoringClass{},
+			&monitoringv1.MonitoringDestination{},
+			&monitoringv1.MonitoringBinding{},
 		).
-		WithIndex(&corev1alpha1.Instance{}, instanceMonitoringDestinationField, instanceMonitoringDestinationNames).
-		WithIndex(&monitoringv1alpha1.MonitoringDestination{}, destinationSecretsField, destinationSecretNames).
+		WithIndex(&oecorev1.Instance{}, instanceMonitoringDestinationField, instanceMonitoringDestinationNames).
+		WithIndex(&monitoringv1.MonitoringDestination{}, destinationSecretsField, destinationSecretNames).
 		WithInterceptorFuncs(generations()).
 		Build()
 }
@@ -90,8 +90,8 @@ func generations() interceptor.Funcs {
 			return c.Create(ctx, obj, opts...)
 		},
 		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-			if b, ok := obj.(*monitoringv1alpha1.MonitoringBinding); ok {
-				stored := &monitoringv1alpha1.MonitoringBinding{}
+			if b, ok := obj.(*monitoringv1.MonitoringBinding); ok {
+				stored := &monitoringv1.MonitoringBinding{}
 				if err := c.Get(ctx, client.ObjectKeyFromObject(b), stored); err != nil {
 					return err
 				}
@@ -133,12 +133,12 @@ func crdTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:iretu
 	return tc
 }
 
-func claimed(class *monitoringv1alpha1.MonitoringClass) *monitoringv1alpha1.MonitoringClass {
+func claimed(class *monitoringv1.MonitoringClass) *monitoringv1.MonitoringClass {
 	class.Status.Conditions = []metav1.Condition{{
-		Type:               monitoringv1alpha1.MonitoringClassConditionAccepted,
+		Type:               monitoringv1.MonitoringClassConditionAccepted,
 		Status:             metav1.ConditionTrue,
 		ObservedGeneration: class.Generation,
-		Reason:             monitoringv1alpha1.ReasonAccepted,
+		Reason:             monitoringv1.ReasonAccepted,
 		LastTransitionTime: metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 	}}
 	return class
@@ -161,12 +161,12 @@ func stringMap() apiextensionsv1.JSONSchemaProps {
 
 // pmmClass is a claimed ProviderManaged-only class, as the PMM extension
 // ships it.
-func pmmClass() *monitoringv1alpha1.MonitoringClass {
-	return claimed(&monitoringv1alpha1.MonitoringClass{
+func pmmClass() *monitoringv1.MonitoringClass {
+	return claimed(&monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-pmm",
-			ProviderManaged: &monitoringv1alpha1.ProviderManagedFulfilment{
+			ProviderManaged: &monitoringv1.ProviderManagedFulfilment{
 				Integration:  "pmm",
 				AgentImage:   "percona/pmm-client:3.8.0",
 				AgentVersion: "3.8.0",
@@ -188,23 +188,23 @@ func pmmClass() *monitoringv1alpha1.MonitoringClass {
 
 // hybridPMMClass is the pmm class once it also declares an ExtensionManaged
 // fallback.
-func hybridPMMClass() *monitoringv1alpha1.MonitoringClass {
+func hybridPMMClass() *monitoringv1.MonitoringClass {
 	class := pmmClass()
-	class.Spec.ExtensionManaged = &monitoringv1alpha1.ExtensionManagedFulfilment{
-		Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
+	class.Spec.ExtensionManaged = &monitoringv1.ExtensionManagedFulfilment{
+		Requires: monitoringv1.SourceRequirements{Metrics: &monitoringv1.MetricsRequirement{}},
 	}
 	return class
 }
 
 // scrapeClass is a claimed ExtensionManaged class requiring metrics, as the
 // Prometheus and VictoriaMetrics extensions ship it.
-func scrapeClass(name, labelsParameter string) *monitoringv1alpha1.MonitoringClass {
-	return claimed(&monitoringv1alpha1.MonitoringClass{
+func scrapeClass(name, labelsParameter string) *monitoringv1.MonitoringClass {
+	return claimed(&monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-" + name,
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: monitoringv1.SourceRequirements{Metrics: &monitoringv1.MetricsRequirement{}},
 			},
 			DestinationParametersSchema: objectSchema(map[string]apiextensionsv1.JSONSchemaProps{
 				labelsParameter: stringMap(),
@@ -216,123 +216,123 @@ func scrapeClass(name, labelsParameter string) *monitoringv1alpha1.MonitoringCla
 	})
 }
 
-func prometheusClass() *monitoringv1alpha1.MonitoringClass {
+func prometheusClass() *monitoringv1.MonitoringClass {
 	return scrapeClass("prometheus", "podMonitorLabels")
 }
 
-func victoriaMetricsClass() *monitoringv1alpha1.MonitoringClass {
+func victoriaMetricsClass() *monitoringv1.MonitoringClass {
 	return scrapeClass("victoriametrics", "vmPodScrapeLabels")
 }
 
 // annotationDiscoveryClass is a class whose agent connects to the databases
 // it understands and discovers them through pod annotations (e.g. Coroot).
-func annotationDiscoveryClass() *monitoringv1alpha1.MonitoringClass {
-	return claimed(&monitoringv1alpha1.MonitoringClass{
+func annotationDiscoveryClass() *monitoringv1.MonitoringClass {
+	return claimed(&monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "coroot"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-coroot",
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires:    monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}, Kinds: []string{"mongodb", "postgresql"}},
-				PodMetadata: &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: []string{"coroot.com/"}},
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires:    monitoringv1.SourceRequirements{Connection: &monitoringv1.ConnectionRequirement{}, Kinds: []string{"mongodb", "postgresql"}},
+				PodMetadata: &monitoringv1.PodMetadataPolicy{AnnotationPrefixes: []string{"coroot.com/"}},
 			},
 			AuthModes: []common.AuthMode{{Name: common.AuthModeAnonymous}},
 		},
 	})
 }
 
-func pmmIntegration() map[string]corev1alpha1.MonitoringIntegration {
-	return map[string]corev1alpha1.MonitoringIntegration{"pmm": {AgentVersions: ">=3.0.0 <4.0.0", AuthModes: []string{"ServiceAccountToken"}}}
+func pmmIntegration() map[string]oecorev1.MonitoringIntegration {
+	return map[string]oecorev1.MonitoringIntegration{"pmm": {AgentVersions: ">=3.0.0 <4.0.0", AuthModes: []string{"ServiceAccountToken"}}}
 }
 
 // newProvider is a Provider with the given component → type map, the given
 // component type → kind map and monitoring contract.
-func newProvider(name string, components, kinds map[string]string, monitoring *corev1alpha1.ProviderMonitoring) *corev1alpha1.Provider {
-	p := &corev1alpha1.Provider{
+func newProvider(name string, components, kinds map[string]string, monitoring *oecorev1.ProviderMonitoring) *oecorev1.Provider {
+	p := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: corev1alpha1.ProviderSpec{
-			ComponentTypes: make(map[string]corev1alpha1.ComponentType),
-			Components:     make(map[string]corev1alpha1.Component),
+		Spec: oecorev1.ProviderSpec{
+			ComponentTypes: make(map[string]oecorev1.ComponentType),
+			Components:     make(map[string]oecorev1.Component),
 			Monitoring:     monitoring,
 		},
 	}
 	for component, componentType := range components {
-		p.Spec.Components[component] = corev1alpha1.Component{Type: componentType}
+		p.Spec.Components[component] = oecorev1.Component{Type: componentType}
 	}
 	for componentType, kind := range kinds {
-		p.Spec.ComponentTypes[componentType] = corev1alpha1.ComponentType{Kind: kind}
+		p.Spec.ComponentTypes[componentType] = oecorev1.ComponentType{Kind: kind}
 	}
 	return p
 }
 
-func pxcProvider() *corev1alpha1.Provider {
+func pxcProvider() *oecorev1.Provider {
 	return newProvider("percona-xtradb-cluster",
 		map[string]string{"engine": "pxc", "proxy": "haproxy"},
 		map[string]string{"pxc": "mysql", "haproxy": "haproxy"},
-		&corev1alpha1.ProviderMonitoring{
+		&oecorev1.ProviderMonitoring{
 			Integrations: pmmIntegration(),
-			ComponentTypes: map[string]corev1alpha1.MonitoringComponentType{
-				"pxc":     {Metrics: corev1alpha1.MetricsSourceExporter},
-				"haproxy": {Metrics: corev1alpha1.MetricsSourceNative},
+			ComponentTypes: map[string]oecorev1.MonitoringComponentType{
+				"pxc":     {Metrics: oecorev1.MetricsSourceExporter},
+				"haproxy": {Metrics: oecorev1.MetricsSourceNative},
 			},
 		})
 }
 
-func psmdbProvider() *corev1alpha1.Provider {
+func psmdbProvider() *oecorev1.Provider {
 	return newProvider("percona-server-mongodb",
 		map[string]string{"engine": "mongod", "configServer": "mongod", "router": "mongos"},
 		map[string]string{"mongod": "mongodb", "mongos": "mongodb"},
-		&corev1alpha1.ProviderMonitoring{
+		&oecorev1.ProviderMonitoring{
 			Integrations: pmmIntegration(),
-			ComponentTypes: map[string]corev1alpha1.MonitoringComponentType{
-				"mongod": {Metrics: corev1alpha1.MetricsSourceExporter, Connection: corev1alpha1.ConnectionSupported, PodMetadata: corev1alpha1.PodMetadataSupported},
-				"mongos": {Metrics: corev1alpha1.MetricsSourceExporter},
+			ComponentTypes: map[string]oecorev1.MonitoringComponentType{
+				"mongod": {Metrics: oecorev1.MetricsSourceExporter, Connection: oecorev1.ConnectionSupported, PodMetadata: oecorev1.PodMetadataSupported},
+				"mongos": {Metrics: oecorev1.MetricsSourceExporter},
 			},
 		})
 }
 
-func kserveProvider() *corev1alpha1.Provider {
+func kserveProvider() *oecorev1.Provider {
 	return newProvider("kserve",
 		map[string]string{"model": "llm"},
 		map[string]string{"llm": "vllm"},
-		&corev1alpha1.ProviderMonitoring{
-			ComponentTypes: map[string]corev1alpha1.MonitoringComponentType{
-				"llm": {Metrics: corev1alpha1.MetricsSourceNative},
+		&oecorev1.ProviderMonitoring{
+			ComponentTypes: map[string]oecorev1.MonitoringComponentType{
+				"llm": {Metrics: oecorev1.MetricsSourceNative},
 			},
 		})
 }
 
-func pgProvider() *corev1alpha1.Provider {
+func pgProvider() *oecorev1.Provider {
 	return newProvider("percona-postgresql",
 		map[string]string{"engine": "postgresql", "proxy": "pgbouncer"},
 		map[string]string{"postgresql": "postgresql", "pgbouncer": "pgbouncer"},
-		&corev1alpha1.ProviderMonitoring{
+		&oecorev1.ProviderMonitoring{
 			Integrations: pmmIntegration(),
-			ComponentTypes: map[string]corev1alpha1.MonitoringComponentType{
-				"postgresql": {Metrics: corev1alpha1.MetricsSourceNone},
-				"pgbouncer":  {Metrics: corev1alpha1.MetricsSourceNone},
+			ComponentTypes: map[string]oecorev1.MonitoringComponentType{
+				"postgresql": {Metrics: oecorev1.MetricsSourceNone},
+				"pgbouncer":  {Metrics: oecorev1.MetricsSourceNone},
 			},
 		})
 }
 
 // newInstance is an Instance of provider with one component per provider
 // component, sending to entries.
-func newInstance(provider *corev1alpha1.Provider, entries ...corev1alpha1.InstanceMonitoringDestination) *corev1alpha1.Instance {
-	components := make(map[string]corev1alpha1.ComponentSpec)
+func newInstance(provider *oecorev1.Provider, entries ...oecorev1.InstanceMonitoringDestination) *oecorev1.Instance {
+	components := make(map[string]oecorev1.ComponentSpec)
 	for name, comp := range provider.Spec.Components {
-		components[name] = corev1alpha1.ComponentSpec{Type: comp.Type}
+		components[name] = oecorev1.ComponentSpec{Type: comp.Type}
 	}
-	return &corev1alpha1.Instance{
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: testInstance, Namespace: testNamespace, UID: testUID},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: provider.Name},
 			Components:  components,
-			Monitoring:  &corev1alpha1.InstanceMonitoringSpec{Destinations: entries},
+			Monitoring:  &oecorev1.InstanceMonitoringSpec{Destinations: entries},
 		},
 	}
 }
 
-func entry(name, destination string) corev1alpha1.InstanceMonitoringDestination {
-	return corev1alpha1.InstanceMonitoringDestination{
+func entry(name, destination string) oecorev1.InstanceMonitoringDestination {
+	return oecorev1.InstanceMonitoringDestination{
 		Name:           name,
 		DestinationRef: common.MonitoringDestinationRef{Name: destination},
 	}
@@ -342,17 +342,17 @@ func raw(js string) *runtime.RawExtension {
 	return &runtime.RawExtension{Raw: []byte(js)}
 }
 
-func newDestination(name, class string) *monitoringv1alpha1.MonitoringDestination {
-	return &monitoringv1alpha1.MonitoringDestination{
+func newDestination(name, class string) *monitoringv1.MonitoringDestination {
+	return &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace, Generation: 2},
-		Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+		Spec: monitoringv1.MonitoringDestinationSpec{
 			ClassRef:       common.ObjectRef{Name: class},
 			Authentication: common.Authentication{Mode: common.AuthModeAnonymous},
 		},
 	}
 }
 
-func pmmDestination(name string) *monitoringv1alpha1.MonitoringDestination {
+func pmmDestination(name string) *monitoringv1.MonitoringDestination {
 	dst := newDestination(name, "pmm")
 	dst.Spec.Parameters = raw(`{"url":"https://pmm.example.com"}`)
 	dst.Spec.Authentication = common.Authentication{Mode: "ServiceAccountToken", CredentialsSecretRef: &common.SecretRef{Name: name + "-credentials"}}
@@ -377,17 +377,17 @@ func reconcileInstance(t *testing.T, c client.Client) {
 	require.NoError(t, err)
 }
 
-func updateInstance(t *testing.T, c client.Client, mutate func(*corev1alpha1.Instance)) {
+func updateInstance(t *testing.T, c client.Client, mutate func(*oecorev1.Instance)) {
 	t.Helper()
-	in := &corev1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testInstance}, in))
 	mutate(in)
 	require.NoError(t, c.Update(t.Context(), in))
 }
 
-func getBinding(t *testing.T, c client.Client, entryName string) *monitoringv1alpha1.MonitoringBinding {
+func getBinding(t *testing.T, c client.Client, entryName string) *monitoringv1.MonitoringBinding {
 	t.Helper()
-	b := &monitoringv1alpha1.MonitoringBinding{}
+	b := &monitoringv1.MonitoringBinding{}
 	require.NoError(t, c.Get(t.Context(),
 		types.NamespacedName{Namespace: testNamespace, Name: contractmonitoring.BindingName(testInstance, entryName)}, b,
 	))

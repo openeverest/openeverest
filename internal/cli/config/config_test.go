@@ -186,7 +186,7 @@ func TestLoad_RoundTrip(t *testing.T) {
 	expiry := time.Now().UTC().Truncate(time.Second)
 
 	original := &Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     APIVersion,
 		Kind:           "ClientConfig",
 		CurrentContext: "admin@localhost:8080",
 		Contexts: []NamedContext{
@@ -223,7 +223,7 @@ func TestLoad_RoundTrip(t *testing.T) {
 func TestConfig_Save_Permissions(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "sub", "config.yaml")
-	cfg := &Config{APIVersion: "config.openeverest.io/v1alpha1", Kind: "ClientConfig"}
+	cfg := &Config{APIVersion: APIVersion, Kind: "ClientConfig"}
 	require.NoError(t, cfg.Save(path))
 
 	info, err := os.Stat(path)

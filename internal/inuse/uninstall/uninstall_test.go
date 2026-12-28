@@ -34,8 +34,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
@@ -48,8 +48,8 @@ func newClient(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) cli
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
 }
 
@@ -57,12 +57,12 @@ func objectMeta(namespace, name string, finalizers ...string) metav1.ObjectMeta 
 	return metav1.ObjectMeta{Namespace: namespace, Name: name, Finalizers: finalizers}
 }
 
-func destination(namespace, name string, finalizers ...string) *monitoringv1alpha1.MonitoringDestination {
-	return &monitoringv1alpha1.MonitoringDestination{ObjectMeta: objectMeta(namespace, name, finalizers...)}
+func destination(namespace, name string, finalizers ...string) *monitoringv1.MonitoringDestination {
+	return &monitoringv1.MonitoringDestination{ObjectMeta: objectMeta(namespace, name, finalizers...)}
 }
 
-func storage(namespace, name string, finalizers ...string) *backupv1alpha1.BackupStorage {
-	return &backupv1alpha1.BackupStorage{ObjectMeta: objectMeta(namespace, name, finalizers...)}
+func storage(namespace, name string, finalizers ...string) *backupv1.BackupStorage {
+	return &backupv1.BackupStorage{ObjectMeta: objectMeta(namespace, name, finalizers...)}
 }
 
 func secret(namespace, name string, finalizers ...string) *corev1.Secret {
@@ -93,7 +93,7 @@ func TestCheckPassesWhenNothingIsHeld(t *testing.T) {
 		storage("team-a", "s3", otherFinalizer),
 		secret("team-b", "credentials", otherFinalizer),
 		// Someone else's finalizer with core's name on another kind.
-		secret("team-a", "odd", monitoringv1alpha1.InUseProtectionFinalizer),
+		secret("team-a", "odd", monitoringv1.InUseProtectionFinalizer),
 	)
 
 	require.NoError(t, Check(t.Context(), c))
@@ -109,7 +109,7 @@ func TestCheckNamesWhatIsHeld(t *testing.T) {
 	}{
 		{
 			name: "MonitoringDestination",
-			obj:  destination("team-a", "prometheus", otherFinalizer, monitoringv1alpha1.InUseProtectionFinalizer),
+			obj:  destination("team-a", "prometheus", otherFinalizer, monitoringv1.InUseProtectionFinalizer),
 			want: Held{Kind: "MonitoringDestination", Objects: []Object{{Namespace: "team-a", Name: "prometheus"}}},
 		},
 		{
@@ -141,8 +141,8 @@ func TestCheckMessage(t *testing.T) {
 	t.Parallel()
 
 	c := newClient(t, interceptor.Funcs{},
-		destination("team-b", "pmm", monitoringv1alpha1.InUseProtectionFinalizer),
-		deleting(destination("team-a", "prometheus", monitoringv1alpha1.InUseProtectionFinalizer)),
+		destination("team-b", "pmm", monitoringv1.InUseProtectionFinalizer),
+		deleting(destination("team-a", "prometheus", monitoringv1.InUseProtectionFinalizer)),
 		storage("team-a", "s3", storageFinalizer),
 	)
 
@@ -193,7 +193,7 @@ func TestCheckSkipsKindsNotServed(t *testing.T) {
 			return cl.List(ctx, list, opts...)
 		},
 	}
-	c := newClient(t, funcs, destination("team-a", "prometheus", monitoringv1alpha1.InUseProtectionFinalizer))
+	c := newClient(t, funcs, destination("team-a", "prometheus", monitoringv1.InUseProtectionFinalizer))
 
 	err := Check(t.Context(), c)
 
@@ -279,7 +279,7 @@ func TestCheckNeverWrites(t *testing.T) {
 		Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error { return write() },
 	}
 	c := newClient(t, funcs,
-		deleting(destination("team-a", "prometheus", monitoringv1alpha1.InUseProtectionFinalizer)),
+		deleting(destination("team-a", "prometheus", monitoringv1.InUseProtectionFinalizer)),
 		storage("team-a", "s3", storageFinalizer),
 	)
 

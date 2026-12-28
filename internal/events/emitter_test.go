@@ -51,7 +51,7 @@ func TestEmitter(t *testing.T) {
 	t.Parallel()
 
 	instance := corev1.ObjectReference{
-		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance",
+		APIVersion: "core.openeverest.io/v1", Kind: "Instance",
 		Namespace: "team-a", Name: "db1", UID: "0b5e8f9c-1111-2222-3333-444455556666",
 	}
 

@@ -30,8 +30,8 @@ import (
 	"fmt"
 	"time"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ErrInvalidReference is the umbrella sentinel every reference-validation
@@ -130,7 +130,7 @@ const (
 
 // ValidateInstanceNotStopped rejects an operation against an Instance whose
 // spec asks for its engine to be stopped.
-func ValidateInstanceNotStopped(in *corev1alpha1.Instance) error {
+func ValidateInstanceNotStopped(in *oecorev1.Instance) error {
 	if in.StopRequested() {
 		return fmt.Errorf("%w: '%s'", ErrInstanceStopped, in.GetName())
 	}
@@ -140,7 +140,7 @@ func ValidateInstanceNotStopped(in *corev1alpha1.Instance) error {
 // ValidateBackupTarget checks that the BackupClass bc supports where b is
 // kept: a BackupStorage when b names one in spec.storageRef, volume snapshots
 // when b sets spec.volumeSnapshot. A nil bc passes.
-func ValidateBackupTarget(b *backupv1alpha1.Backup, bc *backupv1alpha1.BackupClass) error {
+func ValidateBackupTarget(b *backupv1.Backup, bc *backupv1.BackupClass) error {
 	if bc == nil {
 		return nil
 	}
@@ -170,7 +170,7 @@ func ValidateBackupTarget(b *backupv1alpha1.Backup, bc *backupv1alpha1.BackupCla
 // and it is easy to get subtly wrong; the surrounding dispatch on
 // .spec.dataSource.type stays at each call site, where the error handling and
 // the object type to fetch differ.
-func RestoreStreamInstanceName(restore *backupv1alpha1.Restore) string {
+func RestoreStreamInstanceName(restore *backupv1.Restore) string {
 	if pitr := restore.Spec.DataSource.PointInTime; pitr != nil && pitr.Source.InstanceRef != nil {
 		return pitr.Source.InstanceRef.Name
 	}
@@ -181,13 +181,13 @@ func RestoreStreamInstanceName(restore *backupv1alpha1.Restore) string {
 // reached the Succeeded state. Callers are responsible for fetching the
 // Backup themselves and handling a not-found lookup error with their own
 // context before calling this.
-func ValidateBackupSucceeded(backup *backupv1alpha1.Backup) error {
-	if backup.Status.State != backupv1alpha1.BackupStateSucceeded {
+func ValidateBackupSucceeded(backup *backupv1.Backup) error {
+	if backup.Status.State != backupv1.BackupStateSucceeded {
 		state := backup.Status.State
 		if state == "" {
 			// The controller has not reconciled the Backup yet; report the
 			// state a user would recognize instead of an empty string.
-			state = backupv1alpha1.BackupStatePending
+			state = backupv1.BackupStatePending
 		}
 		return fmt.Errorf("%w: '%s' is in state '%s'", ErrBackupNotSucceeded, backup.GetName(), state)
 	}
@@ -197,7 +197,7 @@ func ValidateBackupSucceeded(backup *backupv1alpha1.Backup) error {
 // ValidateBackupImportSupported returns ErrBackupImportUnsupported if the BackupClass
 // does not set spec.backupImport to Supported. Callers are responsible for
 // fetching the BackupClass themselves.
-func ValidateBackupImportSupported(bc *backupv1alpha1.BackupClass) error {
+func ValidateBackupImportSupported(bc *backupv1.BackupClass) error {
 	if !bc.Spec.SupportsImport() {
 		return fmt.Errorf("%w: class '%s'", ErrBackupImportUnsupported, bc.GetName())
 	}
@@ -214,18 +214,18 @@ func ValidateBackupImportSupported(bc *backupv1alpha1.BackupClass) error {
 // passes. The CRD's CEL rule already requires date when recoveryTarget is
 // "date"; the check is repeated here for defense in depth on paths that bypass
 // admission.
-func ValidateRestorePITR(restore *backupv1alpha1.Restore, bc *backupv1alpha1.BackupClass) error {
+func ValidateRestorePITR(restore *backupv1.Restore, bc *backupv1.BackupClass) error {
 	if restore == nil || restore.Spec.DataSource.PointInTime == nil {
 		return nil
 	}
 	pitr := restore.Spec.DataSource.PointInTime
-	if pitr.RecoveryTarget == backupv1alpha1.RecoveryTargetDate && pitr.Date == nil {
+	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate && pitr.Date == nil {
 		return fmt.Errorf(
 			"%w: spec.dataSource.pointInTime.date must be set when recoveryTarget is %q",
-			ErrRestorePITRDateRequired, backupv1alpha1.RecoveryTargetDate,
+			ErrRestorePITRDateRequired, backupv1.RecoveryTargetDate,
 		)
 	}
-	if bc == nil || bc.Spec.ExecutionMode != backupv1alpha1.BackupExecutionModeProviderManaged {
+	if bc == nil || bc.Spec.ExecutionMode != backupv1.BackupExecutionModeProviderManaged {
 		return nil
 	}
 	if !bc.Spec.SupportsPITR() {
@@ -247,8 +247,8 @@ func ValidateRestorePITR(restore *backupv1alpha1.Restore, bc *backupv1alpha1.Bac
 // The supplied Instance is the one that *owns the stream*, which for a Restore
 // without an explicit source.instanceRef is the restore target.
 func ValidatePITRStorage(
-	pitr *backupv1alpha1.DataSourcePointInTime,
-	instance *corev1alpha1.Instance,
+	pitr *backupv1.DataSourcePointInTime,
+	instance *oecorev1.Instance,
 ) error {
 	if pitr == nil {
 		return nil
@@ -287,8 +287,8 @@ func ValidatePITRStorage(
 // Call it only when a Restore is created. The window moves, so checking a
 // Restore again later could fail one that was valid when it started.
 func ValidatePITRWindow(
-	pitr *backupv1alpha1.DataSourcePointInTime,
-	instance *corev1alpha1.Instance,
+	pitr *backupv1.DataSourcePointInTime,
+	instance *oecorev1.Instance,
 ) error {
 	if pitr == nil || instance == nil || instance.Status.Backup == nil {
 		return nil
@@ -308,10 +308,10 @@ func ValidatePITRWindow(
 // bounds are restorable. An unset bound is not checked: only what the provider
 // published can prove that a date is out of reach.
 func checkPITRWindow(
-	pitr *backupv1alpha1.DataSourcePointInTime,
-	window *corev1alpha1.InstanceBackupStoragePITRStatus,
+	pitr *backupv1.DataSourcePointInTime,
+	window *oecorev1.InstanceBackupStoragePITRStatus,
 ) error {
-	if window.State == corev1alpha1.PITRStateUnavailable {
+	if window.State == oecorev1.PITRStateUnavailable {
 		// Reason and Message are optional.
 		detail := string(window.State)
 		if window.Reason != "" {
@@ -322,7 +322,7 @@ func checkPITRWindow(
 		}
 		return fmt.Errorf("%w: the window is %s", ErrRestorePITROutsideWindow, detail)
 	}
-	if pitr.RecoveryTarget != backupv1alpha1.RecoveryTargetDate || pitr.Date == nil {
+	if pitr.RecoveryTarget != backupv1.RecoveryTargetDate || pitr.Date == nil {
 		return nil
 	}
 	if earliest := window.EarliestRestorableTime; earliest != nil && pitr.Date.Before(earliest) {

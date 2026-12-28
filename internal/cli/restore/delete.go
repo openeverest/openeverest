@@ -26,7 +26,7 @@ import (
 
 	"go.uber.org/zap"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
 	"github.com/openeverest/openeverest/v2/internal/cli/clienterr"
@@ -148,7 +148,7 @@ func (rd *Deleter) checkRestoreExists(ctx context.Context, c *client.ClientWithR
 
 // restoreStateForGuard reads state for the guard: ok is false only when the
 // fetch found nothing or failed; ok true + state "" means read but no status yet.
-func restoreStateForGuard(r *client.Restore) (backupv1alpha1.RestoreState, bool) {
+func restoreStateForGuard(r *client.Restore) (backupv1.RestoreState, bool) {
 	if r == nil {
 		return "", false
 	}
@@ -160,16 +160,16 @@ func restoreStateForGuard(r *client.Restore) (backupv1alpha1.RestoreState, bool)
 
 // inFlight reports if the restore should block a delete: Pending/Running,
 // or read successfully with no status yet; a failed/ambiguous fetch never is.
-func inFlight(state backupv1alpha1.RestoreState, ok bool) bool {
+func inFlight(state backupv1.RestoreState, ok bool) bool {
 	if !ok {
 		return false
 	}
-	return state == "" || state == backupv1alpha1.RestoreStatePending || state == backupv1alpha1.RestoreStateRunning
+	return state == "" || state == backupv1.RestoreStatePending || state == backupv1.RestoreStateRunning
 }
 
 // deleteConfirmMessage is what the user reads before confirming.
 // forcingInFlight adds a warning about interrupting an in-flight restore.
-func deleteConfirmMessage(name, namespace string, state backupv1alpha1.RestoreState, forcingInFlight bool) string {
+func deleteConfirmMessage(name, namespace string, state backupv1.RestoreState, forcingInFlight bool) string {
 	if forcingInFlight {
 		display := string(state)
 		if display == "" {

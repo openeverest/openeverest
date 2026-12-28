@@ -24,23 +24,23 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 func ptrInt32(v int32) *int32 { return &v }
 
-func mkStorage(name string, pitr bool, schedules int) corev1alpha1.InstanceBackupStorage {
-	s := corev1alpha1.InstanceBackupStorage{
+func mkStorage(name string, pitr bool, schedules int) oecorev1.InstanceBackupStorage {
+	s := oecorev1.InstanceBackupStorage{
 		StorageRef: common.ObjectRef{Name: name},
 	}
 	if pitr {
-		s.PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}
+		s.PITR = &oecorev1.InstanceBackupStoragePITR{Enabled: true}
 	}
 	for i := 0; i < schedules; i++ {
-		s.Schedules = append(s.Schedules, corev1alpha1.InstanceBackupSchedule{
+		s.Schedules = append(s.Schedules, oecorev1.InstanceBackupSchedule{
 			Name:    name + "-sched",
 			Enabled: true,
 			Cron:    "0 * * * *",
@@ -49,10 +49,10 @@ func mkStorage(name string, pitr bool, schedules int) corev1alpha1.InstanceBacku
 	return s
 }
 
-func mkInstance(storages ...corev1alpha1.InstanceBackupStorage) *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
-		Spec: corev1alpha1.InstanceSpec{
-			Backup: &corev1alpha1.InstanceBackupSpec{
+func mkInstance(storages ...oecorev1.InstanceBackupStorage) *oecorev1.Instance {
+	return &oecorev1.Instance{
+		Spec: oecorev1.InstanceSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "bc"},
 				Storages: storages,
@@ -61,12 +61,12 @@ func mkInstance(storages ...corev1alpha1.InstanceBackupStorage) *corev1alpha1.In
 	}
 }
 
-func mkClass(limits *backupv1alpha1.BackupClassLimits) *backupv1alpha1.BackupClass {
-	return &backupv1alpha1.BackupClass{
+func mkClass(limits *backupv1.BackupClassLimits) *backupv1.BackupClass {
+	return &backupv1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "bc"},
-		Spec: backupv1alpha1.BackupClassSpec{
-			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
+		Spec: backupv1.BackupClassSpec{
+			ExecutionMode: backupv1.BackupExecutionModeProviderManaged,
+			ProviderManaged: &backupv1.ProviderManagedSpec{
 				Limits: limits,
 			},
 		},
@@ -74,13 +74,13 @@ func mkClass(limits *backupv1alpha1.BackupClassLimits) *backupv1alpha1.BackupCla
 }
 
 // otherMode is an execution mode the provider runtime does not execute.
-const otherMode = backupv1alpha1.BackupExecutionMode("Other")
+const otherMode = backupv1.BackupExecutionMode("Other")
 
 func TestValidateInstanceBackupAgainstClass(t *testing.T) {
 	tests := []struct {
 		name    string
-		in      *corev1alpha1.Instance
-		bc      *backupv1alpha1.BackupClass
+		in      *oecorev1.Instance
+		bc      *backupv1.BackupClass
 		wantErr bool
 	}{
 		{
@@ -91,14 +91,14 @@ func TestValidateInstanceBackupAgainstClass(t *testing.T) {
 		},
 		{
 			name:    "backup disabled is a no-op",
-			in:      &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{Enabled: false}}},
-			bc:      mkClass(&backupv1alpha1.BackupClassLimits{MaxStorages: ptrInt32(1)}),
+			in:      &oecorev1.Instance{Spec: oecorev1.InstanceSpec{Backup: &oecorev1.InstanceBackupSpec{Enabled: false}}},
+			bc:      mkClass(&backupv1.BackupClassLimits{MaxStorages: ptrInt32(1)}),
 			wantErr: false,
 		},
 		{
 			name:    "class of another execution mode is ignored",
 			in:      mkInstance(mkStorage("a", false, 0), mkStorage("b", false, 0)),
-			bc:      &backupv1alpha1.BackupClass{Spec: backupv1alpha1.BackupClassSpec{ExecutionMode: otherMode}},
+			bc:      &backupv1.BackupClass{Spec: backupv1.BackupClassSpec{ExecutionMode: otherMode}},
 			wantErr: false,
 		},
 		{
@@ -110,37 +110,37 @@ func TestValidateInstanceBackupAgainstClass(t *testing.T) {
 		{
 			name:    "max storages violated",
 			in:      mkInstance(mkStorage("a", false, 0), mkStorage("b", false, 0)),
-			bc:      mkClass(&backupv1alpha1.BackupClassLimits{MaxStorages: ptrInt32(1)}),
+			bc:      mkClass(&backupv1.BackupClassLimits{MaxStorages: ptrInt32(1)}),
 			wantErr: true,
 		},
 		{
 			name:    "max storages satisfied",
 			in:      mkInstance(mkStorage("a", false, 0)),
-			bc:      mkClass(&backupv1alpha1.BackupClassLimits{MaxStorages: ptrInt32(1)}),
+			bc:      mkClass(&backupv1.BackupClassLimits{MaxStorages: ptrInt32(1)}),
 			wantErr: false,
 		},
 		{
 			name:    "max pitr storages violated",
 			in:      mkInstance(mkStorage("a", true, 0), mkStorage("b", true, 0)),
-			bc:      mkClass(&backupv1alpha1.BackupClassLimits{MaxPITREnabledStorages: ptrInt32(1)}),
+			bc:      mkClass(&backupv1.BackupClassLimits{MaxPITREnabledStorages: ptrInt32(1)}),
 			wantErr: true,
 		},
 		{
 			name:    "max pitr storages satisfied",
 			in:      mkInstance(mkStorage("a", true, 0), mkStorage("b", false, 0)),
-			bc:      mkClass(&backupv1alpha1.BackupClassLimits{MaxPITREnabledStorages: ptrInt32(1)}),
+			bc:      mkClass(&backupv1.BackupClassLimits{MaxPITREnabledStorages: ptrInt32(1)}),
 			wantErr: false,
 		},
 		{
 			name:    "max schedules per storage violated",
 			in:      mkInstance(mkStorage("a", false, 3)),
-			bc:      mkClass(&backupv1alpha1.BackupClassLimits{MaxSchedulesPerStorage: ptrInt32(2)}),
+			bc:      mkClass(&backupv1.BackupClassLimits{MaxSchedulesPerStorage: ptrInt32(2)}),
 			wantErr: true,
 		},
 		{
 			name:    "max schedules per storage satisfied",
 			in:      mkInstance(mkStorage("a", false, 2), mkStorage("b", false, 1)),
-			bc:      mkClass(&backupv1alpha1.BackupClassLimits{MaxSchedulesPerStorage: ptrInt32(2)}),
+			bc:      mkClass(&backupv1.BackupClassLimits{MaxSchedulesPerStorage: ptrInt32(2)}),
 			wantErr: false,
 		},
 	}
@@ -178,22 +178,22 @@ func mkPITRSchema(t *testing.T) *common.ParametersSchema {
 	return &common.ParametersSchema{OpenAPIV3Schema: &props}
 }
 
-func mkPITRClass(schema *common.ParametersSchema) *backupv1alpha1.BackupClass {
-	return &backupv1alpha1.BackupClass{
+func mkPITRClass(schema *common.ParametersSchema) *backupv1.BackupClass {
+	return &backupv1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "bc"},
-		Spec: backupv1alpha1.BackupClassSpec{
-			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
-				PITR:                 backupv1alpha1.BackupCapabilitySupported,
+		Spec: backupv1.BackupClassSpec{
+			ExecutionMode: backupv1.BackupExecutionModeProviderManaged,
+			ProviderManaged: &backupv1.ProviderManagedSpec{
+				PITR:                 backupv1.BackupCapabilitySupported,
 				PITRParametersSchema: schema,
 			},
 		},
 	}
 }
 
-func withPITRParameters(s corev1alpha1.InstanceBackupStorage, raw string) corev1alpha1.InstanceBackupStorage {
+func withPITRParameters(s oecorev1.InstanceBackupStorage, raw string) oecorev1.InstanceBackupStorage {
 	if s.PITR == nil {
-		s.PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}
+		s.PITR = &oecorev1.InstanceBackupStoragePITR{Enabled: true}
 	}
 	s.PITR.Parameters = &runtime.RawExtension{Raw: []byte(raw)}
 	return s
@@ -204,8 +204,8 @@ func TestValidateInstanceBackupPITRParameters(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		in      *corev1alpha1.Instance
-		bc      *backupv1alpha1.BackupClass
+		in      *oecorev1.Instance
+		bc      *backupv1.BackupClass
 		wantErr bool
 	}{
 		{
@@ -216,14 +216,14 @@ func TestValidateInstanceBackupPITRParameters(t *testing.T) {
 		},
 		{
 			name:    "backup disabled is a no-op",
-			in:      &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{Enabled: false}}},
+			in:      &oecorev1.Instance{Spec: oecorev1.InstanceSpec{Backup: &oecorev1.InstanceBackupSpec{Enabled: false}}},
 			bc:      mkPITRClass(mkPITRSchema(t)),
 			wantErr: false,
 		},
 		{
 			name:    "class of another execution mode is ignored",
 			in:      mkInstance(withPITRParameters(mkStorage("a", true, 0), `{"bogus": true}`)),
-			bc:      &backupv1alpha1.BackupClass{Spec: backupv1alpha1.BackupClassSpec{ExecutionMode: otherMode}},
+			bc:      &backupv1.BackupClass{Spec: backupv1.BackupClassSpec{ExecutionMode: otherMode}},
 			wantErr: false,
 		},
 		{
@@ -289,14 +289,14 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 	t.Parallel()
 
 	// The verdict is what core publishes; the class's spec is not consulted.
-	class := func(mode backupv1alpha1.BackupExecutionMode, verdicts ...common.ProviderVerdict) *backupv1alpha1.BackupClass {
-		bc := &backupv1alpha1.BackupClass{
+	class := func(mode backupv1.BackupExecutionMode, verdicts ...common.ProviderVerdict) *backupv1.BackupClass {
+		bc := &backupv1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "bc", Generation: 2},
-			Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: mode},
-			Status:     backupv1alpha1.BackupClassStatus{Providers: verdicts},
+			Spec:       backupv1.BackupClassSpec{ExecutionMode: mode},
+			Status:     backupv1.BackupClassStatus{Providers: verdicts},
 		}
-		if mode == backupv1alpha1.BackupExecutionModeProviderManaged {
-			bc.Spec.ProviderManaged = &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "postgresql"}}
+		if mode == backupv1.BackupExecutionModeProviderManaged {
+			bc.Spec.ProviderManaged = &backupv1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "postgresql"}}
 		}
 		return bc
 	}
@@ -305,11 +305,11 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 			Name: provider, Compatibility: c, Reason: reason, ClassGeneration: 2,
 		}
 	}
-	managed := backupv1alpha1.BackupExecutionModeProviderManaged
+	managed := backupv1.BackupExecutionModeProviderManaged
 
 	tests := []struct {
 		name     string
-		bc       *backupv1alpha1.BackupClass
+		bc       *backupv1.BackupClass
 		provider string
 		wantText string
 	}{
@@ -325,8 +325,8 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 		},
 		{
 			name: "a verdict for another generation is pending and passes",
-			bc: func() *backupv1alpha1.BackupClass {
-				bc := class(managed, verdict("postgresql", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift))
+			bc: func() *backupv1.BackupClass {
+				bc := class(managed, verdict("postgresql", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift))
 				bc.Status.Providers[0].ClassGeneration = 1
 				return bc
 			}(),
@@ -336,13 +336,13 @@ func TestValidateClassSupportsProvider(t *testing.T) {
 			name:     "a provider absent from a current list fails",
 			bc:       class(managed, verdict("postgresql", common.CompatibilityCompatible, "")),
 			provider: "mongodb",
-			wantText: backupv1alpha1.ReasonProviderUnsupported,
+			wantText: backupv1.ReasonProviderUnsupported,
 		},
 		{
 			name:     "the executor's own incompatible verdict fails",
-			bc:       class(managed, verdict("postgresql", common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)),
+			bc:       class(managed, verdict("postgresql", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift)),
 			provider: "postgresql",
-			wantText: backupv1alpha1.ReasonSpecDrift,
+			wantText: backupv1.ReasonSpecDrift,
 		},
 		{
 			// Only the verdict decides, so a later execution mode is additive.

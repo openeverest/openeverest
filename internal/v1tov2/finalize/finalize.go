@@ -36,7 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
@@ -196,7 +196,7 @@ func list(dbs []Database) string {
 // controls its Percona cluster and is Ready. When it isn't, reason says
 // why, and is empty when d has no Instance.
 func adoptedState(ctx context.Context, c client.Reader, d Database) (bool, string, error) {
-	in, err := kube.Get(ctx, c, corev1alpha1.GroupVersion.WithKind("Instance"), d.Namespace, d.Name)
+	in, err := kube.Get(ctx, c, oecorev1.GroupVersion.WithKind("Instance"), d.Namespace, d.Name)
 	if apierrors.IsNotFound(err) || kube.IsNoKind(err) {
 		return false, "", nil
 	}
@@ -227,12 +227,12 @@ func adoptedState(ctx context.Context, c client.Reader, d Database) (bool, strin
 }
 
 func instanceReady(in *unstructured.Unstructured) bool {
-	var status corev1alpha1.InstanceStatus
+	var status oecorev1.InstanceStatus
 	raw, _, _ := unstructured.NestedMap(in.Object, "status")
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &status); err != nil {
 		return false
 	}
-	return meta.IsStatusConditionTrue(status.Conditions, corev1alpha1.ConditionReady)
+	return meta.IsStatusConditionTrue(status.Conditions, oecorev1.ConditionReady)
 }
 
 // crd is a CRD, as finalize needs it.

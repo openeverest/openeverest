@@ -690,7 +690,7 @@ func coreTemplates() []*chart.File {
 
 func providerTemplates(provider string) []*chart.File {
 	return []*chart.File{
-		{Name: "templates/provider.yaml", Data: []byte("apiVersion: core.openeverest.io/v1alpha1\nkind: Provider\nmetadata:\n  name: " + provider + "\n")},
+		{Name: "templates/provider.yaml", Data: []byte("apiVersion: core.openeverest.io/v1\nkind: Provider\nmetadata:\n  name: " + provider + "\n")},
 	}
 }
 

@@ -25,7 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -80,7 +80,7 @@ func TestReconcile_ConnectionSecretNamesTheProvider(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := &readyTestProvider{status: controller.ReadyWithConnectionDetails(tc.details)}
-			provider := &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
+			provider := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
 			r := newReadyTestReconciler(p, provider, readyTestInstance(nil))
 
 			got, err := reconcileAndGet(t, r)
@@ -107,13 +107,13 @@ func TestReconcile_ConnectionSecretNamesTheProvider(t *testing.T) {
 func TestReconcile_NoConnectionDetailsWritesNoSecret(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
-	provider := &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
+	provider := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
 	r := newReadyTestReconciler(p, provider, readyTestInstance(nil))
 
 	got, err := reconcileAndGet(t, r)
 	require.NoError(t, err)
 	assert.Nil(t, got.Status.ConnectionSecretRef)
-	c := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionConnectionDetailsReady)
+	c := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionConnectionDetailsReady)
 	require.NotNil(t, c)
 	assert.Equal(t, metav1.ConditionFalse, c.Status)
 

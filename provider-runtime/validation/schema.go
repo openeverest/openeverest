@@ -31,14 +31,14 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // checkSchemas checks every parameters payload against the schema the Provider
 // declares for it, and each component's core fields against the topology's
 // supportedFields.
-func checkSchemas(ctx context.Context, in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.ErrorList {
+func checkSchemas(ctx context.Context, in *oecorev1.Instance, spec *oecorev1.ProviderSpec) field.ErrorList {
 	specPath := field.NewPath("spec")
 	errs := checkParameters(ctx, specPath.Child("parameters"), in.Spec.Parameters, spec.ParametersSchema)
 

@@ -30,7 +30,7 @@ export const mockProviders: any = {
   items: [
     {
       kind: 'Provider',
-      apiVersion: 'core.openeverest.io/v1alpha1',
+      apiVersion: 'core.openeverest.io/v1',
       metadata: {
         name: 'percona-server-mongodb',
       },

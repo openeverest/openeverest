@@ -107,12 +107,12 @@ func TestPlanRoundTrip(t *testing.T) {
 	_, _, err := ReadPlan(workdir)
 	require.ErrorIs(t, err, fs.ErrNotExist)
 
-	inst := object("core.openeverest.io/v1alpha1", "Instance", "db-a", "orders")
+	inst := object("core.openeverest.io/v1", "Instance", "db-a", "orders")
 	require.NoError(t, unstructured.SetNestedField(inst.Object, "percona-xtradb-cluster", "spec", "provider"))
 	p := &Plan{
 		Instances:              []*unstructured.Unstructured{inst},
-		BackupStorages:         []*unstructured.Unstructured{object("backup.openeverest.io/v1alpha1", "BackupStorage", "db-a", "s3")},
-		MonitoringDestinations: []*unstructured.Unstructured{object("monitoring.openeverest.io/v1alpha1", "MonitoringDestination", "db-a", "pmm")},
+		BackupStorages:         []*unstructured.Unstructured{object("backup.openeverest.io/v1", "BackupStorage", "db-a", "s3")},
+		MonitoringDestinations: []*unstructured.Unstructured{object("monitoring.openeverest.io/v1", "MonitoringDestination", "db-a", "pmm")},
 		PlatformConfigMaps:     []*unstructured.Unstructured{object("v1", "ConfigMap", "everest-system", "everest-rbac")},
 		Secrets: Secrets{
 			Changes: []SecretChange{{
@@ -209,7 +209,7 @@ func TestPlanWithImportsRefused(t *testing.T) {
 func TestPlanDuplicate(t *testing.T) {
 	t.Parallel()
 
-	o := object("core.openeverest.io/v1alpha1", "Instance", "db-a", "orders")
+	o := object("core.openeverest.io/v1", "Instance", "db-a", "orders")
 	_, err := WritePlan(t.TempDir(), &Plan{Instances: []*unstructured.Unstructured{o, o}})
 	require.ErrorContains(t, err, "two objects of the plan are instances/db-a/orders.yaml")
 }

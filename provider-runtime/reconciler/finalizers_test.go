@@ -26,10 +26,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // The finalizers follow <group>/<kind>-<purpose>, and none is a legacy
@@ -114,23 +114,23 @@ func TestReconcile_LegacyInstanceFinalizer(t *testing.T) {
 
 	testCases := []struct {
 		name     string
-		in       *v1alpha1.Instance
+		in       *oecorev1.Instance
 		want     []string
 		wantGone bool
 	}{
 		{
 			name: "replaces the legacy finalizer",
-			in: readyTestInstance(func(in *v1alpha1.Instance) {
+			in: readyTestInstance(func(in *oecorev1.Instance) {
 				in.Finalizers = []string{contract.LegacyProviderFinalizer, "example.com/keep"}
 			}),
 			want: []string{"example.com/keep", instanceFinalizer.name()},
 		},
 		{
 			name: "removes the legacy finalizer once cleanup is done",
-			in: readyTestInstance(func(in *v1alpha1.Instance) {
+			in: readyTestInstance(func(in *oecorev1.Instance) {
 				in.Finalizers = []string{contract.LegacyProviderFinalizer}
 				in.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-				in.Status.Phase = v1alpha1.InstancePhaseTerminating
+				in.Status.Phase = oecorev1.InstancePhaseTerminating
 			}),
 			wantGone: true,
 		},
@@ -145,7 +145,7 @@ func TestReconcile_LegacyInstanceFinalizer(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 			require.NoError(t, err)
 
-			got := &v1alpha1.Instance{}
+			got := &oecorev1.Instance{}
 			err = c.Get(t.Context(), key, got)
 			if tc.wantGone {
 				assert.True(t, apierrors.IsNotFound(err), "the deletion finishes: %v", err)
@@ -166,30 +166,30 @@ func TestReconcile_LegacyOperationFinalizers(t *testing.T) {
 
 	t.Run("Backup", func(t *testing.T) {
 		t.Parallel()
-		backup := testBackup(backupv1alpha1.BackupStateSucceeded)
+		backup := testBackup(backupv1.BackupStateSucceeded)
 		backup.Finalizers = []string{contract.LegacyBackupFinalizer}
 		backup.DeletionTimestamp = deleted
 		c := newOperationTestClient(
-			testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), testOperationInstance(), backup,
+			testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"), testOperationInstance(), backup,
 		)
 		r := &backupRuntimeReconciler{client: c, reader: c, provider: &countingBackupProvider{}, providerName: "test-provider"}
 
 		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(backup)})
 		require.NoError(t, err)
 
-		err = c.Get(t.Context(), client.ObjectKeyFromObject(backup), &backupv1alpha1.Backup{})
+		err = c.Get(t.Context(), client.ObjectKeyFromObject(backup), &backupv1.Backup{})
 		assert.True(t, apierrors.IsNotFound(err), "the deletion finishes: %v", err)
 	})
 
 	t.Run("Restore", func(t *testing.T) {
 		t.Parallel()
-		restore := &backupv1alpha1.Restore{
+		restore := &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "rollback", Namespace: "team-a",
 				Finalizers:        []string{contract.LegacyRestoreFinalizer},
 				DeletionTimestamp: deleted,
 			},
-			Spec: backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
+			Spec: backupv1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
 		}
 		c := newOperationTestClient(restore)
 		r := &restoreRuntimeReconciler{client: c, reader: c, provider: &countingBackupProvider{}, providerName: "test-provider"}
@@ -197,7 +197,7 @@ func TestReconcile_LegacyOperationFinalizers(t *testing.T) {
 		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(restore)})
 		require.NoError(t, err)
 
-		err = c.Get(t.Context(), client.ObjectKeyFromObject(restore), &backupv1alpha1.Restore{})
+		err = c.Get(t.Context(), client.ObjectKeyFromObject(restore), &backupv1.Restore{})
 		assert.True(t, apierrors.IsNotFound(err), "the deletion finishes: %v", err)
 	})
 }

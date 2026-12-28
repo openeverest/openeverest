@@ -39,7 +39,7 @@ export const MaintenanceSeverity = {
   Downtime: 'Downtime',
 } as const;
 
-// Mirrors the reasons in api/core/v1alpha1/instance_types.go.
+// Mirrors the reasons in api/core/v1/instance_types.go.
 export const MaintenancePendingReason = {
   AwaitingApproval: 'AwaitingApproval',
   RetriesExhausted: 'RetriesExhausted',

@@ -26,8 +26,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -101,9 +101,9 @@ topologies:
               type: {}
 `
 
-func testProvider(t *testing.T) *v1alpha1.Provider {
+func testProvider(t *testing.T) *oecorev1.Provider {
 	t.Helper()
-	provider := &v1alpha1.Provider{}
+	provider := &oecorev1.Provider{}
 	require.NoError(t, yaml.Unmarshal([]byte(testProviderSpec), &provider.Spec))
 	return provider
 }
@@ -112,14 +112,14 @@ func raw(json string) *runtime.RawExtension {
 	return &runtime.RawExtension{Raw: []byte(json)}
 }
 
-func storage() *v1alpha1.Storage {
-	return &v1alpha1.Storage{Size: resource.MustParse("1Gi")}
+func storage() *oecorev1.Storage {
+	return &oecorev1.Storage{Size: resource.MustParse("1Gi")}
 }
 
-func replicaSet(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
-	in := &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{
-		Topology: &v1alpha1.TopologySpec{Type: "replicaSet"},
-		Components: map[string]v1alpha1.ComponentSpec{
+func replicaSet(mutate func(*oecorev1.Instance)) *oecorev1.Instance {
+	in := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+		Topology: &oecorev1.TopologySpec{Type: "replicaSet"},
+		Components: map[string]oecorev1.ComponentSpec{
 			"engine": {Replicas: new(int32(3)), Storage: storage()},
 		},
 	}}
@@ -130,10 +130,10 @@ func replicaSet(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
 }
 
 // sharded returns a sharded Instance with every component, overridden by components.
-func sharded(components map[string]v1alpha1.ComponentSpec) *v1alpha1.Instance {
-	in := &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{
-		Topology: &v1alpha1.TopologySpec{Type: "sharded"},
-		Components: map[string]v1alpha1.ComponentSpec{
+func sharded(components map[string]oecorev1.ComponentSpec) *oecorev1.Instance {
+	in := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+		Topology: &oecorev1.TopologySpec{Type: "sharded"},
+		Components: map[string]oecorev1.ComponentSpec{
 			"engine": {}, "proxy": {}, "configServer": {},
 		},
 	}}
@@ -168,7 +168,7 @@ func TestRun(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		instance *v1alpha1.Instance
+		instance *oecorev1.Instance
 		want     []string
 	}{
 		{
@@ -177,7 +177,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "component type is checked by the catalog alone",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				engine := in.Spec.Components["engine"]
 				engine.Type = "mongod"
 				in.Spec.Components["engine"] = engine
@@ -185,7 +185,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "unknown parameter",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				engine := in.Spec.Components["engine"]
 				engine.Parameters = raw(`{"configuration":"x","cacheSizeGb":2}`)
 				in.Spec.Components["engine"] = engine
@@ -196,7 +196,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "parameter out of bounds",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				engine := in.Spec.Components["engine"]
 				engine.Parameters = raw(`{"cacheSizeGB":0}`)
 				in.Spec.Components["engine"] = engine
@@ -208,7 +208,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "integer parameter within its CEL rule",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				engine := in.Spec.Components["engine"]
 				engine.Parameters = raw(`{"cacheSizeGB":2}`)
 				in.Spec.Components["engine"] = engine
@@ -216,7 +216,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "integer parameter breaking its CEL rule",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				engine := in.Spec.Components["engine"]
 				engine.Parameters = raw(`{"cacheSizeGB":65}`)
 				in.Spec.Components["engine"] = engine
@@ -225,16 +225,16 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "parameters where none are declared",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				in.Spec.Parameters = raw(`{"tls":true}`)
 			}),
 			want: []string{"spec.parameters.tls: Unsupported value: the provider declares no such parameter"},
 		},
 		{
 			name: "topology parameters",
-			instance: &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{
-				Topology: &v1alpha1.TopologySpec{Type: "sharded", Parameters: raw(`{"numShards":0}`)},
-				Components: map[string]v1alpha1.ComponentSpec{
+			instance: &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+				Topology: &oecorev1.TopologySpec{Type: "sharded", Parameters: raw(`{"numShards":0}`)},
+				Components: map[string]oecorev1.ComponentSpec{
 					"engine": {}, "proxy": {}, "configServer": {},
 				},
 			}},
@@ -245,7 +245,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "core field the topology does not support",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				engine := in.Spec.Components["engine"]
 				engine.Image = "mongod:custom"
 				engine.SchedulingPolicy = &common.SchedulingPolicy{NodeSelector: map[string]string{"disk": "ssd"}}
@@ -259,8 +259,8 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "declared bounds, required and CEL on core fields",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
-				in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Replicas: new(int32(2))}
+			instance: replicaSet(func(in *oecorev1.Instance) {
+				in.Spec.Components["engine"] = oecorev1.ComponentSpec{Replicas: new(int32(2))}
 			}),
 			want: []string{
 				"spec.components[engine].storage: Required value",
@@ -269,10 +269,10 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "catalog",
-			instance: &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{
+			instance: &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
 				Version:  "9.0",
-				Topology: &v1alpha1.TopologySpec{Type: "sharded"},
-				Components: map[string]v1alpha1.ComponentSpec{
+				Topology: &oecorev1.TopologySpec{Type: "sharded"},
+				Components: map[string]oecorev1.ComponentSpec{
 					"engine":  {Type: "mysqld", Version: "5.0.0"},
 					"proxy":   {},
 					"monitor": {},
@@ -288,14 +288,14 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "a type the topology lets the Instance choose",
-			instance: sharded(map[string]v1alpha1.ComponentSpec{
+			instance: sharded(map[string]oecorev1.ComponentSpec{
 				"proxy":        {Type: "mongos", Version: "7.0.2"},
 				"configServer": {Type: "pbm"},
 			}),
 		},
 		{
 			name: "a chosen type outside the enum or the catalog",
-			instance: sharded(map[string]v1alpha1.ComponentSpec{
+			instance: sharded(map[string]oecorev1.ComponentSpec{
 				"proxy":        {Type: "pbm"},
 				"configServer": {Type: "mysqld"},
 			}),
@@ -306,7 +306,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "a chosen type's own versions",
-			instance: sharded(map[string]v1alpha1.ComponentSpec{
+			instance: sharded(map[string]oecorev1.ComponentSpec{
 				"proxy": {Type: "mongos", Version: "7.0.1"},
 			}),
 			want: []string{
@@ -315,21 +315,21 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "component outside the topology",
-			instance: replicaSet(func(in *v1alpha1.Instance) {
-				in.Spec.Components["proxy"] = v1alpha1.ComponentSpec{}
+			instance: replicaSet(func(in *oecorev1.Instance) {
+				in.Spec.Components["proxy"] = oecorev1.ComponentSpec{}
 			}),
 			want: []string{"spec.components[proxy]: Forbidden: not a component of the replicaSet topology, which has engine"},
 		},
 		{
 			name: "unknown topology",
-			instance: &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{
-				Topology: &v1alpha1.TopologySpec{Type: "galera"},
+			instance: &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+				Topology: &oecorev1.TopologySpec{Type: "galera"},
 			}},
 			want: []string{`spec.topology.type: Unsupported value: "galera": supported values: "replicaSet", "sharded"`},
 		},
 		{
 			name:     "no topology type skips the component set",
-			instance: &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{Components: map[string]v1alpha1.ComponentSpec{"proxy": {}}}},
+			instance: &oecorev1.Instance{Spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{"proxy": {}}}},
 		},
 	}
 
@@ -349,7 +349,7 @@ func TestRun_ProviderErrorsAndWarnings(t *testing.T) {
 	t.Parallel()
 	odd := field.Invalid(field.NewPath("spec", "components").Key("engine").Child("replicas"), 1, "must be at least 3")
 	v := &recordingValidator{errs: field.ErrorList{odd}}
-	in := replicaSet(func(in *v1alpha1.Instance) {
+	in := replicaSet(func(in *oecorev1.Instance) {
 		engine := in.Spec.Components["engine"]
 		engine.Version = "6.0.1"
 		in.Spec.Components["engine"] = engine
@@ -372,11 +372,11 @@ func TestRun_PreviewVersionWarns(t *testing.T) {
 	t.Parallel()
 	provider := testProvider(t)
 	mongod := provider.Spec.ComponentTypes["mongod"]
-	mongod.Versions = append(mongod.Versions, v1alpha1.ComponentVersion{
-		Version: "8.0.1", Image: "mongod:8.0.1", Stage: v1alpha1.ComponentVersionStagePreview,
+	mongod.Versions = append(mongod.Versions, oecorev1.ComponentVersion{
+		Version: "8.0.1", Image: "mongod:8.0.1", Stage: oecorev1.ComponentVersionStagePreview,
 	})
 	provider.Spec.ComponentTypes["mongod"] = mongod
-	in := replicaSet(func(in *v1alpha1.Instance) {
+	in := replicaSet(func(in *oecorev1.Instance) {
 		engine := in.Spec.Components["engine"]
 		engine.Version = "8.0.1"
 		in.Spec.Components["engine"] = engine

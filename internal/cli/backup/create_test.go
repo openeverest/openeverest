@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 )
 
@@ -98,7 +98,7 @@ func TestRun_HappyPath_GeneratesName(t *testing.T) {
 	assert.Equal(t, "psmdb-backup", gotBody.Spec.ClassRef.Name)
 	require.NotNil(t, gotBody.Spec.StorageRef)
 	assert.Equal(t, "my-s3", gotBody.Spec.StorageRef.Name)
-	assert.Equal(t, backupv1alpha1.BackupOriginTypeInstance, gotBody.Spec.Origin.Type)
+	assert.Equal(t, backupv1.BackupOriginTypeInstance, gotBody.Spec.Origin.Type)
 	require.NotNil(t, gotBody.Spec.Origin.InstanceRef)
 	assert.Equal(t, "my-mongo", gotBody.Spec.Origin.InstanceRef.Name)
 }
@@ -131,7 +131,7 @@ func TestRun_ExplicitName(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "pre-upgrade", gotBody.Name)
 	require.NotNil(t, gotBody.Spec.DeletionPolicy)
-	assert.Equal(t, backupv1alpha1.BackupDeletionPolicy("Retain"), gotBody.Spec.DeletionPolicy)
+	assert.Equal(t, backupv1.BackupDeletionPolicy("Retain"), gotBody.Spec.DeletionPolicy)
 }
 
 func TestRun_Conflict_ReturnsFriendlyError(t *testing.T) {

@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // TestMonitoringClassAgent checks the agent image and version a
@@ -61,7 +61,7 @@ func TestMonitoringClassAgent(t *testing.T) {
 				},
 				"authModes": []any{map[string]any{"name": "Anonymous"}},
 			}}}
-			obj.SetGroupVersionKind(monitoringv1alpha1.GroupVersion.WithKind("MonitoringClass"))
+			obj.SetGroupVersionKind(monitoringv1.GroupVersion.WithKind("MonitoringClass"))
 			obj.SetGenerateName("monitoringclass-")
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
 		})
@@ -101,7 +101,7 @@ func TestMonitoringClassProviderVerdict(t *testing.T) {
 				"extensionManaged": map[string]any{"requires": map[string]any{"connection": map[string]any{}}},
 				"authModes":        []any{map[string]any{"name": "Anonymous"}},
 			}}}
-			obj.SetGroupVersionKind(monitoringv1alpha1.GroupVersion.WithKind("MonitoringClass"))
+			obj.SetGroupVersionKind(monitoringv1.GroupVersion.WithKind("MonitoringClass"))
 			obj.SetGenerateName("monitoringclass-")
 			require.NoError(t, c.Create(t.Context(), obj))
 

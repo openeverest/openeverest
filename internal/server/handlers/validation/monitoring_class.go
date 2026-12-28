@@ -17,15 +17,15 @@ package validation
 import (
 	"context"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // ListMonitoringClasses proxies the request to the next handler.
-func (h *validateHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
+func (h *validateHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1.MonitoringClassList, error) {
 	return h.next.ListMonitoringClasses(ctx, cluster, provider)
 }
 
 // GetMonitoringClass proxies the request to the next handler.
-func (h *validateHandler) GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1alpha1.MonitoringClass, error) {
+func (h *validateHandler) GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1.MonitoringClass, error) {
 	return h.next.GetMonitoringClass(ctx, cluster, name)
 }

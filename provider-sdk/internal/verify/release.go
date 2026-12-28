@@ -27,12 +27,12 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/chartrender"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/generate"
 )
 
-var backupClassKind = schema.GroupKind{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupClass"}
+var backupClassKind = schema.GroupKind{Group: backupv1.GroupVersion.Group, Kind: "BackupClass"}
 
 // releaseHint is how to fix a stamp that disagrees with the appVersion.
 const releaseHint = "run `make generate`, which stamps it with the Chart.yaml appVersion"
@@ -77,7 +77,7 @@ func releaseProblems(appVersion string, objects []chartrender.Object, opts Optio
 			}
 		case backupClassKind:
 			classes = append(classes, o.Name)
-			if p := stampProblem(what, backupv1alpha1.ProviderVersionAnnotation, o.Annotations[backupv1alpha1.ProviderVersionAnnotation], appVersion); p != "" {
+			if p := stampProblem(what, backupv1.ProviderVersionAnnotation, o.Annotations[backupv1.ProviderVersionAnnotation], appVersion); p != "" {
 				problems = append(problems, p)
 			}
 		}
@@ -118,7 +118,7 @@ func shippedClassProblems(definitionDir string, chartClasses []string, appVersio
 	for _, c := range shipped {
 		embedded[c.Name] = true
 		what := fmt.Sprintf("BackupClass %s (%s)", c.Name, file)
-		if p := stampProblem(what, backupv1alpha1.ProviderVersionAnnotation, c.Annotations[backupv1alpha1.ProviderVersionAnnotation], appVersion); p != "" {
+		if p := stampProblem(what, backupv1.ProviderVersionAnnotation, c.Annotations[backupv1.ProviderVersionAnnotation], appVersion); p != "" {
 			problems = append(problems, p)
 		}
 	}

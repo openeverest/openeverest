@@ -540,7 +540,7 @@ func checkCoreImages(ctx context.Context, t *testing.T) {
 	}
 }
 
-var providerGVK = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Provider"} //nolint:gochecknoglobals // read-only
+var providerGVK = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Provider"} //nolint:gochecknoglobals // read-only
 
 // loginV2 logs in to the v2 API as user, with the password grant, through
 // the server's Service that switch kept.

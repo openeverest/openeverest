@@ -40,7 +40,7 @@ const (
 	// runs as much as its own code; their functions are named relative to it.
 	modulePath = "github.com/openeverest/openeverest/api/v2/"
 	// backupAPIPath declares the execution union of a BackupClass.
-	backupAPIPath = "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupAPIPath = "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // member is a part of the execution union of a BackupClass: what says who
@@ -142,7 +142,7 @@ func executionUnionReaders() map[string]sanction {
 }
 
 const guidance = `Outside its claim path, provider-runtime decides whether a BackupClass suits a provider or a storage from the verdicts core publishes, never from the class's execution union, so that a later execution mode is an addition that breaks nothing.
-  - To decide compatibility, read the published verdict instead: backupclass.ProviderVerdict (backupv1alpha1.CurrentProviderVerdict) for a provider, backupv1alpha1.CurrentVerdict for a storage.
+  - To decide compatibility, read the published verdict instead: backupclass.ProviderVerdict (backupv1.CurrentProviderVerdict) for a provider, backupv1.CurrentVerdict for a storage.
   - If the function decides which classes this provider claims and executes ("is the executor me?"), or reads the per-mode configuration of a class this provider executes (providerManaged.limits, pitr, pitrParametersSchema), add it to executionUnionReaders in provider-runtime/invariants_test.go with the members it uses and a one-line reason.`
 
 // TestOnlyTheClaimPathReadsTheExecutionMode fails when the non-test code of

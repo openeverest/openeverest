@@ -32,7 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
@@ -41,7 +41,7 @@ import (
 type Validator struct {
 	tb       testing.TB
 	provider validation.Validator
-	spec     *v1alpha1.Provider
+	spec     *oecorev1.Provider
 }
 
 // New returns a Validator for p against the Provider spec at path, the
@@ -50,7 +50,7 @@ func New(tb testing.TB, p validation.Validator, path string) *Validator {
 	tb.Helper()
 	data, err := os.ReadFile(filepath.Clean(path))
 	require.NoError(tb, err, "reading the provider spec")
-	spec := &v1alpha1.Provider{}
+	spec := &oecorev1.Provider{}
 	require.NoError(tb, yaml.Unmarshal(data, spec), "decoding the provider spec")
 	if named, ok := p.(interface{ Name() string }); ok {
 		spec.Name = named.Name()
@@ -60,7 +60,7 @@ func New(tb testing.TB, p validation.Validator, path string) *Validator {
 
 // Run validates in as the runtime does before Sync. Pass the previous Instance
 // as old to exercise rules about an update, or nil for a create.
-func (v *Validator) Run(in, old *v1alpha1.Instance) controller.ValidationResult {
+func (v *Validator) Run(in, old *oecorev1.Instance) controller.ValidationResult {
 	v.tb.Helper()
 	return validation.Run(v.tb.Context(), v.provider, controller.ValidationInput{
 		Instance: in,
@@ -71,11 +71,11 @@ func (v *Validator) Run(in, old *v1alpha1.Instance) controller.ValidationResult 
 
 // Load reads an Instance from a YAML file. Fields the Instance does not have
 // fail the test, as they would fail kubectl apply.
-func Load(tb testing.TB, path string) *v1alpha1.Instance {
+func Load(tb testing.TB, path string) *oecorev1.Instance {
 	tb.Helper()
 	data, err := os.ReadFile(filepath.Clean(path))
 	require.NoError(tb, err, "reading the Instance")
-	in := &v1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	require.NoError(tb, yaml.UnmarshalStrict(data, in), "decoding the Instance")
 	return in
 }

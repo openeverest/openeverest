@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // presetSpec sets fields whose Instance CRD defaults a preset must not
@@ -58,7 +58,7 @@ func TestPresetsStoreNoDefaults(t *testing.T) {
 			t.Parallel()
 
 			obj := instanceObject(namespace, presetSpec())
-			obj.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind(kind))
+			obj.SetGroupVersionKind(oecorev1.GroupVersion.WithKind(kind))
 			if kind == "ClusterInstancePreset" {
 				obj.SetNamespace("")
 			}
@@ -108,7 +108,7 @@ func TestPresetRetentionWithoutType(t *testing.T) {
 				"name": "daily", "enabled": true, "cron": "0 0 * * *", "retention": tt.retention,
 			}}, "backup", "volumeSnapshot", "schedules")(spec)
 			obj := instanceObject(namespace, spec)
-			obj.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind("InstancePreset"))
+			obj.SetGroupVersionKind(oecorev1.GroupVersion.WithKind("InstancePreset"))
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
 		})
 	}
@@ -153,7 +153,7 @@ func TestPresetForbiddenFields(t *testing.T) {
 				spec := presetSpec()
 				tt.change(spec)
 				obj := instanceObject(namespace, spec)
-				obj.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind(kind))
+				obj.SetGroupVersionKind(oecorev1.GroupVersion.WithKind(kind))
 				if kind == "ClusterInstancePreset" {
 					obj.SetNamespace("")
 				}

@@ -21,13 +21,13 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
-func findMaintenanceCondition(in *corev1alpha1.Instance) *metav1.Condition {
+func findMaintenanceCondition(in *oecorev1.Instance) *metav1.Condition {
 	for i := range in.Status.Conditions {
-		if in.Status.Conditions[i].Type == corev1alpha1.ConditionMaintenancePending {
+		if in.Status.Conditions[i].Type == oecorev1.ConditionMaintenancePending {
 			return &in.Status.Conditions[i]
 		}
 	}
@@ -40,7 +40,7 @@ func TestFlushPendingMaintenance(t *testing.T) {
 	t.Run("held actions land on status with condition True", func(t *testing.T) {
 		t.Parallel()
 
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
 		syncCtx := controller.NewContext(t.Context(), nil, in.DeepCopy(), "test-provider")
 		require.False(t, syncCtx.RequestMaintenance(
 			"upgrade-to-0.3", "brief rolling restart", controller.MaintenanceRollingRestart))
@@ -52,15 +52,15 @@ func TestFlushPendingMaintenance(t *testing.T) {
 		cond := findMaintenanceCondition(in)
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionTrue, cond.Status)
-		assert.Equal(t, corev1alpha1.ReasonAwaitingApproval, cond.Reason)
+		assert.Equal(t, oecorev1.ReasonAwaitingApproval, cond.Reason)
 	})
 
 	t.Run("actions held while stopped say so", func(t *testing.T) {
 		t.Parallel()
 
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
-		in.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
-		in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
+		in.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{RunPolicy: oecorev1.InstanceLifecycleRunPolicyStopped}
+		in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
 		syncCtx := controller.NewContext(t.Context(), nil, in.DeepCopy(), "test-provider")
 		require.False(t, syncCtx.RequestMaintenance(
 			"upgrade-to-0.3", "brief rolling restart", controller.MaintenanceRollingRestart))
@@ -71,13 +71,13 @@ func TestFlushPendingMaintenance(t *testing.T) {
 		cond := findMaintenanceCondition(in)
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionTrue, cond.Status)
-		assert.Equal(t, corev1alpha1.ReasonStopped, cond.Reason)
+		assert.Equal(t, oecorev1.ReasonStopped, cond.Reason)
 	})
 
 	t.Run("no requests leaves untouched instance without the condition", func(t *testing.T) {
 		t.Parallel()
 
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
 		syncCtx := controller.NewContext(t.Context(), nil, in.DeepCopy(), "test-provider")
 
 		flushPendingMaintenance(syncCtx, in)
@@ -89,14 +89,14 @@ func TestFlushPendingMaintenance(t *testing.T) {
 	t.Run("cleared hold empties the list and flips the condition to False", func(t *testing.T) {
 		t.Parallel()
 
-		in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
-		in.Status.PendingMaintenance = []corev1alpha1.PendingMaintenanceAction{
-			{Description: "brief rolling restart", Severity: corev1alpha1.MaintenanceRollingRestart, ApprovalToken: "upgrade-to-0.3"},
+		in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
+		in.Status.PendingMaintenance = []oecorev1.PendingMaintenanceAction{
+			{Description: "brief rolling restart", Severity: oecorev1.MaintenanceRollingRestart, ApprovalToken: "upgrade-to-0.3"},
 		}
 		in.Status.Conditions = []metav1.Condition{{
-			Type:   corev1alpha1.ConditionMaintenancePending,
+			Type:   oecorev1.ConditionMaintenancePending,
 			Status: metav1.ConditionTrue,
-			Reason: corev1alpha1.ReasonAwaitingApproval,
+			Reason: oecorev1.ReasonAwaitingApproval,
 		}}
 		// This pass the provider no longer requests anything (e.g. the action
 		// was approved and applied, or is no longer needed).
@@ -108,6 +108,6 @@ func TestFlushPendingMaintenance(t *testing.T) {
 		cond := findMaintenanceCondition(in)
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionFalse, cond.Status)
-		assert.Equal(t, corev1alpha1.ReasonNoActionsPending, cond.Reason)
+		assert.Equal(t, oecorev1.ReasonNoActionsPending, cond.Reason)
 	})
 }

@@ -17,11 +17,11 @@ package k8s
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // ListInstanceBackups returns backups for the specified instance.
-func (h *k8sHandler) ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1alpha1.BackupList, error) {
+func (h *k8sHandler) ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1.BackupList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err

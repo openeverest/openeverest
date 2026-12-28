@@ -67,11 +67,20 @@ func crd(group, plural, kind string, created time.Time) *unstructured.Unstructur
 	u.Object["spec"] = map[string]any{
 		"group": group, "names": map[string]any{"kind": kind, "plural": plural},
 		"versions": []any{map[string]any{
-			"name": "v1alpha1", "served": true, "storage": true,
+			"name": crdVersion(group), "served": true, "storage": true,
 			"schema": map[string]any{"openAPIV3Schema": map[string]any{"type": "object", "x-kubernetes-preserve-unknown-fields": true}},
 		}},
 	}
 	return u
+}
+
+// crdVersion is the version a CRD of group serves: v1 for OpenEverest v2,
+// v1alpha1 for Everest v1.
+func crdVersion(group string) string {
+	if strings.HasSuffix(group, ".openeverest.io") {
+		return "v1"
+	}
+	return "v1alpha1"
 }
 
 // setVersion sets key of the version of u, a CRD that crd returned.
@@ -112,7 +121,7 @@ func TestDeleteV2CRDs(t *testing.T) {
 
 	assert.Equal(t, []string{"patch /" + instances.GetName(), "delete /" + instances.GetName()}, f.writes.list(), "frozen, then deleted")
 
-	f = newFixture(t, nil, providers, obj("core.openeverest.io/v1alpha1", "Provider", "", "psmdb", "p-1"))
+	f = newFixture(t, nil, providers, obj("core.openeverest.io/v1", "Provider", "", "psmdb", "p-1"))
 	err := run(t.Context(), f)
 	require.ErrorContains(t, err, "providers.core.openeverest.io (1)")
 	_, err = kube.Get(t.Context(), f.c, providers.GroupVersionKind(), "", providers.GetName())
@@ -160,7 +169,7 @@ func TestDeleteV2CRDsFailsClosed(t *testing.T) {
 		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
 			// A Provider is created while the freeze is on its way.
 			once.Do(func() {
-				require.NoError(t, c.Create(ctx, obj("core.openeverest.io/v1alpha1", "Provider", "", "late", "p-late")))
+				require.NoError(t, c.Create(ctx, obj("core.openeverest.io/v1", "Provider", "", "late", "p-late")))
 			})
 			return c.Patch(ctx, o, p, opts...)
 		},
@@ -174,7 +183,7 @@ func TestDeleteV2CRDsFailsClosed(t *testing.T) {
 	assert.Contains(t, f.out.String(), "unfreeze the CRD providers.core.openeverest.io")
 
 	leftFrozen := crd("core.openeverest.io", "providers", "Provider", switchStarted.Add(time.Minute))
-	f = newFixture(t, nil, leftFrozen, obj("core.openeverest.io/v1alpha1", "Provider", "", "psmdb", "p-1"))
+	f = newFixture(t, nil, leftFrozen, obj("core.openeverest.io/v1", "Provider", "", "psmdb", "p-1"))
 	require.NoError(t, freezeCRD(t.Context(), f.sc, leftFrozen))
 	require.ErrorContains(t, run(t.Context(), f), "providers.core.openeverest.io (1)")
 	assert.False(t, isFrozen(f, leftFrozen), "a crashed run's freeze is removed")

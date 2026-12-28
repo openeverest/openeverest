@@ -34,7 +34,7 @@ func newLogoutConfig(serverURL string) *config.Config {
 	srvName := serverName(serverURL)
 	userName := "admin@" + srvName
 	return &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: userName,
 		Contexts: []config.NamedContext{
@@ -103,7 +103,7 @@ func TestLogout_NoActiveContext(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "missing",
 	}
@@ -152,7 +152,7 @@ func TestLogout_MultiContext_PreservesSharedServer(t *testing.T) {
 	userA := "user-a@" + srvName
 	userB := "user-b@" + srvName
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "ctx-a",
 		Contexts: []config.NamedContext{
@@ -194,7 +194,7 @@ func TestLogout_OpenEverestContext(t *testing.T) {
 
 	srvName := serverName(srv.URL)
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "ctx-a",
 		Contexts: []config.NamedContext{

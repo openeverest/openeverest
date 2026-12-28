@@ -24,7 +24,7 @@ import (
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"sigs.k8s.io/cli-utils/pkg/kstatus/status"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // GitOps tools that wait for what they apply, such as Flux and Helm, do not
@@ -43,7 +43,7 @@ func TestFixtures_Kstatus(t *testing.T) {
 			var object map[string]any
 			require.NoError(t, utiljson.Unmarshal(tc.Instance, &object))
 			instance := &unstructured.Unstructured{Object: object}
-			instance.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind("Instance"))
+			instance.SetGroupVersionKind(oecorev1.GroupVersion.WithKind("Instance"))
 
 			got, err := status.Compute(instance)
 

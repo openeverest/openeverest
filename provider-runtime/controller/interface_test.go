@@ -20,8 +20,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 )
 
 func TestSetShippedBackupClasses(t *testing.T) {
@@ -30,11 +30,11 @@ func TestSetShippedBackupClasses(t *testing.T) {
 	var p BaseProvider
 	assert.Empty(t, p.ShippedBackupClasses())
 
-	classes := []backupv1alpha1.BackupClass{{
+	classes := []backupv1.BackupClass{{
 		ObjectMeta: metav1.ObjectMeta{Name: "pbm"},
-		Spec: backupv1alpha1.BackupClassSpec{
-			ExecutionMode:   backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "mongo"}},
+		Spec: backupv1.BackupClassSpec{
+			ExecutionMode:   backupv1.BackupExecutionModeProviderManaged,
+			ProviderManaged: &backupv1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "mongo"}},
 		},
 	}}
 	p.SetShippedBackupClasses(classes)

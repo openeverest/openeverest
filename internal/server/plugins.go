@@ -28,7 +28,7 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -81,7 +81,7 @@ func registerPluginProxyRoutes(e *echo.Echo, pp *pluginProxy, authMW ...echo.Mid
 // must not be reached, nor authorised against an RBAC object built from it.
 func canonicalPluginOnly(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		if !pluginv1alpha1.IsValidPluginName(c.Param("name")) {
+		if !pluginv1.IsValidPluginName(c.Param("name")) {
 			return c.JSON(http.StatusNotFound, map[string]string{
 				pluginErrorKey: "plugin not found: " + c.Param("name"),
 			})
@@ -150,7 +150,7 @@ func (pp *pluginProxy) declaredAssetOr(authed echo.HandlerFunc) echo.HandlerFunc
 // declaredAssetURLs returns the URLs of the static assets a plugin declares,
 // exactly as ListPlugins advertises them to the UI: its frontend bundle and
 // those of its icons served through the plugin proxy.
-func declaredAssetURLs(cluster string, plugin *pluginv1alpha1.Plugin) []string {
+func declaredAssetURLs(cluster string, plugin *pluginv1.Plugin) []string {
 	icons := []string{plugin.Spec.Icon}
 	if fe := plugin.Spec.Frontend; fe != nil {
 		for _, ep := range fe.ExtensionPoints {
@@ -185,7 +185,7 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 	}
 
 	name := c.Param("name")
-	plugin, ok := c.Get(pluginContextKey).(*pluginv1alpha1.Plugin)
+	plugin, ok := c.Get(pluginContextKey).(*pluginv1.Plugin)
 	if !ok {
 		plugin, err = pp.kubeConnector.GetPlugin(c.Request().Context(), pluginKey(name))
 		if err != nil {
@@ -331,7 +331,7 @@ func deleteReservedHeaders(h http.Header) {
 
 // mintDelegatedToken mints the delegated user token for the authenticated
 // caller of c and the Plugin named by the route.
-func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1.Plugin) (string, error) {
+func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1.Plugin) (string, error) {
 	token, err := common.ExtractToken(c.Request().Context())
 	if err != nil {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
@@ -351,7 +351,7 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 // admits exactly one of ServiceRef and ExternalURL, and only an https
 // ExternalURL; a Plugin stored before it did may set both, and ServiceRef
 // wins.
-func pluginBackendURL(backend *pluginv1alpha1.PluginBackend) (*url.URL, error) {
+func pluginBackendURL(backend *pluginv1.PluginBackend) (*url.URL, error) {
 	var raw string
 	switch {
 	case backend.ServiceRef != nil:

@@ -313,6 +313,9 @@ plugin-hub:
     # Opt out with `--set plugin-hub.installer.enabled=false` to keep the hub
     # browse-only (copy-paste Helm commands).
     enabled: true
+  plugin:
+    # -- API version of the Plugin the sub-chart renders: this chart serves `extensions.openeverest.io/v1`.
+    apiVersion: extensions.openeverest.io/v1
 # DO NOT CHANGE.
 # We set this to `false` to prevent the CRDs from being rendered as a template.
 # The CRDs are already installed as a part of the crds/ directory via the sub-chart.

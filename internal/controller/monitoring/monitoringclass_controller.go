@@ -33,8 +33,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -50,11 +50,11 @@ type ClassCompatibilityReconciler struct {
 func (r *ClassCompatibilityReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("MonitoringClassCompatibility").
-		For(&monitoringv1alpha1.MonitoringClass{}, builder.WithPredicates(predicate.Or(
+		For(&monitoringv1.MonitoringClass{}, builder.WithPredicates(predicate.Or(
 			predicate.GenerationChangedPredicate{},
 			acceptedChanged(),
 		))).
-		Watches(&corev1alpha1.Provider{},
+		Watches(&oecorev1.Provider{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueAllClasses),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
 		).
@@ -67,15 +67,15 @@ func (r *ClassCompatibilityReconciler) SetupWithManager(mgr ctrl.Manager) error 
 
 // Reconcile recomputes the compatibility matrix of one class.
 func (r *ClassCompatibilityReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	class := &monitoringv1alpha1.MonitoringClass{}
+	class := &monitoringv1.MonitoringClass{}
 	if err := r.Get(ctx, req.NamespacedName, class); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	providers := &corev1alpha1.ProviderList{}
+	providers := &oecorev1.ProviderList{}
 	if err := r.List(ctx, providers); err != nil {
 		return ctrl.Result{}, fmt.Errorf("list Providers: %w", err)
 	}
-	slices.SortFunc(providers.Items, func(a, b corev1alpha1.Provider) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(providers.Items, func(a, b oecorev1.Provider) int { return strings.Compare(a.Name, b.Name) })
 
 	entries := make([]any, 0, len(providers.Items))
 	for i := range providers.Items {
@@ -98,11 +98,11 @@ func acceptedChanged() predicate.Funcs {
 	return predicate.Funcs{
 		UpdateFunc: func(e event.UpdateEvent) bool {
 			accepted := func(obj client.Object) *metav1.Condition {
-				class, ok := obj.(*monitoringv1alpha1.MonitoringClass)
+				class, ok := obj.(*monitoringv1.MonitoringClass)
 				if !ok {
 					return nil
 				}
-				return meta.FindStatusCondition(class.Status.Conditions, monitoringv1alpha1.MonitoringClassConditionAccepted)
+				return meta.FindStatusCondition(class.Status.Conditions, monitoringv1.MonitoringClassConditionAccepted)
 			}
 			before, after := accepted(e.ObjectOld), accepted(e.ObjectNew)
 			if before == nil || after == nil {
@@ -117,7 +117,7 @@ func acceptedChanged() predicate.Funcs {
 }
 
 func (r *ClassCompatibilityReconciler) enqueueAllClasses(ctx context.Context, obj client.Object) []reconcile.Request {
-	classes := &monitoringv1alpha1.MonitoringClassList{}
+	classes := &monitoringv1.MonitoringClassList{}
 	if err := r.List(ctx, classes); err != nil {
 		log.FromContext(ctx).Error(err, "List MonitoringClasses for Provider", "provider", obj.GetName())
 		return nil

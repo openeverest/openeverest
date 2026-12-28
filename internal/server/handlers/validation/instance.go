@@ -21,23 +21,23 @@ import (
 	"errors"
 	"fmt"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListInstances proxies the request to the next handler.
-func (h *validateHandler) ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error) {
+func (h *validateHandler) ListInstances(ctx context.Context, cluster, namespace string) (*oecorev1.InstanceList, error) {
 	return h.next.ListInstances(ctx, cluster, namespace)
 }
 
 // GetInstance proxies the request to the next handler.
-func (h *validateHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.Instance, error) {
+func (h *validateHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*oecorev1.Instance, error) {
 	return h.next.GetInstance(ctx, cluster, namespace, name)
 }
 
 // CreateInstance validates annotations, then proxies to the next handler.
-func (h *validateHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *validateHandler) CreateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	annotations := instance.GetAnnotations()
 	if annotations[common.InstancePresetAnnotation] != "" &&
 		annotations[common.ClusterInstancePresetAnnotation] != "" {
@@ -53,7 +53,7 @@ func (h *validateHandler) CreateInstance(ctx context.Context, cluster string, in
 }
 
 // UpdateInstance rejects a change to the bootstrap credentials reference, then proxies to the next handler.
-func (h *validateHandler) UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *validateHandler) UpdateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	if instance.Spec.UserSecretRef != nil {
 		current, err := h.next.GetInstance(ctx, cluster, instance.GetNamespace(), instance.GetName())
 		if err != nil {
@@ -75,7 +75,7 @@ func (h *validateHandler) UpdateInstance(ctx context.Context, cluster string, in
 
 // PatchInstance rejects a patch naming a member the caller may not write, or a
 // spec.monitoring of the wrong shape, then proxies to the next handler.
-func (h *validateHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1alpha1.Instance, error) {
+func (h *validateHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*oecorev1.Instance, error) {
 	doc, err := validateMergePatch(patch)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func (h *validateHandler) PatchInstance(ctx context.Context, cluster, namespace,
 	// The RBAC handler reads spec.monitoring with this shape and leaves a patch it cannot decode to be refused here.
 	var typed struct {
 		Spec struct {
-			Monitoring *corev1alpha1.InstanceMonitoringSpec `json:"monitoring"`
+			Monitoring *oecorev1.InstanceMonitoringSpec `json:"monitoring"`
 		} `json:"spec"`
 	}
 	if err := json.Unmarshal(patch, &typed); err != nil {

@@ -31,7 +31,7 @@ import (
 func writeSessionConfig(t *testing.T) string {
 	t.Helper()
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "prod",
 		Contexts: []config.NamedContext{

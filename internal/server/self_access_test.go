@@ -35,8 +35,8 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
@@ -244,10 +244,10 @@ func TestCreateSelfAccessReview_PresetCopy(t *testing.T) {
 p, role:preset, instance-presets, read, main/presets/small
 p, role:preset, instance-presets, read, main/presets/gone
 g, alice, role:preset`
-	preset := func(name string) *corev1alpha1.InstancePreset {
-		return &corev1alpha1.InstancePreset{
+	preset := func(name string) *oecorev1.InstancePreset {
+		return &oecorev1.InstancePreset{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "presets", Name: name},
-			Spec: corev1alpha1.InstancePresetSpec{InstanceSpec: corev1alpha1.InstanceSpec{
+			Spec: oecorev1.InstancePresetSpec{InstanceSpec: oecorev1.InstanceSpec{
 				ProviderRef: apicommon.ObjectRef{Name: "mysql"},
 			}},
 		}
@@ -283,16 +283,16 @@ func reviewJourneyObjects() []ctrlclient.Object {
 	namespace := func(name string) ctrlclient.Object {
 		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
 	}
-	spec := corev1alpha1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
+	spec := oecorev1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
 	instance := func(namespace, name string) ctrlclient.Object {
-		return &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
+		return &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
 	}
 	return []ctrlclient.Object{
 		namespace("default"), namespace("team-a"), namespace("team-b"), namespace("empty"),
 		instance("default", "my-db"), instance("default", "other-db"), instance("team-b", "db1"),
-		&corev1alpha1.InstancePreset{
+		&oecorev1.InstancePreset{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "small"},
-			Spec:       corev1alpha1.InstancePresetSpec{InstanceSpec: spec},
+			Spec:       oecorev1.InstancePresetSpec{InstanceSpec: spec},
 		},
 	}
 }

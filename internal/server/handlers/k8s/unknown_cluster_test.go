@@ -27,7 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -99,7 +99,7 @@ func TestUnknownClusterIsNotFound(t *testing.T) {
 func TestServedCluster(t *testing.T) {
 	t.Parallel()
 
-	instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}}
+	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}}
 	client := fake.NewClientBuilder().
 		WithScheme(kubernetes.CreateScheme()).
 		WithObjects(instance, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ns1"}}).

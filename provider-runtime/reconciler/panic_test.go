@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -89,23 +89,23 @@ func TestReconcile_ProviderPanics(t *testing.T) {
 			}
 			assert.Equal(t, 1, st.writes, "the status is written")
 			assert.Equal(t, got.Generation, got.Status.ObservedGeneration)
-			requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionUnknown, v1alpha1.ReasonReconcileError)
+			requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionUnknown, oecorev1.ReasonReconcileError)
 			assert.Equal(t, syncGrace, st.lastRequeue())
 
 			st.advance(syncGrace)
 			got, _, err = st.reconcile()
 			require.Error(t, err)
-			synced := requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonReconcileError)
+			synced := requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionFalse, oecorev1.ReasonReconcileError)
 			assert.Contains(t, synced.Message, "panic: boom")
-			requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonReconcileError)
+			requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonReconcileError)
 		})
 	}
 
 	t.Run("Sync panics like it fails: the approved action is held after as many tries", func(t *testing.T) {
 		t.Parallel()
 		p := &panickingProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, in: "Sync", value: "boom"}
-		in := readyTestInstance(func(in *v1alpha1.Instance) {
-			in.Spec.Maintenance = &v1alpha1.MaintenanceSpec{Approved: "restart-1"}
+		in := readyTestInstance(func(in *oecorev1.Instance) {
+			in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "restart-1"}
 		})
 		p.sync = func(c *controller.Context) {
 			c.RequestMaintenance("restart-1", "rolling restart", controller.MaintenanceRollingRestart)
@@ -121,23 +121,23 @@ func TestReconcile_ProviderPanics(t *testing.T) {
 	t.Run("Cleanup", func(t *testing.T) {
 		t.Parallel()
 		p := &panickingProvider{in: "Cleanup", value: "boom"}
-		in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in := readyTestInstance(func(in *oecorev1.Instance) {
 			deleted := metav1.NewTime(time.Date(2026, 3, 1, 11, 0, 0, 0, time.UTC))
 			in.DeletionTimestamp = &deleted
-			in.Status.Phase = v1alpha1.InstancePhaseProvisioned
+			in.Status.Phase = oecorev1.InstancePhaseProvisioned
 		})
 		st := newStatusTest(t, p, readyTestProviderObject(), in)
 
 		got, _, err := st.reconcile()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "panic: boom")
-		assert.Equal(t, v1alpha1.InstancePhaseTerminating, got.Status.Phase)
+		assert.Equal(t, oecorev1.InstancePhaseTerminating, got.Status.Phase)
 		assert.Equal(t, []string{instanceFinalizer.name()}, got.Finalizers, "cleanup is not done")
 
 		st.advance(syncGrace)
 		got, _, err = st.reconcile()
 		require.Error(t, err)
-		synced := requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonReconcileError)
+		synced := requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionFalse, oecorev1.ReasonReconcileError)
 		assert.Contains(t, synced.Message, "panic: boom")
 	})
 }

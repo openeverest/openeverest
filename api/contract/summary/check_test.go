@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const (
@@ -54,25 +54,25 @@ func TestCheckConditions(t *testing.T) {
 		return out
 	}
 	ready := []metav1.Condition{
-		cond(v1alpha1.ConditionAvailable, yes, v1alpha1.ReasonAvailable),
-		cond(v1alpha1.ConditionReady, yes, v1alpha1.ReasonReady),
-		cond(v1alpha1.ConditionReconciling, no, v1alpha1.ReasonConverged),
-		cond(v1alpha1.ConditionStalled, no, v1alpha1.ReasonConverged),
-		cond(v1alpha1.ConditionNeedsAttention, no, v1alpha1.ReasonNoProblems),
+		cond(oecorev1.ConditionAvailable, yes, oecorev1.ReasonAvailable),
+		cond(oecorev1.ConditionReady, yes, oecorev1.ReasonReady),
+		cond(oecorev1.ConditionReconciling, no, oecorev1.ReasonConverged),
+		cond(oecorev1.ConditionStalled, no, oecorev1.ReasonConverged),
+		cond(oecorev1.ConditionNeedsAttention, no, oecorev1.ReasonNoProblems),
 	}
 	creating := []metav1.Condition{
-		cond(v1alpha1.ConditionAvailable, no, v1alpha1.ReasonNotCreated),
-		cond(v1alpha1.ConditionReady, no, v1alpha1.ReasonCreating),
-		cond(v1alpha1.ConditionReconciling, yes, v1alpha1.ReasonCreating),
-		cond(v1alpha1.ConditionStalled, no, v1alpha1.ReasonReconciling),
-		cond(v1alpha1.ConditionNeedsAttention, no, v1alpha1.ReasonNoProblems),
+		cond(oecorev1.ConditionAvailable, no, oecorev1.ReasonNotCreated),
+		cond(oecorev1.ConditionReady, no, oecorev1.ReasonCreating),
+		cond(oecorev1.ConditionReconciling, yes, oecorev1.ReasonCreating),
+		cond(oecorev1.ConditionStalled, no, oecorev1.ReasonReconciling),
+		cond(oecorev1.ConditionNeedsAttention, no, oecorev1.ReasonNoProblems),
 	}
 	crashLoopStalled := []metav1.Condition{
-		cond(v1alpha1.ConditionAvailable, no, v1alpha1.ReasonNotAvailable),
-		cond(v1alpha1.ConditionReady, no, v1alpha1.ReasonCrashLoopBackOff),
-		cond(v1alpha1.ConditionReconciling, no, v1alpha1.ReasonStalled),
-		cond(v1alpha1.ConditionStalled, yes, v1alpha1.ReasonCrashLoopBackOff),
-		cond(v1alpha1.ConditionNeedsAttention, yes, v1alpha1.ReasonCrashLoopBackOff),
+		cond(oecorev1.ConditionAvailable, no, oecorev1.ReasonNotAvailable),
+		cond(oecorev1.ConditionReady, no, oecorev1.ReasonCrashLoopBackOff),
+		cond(oecorev1.ConditionReconciling, no, oecorev1.ReasonStalled),
+		cond(oecorev1.ConditionStalled, yes, oecorev1.ReasonCrashLoopBackOff),
+		cond(oecorev1.ConditionNeedsAttention, yes, oecorev1.ReasonCrashLoopBackOff),
 	}
 
 	tests := []struct {
@@ -86,7 +86,7 @@ func TestCheckConditions(t *testing.T) {
 		},
 		{
 			name:  "never reconciled, with a condition core writes",
-			conds: []metav1.Condition{cond(v1alpha1.ConditionUnattended, unknown, v1alpha1.ReasonNotResponding)},
+			conds: []metav1.Condition{cond(oecorev1.ConditionUnattended, unknown, oecorev1.ReasonNotResponding)},
 		},
 		{
 			name:  "ready",
@@ -94,7 +94,7 @@ func TestCheckConditions(t *testing.T) {
 		},
 		{
 			name:  "ready, while an operation the engine started supplies the word",
-			conds: with(ready, cond(v1alpha1.ConditionReady, yes, v1alpha1.ConditionStorageResizing)),
+			conds: with(ready, cond(oecorev1.ConditionReady, yes, oecorev1.ConditionStorageResizing)),
 		},
 		{
 			name:  "working",
@@ -103,9 +103,9 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "working on a problem",
 			conds: with(creating,
-				cond(v1alpha1.ConditionReady, no, v1alpha1.ReasonUserSecretNotFound),
-				cond(v1alpha1.ConditionReconciling, yes, v1alpha1.ReasonUserSecretNotFound),
-				cond(v1alpha1.ConditionNeedsAttention, yes, v1alpha1.ReasonUserSecretNotFound),
+				cond(oecorev1.ConditionReady, no, oecorev1.ReasonUserSecretNotFound),
+				cond(oecorev1.ConditionReconciling, yes, oecorev1.ReasonUserSecretNotFound),
+				cond(oecorev1.ConditionNeedsAttention, yes, oecorev1.ReasonUserSecretNotFound),
 			),
 		},
 		{
@@ -115,22 +115,22 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "stalled by the progress deadline, under the problem's name",
 			conds: with(crashLoopStalled,
-				cond(v1alpha1.ConditionStalled, yes, v1alpha1.ReasonProgressDeadlineExceeded),
+				cond(oecorev1.ConditionStalled, yes, oecorev1.ReasonProgressDeadlineExceeded),
 			),
 		},
 		{
 			name: "some summary conditions are missing",
 			conds: []metav1.Condition{
-				cond(v1alpha1.ConditionReady, yes, v1alpha1.ReasonReady),
-				cond(v1alpha1.ConditionReconciling, no, v1alpha1.ReasonConverged),
+				cond(oecorev1.ConditionReady, yes, oecorev1.ReasonReady),
+				cond(oecorev1.ConditionReconciling, no, oecorev1.ReasonConverged),
 			},
 			wantErrs: []string{"summary conditions [Stalled NeedsAttention] are missing"},
 		},
 		{
 			name: "the reasons written before False ones said why",
 			conds: with(ready,
-				cond(v1alpha1.ConditionReconciling, no, v1alpha1.ReasonNoProblems),
-				cond(v1alpha1.ConditionStalled, no, v1alpha1.ReasonNoProblems),
+				cond(oecorev1.ConditionReconciling, no, oecorev1.ReasonNoProblems),
+				cond(oecorev1.ConditionStalled, no, oecorev1.ReasonNoProblems),
 			),
 			wantErrs: []string{
 				`Reconciling=False has reason "NoProblems", want one of [Converged Stalled]`,
@@ -144,7 +144,7 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "a stall named after its cause on Reconciling",
 			conds: with(crashLoopStalled,
-				cond(v1alpha1.ConditionReconciling, no, v1alpha1.ReasonCrashLoopBackOff),
+				cond(oecorev1.ConditionReconciling, no, oecorev1.ReasonCrashLoopBackOff),
 			),
 			wantErrs: []string{
 				`Reconciling=False has reason "CrashLoopBackOff", want one of [Converged Stalled]`,
@@ -154,14 +154,14 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "Converged while not Ready",
 			conds: with(creating,
-				cond(v1alpha1.ConditionStalled, no, v1alpha1.ReasonConverged),
+				cond(oecorev1.ConditionStalled, no, oecorev1.ReasonConverged),
 			),
 			wantErrs: []string{`Stalled=False has reason "Converged" while Ready=False, want Converged exactly while Ready=True`},
 		},
 		{
 			name: "Stalled on Reconciling while not stalled",
 			conds: with(ready,
-				cond(v1alpha1.ConditionReconciling, no, v1alpha1.ReasonStalled),
+				cond(oecorev1.ConditionReconciling, no, oecorev1.ReasonStalled),
 			),
 			wantErrs: []string{
 				`Reconciling=False has reason "Stalled" while Ready=True, want Converged exactly while Ready=True`,
@@ -171,21 +171,21 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "NeedsAttention False with another reason",
 			conds: with(ready,
-				cond(v1alpha1.ConditionNeedsAttention, no, v1alpha1.ReasonHealthy),
+				cond(oecorev1.ConditionNeedsAttention, no, oecorev1.ReasonHealthy),
 			),
 			wantErrs: []string{`NeedsAttention=False has reason "Healthy", want one of [NoProblems]`},
 		},
 		{
 			name: "NoProblems on Available",
 			conds: with(ready,
-				cond(v1alpha1.ConditionAvailable, yes, v1alpha1.ReasonNoProblems),
+				cond(oecorev1.ConditionAvailable, yes, oecorev1.ReasonNoProblems),
 			),
 			wantErrs: []string{"Available=True has reason NoProblems, which only NeedsAttention=False carries"},
 		},
 		{
 			name: "both True",
 			conds: with(crashLoopStalled,
-				cond(v1alpha1.ConditionReconciling, yes, v1alpha1.ReasonCrashLoopBackOff),
+				cond(oecorev1.ConditionReconciling, yes, oecorev1.ReasonCrashLoopBackOff),
 			),
 			wantErrs: []string{
 				"Ready=False with Reconciling=True and Stalled=True, want exactly one of them True",
@@ -195,7 +195,7 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "neither True while not Ready",
 			conds: with(creating,
-				cond(v1alpha1.ConditionReconciling, no, v1alpha1.ReasonStalled),
+				cond(oecorev1.ConditionReconciling, no, oecorev1.ReasonStalled),
 			),
 			wantErrs: []string{
 				"Ready=False with Reconciling=False and Stalled=False, want exactly one of them True",
@@ -205,14 +205,14 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "a problem while Ready",
 			conds: with(ready,
-				cond(v1alpha1.ConditionNeedsAttention, yes, v1alpha1.ReasonReady),
+				cond(oecorev1.ConditionNeedsAttention, yes, oecorev1.ReasonReady),
 			),
 			wantErrs: []string{"Ready=True with Reconciling=False, Stalled=False and NeedsAttention=True, want all three False"},
 		},
 		{
 			name: "Unknown",
 			conds: with(creating,
-				cond(v1alpha1.ConditionNeedsAttention, unknown, v1alpha1.ReasonNoProblems),
+				cond(oecorev1.ConditionNeedsAttention, unknown, oecorev1.ReasonNoProblems),
 			),
 			wantErrs: []string{
 				"NeedsAttention is Unknown, want True or False",
@@ -222,8 +222,8 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "True with another cause than Ready's",
 			conds: with(crashLoopStalled,
-				cond(v1alpha1.ConditionStalled, yes, v1alpha1.ReasonUnschedulable),
-				cond(v1alpha1.ConditionNeedsAttention, yes, v1alpha1.ReasonUnschedulable),
+				cond(oecorev1.ConditionStalled, yes, oecorev1.ReasonUnschedulable),
+				cond(oecorev1.ConditionNeedsAttention, yes, oecorev1.ReasonUnschedulable),
 			),
 			wantErrs: []string{
 				`NeedsAttention=True has reason "Unschedulable", want Ready's "CrashLoopBackOff"`,
@@ -233,7 +233,7 @@ func TestCheckConditions(t *testing.T) {
 		{
 			name: "Reconciling with another cause than Ready's",
 			conds: with(creating,
-				cond(v1alpha1.ConditionReconciling, yes, v1alpha1.ReasonApplyingChanges),
+				cond(oecorev1.ConditionReconciling, yes, oecorev1.ReasonApplyingChanges),
 			),
 			wantErrs: []string{`Reconciling=True has reason "ApplyingChanges", want Ready's "Creating"`},
 		},

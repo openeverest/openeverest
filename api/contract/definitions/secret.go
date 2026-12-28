@@ -28,7 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ErrSecretSchemaValidation is returned when a secret fails schema validation.
@@ -44,7 +44,7 @@ var ErrSecretSchemaValidation = errors.New("secret does not conform to schema")
 //
 // Returns ErrSecretSchemaValidation if the secret is nil, missing the definition label,
 // or the definition does not exist in the provider spec.
-func ValidateSecretSchema(secret *corev1.Secret, providerSpec *corev1alpha1.ProviderSpec) error {
+func ValidateSecretSchema(secret *corev1.Secret, providerSpec *oecorev1.ProviderSpec) error {
 	if secret == nil {
 		return fmt.Errorf("secret cannot be nil: %w", ErrSecretSchemaValidation)
 	}

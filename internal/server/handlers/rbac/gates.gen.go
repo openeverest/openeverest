@@ -11,16 +11,16 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
 
 // CreateBackup is the generated gate of createBackup: backups:create on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1.Backup) (*backupv1.Backup, error) {
 	var bodyInstance string
 	if backup.Spec.Origin.InstanceRef != nil {
 		bodyInstance = backup.Spec.Origin.InstanceRef.Name
@@ -44,7 +44,7 @@ func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *
 }
 
 // CreateBackupImport is the generated gate of createBackupImport: backup-imports:create on {cluster}/{namespace}/*.
-func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
+func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1.BackupImport) (*backupv1.BackupImport, error) {
 	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, backupImport.Namespace, "*")); err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, ba
 }
 
 // CreateBackupStorage is the generated gate of createBackupStorage: backup-storages:create on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *rbacHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, bs.Namespace, bs.Name)); err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, names
 }
 
 // CreateInstance is the generated gate of createInstance: instances:create on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, instance.Namespace, instance.Name)
 	user, d, err := h.decide(ctx, rbac.Request{Resource: rbac.ResourceInstances, Action: rbac.ActionCreate, Object: object})
 	if err != nil {
@@ -143,7 +143,7 @@ func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instan
 }
 
 // CreateInstancePreset is the generated gate of createInstancePreset: instance-presets:create on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *rbacHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, preset.Namespace, preset.Name)); err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (h *rbacHandler) CreateInstancePreset(ctx context.Context, cluster string, 
 }
 
 // CreateMonitoringDestination is the generated gate of createMonitoringDestination: monitoring-destinations:create on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster string, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster string, namespace string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, destination.Name)); err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster s
 }
 
 // CreateRestore is the generated gate of createRestore: restores:create on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
+func (h *rbacHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1.Restore) (*backupv1.Restore, error) {
 	if restore.Spec.InstanceRef.Name == "" {
 		return nil, noInstanceNamed("spec.instanceRef.name")
 	}
@@ -292,7 +292,7 @@ func (h *rbacHandler) DeleteSecret(ctx context.Context, cluster string, namespac
 }
 
 // GetBackup is the generated gate of getBackup: backups:read on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) GetBackup(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.Backup, error) {
+func (h *rbacHandler) GetBackup(ctx context.Context, cluster string, namespace string, name string) (*backupv1.Backup, error) {
 	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceBackups, rbac.ActionRead); err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (h *rbacHandler) GetBackup(ctx context.Context, cluster string, namespace s
 }
 
 // GetBackupClass is the generated gate of getBackupClass: backup-classes:read on {cluster}/{backupClass}.
-func (h *rbacHandler) GetBackupClass(ctx context.Context, cluster string, name string) (*backupv1alpha1.BackupClass, error) {
+func (h *rbacHandler) GetBackupClass(ctx context.Context, cluster string, name string) (*backupv1.BackupClass, error) {
 	if err := h.require(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
 		return nil, err
 	}
@@ -324,7 +324,7 @@ func (h *rbacHandler) GetBackupClass(ctx context.Context, cluster string, name s
 }
 
 // GetBackupImport is the generated gate of getBackupImport: backup-imports:read on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) GetBackupImport(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.BackupImport, error) {
+func (h *rbacHandler) GetBackupImport(ctx context.Context, cluster string, namespace string, name string) (*backupv1.BackupImport, error) {
 	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func (h *rbacHandler) GetBackupImport(ctx context.Context, cluster string, names
 }
 
 // GetBackupStorage is the generated gate of getBackupStorage: backup-storages:read on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) GetBackupStorage(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.BackupStorage, error) {
+func (h *rbacHandler) GetBackupStorage(ctx context.Context, cluster string, namespace string, name string) (*backupv1.BackupStorage, error) {
 	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
 		return nil, err
 	}
@@ -347,7 +347,7 @@ func (h *rbacHandler) GetBackupStorage(ctx context.Context, cluster string, name
 }
 
 // GetBackupStorageClass is the generated gate of getBackupStorageClass: backup-storage-classes:read on {cluster}/{name}.
-func (h *rbacHandler) GetBackupStorageClass(ctx context.Context, cluster string, name string) (*backupv1alpha1.BackupStorageClass, error) {
+func (h *rbacHandler) GetBackupStorageClass(ctx context.Context, cluster string, name string) (*backupv1.BackupStorageClass, error) {
 	if err := h.require(ctx, rbac.ResourceBackupStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
 		return nil, err
 	}
@@ -363,7 +363,7 @@ func (h *rbacHandler) GetCluster(ctx context.Context, name string) (*api.Cluster
 }
 
 // GetClusterInstancePreset is the generated gate of getClusterInstancePreset: cluster-instance-presets:read on {cluster}/{name}.
-func (h *rbacHandler) GetClusterInstancePreset(ctx context.Context, cluster string, name string) (*corev1alpha1.ClusterInstancePreset, error) {
+func (h *rbacHandler) GetClusterInstancePreset(ctx context.Context, cluster string, name string) (*oecorev1.ClusterInstancePreset, error) {
 	if err := h.require(ctx, rbac.ResourceClusterInstancePresets, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
 		return nil, err
 	}
@@ -379,7 +379,7 @@ func (h *rbacHandler) GetConfigMap(ctx context.Context, cluster string, namespac
 }
 
 // GetInstance is the generated gate of getInstance: instances:read on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) GetInstance(ctx context.Context, cluster string, namespace string, name string) (*corev1alpha1.Instance, error) {
+func (h *rbacHandler) GetInstance(ctx context.Context, cluster string, namespace string, name string) (*oecorev1.Instance, error) {
 	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
 		return nil, err
 	}
@@ -395,7 +395,7 @@ func (h *rbacHandler) GetInstanceConnection(ctx context.Context, cluster string,
 }
 
 // GetInstancePreset is the generated gate of getInstancePreset: instance-presets:read on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) GetInstancePreset(ctx context.Context, cluster string, namespace string, name string) (*corev1alpha1.InstancePreset, error) {
+func (h *rbacHandler) GetInstancePreset(ctx context.Context, cluster string, namespace string, name string) (*oecorev1.InstancePreset, error) {
 	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
 		return nil, err
 	}
@@ -403,7 +403,7 @@ func (h *rbacHandler) GetInstancePreset(ctx context.Context, cluster string, nam
 }
 
 // GetMonitoringBinding is the generated gate of getMonitoringBinding: monitoring-bindings:read on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) GetMonitoringBinding(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1alpha1.MonitoringBinding, error) {
+func (h *rbacHandler) GetMonitoringBinding(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1.MonitoringBinding, error) {
 	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceMonitoringBindings, rbac.ActionRead); err != nil {
 		return nil, err
 	}
@@ -421,7 +421,7 @@ func (h *rbacHandler) GetMonitoringBinding(ctx context.Context, cluster string, 
 }
 
 // GetMonitoringClass is the generated gate of getMonitoringClass: monitoring-classes:read on {cluster}/{name}.
-func (h *rbacHandler) GetMonitoringClass(ctx context.Context, cluster string, name string) (*monitoringv1alpha1.MonitoringClass, error) {
+func (h *rbacHandler) GetMonitoringClass(ctx context.Context, cluster string, name string) (*monitoringv1.MonitoringClass, error) {
 	if err := h.require(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
 		return nil, err
 	}
@@ -429,7 +429,7 @@ func (h *rbacHandler) GetMonitoringClass(ctx context.Context, cluster string, na
 }
 
 // GetMonitoringDestination is the generated gate of getMonitoringDestination: monitoring-destinations:read on {cluster}/{namespace}/{name}.
-func (h *rbacHandler) GetMonitoringDestination(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *rbacHandler) GetMonitoringDestination(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1.MonitoringDestination, error) {
 	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
 		return nil, err
 	}
@@ -437,7 +437,7 @@ func (h *rbacHandler) GetMonitoringDestination(ctx context.Context, cluster stri
 }
 
 // GetProvider is the generated gate of getProvider: providers:read on {cluster}/{provider}.
-func (h *rbacHandler) GetProvider(ctx context.Context, cluster string, name string) (*corev1alpha1.Provider, error) {
+func (h *rbacHandler) GetProvider(ctx context.Context, cluster string, name string) (*oecorev1.Provider, error) {
 	if err := h.require(ctx, rbac.ResourceProviders, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
 		return nil, err
 	}
@@ -445,7 +445,7 @@ func (h *rbacHandler) GetProvider(ctx context.Context, cluster string, name stri
 }
 
 // GetRestore is the generated gate of getRestore: restores:read on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) GetRestore(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.Restore, error) {
+func (h *rbacHandler) GetRestore(ctx context.Context, cluster string, namespace string, name string) (*backupv1.Restore, error) {
 	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceRestores, rbac.ActionRead); err != nil {
 		return nil, err
 	}
@@ -481,12 +481,12 @@ func (h *rbacHandler) GetStorageClass(ctx context.Context, cluster string, name 
 }
 
 // ListBackupClasses is the generated gate of listBackupClasses: backup-classes:read on {cluster}/{name}, item by item.
-func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster string, provider string) (*backupv1alpha1.BackupClassList, error) {
+func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster string, provider string) (*backupv1.BackupClassList, error) {
 	list, err := h.next.ListBackupClasses(ctx, cluster, provider)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupClasses failed: %w", err), &backupv1alpha1.BackupClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupClasses)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupClasses failed: %w", err), &backupv1.BackupClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupClasses)
 	}
-	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
+	filtered := make([]backupv1.BackupClass, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -500,12 +500,12 @@ func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster string, pro
 }
 
 // ListBackupImports is the generated gate of listBackupImports: backup-imports:read on {cluster}/{namespace}/{name}, item by item.
-func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster string, namespace string) (*backupv1alpha1.BackupImportList, error) {
+func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster string, namespace string) (*backupv1.BackupImportList, error) {
 	list, err := h.next.ListBackupImports(ctx, cluster, namespace)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, err, &backupv1alpha1.BackupImportList{}, cluster, rbac.ActionRead, rbac.ResourceBackupImports)
+		return hideUnknownCluster(ctx, h, err, &backupv1.BackupImportList{}, cluster, rbac.ActionRead, rbac.ResourceBackupImports)
 	}
-	filtered := make([]backupv1alpha1.BackupImport, 0, len(list.Items))
+	filtered := make([]backupv1.BackupImport, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceBackupImports, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -524,12 +524,12 @@ func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster string, nam
 }
 
 // ListBackupStorageClasses is the generated gate of listBackupStorageClasses: backup-storage-classes:read on {cluster}/{name}, item by item.
-func (h *rbacHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
+func (h *rbacHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1.BackupStorageClassList, error) {
 	list, err := h.next.ListBackupStorageClasses(ctx, cluster)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorageClasses failed: %w", err), &backupv1alpha1.BackupStorageClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorageClasses)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorageClasses failed: %w", err), &backupv1.BackupStorageClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorageClasses)
 	}
-	filtered := make([]backupv1alpha1.BackupStorageClass, 0, len(list.Items))
+	filtered := make([]backupv1.BackupStorageClass, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceBackupStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -543,12 +543,12 @@ func (h *rbacHandler) ListBackupStorageClasses(ctx context.Context, cluster stri
 }
 
 // ListBackupStorages is the generated gate of listBackupStorages: backup-storages:read on {cluster}/{namespace}/{name}, item by item.
-func (h *rbacHandler) ListBackupStorages(ctx context.Context, cluster string, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
+func (h *rbacHandler) ListBackupStorages(ctx context.Context, cluster string, namespace string, params *api.ListBackupStoragesParams) (*backupv1.BackupStorageList, error) {
 	list, err := h.next.ListBackupStorages(ctx, cluster, namespace, params)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorages failed: %w", err), &backupv1alpha1.BackupStorageList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorages)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorages failed: %w", err), &backupv1.BackupStorageList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorages)
 	}
-	filtered := make([]backupv1alpha1.BackupStorage, 0, len(list.Items))
+	filtered := make([]backupv1.BackupStorage, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -562,12 +562,12 @@ func (h *rbacHandler) ListBackupStorages(ctx context.Context, cluster string, na
 }
 
 // ListBackups is the generated gate of listBackups: backups:read on {cluster}/{namespace}/{instance}, item by item.
-func (h *rbacHandler) ListBackups(ctx context.Context, cluster string, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
+func (h *rbacHandler) ListBackups(ctx context.Context, cluster string, namespace string, params *api.ListBackupsParams) (*backupv1.BackupList, error) {
 	list, err := h.next.ListBackups(ctx, cluster, namespace, params)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackups failed: %w", err), &backupv1alpha1.BackupList{}, cluster, rbac.ActionRead, rbac.ResourceBackups)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackups failed: %w", err), &backupv1.BackupList{}, cluster, rbac.ActionRead, rbac.ResourceBackups)
 	}
-	filtered := make([]backupv1alpha1.Backup, 0, len(list.Items))
+	filtered := make([]backupv1.Backup, 0, len(list.Items))
 	for _, item := range list.Items {
 		var itemInstance string
 		if item.Spec.Origin.InstanceRef != nil {
@@ -592,12 +592,12 @@ func (h *rbacHandler) ListBackups(ctx context.Context, cluster string, namespace
 }
 
 // ListClusterInstancePresets is the generated gate of listClusterInstancePresets: cluster-instance-presets:read on {cluster}/{name}, item by item.
-func (h *rbacHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
+func (h *rbacHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*oecorev1.ClusterInstancePresetList, error) {
 	list, err := h.next.ListClusterInstancePresets(ctx, cluster, provider)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListClusterInstancePresets failed: %w", err), &corev1alpha1.ClusterInstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceClusterInstancePresets)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListClusterInstancePresets failed: %w", err), &oecorev1.ClusterInstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceClusterInstancePresets)
 	}
-	filtered := make([]corev1alpha1.ClusterInstancePreset, 0, len(list.Items))
+	filtered := make([]oecorev1.ClusterInstancePreset, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceClusterInstancePresets, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -649,7 +649,7 @@ func (h *rbacHandler) ListConfigMaps(ctx context.Context, cluster string, namesp
 }
 
 // ListInstanceBackups is the generated gate of listInstanceBackups: backups:read on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) ListInstanceBackups(ctx context.Context, cluster string, namespace string, instance string) (*backupv1alpha1.BackupList, error) {
+func (h *rbacHandler) ListInstanceBackups(ctx context.Context, cluster string, namespace string, instance string) (*backupv1.BackupList, error) {
 	if err := h.require(ctx, rbac.ResourceBackups, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, instance)); err != nil {
 		return nil, err
 	}
@@ -657,12 +657,12 @@ func (h *rbacHandler) ListInstanceBackups(ctx context.Context, cluster string, n
 }
 
 // ListInstancePresets is the generated gate of listInstancePresets: instance-presets:read on {cluster}/{namespace}/{name}, item by item.
-func (h *rbacHandler) ListInstancePresets(ctx context.Context, cluster string, namespace string, provider string) (*corev1alpha1.InstancePresetList, error) {
+func (h *rbacHandler) ListInstancePresets(ctx context.Context, cluster string, namespace string, provider string) (*oecorev1.InstancePresetList, error) {
 	list, err := h.next.ListInstancePresets(ctx, cluster, namespace, provider)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstancePresets failed: %w", err), &corev1alpha1.InstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceInstancePresets)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstancePresets failed: %w", err), &oecorev1.InstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceInstancePresets)
 	}
-	filtered := make([]corev1alpha1.InstancePreset, 0, len(list.Items))
+	filtered := make([]oecorev1.InstancePreset, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceInstancePresets, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -676,7 +676,7 @@ func (h *rbacHandler) ListInstancePresets(ctx context.Context, cluster string, n
 }
 
 // ListInstanceRestores is the generated gate of listInstanceRestores: restores:read on {cluster}/{namespace}/{instance}.
-func (h *rbacHandler) ListInstanceRestores(ctx context.Context, cluster string, namespace string, instanceName string) (*backupv1alpha1.RestoreList, error) {
+func (h *rbacHandler) ListInstanceRestores(ctx context.Context, cluster string, namespace string, instanceName string) (*backupv1.RestoreList, error) {
 	if err := h.require(ctx, rbac.ResourceRestores, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, instanceName)); err != nil {
 		return nil, err
 	}
@@ -684,12 +684,12 @@ func (h *rbacHandler) ListInstanceRestores(ctx context.Context, cluster string, 
 }
 
 // ListInstances is the generated gate of listInstances: instances:read on {cluster}/{namespace}/{name}, item by item.
-func (h *rbacHandler) ListInstances(ctx context.Context, cluster string, namespace string) (*corev1alpha1.InstanceList, error) {
+func (h *rbacHandler) ListInstances(ctx context.Context, cluster string, namespace string) (*oecorev1.InstanceList, error) {
 	list, err := h.next.ListInstances(ctx, cluster, namespace)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstances failed: %w", err), &corev1alpha1.InstanceList{}, cluster, rbac.ActionRead, rbac.ResourceInstances)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstances failed: %w", err), &oecorev1.InstanceList{}, cluster, rbac.ActionRead, rbac.ResourceInstances)
 	}
-	filtered := make([]corev1alpha1.Instance, 0, len(list.Items))
+	filtered := make([]oecorev1.Instance, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -703,12 +703,12 @@ func (h *rbacHandler) ListInstances(ctx context.Context, cluster string, namespa
 }
 
 // ListMonitoringBindings is the generated gate of listMonitoringBindings: monitoring-bindings:read on {cluster}/{namespace}/{instance}, item by item.
-func (h *rbacHandler) ListMonitoringBindings(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error) {
+func (h *rbacHandler) ListMonitoringBindings(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1.MonitoringBindingList, error) {
 	list, err := h.next.ListMonitoringBindings(ctx, cluster, namespace, params)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringBindings failed: %w", err), &monitoringv1alpha1.MonitoringBindingList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringBindings)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringBindings failed: %w", err), &monitoringv1.MonitoringBindingList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringBindings)
 	}
-	filtered := make([]monitoringv1alpha1.MonitoringBinding, 0, len(list.Items))
+	filtered := make([]monitoringv1.MonitoringBinding, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceMonitoringBindings, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Spec.InstanceRef.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -727,12 +727,12 @@ func (h *rbacHandler) ListMonitoringBindings(ctx context.Context, cluster string
 }
 
 // ListMonitoringClasses is the generated gate of listMonitoringClasses: monitoring-classes:read on {cluster}/{name}, item by item.
-func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster string, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
+func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster string, provider string) (*monitoringv1.MonitoringClassList, error) {
 	list, err := h.next.ListMonitoringClasses(ctx, cluster, provider)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringClasses failed: %w", err), &monitoringv1alpha1.MonitoringClassList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringClasses)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringClasses failed: %w", err), &monitoringv1.MonitoringClassList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringClasses)
 	}
-	filtered := make([]monitoringv1alpha1.MonitoringClass, 0, len(list.Items))
+	filtered := make([]monitoringv1.MonitoringClass, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -746,12 +746,12 @@ func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster string,
 }
 
 // ListMonitoringDestinations is the generated gate of listMonitoringDestinations: monitoring-destinations:read on {cluster}/{namespace}/{name}, item by item.
-func (h *rbacHandler) ListMonitoringDestinations(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
+func (h *rbacHandler) ListMonitoringDestinations(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1.MonitoringDestinationList, error) {
 	list, err := h.next.ListMonitoringDestinations(ctx, cluster, namespace, params)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringDestinations failed: %w", err), &monitoringv1alpha1.MonitoringDestinationList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringDestinations)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringDestinations failed: %w", err), &monitoringv1.MonitoringDestinationList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringDestinations)
 	}
-	filtered := make([]monitoringv1alpha1.MonitoringDestination, 0, len(list.Items))
+	filtered := make([]monitoringv1.MonitoringDestination, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
@@ -801,12 +801,12 @@ func (h *rbacHandler) ListPlugins(ctx context.Context, cluster string) (api.Plug
 }
 
 // ListProviders is the generated gate of listProviders: providers:read on {cluster}/{name}, item by item.
-func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
+func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*oecorev1.ProviderList, error) {
 	list, err := h.next.ListProviders(ctx, cluster)
 	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListProviders failed: %w", err), &corev1alpha1.ProviderList{}, cluster, rbac.ActionRead, rbac.ResourceProviders)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListProviders failed: %w", err), &oecorev1.ProviderList{}, cluster, rbac.ActionRead, rbac.ResourceProviders)
 	}
-	filtered := make([]corev1alpha1.Provider, 0, len(list.Items))
+	filtered := make([]oecorev1.Provider, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceProviders, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue

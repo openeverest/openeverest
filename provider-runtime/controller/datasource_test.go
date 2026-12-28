@@ -25,33 +25,33 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // seedingInstance returns an Instance seeded from a Backup that no longer
 // exists, as after its source Instance was deleted with the Cascade policy.
-func seedingInstance(conditions ...metav1.Condition) *v1alpha1.Instance {
-	return &v1alpha1.Instance{
+func seedingInstance(conditions ...metav1.Condition) *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "clone", Namespace: "ns"},
-		Spec: v1alpha1.InstanceSpec{
-			DataSource: &backupv1alpha1.DataSource{
-				Type: backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{
+		Spec: oecorev1.InstanceSpec{
+			DataSource: &backupv1.DataSource{
+				Type: backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{
 					BackupRef: common.ObjectRef{Name: "deleted-with-its-instance"},
 				},
 			},
 		},
-		Status: v1alpha1.InstanceStatus{Conditions: conditions},
+		Status: oecorev1.InstanceStatus{Conditions: conditions},
 	}
 }
 
 func seededCondition() metav1.Condition {
 	return metav1.Condition{
-		Type:    v1alpha1.ConditionDataSourceReady,
+		Type:    oecorev1.ConditionDataSourceReady,
 		Status:  metav1.ConditionTrue,
-		Reason:  v1alpha1.ReasonDataSourceSucceeded,
+		Reason:  oecorev1.ReasonDataSourceSucceeded,
 		Message: `Instance seeded from Backup "deleted-with-its-instance"`,
 	}
 }
@@ -61,17 +61,17 @@ func seededStatus() DataSourceStatus {
 	return DataSourceStatus{
 		Done:    true,
 		State:   DataSourceStateSucceeded,
-		Reason:  v1alpha1.ReasonDataSourceSucceeded,
+		Reason:  oecorev1.ReasonDataSourceSucceeded,
 		Message: seededCondition().Message,
 	}
 }
 
-func newDataSourceTestContext(t *testing.T, in *v1alpha1.Instance) *Context {
+func newDataSourceTestContext(t *testing.T, in *oecorev1.Instance) *Context {
 	t.Helper()
 
 	s := runtime.NewScheme()
-	require.NoError(t, v1alpha1.AddToScheme(s))
-	require.NoError(t, backupv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, backupv1.AddToScheme(s))
 	cl := fake.NewClientBuilder().WithScheme(s).WithObjects(in).Build()
 
 	return NewContext(context.Background(), cl, in, "test-provider")
@@ -91,7 +91,7 @@ func TestReconcileDataSource(t *testing.T) {
 				Done:    false,
 				State:   DataSourceStateWaiting,
 				Blocked: true,
-				Reason:  v1alpha1.ReasonDataSourceSourceBackupNotFound,
+				Reason:  oecorev1.ReasonDataSourceSourceBackupNotFound,
 				Message: `source Backup "deleted-with-its-instance" not found in namespace "ns"`,
 			},
 		},
@@ -113,7 +113,7 @@ func TestReconcileDataSource(t *testing.T) {
 			assert.Equal(t, tc.expected, got)
 			assert.Equal(t, &tc.expected, c.GetDataSourceStatus())
 
-			restores := &backupv1alpha1.RestoreList{}
+			restores := &backupv1.RestoreList{}
 			require.NoError(t, c.Client().List(context.Background(), restores))
 			assert.Empty(t, restores.Items)
 		})
@@ -127,15 +127,15 @@ func TestReconcileDataSource_SourceBackupNotSucceeded(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		state       backupv1alpha1.BackupState
+		state       backupv1.BackupState
 		wantBlocked bool
 	}{
 		{state: "", wantBlocked: false},
-		{state: backupv1alpha1.BackupStatePending, wantBlocked: false},
-		{state: backupv1alpha1.BackupStateRunning, wantBlocked: false},
-		{state: backupv1alpha1.BackupStateError, wantBlocked: false},
-		{state: backupv1alpha1.BackupStateFailed, wantBlocked: true},
-		{state: backupv1alpha1.BackupStateDeleting, wantBlocked: true},
+		{state: backupv1.BackupStatePending, wantBlocked: false},
+		{state: backupv1.BackupStateRunning, wantBlocked: false},
+		{state: backupv1.BackupStateError, wantBlocked: false},
+		{state: backupv1.BackupStateFailed, wantBlocked: true},
+		{state: backupv1.BackupStateDeleting, wantBlocked: true},
 	}
 
 	for _, tc := range tests {
@@ -143,16 +143,16 @@ func TestReconcileDataSource_SourceBackupNotSucceeded(t *testing.T) {
 			t.Parallel()
 
 			c := newDataSourceTestContext(t, seedingInstance())
-			require.NoError(t, c.Client().Create(context.Background(), &backupv1alpha1.Backup{
+			require.NoError(t, c.Client().Create(context.Background(), &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "deleted-with-its-instance", Namespace: "ns"},
-				Status:     backupv1alpha1.BackupStatus{State: tc.state},
+				Status:     backupv1.BackupStatus{State: tc.state},
 			}))
 
 			got, err := c.ReconcileDataSource()
 
 			require.NoError(t, err)
 			assert.Equal(t, DataSourceStateWaiting, got.State)
-			assert.Equal(t, v1alpha1.ReasonDataSourceSourceBackupNotSucceeded, got.Reason)
+			assert.Equal(t, oecorev1.ReasonDataSourceSourceBackupNotSucceeded, got.Reason)
 			assert.Equal(t, tc.wantBlocked, got.Blocked)
 		})
 	}
@@ -164,7 +164,7 @@ func TestSetDataSourceStatus(t *testing.T) {
 	waitingForCluster := DataSourceStatus{
 		Done:    false,
 		State:   DataSourceStateWaiting,
-		Reason:  v1alpha1.ReasonDataSourceWaitingForCluster,
+		Reason:  oecorev1.ReasonDataSourceWaitingForCluster,
 		Message: "waiting for the cluster to be Ready",
 	}
 
@@ -202,11 +202,11 @@ func TestSetDataSourceStatus(t *testing.T) {
 func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 	t.Parallel()
 
-	class := func(mode backupv1alpha1.BackupExecutionMode, providers ...common.ProviderVerdict) *backupv1alpha1.BackupClass {
-		return &backupv1alpha1.BackupClass{
+	class := func(mode backupv1.BackupExecutionMode, providers ...common.ProviderVerdict) *backupv1.BackupClass {
+		return &backupv1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "pbm", Generation: 2},
-			Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: mode},
-			Status:     backupv1alpha1.BackupClassStatus{Providers: providers},
+			Spec:       backupv1.BackupClassSpec{ExecutionMode: mode},
+			Status:     backupv1.BackupClassStatus{Providers: providers},
 		}
 	}
 	entry := func(c common.Compatibility, reason string, generation int64) common.ProviderVerdict {
@@ -215,26 +215,26 @@ func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		class    *backupv1alpha1.BackupClass
+		class    *backupv1.BackupClass
 		expected DataSourceStatus
 	}{
 		{
 			name:  "incompatible class fails",
-			class: class(backupv1alpha1.BackupExecutionModeProviderManaged, entry(common.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift, 2)),
+			class: class(backupv1.BackupExecutionModeProviderManaged, entry(common.CompatibilityIncompatible, backupv1.ReasonSpecDrift, 2)),
 			expected: DataSourceStatus{
 				Done:    true,
 				State:   DataSourceStateFailed,
-				Reason:  v1alpha1.ReasonDataSourceClassUnsupported,
+				Reason:  oecorev1.ReasonDataSourceClassUnsupported,
 				Message: `BackupClass "pbm" is incompatible with provider "test-provider": SpecDrift`,
 			},
 		},
 		{
 			name:  "pending class waits",
-			class: class(backupv1alpha1.BackupExecutionModeProviderManaged, entry(common.CompatibilityCompatible, "", 1)),
+			class: class(backupv1.BackupExecutionModeProviderManaged, entry(common.CompatibilityCompatible, "", 1)),
 			expected: DataSourceStatus{
 				Done:   false,
 				State:  DataSourceStateWaiting,
-				Reason: v1alpha1.ReasonDataSourceClassPending,
+				Reason: oecorev1.ReasonDataSourceClassPending,
 				Message: `BackupClass "pbm" is pending for provider "test-provider": VerdictPending: ` +
 					`the verdict on BackupClass "pbm" for Provider "test-provider" predates generation 2 of the class`,
 			},
@@ -246,7 +246,7 @@ func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 				Done:    false,
 				State:   DataSourceStateWaiting,
 				Blocked: true,
-				Reason:  v1alpha1.ReasonDataSourceStorageMismatch,
+				Reason:  oecorev1.ReasonDataSourceStorageMismatch,
 				Message: `Instance.spec.backup.storages does not include storage "s3-prod" used by Backup "deleted-with-its-instance"`,
 			},
 		},
@@ -257,16 +257,16 @@ func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 			t.Parallel()
 
 			s := runtime.NewScheme()
-			require.NoError(t, v1alpha1.AddToScheme(s))
-			require.NoError(t, backupv1alpha1.AddToScheme(s))
+			require.NoError(t, oecorev1.AddToScheme(s))
+			require.NoError(t, backupv1.AddToScheme(s))
 			in := seedingInstance()
-			source := &backupv1alpha1.Backup{
+			source := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "deleted-with-its-instance", Namespace: "ns"},
-				Spec: backupv1alpha1.BackupSpec{
+				Spec: backupv1.BackupSpec{
 					ClassRef:   common.ObjectRef{Name: "pbm"},
 					StorageRef: common.ObjectRef{Name: "s3-prod"},
 				},
-				Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+				Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded},
 			}
 			cl := fake.NewClientBuilder().WithScheme(s).WithObjects(in, source, tc.class).Build()
 			c := NewContext(context.Background(), cl, in, "test-provider")
@@ -284,19 +284,19 @@ func TestReconcileDataSource_RestoreLabels(t *testing.T) {
 	t.Parallel()
 
 	s := runtime.NewScheme()
-	require.NoError(t, v1alpha1.AddToScheme(s))
-	require.NoError(t, backupv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, backupv1.AddToScheme(s))
 	in := seedingInstance()
 	// A volume snapshot Backup names no storage, so the Instance needs none.
-	source := &backupv1alpha1.Backup{
+	source := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "deleted-with-its-instance", Namespace: "ns"},
-		Spec:       backupv1alpha1.BackupSpec{ClassRef: common.ObjectRef{Name: "snap"}},
-		Status:     backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+		Spec:       backupv1.BackupSpec{ClassRef: common.ObjectRef{Name: "snap"}},
+		Status:     backupv1.BackupStatus{State: backupv1.BackupStateSucceeded},
 	}
-	class := &backupv1alpha1.BackupClass{
+	class := &backupv1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "snap", Generation: 1},
-		Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged},
-		Status: backupv1alpha1.BackupClassStatus{Providers: []common.ProviderVerdict{{
+		Spec:       backupv1.BackupClassSpec{ExecutionMode: backupv1.BackupExecutionModeProviderManaged},
+		Status: backupv1.BackupClassStatus{Providers: []common.ProviderVerdict{{
 			Name: "test-provider", Compatibility: common.CompatibilityCompatible, ClassGeneration: 1,
 		}}},
 	}
@@ -306,7 +306,7 @@ func TestReconcileDataSource_RestoreLabels(t *testing.T) {
 	_, err := c.ReconcileDataSource()
 	require.NoError(t, err)
 
-	restore := &backupv1alpha1.Restore{}
+	restore := &backupv1.Restore{}
 	require.NoError(t, cl.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "clone" + DataSourceRestoreNameSuffix}, restore))
 	assert.Equal(t, "clone", restore.Labels[InstanceLabel])
 	assert.NotContains(t, restore.Labels, "app.kubernetes.io/instance")

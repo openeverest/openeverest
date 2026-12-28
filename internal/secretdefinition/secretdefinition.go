@@ -48,11 +48,11 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/definitions"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
@@ -100,15 +100,15 @@ func sourceLabels() []sourceLabel {
 
 // Getter reads the objects that define Secrets.
 type Getter interface {
-	GetProvider(ctx context.Context, key ctrlclient.ObjectKey) (*corev1alpha1.Provider, error)
-	GetMonitoringClass(ctx context.Context, key ctrlclient.ObjectKey) (*monitoringv1alpha1.MonitoringClass, error)
-	GetBackupStorageClass(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1alpha1.BackupStorageClass, error)
+	GetProvider(ctx context.Context, key ctrlclient.ObjectKey) (*oecorev1.Provider, error)
+	GetMonitoringClass(ctx context.Context, key ctrlclient.ObjectKey) (*monitoringv1.MonitoringClass, error)
+	GetBackupStorageClass(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1.BackupStorageClass, error)
 }
 
 // authModeClass is a class that defines Secrets through its authentication
 // modes.
 type authModeClass interface {
-	FindAuthMode(name string) *commonv1alpha1.AuthMode
+	FindAuthMode(name string) *commonv1.AuthMode
 	AuthModeNames() []string
 }
 
@@ -229,7 +229,7 @@ func validateCABundleSecret(secret *corev1.Secret) error {
 				)
 			}
 		}
-		if _, err := commonv1alpha1.ParseCABundle(data[key]); err != nil {
+		if _, err := commonv1.ParseCABundle(data[key]); err != nil {
 			return fmt.Errorf("%w: key %q: %w", ErrInvalidSecret, key, err)
 		}
 	}

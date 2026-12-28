@@ -24,12 +24,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/chartrender"
 )
 
 var (
-	providerKind    = schema.GroupKind{Group: corev1alpha1.GroupVersion.Group, Kind: "Provider"}
+	providerKind    = schema.GroupKind{Group: oecorev1.GroupVersion.Group, Kind: "Provider"}
 	clusterRoleKind = schema.GroupKind{Group: rbacv1.GroupName, Kind: "ClusterRole"}
 )
 
@@ -56,7 +56,7 @@ func startupGateRequests(providers []string) []request {
 	}}
 	for _, provider := range providers {
 		requests = append(requests, request{
-			group:    corev1alpha1.GroupVersion.Group,
+			group:    oecorev1.GroupVersion.Group,
 			resource: "providers/status",
 			name:     provider,
 			verb:     "patch",

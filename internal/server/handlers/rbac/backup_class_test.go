@@ -24,7 +24,7 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -36,15 +36,15 @@ func TestRBAC_BackupClass(t *testing.T) {
 	mockBackupClasses := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListBackupClasses", mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupClassList{
-				Items: []backupv1alpha1.BackupClass{
+			&backupv1.BackupClassList{
+				Items: []backupv1.BackupClass{
 					{ObjectMeta: metav1.ObjectMeta{Name: "s3-standard"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "gcs-nearline"}},
 				},
 			}, nil,
 		)
 		h.On("GetBackupClass", mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "s3-standard"}},
+			&backupv1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "s3-standard"}},
 			nil,
 		)
 		return h
@@ -57,7 +57,7 @@ func TestRBAC_BackupClass(t *testing.T) {
 			desc    string
 			cluster string
 			policy  string
-			assert  func(list *backupv1alpha1.BackupClassList) bool
+			assert  func(list *backupv1.BackupClassList) bool
 		}{
 			{
 				desc:    "admin",
@@ -65,7 +65,7 @@ func TestRBAC_BackupClass(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:admin",
 				),
-				assert: func(list *backupv1alpha1.BackupClassList) bool {
+				assert: func(list *backupv1.BackupClassList) bool {
 					return len(list.Items) == 2
 				},
 			},
@@ -76,7 +76,7 @@ func TestRBAC_BackupClass(t *testing.T) {
 					"p, role:test, backup-classes, read, prod/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupClassList) bool {
+				assert: func(list *backupv1.BackupClassList) bool {
 					return len(list.Items) == 2
 				},
 			},
@@ -87,7 +87,7 @@ func TestRBAC_BackupClass(t *testing.T) {
 					"p, role:test, backup-classes, read, prod/s3-standard",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupClassList) bool {
+				assert: func(list *backupv1.BackupClassList) bool {
 					return len(list.Items) == 1 && list.Items[0].Name == "s3-standard"
 				},
 			},
@@ -98,7 +98,7 @@ func TestRBAC_BackupClass(t *testing.T) {
 					"p, role:test, backup-classes, read, staging/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupClassList) bool {
+				assert: func(list *backupv1.BackupClassList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -108,7 +108,7 @@ func TestRBAC_BackupClass(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupClassList) bool {
+				assert: func(list *backupv1.BackupClassList) bool {
 					return len(list.Items) == 0
 				},
 			},

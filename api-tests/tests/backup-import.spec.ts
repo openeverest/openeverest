@@ -117,7 +117,7 @@ test.describe.parallel('Backup Import tests', () => {
       bsName = th.limitedSuffixedName(testPrefix + '-drift-s3'),
       biName = th.limitedSuffixedName(testPrefix + '-drift-imp'),
       backupClass = {
-        apiVersion: 'backup.openeverest.io/v1alpha1',
+        apiVersion: 'backup.openeverest.io/v1',
         kind: 'BackupClass',
         metadata: {name: className},
         spec: {

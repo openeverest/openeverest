@@ -27,7 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // CheckConditions returns every way the summary conditions break the rules
@@ -46,11 +46,11 @@ import (
 //     which no other summary condition carries.
 func CheckConditions(conds []metav1.Condition) error {
 	s := summaryConditions{
-		available:   meta.FindStatusCondition(conds, v1alpha1.ConditionAvailable),
-		ready:       meta.FindStatusCondition(conds, v1alpha1.ConditionReady),
-		reconciling: meta.FindStatusCondition(conds, v1alpha1.ConditionReconciling),
-		stalled:     meta.FindStatusCondition(conds, v1alpha1.ConditionStalled),
-		attention:   meta.FindStatusCondition(conds, v1alpha1.ConditionNeedsAttention),
+		available:   meta.FindStatusCondition(conds, oecorev1.ConditionAvailable),
+		ready:       meta.FindStatusCondition(conds, oecorev1.ConditionReady),
+		reconciling: meta.FindStatusCondition(conds, oecorev1.ConditionReconciling),
+		stalled:     meta.FindStatusCondition(conds, oecorev1.ConditionStalled),
+		attention:   meta.FindStatusCondition(conds, oecorev1.ConditionNeedsAttention),
 	}
 	missing := s.missing()
 	switch len(missing) {
@@ -80,10 +80,10 @@ func (s *summaryConditions) missing() []string {
 		condType  string
 		condition *metav1.Condition
 	}{
-		{v1alpha1.ConditionReady, s.ready},
-		{v1alpha1.ConditionReconciling, s.reconciling},
-		{v1alpha1.ConditionStalled, s.stalled},
-		{v1alpha1.ConditionNeedsAttention, s.attention},
+		{oecorev1.ConditionReady, s.ready},
+		{oecorev1.ConditionReconciling, s.reconciling},
+		{oecorev1.ConditionStalled, s.stalled},
+		{oecorev1.ConditionNeedsAttention, s.attention},
 	} {
 		if c.condition == nil {
 			missing = append(missing, c.condType)
@@ -125,9 +125,9 @@ func (s *summaryConditions) checkFalseReasons() []error {
 		condition *metav1.Condition
 		reasons   []string
 	}{
-		{s.reconciling, []string{v1alpha1.ReasonConverged, v1alpha1.ReasonStalled}},
-		{s.stalled, []string{v1alpha1.ReasonConverged, v1alpha1.ReasonReconciling}},
-		{s.attention, []string{v1alpha1.ReasonNoProblems}},
+		{s.reconciling, []string{oecorev1.ReasonConverged, oecorev1.ReasonStalled}},
+		{s.stalled, []string{oecorev1.ReasonConverged, oecorev1.ReasonReconciling}},
+		{s.attention, []string{oecorev1.ReasonNoProblems}},
 	} {
 		if c.condition.Status == metav1.ConditionFalse && !slices.Contains(c.reasons, c.condition.Reason) {
 			errs = append(errs, fmt.Errorf("%s=False has reason %q, want one of %v",
@@ -136,16 +136,16 @@ func (s *summaryConditions) checkFalseReasons() []error {
 		}
 	}
 	for _, c := range []*metav1.Condition{s.reconciling, s.stalled} {
-		if (c.Reason == v1alpha1.ReasonConverged) != isTrue(s.ready) {
+		if (c.Reason == oecorev1.ReasonConverged) != isTrue(s.ready) {
 			errs = append(errs, fmt.Errorf("%s=%s has reason %q while Ready=%s, want %s exactly while Ready=True",
-				c.Type, c.Status, c.Reason, s.ready.Status, v1alpha1.ReasonConverged,
+				c.Type, c.Status, c.Reason, s.ready.Status, oecorev1.ReasonConverged,
 			))
 		}
 	}
-	stalledReason := s.reconciling.Status == metav1.ConditionFalse && s.reconciling.Reason == v1alpha1.ReasonStalled
+	stalledReason := s.reconciling.Status == metav1.ConditionFalse && s.reconciling.Reason == oecorev1.ReasonStalled
 	if stalledReason != isTrue(s.stalled) {
 		errs = append(errs, fmt.Errorf("%s=%s has reason %q while Stalled=%s, want Reconciling=False %s exactly while Stalled=True",
-			s.reconciling.Type, s.reconciling.Status, s.reconciling.Reason, s.stalled.Status, v1alpha1.ReasonStalled,
+			s.reconciling.Type, s.reconciling.Status, s.reconciling.Reason, s.stalled.Status, oecorev1.ReasonStalled,
 		))
 	}
 
@@ -160,9 +160,9 @@ func (s *summaryConditions) checkTrueReasons() []error {
 			errs = append(errs, fmt.Errorf("%s=True has reason %q, want Ready's %q", c.Type, c.Reason, s.ready.Reason))
 		}
 	}
-	if isTrue(s.stalled) && s.stalled.Reason != s.ready.Reason && s.stalled.Reason != v1alpha1.ReasonProgressDeadlineExceeded {
+	if isTrue(s.stalled) && s.stalled.Reason != s.ready.Reason && s.stalled.Reason != oecorev1.ReasonProgressDeadlineExceeded {
 		errs = append(errs, fmt.Errorf("%s=True has reason %q, want Ready's %q or %s",
-			s.stalled.Type, s.stalled.Reason, s.ready.Reason, v1alpha1.ReasonProgressDeadlineExceeded,
+			s.stalled.Type, s.stalled.Reason, s.ready.Reason, oecorev1.ReasonProgressDeadlineExceeded,
 		))
 	}
 
@@ -173,12 +173,12 @@ func (s *summaryConditions) checkTrueReasons() []error {
 func (s *summaryConditions) checkNoProblems() []error {
 	var errs []error
 	for _, c := range []*metav1.Condition{s.available, s.ready, s.reconciling, s.stalled, s.attention} {
-		if c == nil || c.Reason != v1alpha1.ReasonNoProblems {
+		if c == nil || c.Reason != oecorev1.ReasonNoProblems {
 			continue
 		}
 		if c != s.attention || c.Status != metav1.ConditionFalse {
 			errs = append(errs, fmt.Errorf("%s=%s has reason %s, which only NeedsAttention=False carries",
-				c.Type, c.Status, v1alpha1.ReasonNoProblems,
+				c.Type, c.Status, oecorev1.ReasonNoProblems,
 			))
 		}
 	}

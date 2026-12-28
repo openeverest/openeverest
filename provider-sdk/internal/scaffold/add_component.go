@@ -22,10 +22,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
-var kindPattern = regexp.MustCompile(corev1alpha1.KindPattern)
+var kindPattern = regexp.MustCompile(oecorev1.KindPattern)
 
 // AddComponentConfig holds the configuration for adding a component.
 type AddComponentConfig struct {

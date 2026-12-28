@@ -483,7 +483,7 @@ func TestInstanceStatus_NoActiveContext(t *testing.T) {
 	t.Parallel()
 
 	cfg := &config.Config{
-		APIVersion: "config.openeverest.io/v1alpha1",
+		APIVersion: "config.openeverest.io/v1",
 		Kind:       "ClientConfig",
 	}
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")

@@ -25,7 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
 )
 
@@ -39,9 +39,9 @@ type BackupImportReconciler struct { //nolint:revive // use full CRD name for cl
 func (r *BackupImportReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("BackupImport").
-		For(&backupv1alpha1.BackupImport{}).
-		Watches(&backupv1alpha1.BackupClass{},
-			operationsFor[backupv1alpha1.BackupImportList](mgr.GetClient(), false, importNamesClass),
+		For(&backupv1.BackupImport{}).
+		Watches(&backupv1.BackupClass{},
+			operationsFor[backupv1.BackupImportList](mgr.GetClient(), false, importNamesClass),
 			builder.WithPredicates(referentAppearedOrGone()),
 		).
 		Complete(r)
@@ -65,7 +65,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		logger.Info("Reconciled")
 	}()
 
-	imp := &backupv1alpha1.BackupImport{}
+	imp := &backupv1.BackupImport{}
 	if err := r.Client.Get(ctx, req.NamespacedName, imp); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -75,12 +75,12 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	// Succeeded and Failed are terminal; nothing left to decide.
-	if imp.Status.State == backupv1alpha1.BackupImportStateSucceeded ||
-		imp.Status.State == backupv1alpha1.BackupImportStateFailed {
+	if imp.Status.State == backupv1.BackupImportStateSucceeded ||
+		imp.Status.State == backupv1.BackupImportStateFailed {
 		return ctrl.Result{}, nil
 	}
 
-	bc := &backupv1alpha1.BackupClass{}
+	bc := &backupv1.BackupClass{}
 	if err := r.Client.Get(ctx, client.ObjectKey{
 		Name: imp.Spec.ClassRef.Name,
 	}, bc,
@@ -88,7 +88,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		// Nobody else knows which controller owns the import until its class
 		// exists, so it waits here.
 		if apierrors.IsNotFound(err) {
-			imp.Status.State = backupv1alpha1.BackupImportStatePending
+			imp.Status.State = backupv1.BackupImportStatePending
 			imp.Status.Message = fmt.Sprintf("backup class %s not found", imp.Spec.ClassRef.Name)
 			imp.Status.ObservedGeneration = imp.GetGeneration()
 			return ctrl.Result{}, r.Client.Status().Update(ctx, imp)
@@ -98,7 +98,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 
 	// The class does not support import, record failure.
 	if err := referents.ValidateBackupImportSupported(bc); err != nil {
-		imp.Status.State = backupv1alpha1.BackupImportStateFailed
+		imp.Status.State = backupv1.BackupImportStateFailed
 		imp.Status.Message = err.Error()
 		imp.Status.ObservedGeneration = imp.GetGeneration()
 		if err := r.Client.Status().Update(ctx, imp); err != nil {

@@ -31,11 +31,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	objectref "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	objectref "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
@@ -64,29 +64,29 @@ func unknownClusterObjects() []client.Object {
 	instance := objectref.ObjectRef{Name: "db1"}
 	return []client.Object{
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}},
-		&corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "db1"}},
-		&corev1alpha1.InstancePreset{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "small"}},
-		&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "psmdb"}},
-		&backupv1alpha1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "pbm"}},
-		&backupv1alpha1.Backup{
+		&oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "db1"}},
+		&oecorev1.InstancePreset{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "small"}},
+		&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "psmdb"}},
+		&backupv1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "pbm"}},
+		&backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "backup1"},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin: backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &instance},
+			Spec: backupv1.BackupSpec{
+				Origin: backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &instance},
 			},
 		},
-		&backupv1alpha1.Restore{
+		&backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "restore1"},
-			Spec:       backupv1alpha1.RestoreSpec{InstanceRef: instance},
+			Spec:       backupv1.RestoreSpec{InstanceRef: instance},
 		},
-		&monitoringv1alpha1.MonitoringBinding{
+		&monitoringv1.MonitoringBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "binding1"},
-			Spec:       monitoringv1alpha1.MonitoringBindingSpec{InstanceRef: instance},
+			Spec:       monitoringv1.MonitoringBindingSpec{InstanceRef: instance},
 		},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 			Namespace: ns, Name: "config1",
 			Labels: map[string]string{common.OpenEverestManagedLabel: "true"},
 		}},
-		&extensionsv1alpha1.Plugin{ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer"}},
+		&extensionsv1.Plugin{ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer"}},
 	}
 }
 
@@ -119,7 +119,7 @@ func TestRBAC_UnknownCluster(t *testing.T) {
 			return -1, err
 		}},
 		{desc: "update instance", call: func(ctx context.Context, h handlers.Handler, cluster string) (int, error) {
-			_, err := h.UpdateInstance(ctx, cluster, &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "db1"}})
+			_, err := h.UpdateInstance(ctx, cluster, &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "db1"}})
 			return -1, err
 		}},
 		{desc: "delete instance", call: func(ctx context.Context, h handlers.Handler, cluster string) (int, error) {

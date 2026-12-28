@@ -35,7 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const applyTestNamespace = "db"
@@ -44,12 +44,12 @@ func applyTestContext(t *testing.T, funcs interceptor.Funcs) *Context {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, v1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, appsv1.AddToScheme(scheme))
 
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(funcs).Build()
-	in := &v1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst", Namespace: applyTestNamespace, UID: "inst-uid"},
 	}
 	return NewContext(t.Context(), cl, in, "test")
@@ -99,10 +99,10 @@ func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
 		APIVersion: "apps/v1", Kind: "Deployment", Name: "operator", UID: "operator-uid", Controller: new(true),
 	}
 	earlier := metav1.OwnerReference{
-		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "earlier-uid", Controller: new(true),
+		APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "earlier-uid", Controller: new(true),
 	}
 	other := metav1.OwnerReference{
-		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "other", UID: "other-uid", Controller: new(true),
+		APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: "other", UID: "other-uid", Controller: new(true),
 	}
 	tests := []struct {
 		name       string
@@ -117,7 +117,7 @@ func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
 		{
 			name: "the Instance as an owner that is not its controller",
 			owners: []metav1.OwnerReference{{
-				APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "inst-uid",
+				APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "inst-uid",
 			}},
 			message: "ConfigMap db/cm exists and this Instance does not control it; to hand it over, make the Instance its controller owner",
 		},
