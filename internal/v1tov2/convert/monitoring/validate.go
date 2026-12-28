@@ -36,10 +36,10 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 // The schemas the API server checks the converted objects against,
@@ -73,7 +73,7 @@ type schemaValidator struct {
 // crdSchema compiles the schema at path within the openAPIV3Schema of the
 // CRD core ships in file.
 func crdSchema(file string, path ...string) (*schemaValidator, error) {
-	data, err := bases.CRDs.ReadFile(file)
+	data, err := crds.CRDs.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}

@@ -41,11 +41,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllertest"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 func newScheme(t *testing.T) *runtime.Scheme {
@@ -123,11 +123,6 @@ func TestCollector(t *testing.T) {
 	instanceRef := &common.ObjectRef{Name: "db1"}
 
 	objects := []client.Object{
-		&extensionsv1alpha1.InstalledExtension{
-			ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"},
-			Spec:       extensionsv1alpha1.InstalledExtensionSpec{Type: extensionsv1alpha1.InstalledExtensionTypeProvider, Version: "1.2.0"},
-			Status:     extensionsv1alpha1.InstalledExtensionStatus{Phase: extensionsv1alpha1.InstalledExtensionPhaseInstalled},
-		},
 		&extensionsv1alpha1.Plugin{
 			ObjectMeta: metav1.ObjectMeta{Name: "plugin-hub"},
 			Spec:       extensionsv1alpha1.PluginSpec{Version: "0.3.0"},
@@ -257,9 +252,6 @@ func TestCollector(t *testing.T) {
 		return series(name, append([]string{labelNamespace, "team-a", labelInstance, "db1"}, kv...)...)
 	}
 	want := map[string]float64{
-		series("openeverest_extension_info", "name", "percona-server-mongodb", "type", "provider", "version", "1.2.0"):               1,
-		series("openeverest_extension_phase", "name", "percona-server-mongodb", "phase", "Installed", "type", "provider"):            1,
-		series("openeverest_extension_phase", "name", "percona-server-mongodb", "phase", "Failed", "type", "provider"):               0,
 		series("openeverest_provider_info", "contract_version", "2.0.0", labelProvider, "percona-server-mongodb"):                    1,
 		series("openeverest_provider_condition", "condition", "Ready", labelProvider, "percona-server-mongodb", "status", "true"):    1,
 		series("openeverest_provider_condition", "condition", "Ready", labelProvider, "percona-server-mongodb", "status", "false"):   0,

@@ -40,10 +40,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 const (
@@ -110,7 +110,7 @@ func generations() interceptor.Funcs {
 // treating every list as atomic.
 func crdTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ireturn // the fake client takes the interface
 	t.Helper()
-	crds := os.DirFS(filepath.Join("..", "..", "..", "config", "crd", "bases"))
+	crds := os.DirFS(filepath.Join("..", "..", "..", "api", "crds"))
 	models := make(map[string]*spec.Schema)
 	for _, plural := range []string{"monitoringclasses", "monitoringdestinations", "monitoringbindings"} {
 		raw, err := fs.ReadFile(crds, "monitoring.openeverest.io_"+plural+".yaml")
@@ -191,7 +191,7 @@ func pmmClass() *monitoringv1alpha1.MonitoringClass {
 func hybridPMMClass() *monitoringv1alpha1.MonitoringClass {
 	class := pmmClass()
 	class.Spec.ExtensionManaged = &monitoringv1alpha1.ExtensionManagedFulfilment{
-		Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+		Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
 	}
 	return class
 }
@@ -204,7 +204,7 @@ func scrapeClass(name, labelsParameter string) *monitoringv1alpha1.MonitoringCla
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-" + name,
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+				Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
 			},
 			DestinationParametersSchema: objectSchema(map[string]apiextensionsv1.JSONSchemaProps{
 				labelsParameter: stringMap(),
@@ -232,7 +232,7 @@ func annotationDiscoveryClass() *monitoringv1alpha1.MonitoringClass {
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-coroot",
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires:    monitoringv1alpha1.SourceRequirements{Connection: true, Kinds: []string{"mongodb", "postgresql"}},
+				Requires:    monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}, Kinds: []string{"mongodb", "postgresql"}},
 				PodMetadata: &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: []string{"coroot.com/"}},
 			},
 			AuthModes: []common.AuthMode{{Name: common.AuthModeAnonymous}},

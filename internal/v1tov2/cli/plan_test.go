@@ -31,7 +31,7 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"

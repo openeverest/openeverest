@@ -231,7 +231,7 @@ func pitrRestore(d *framework.Database, name string, target time.Time) *unstruct
 				"type": "PointInTime",
 				"pointInTime": map[string]any{
 					"source":         map[string]any{"storageRef": map[string]any{"name": d.BackupStorage}},
-					"recoveryTarget": "date",
+					"recoveryTarget": "Date",
 					"date":           target.UTC().Format(time.RFC3339),
 				},
 			},

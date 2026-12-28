@@ -43,14 +43,15 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	"github.com/openeverest/openeverest/v2/cmd/config"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/config"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 const (
@@ -75,14 +76,14 @@ func workloadPlugin(name, uid string, enabled bool, serviceAccount string) *plug
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(uid)},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: name,
-			Enabled:     enabled,
+			State:       pluginState(enabled),
 			Access: &pluginv1alpha1.PluginAccess{
 				// A delegated declaration that must never grant the workload anything.
 				Delegated: &pluginv1alpha1.PluginDelegatedAccess{
 					Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "namespaces"}},
 				},
 				Workload: &pluginv1alpha1.PluginWorkloadAccess{
-					ServiceAccountRef: pluginv1alpha1.PluginServiceAccountRef{Namespace: testWorkloadNS, Name: serviceAccount},
+					ServiceAccountRef: commonv1alpha1.NamespacedObjectRef{Namespace: testWorkloadNS, Name: serviceAccount},
 					Permissions: []pluginv1alpha1.PluginPermission{
 						{Verb: "read", Resource: "instances"},
 						{Verb: "read-events", Resource: "instances"},
@@ -470,7 +471,7 @@ func TestWorkloadTokenExchange(t *testing.T) {
 	_, expiresIn, claims := f.exchanged(t, rec)
 
 	assert.Equal(t, session.SessionManagerClaimsIssuer, claims["iss"])
-	assert.Equal(t, []any{plugintoken.DelegatedAudience}, claims["aud"])
+	assert.Equal(t, []any{session.APIAudience}, claims["aud"])
 	assert.Equal(t, plugintoken.PrincipalTypePlugin, claims[plugintoken.PrincipalTypeClaim])
 	assert.Equal(t, "plugin:main/audit", claims["sub"])
 	assert.Equal(t, "audit-uid", claims[plugintoken.PluginUIDClaim])
@@ -642,7 +643,7 @@ func TestWorkloadTokenAdmission_LivePluginChecks(t *testing.T) {
 	}{
 		{desc: "disabled", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
 			t.Helper()
-			p.Spec.Enabled = false
+			p.Spec.State = pluginv1alpha1.PluginStateDisabled
 			require.NoError(t, c.Update(t.Context(), p))
 		}},
 		{desc: "deleted", change: func(t *testing.T, c ctrlclient.Client, p *pluginv1alpha1.Plugin) {
@@ -712,7 +713,7 @@ func TestWorkloadTokenAdmission_Rejections(t *testing.T) {
 		_, err := jwt.ParseWithClaims(f.mint(t), claims, func(*jwt.Token) (any, error) { return f.key.Public(), nil })
 		require.NoError(t, err)
 		mutate(claims)
-		raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(f.key)
+		raw, err := session.Sign(f.key, session.KindWorkload, claims)
 		require.NoError(t, err)
 		return raw
 	}

@@ -25,10 +25,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // RestoreReconciler reconciles Restore resources. The provider that executes
@@ -115,7 +115,7 @@ func (r *RestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 	restore.Status.State = backupv1alpha1.RestoreStatePending
 	restore.Status.Message = missing
-	restore.Status.LastObservedGeneration = restore.GetGeneration()
+	restore.Status.ObservedGeneration = restore.GetGeneration()
 	return ctrl.Result{}, r.Client.Status().Update(ctx, restore)
 }
 

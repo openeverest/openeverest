@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
@@ -73,7 +73,7 @@ func TestConvert(t *testing.T) {
 				assert.Equal(t, int32(1), *engine.Replicas)
 				assert.Equal(t, resources("600m", "1G", "600m", "1G"), engine.Resources)
 				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
-				assert.Equal(t, &corev1alpha1.Service{ServiceType: corev1.ServiceTypeClusterIP}, engine.Service)
+				assert.Equal(t, &corev1alpha1.Service{Type: corev1.ServiceTypeClusterIP}, engine.Service)
 				assert.Equal(t, liveString(t, in, "spec", "pxc", "configuration"), configurationOf(t, engine))
 				assert.Empty(t, engine.Image, "the bundle's image is the running one")
 
@@ -104,7 +104,7 @@ func TestConvert(t *testing.T) {
 				assert.Equal(t, resources("600m", "1G", "", ""), engine.Resources, "raised from 500m in v1")
 				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
 				assert.Equal(t, psmdbDefaultConfiguration, configurationOf(t, engine))
-				assert.Equal(t, corev1.ServiceTypeClusterIP, engine.Service.ServiceType)
+				assert.Equal(t, corev1.ServiceTypeClusterIP, engine.Service.Type)
 				assert.Empty(t, engine.Image)
 				assert.Equal(t, resources("300m", "1G", "", ""), spec.Components[componentBackupAgent].Resources)
 			},
@@ -163,12 +163,12 @@ func TestConvert(t *testing.T) {
 				// The annotations as v1 rendered the config's template for
 				// the cluster.
 				want := &corev1alpha1.Service{
-					ServiceType: corev1.ServiceTypeLoadBalancer,
+					Type: corev1.ServiceTypeLoadBalancer,
 					Annotations: map[string]string{
 						"external-dns.alpha.kubernetes.io/hostname":             "pxc-sql.db.example.com",
 						"service.beta.kubernetes.io/aws-load-balancer-internal": "true",
 					},
-					LoadBalancerService: &corev1alpha1.LoadBalancerService{SourceRanges: []string{"10.0.0.0/8", "192.168.1.10/32"}},
+					LoadBalancerSourceRanges: []string{"10.0.0.0/8", "192.168.1.10/32"},
 				}
 				assert.Equal(t, want, proxy.Service)
 			},
@@ -205,9 +205,9 @@ func TestConvert(t *testing.T) {
 				assert.Equal(t, int32(2), *mongos.Replicas)
 				assert.Equal(t, resources("600m", "1G", "", ""), mongos.Resources)
 				assert.Nil(t, mongos.SchedulingPolicy)
-				assert.Equal(t, corev1.ServiceTypeLoadBalancer, mongos.Service.ServiceType)
+				assert.Equal(t, corev1.ServiceTypeLoadBalancer, mongos.Service.Type)
 				assert.Equal(t, "mongo-shard.db.example.com", mongos.Service.Annotations["external-dns.alpha.kubernetes.io/hostname"])
-				assert.Equal(t, corev1alpha1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerService.SourceRanges)
+				assert.Equal(t, corev1alpha1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerSourceRanges)
 			},
 			copies: []SecretCopy{{Namespace: "team-b", Source: "mongo-shard-creds", Target: "everest-secrets-mongo-shard", Holds: holdsUsers}},
 			changed: []string{
@@ -249,7 +249,7 @@ wal_level: logical
 				assert.Equal(t, "max_client_conn: \"1000\"\npool_mode: transaction\nserver_reset_query_always: \"1\"\n",
 					configurationOf(t, proxy),
 				)
-				assert.Equal(t, corev1.ServiceTypeLoadBalancer, proxy.Service.ServiceType)
+				assert.Equal(t, corev1.ServiceTypeLoadBalancer, proxy.Service.Type)
 			},
 			changed: []string{
 				"DatabaseCluster team-c/pg-tuned spec.podSchedulingPolicyName",
@@ -583,7 +583,7 @@ func assertExplicitSizing(t *testing.T, in Input, spec corev1alpha1.InstanceSpec
 	}
 	if want := in.Database.Proxy.ExposeType; want != "" {
 		if svc := spec.Components[exposed].Service; assert.NotNilf(t, svc, "components[%s].service", exposed) {
-			assert.Equalf(t, corev1.ServiceType(want), svc.ServiceType, "components[%s].service.serviceType", exposed)
+			assert.Equalf(t, corev1.ServiceType(want), svc.Type, "components[%s].service.type", exposed)
 		}
 	}
 }
@@ -685,6 +685,12 @@ func TestConvertRefuses(t *testing.T) {
 				setCR("spec.secrets.sslInternal", in.Database.Name+"-ssl-internal")(t, in)
 			},
 			err: "provider percona-server-mongodb 0.7.0 admits a name of at most 22 characters, and a-mongodb-name-too-long has 23: restore a backup of the database into one with a shorter name in v1 first",
+		},
+		{
+			name:    "a name the Instance CRD refuses",
+			fixture: exportedPXC,
+			mutate:  func(_ *testing.T, in *Input) { in.Database.Name = "db.prod" },
+			err:     "an Instance name must be an RFC 1035 label of at most 63 characters, and db.prod isn't one: restore a backup of the database into one with such a name in v1 first",
 		},
 		{
 			name:    "a volume that isn't a persistent volume claim",

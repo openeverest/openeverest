@@ -1,0 +1,134 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const crd = `apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    openeverest.io/contract-version: 2.0.0
+  name: widgets.example.openeverest.io
+spec:
+  names:
+    shortNames:
+    - wd
+`
+
+const labelledCRD = `apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    openeverest.io/contract-version: 2.0.0
+  name: widgets.example.openeverest.io
+  labels:
+    everest.percona.com/crd: "true"
+    openeverest.io/version: 2.1.0
+spec:
+  names:
+    shortNames:
+      - wd
+`
+
+func TestSetLabels(t *testing.T) {
+	t.Parallel()
+	out, err := setLabels([]byte(crd), map[string]string{crdLabel: "true", versionLabel: "2.1.0"})
+	require.NoError(t, err)
+	assert.Equal(t, labelledCRD, string(out))
+
+	again, err := setLabels(out, map[string]string{crdLabel: "true", versionLabel: "2.1.0"})
+	require.NoError(t, err)
+	assert.Equal(t, labelledCRD, string(again), "labels already there are replaced, not repeated")
+}
+
+func TestRenameLine(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"  name: manager-role\n":                "  name: everest-controller-manager-role\n",
+		"  name: manager-rolebinding\n":         "  name: everest-controller-manager-rolebinding\n",
+		"  name: controller-manager":            "  name: everest-controller-manager",
+		"  name: leader-election-role\n":        "  name: everest-controller-leader-election-role\n",
+		"  name: leader-election-role-extra\n":  "  name: leader-election-role-extra\n",
+		"  namespace: system\n":                 "  namespace: {{ include \"everest.namespace\" . }}\n",
+		"  name: builtin-manifests-rolebinding": "  name: everest-controller-builtin-manifests-rolebinding",
+	} {
+		assert.Equal(t, want, renameLine(in), in)
+	}
+}
+
+func TestRun(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	chart := filepath.Join(root, "chart")
+	write := func(path, data string) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+	}
+	write(filepath.Join(chart, crdsChart, "Chart.yaml"), "name: everest-crds\nappVersion: 2.1.0\n")
+	write(filepath.Join(chart, crdsChart, "templates", "_helpers.tpl"), "{{/* kept */}}\n")
+	write(filepath.Join(chart, crdsChart, "templates", "gone.yaml"), "stale\n")
+	require.NoError(t, os.MkdirAll(filepath.Join(chart, "crds"), 0o750))
+	require.NoError(t, os.Symlink("../"+crdsChart+"/templates/gone.yaml", filepath.Join(chart, "crds", "gone.yaml")))
+	write(filepath.Join(chart, "templates", "backupstorageclasses", "gone.yaml"), "stale\n")
+
+	crds := filepath.Join(root, "crd")
+	write(filepath.Join(crds, "apiextensions.k8s.io_v1_customresourcedefinition_widgets.yaml"), crd)
+	rbac := filepath.Join(root, "rbac")
+	for _, tpl := range controllerTemplates() {
+		write(filepath.Join(rbac, "x"+tpl.suffix), "metadata:\n  name: controller-manager\n  namespace: system\n")
+	}
+	classes := filepath.Join(root, "bsc")
+	write(filepath.Join(classes, "backup.openeverest.io_v1alpha1_backupstorageclass_s3.yaml"), "kind: BackupStorageClass\n")
+
+	require.NoError(t, run(chart, crds, rbac, classes))
+
+	name := "apiextensions.k8s.io_v1_customresourcedefinition_widgets.yaml"
+	assert.Equal(t, labelledCRD, read(t, filepath.Join(chart, crdsChart, "templates", name)))
+	target, err := os.Readlink(filepath.Join(chart, "crds", name))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join("..", crdsChart, "templates", name), target)
+	assert.FileExists(t, filepath.Join(chart, crdsChart, "templates", "_helpers.tpl"))
+	assert.NoFileExists(t, filepath.Join(chart, crdsChart, "templates", "gone.yaml"))
+	_, err = os.Lstat(filepath.Join(chart, "crds", "gone.yaml"))
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	assert.Equal(t, "{{- if .Values.controller.enabled }}\n"+generatedHeader("config/rbac/")+
+		"metadata:\n  name: everest-controller-manager\n  namespace: {{ include \"everest.namespace\" . }}\n{{- end }}\n",
+		read(t, filepath.Join(chart, "templates", "everest-controller", "serviceaccount.yaml")))
+
+	assert.Equal(t, generatedHeader("config/backupstorageclasses/")+"kind: BackupStorageClass\n",
+		read(t, filepath.Join(chart, "templates", "backupstorageclasses", "s3.yaml")))
+	assert.NoFileExists(t, filepath.Join(chart, "templates", "backupstorageclasses", "gone.yaml"))
+
+	require.NoError(t, os.Remove(filepath.Join(rbac, "x"+controllerTemplates()[0].suffix)))
+	require.ErrorContains(t, run(chart, crds, rbac, classes), controllerTemplates()[0].template,
+		"a template whose source is gone fails the run")
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path) //nolint:gosec // a file the test wrote
+	require.NoError(t, err)
+	return string(data)
+}

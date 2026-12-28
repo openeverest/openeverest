@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // BackupStorageSpec defines the desired state of a BackupStorage: an object
@@ -229,8 +229,8 @@ const (
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=bstor
-// +kubebuilder:printcolumn:name="Type",type="string",JSONPath=".spec.backupStorageClassRef.name"
+// +kubebuilder:resource:shortName=bstor,categories=openeverest
+// +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.backupStorageClassRef.name"
 // +kubebuilder:printcolumn:name="Bucket",type="string",JSONPath=".spec.location.objectStore.bucket"
 // +kubebuilder:printcolumn:name="Auth",type="string",JSONPath=".spec.authentication.mode"
 // +kubebuilder:printcolumn:name="Accepted",type="string",JSONPath=".status.conditions[?(@.type==\"Accepted\")].reason"
@@ -264,5 +264,5 @@ type BackupStorageList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&BackupStorage{}, &BackupStorageList{})
+	objectTypes = append(objectTypes, new(BackupStorage), new(BackupStorageList))
 }

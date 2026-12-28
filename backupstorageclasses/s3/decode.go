@@ -19,7 +19,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
+	"github.com/openeverest/openeverest/backupstorageclasses/v2"
 )
 
 // Location is the location of an s3 BackupStorage, its
@@ -58,6 +58,25 @@ func Decode(location Location, parameters []byte) (Parameters, error) {
 		return Parameters{}, fmt.Errorf("%w: endpointURL: %w", backupstorageclasses.ErrInvalidParameters, err)
 	}
 	return p, nil
+}
+
+// DecodeStorage decodes a whole s3 storage: Decode of its location and
+// spec.parameters, and DecodeCredentials of the data of its credentials
+// Secret for its authentication mode. An executor on provider-runtime reads
+// them with Context.BackupStorageSettings:
+//
+//	st, err := c.BackupStorageSettings(bs)
+//	params, creds, err := s3.DecodeStorage(s3.Location{Bucket: st.Bucket, Prefix: st.Prefix}, st.Parameters, st.AuthMode, st.Credentials)
+func DecodeStorage(location Location, parameters []byte, mode string, credentials map[string][]byte) (Parameters, Credentials, error) {
+	params, err := Decode(location, parameters)
+	if err != nil {
+		return Parameters{}, Credentials{}, err
+	}
+	creds, err := DecodeCredentials(mode, credentials)
+	if err != nil {
+		return Parameters{}, Credentials{}, err
+	}
+	return params, creds, nil
 }
 
 // DecodeCredentials decodes the data of the credentials Secret of an s3

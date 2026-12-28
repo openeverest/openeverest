@@ -23,7 +23,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // checkCatalog checks the topology, components and versions an Instance names
@@ -148,7 +148,8 @@ func allowedTypes(
 }
 
 // checkComponentVersion returns an error when version is not in the
-// component type's catalog, and a warning when the catalog deprecates it.
+// component type's catalog, and a warning when the catalog deprecates it or
+// offers it as a preview.
 func checkComponentVersion(path *field.Path, version string, ct v1alpha1.ComponentType) (*field.Error, string) {
 	known := make([]string, 0, len(ct.Versions))
 	for _, v := range ct.Versions {
@@ -156,14 +157,21 @@ func checkComponentVersion(path *field.Path, version string, ct v1alpha1.Compone
 			known = append(known, v.Version)
 			continue
 		}
-		if !v.Deprecated {
+		switch v.Stage {
+		case v1alpha1.ComponentVersionStagePreview:
+			return nil, fmt.Sprintf("%s: version %s is a preview, not supported for production yet", path, version)
+		case v1alpha1.ComponentVersionStageDeprecated:
+			warning := fmt.Sprintf("%s: version %s is deprecated", path, version)
+			if v.RemovedInVersion != "" {
+				warning += fmt.Sprintf(" and is removed in provider release %s", v.RemovedInVersion)
+			}
+			return nil, warning
+		case v1alpha1.ComponentVersionStageSupported:
+			return nil, ""
+		default:
+			// A stage this code does not know is Supported.
 			return nil, ""
 		}
-		warning := fmt.Sprintf("%s: version %s is deprecated", path, version)
-		if v.RemovedInVersion != "" {
-			warning += fmt.Sprintf(" and is removed in provider release %s", v.RemovedInVersion)
-		}
-		return nil, warning
 	}
 	return field.NotSupported(path, version, known), ""
 }

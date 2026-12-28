@@ -12,13 +12,11 @@ WORKDIR /everest
 # Copy all source needed for CLI build (go mod download uses network, not build context)
 COPY go.mod go.sum ./
 COPY cmd/ cmd/
-COPY commands/ commands/
 COPY internal/ internal/
-COPY pkg/ pkg/
 COPY api/ api/
 COPY backupstorageclasses/ backupstorageclasses/
-COPY contract/ contract/
 COPY client/ client/
+COPY provider-runtime/ provider-runtime/
 COPY data/ data/
 
 # Create the required stub for embedded UI asset
@@ -27,11 +25,11 @@ RUN mkdir -p ./public/dist && touch ./public/dist/index.html
 RUN go mod download && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -ldflags "-s -w \
-      -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=${VERSION}' \
-      -X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=${RELEASE_FULLCOMMIT}' \
-      -X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everestctl'" \
+      -X 'github.com/openeverest/openeverest/v2/internal/version.Version=${VERSION}' \
+      -X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=${RELEASE_FULLCOMMIT}' \
+      -X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everestctl'" \
     -o /usr/local/bin/everestctl \
-    ./cmd/cli
+    ./cmd/openeverest
 
 # Stage 2: Minimal runtime image
 FROM alpine:3.23@sha256:5b10f432ef3da1b8d4c7eb6c487f2f5a8f096bc91145e68878dd4a5019afde11

@@ -141,6 +141,9 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
           } else if (errorStatus === 429) {
             errorMsg =
               "Looks like you've made too many attempts. Try again later.";
+          } else if (errorStatus === 503) {
+            errorMsg =
+              'The server is busy logging other users in. Try again in a few seconds.';
           }
           enqueueSnackbar(errorMsg, {
             variant: 'error',

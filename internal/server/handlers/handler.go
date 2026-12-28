@@ -15,7 +15,7 @@
 // Package handlers contains the interface and types for the Everest API handlers.
 package handlers
 
-//go:generate go tool mockery --name=Handler --case=snake --inpackage
+//go:generate go tool -modfile=../../../hack/tools/go.mod mockery --name=Handler --case=snake --inpackage
 
 import (
 	"context"
@@ -25,9 +25,9 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/watch"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
@@ -81,7 +81,7 @@ type SelfAccessHandler interface {
 	GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error)
 }
 
-// EventHandler provides the lifecycle events (see pkg/events).
+// EventHandler provides the lifecycle events (see internal/events).
 type EventHandler interface {
 	// ListEvents lists the lifecycle events in namespaces, or in all namespaces when
 	// namespaces is empty.

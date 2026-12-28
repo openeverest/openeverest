@@ -25,10 +25,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 const (
@@ -130,12 +130,16 @@ func pmmClass() *monitoringv1alpha1.MonitoringClass {
 }
 
 func extensionManagedClass(name string, metrics bool) *monitoringv1alpha1.MonitoringClass {
+	var requires monitoringv1alpha1.SourceRequirements
+	if metrics {
+		requires.Metrics = &monitoringv1alpha1.MetricsRequirement{}
+	}
 	return &monitoringv1alpha1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-" + name,
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: metrics},
+				Requires: requires,
 			},
 		},
 	}
@@ -340,7 +344,7 @@ func TestRequiredSources_Logs(t *testing.T) {
 	t.Parallel()
 
 	logsClass := extensionManagedClass("loki", false)
-	logsClass.Spec.ExtensionManaged.Requires.Logs = true
+	logsClass.Spec.ExtensionManaged.Requires.Logs = &monitoringv1alpha1.LogsRequirement{}
 	metricsAndOptionalLogsClass := extensionManagedClass("grafana", true)
 	metricsAndOptionalLogsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
 		Metrics: &monitoringv1alpha1.MetricsSignal{},

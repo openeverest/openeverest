@@ -25,8 +25,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 // parameterConfiguration is the parameter the providers take a component's
@@ -229,7 +229,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 	if t == "" {
 		return nil, nil //nolint:nilnil // no Service type: the provider's default
 	}
-	svc := &corev1alpha1.Service{ServiceType: corev1.ServiceType(t)}
+	svc := &corev1alpha1.Service{Type: corev1.ServiceType(t)}
 	for _, key := range []string{"annotations", "serviceAnnotations"} {
 		annotations, err := stringMap(expose, key)
 		if err != nil {
@@ -245,7 +245,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 		return nil, err
 	}
 	if len(ranges) > 0 {
-		svc.LoadBalancerService = &corev1alpha1.LoadBalancerService{SourceRanges: ranges}
+		svc.LoadBalancerSourceRanges = ranges
 	}
 	return svc, nil
 }

@@ -35,10 +35,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // The tests in this file run against a real API server, as server-side
@@ -63,7 +63,7 @@ func TestMain(m *testing.M) {
 }
 
 // apiServerClient returns a client of the shared test API server, which
-// serves the CRDs of config/crd/bases, and a namespace of its own.
+// serves the CRDs of api/crds, and a namespace of its own.
 func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn // the client interface is what tests use
 	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -72,7 +72,7 @@ func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn //
 	s := &sharedAPIServer
 	s.once.Do(func() {
 		s.env = &envtest.Environment{
-			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "api", "crds")},
 			ErrorIfCRDPathMissing: true,
 		}
 		// Without snapshots of the watch cache, a list at an exact resource
@@ -105,7 +105,7 @@ spec:
   executionMode: ProviderManaged
   providerManaged:
     providerRef: {name: envtest-provider}
-    supportsPITR: true
+    pitr: Supported
     limits: {maxPITREnabledStorages: 1}
   backupStorageClasses:
   - name: s3
@@ -163,12 +163,12 @@ func TestAPIServer_ClaimRoundTrip(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, cond.Status, "relabelling is no drift")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 
-	got.Spec.SupportsImport = true
+	got.Spec.BackupImport = backupv1alpha1.BackupCapabilitySupported
 	require.NoError(t, c.Update(t.Context(), got))
 	got, cond = claim()
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
 	assert.Equal(t, backupv1alpha1.ReasonSpecDrift, cond.Reason)
-	assert.Contains(t, cond.Message, "spec.supportsImport")
+	assert.Contains(t, cond.Message, "spec.backupImport")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 }
 

@@ -54,8 +54,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 const (
@@ -83,7 +83,9 @@ const (
 	// issues, the Certificate it is issued for.
 	certManagerCertificateAnnotation = "cert-manager.io/certificate-name"
 	// insecurePasswordAnnotationPrefix marks, on the accounts Secret, the
-	// users whose password is still the generated one.
+	// users whose password is still the generated one, stored in plain
+	// text. v2 verifies such a password once, then stores a hash of it and
+	// removes the annotation.
 	insecurePasswordAnnotationPrefix = "insecure-password/"
 )
 

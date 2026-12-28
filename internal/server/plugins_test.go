@@ -36,12 +36,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 const testPluginBase = "/v1/clusters/main/plugins/sql-explorer"
@@ -102,12 +101,12 @@ func fakeJWT(next echo.HandlerFunc) echo.HandlerFunc {
 		if !ok || sub == "" {
 			return echo.NewHTTPError(http.StatusUnauthorized, "missing or malformed jwt")
 		}
-		token := &jwt.Token{Claims: jwt.MapClaims{
+		token := verifiedToken(jwt.MapClaims{
 			"sub": sub,
 			"iss": "test",
 			"jti": sub + "-session",
 			"exp": float64(time.Now().Add(time.Hour).Unix()),
-		}}
+		})
 		ctx := context.WithValue(c.Request().Context(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 		c.SetRequest(c.Request().WithContext(ctx))
 		return next(c)
@@ -141,7 +140,7 @@ func newTestPluginServerWithAuthorizer(
 		ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer", UID: "sql-explorer-uid"},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: "SQL Explorer",
-			Enabled:     true,
+			State:       pluginv1alpha1.PluginStateEnabled,
 			Icon:        "icon.svg",
 			Frontend: &pluginv1alpha1.PluginFrontend{
 				BundlePath: "/dist/bundle.js",
@@ -400,16 +399,6 @@ g, alice, role:user`
 		backend    func(url string) *pluginv1alpha1.PluginBackend
 		wantAuthed int
 	}{
-		{
-			desc: "credentials Secret",
-			backend: func(url string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{
-					ExternalURL:          url,
-					CredentialsSecretRef: &commonv1alpha1.SecretRef{Name: "token"},
-				}
-			},
-			wantAuthed: http.StatusServiceUnavailable,
-		},
 		{
 			desc: "user info in the URL",
 			backend: func(url string) *pluginv1alpha1.PluginBackend {

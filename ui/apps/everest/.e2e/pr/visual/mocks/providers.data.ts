@@ -241,7 +241,7 @@ export const mockProviders: any = {
                         },
                       ],
                     },
-                    path: 'spec.components.engine.service.serviceType',
+                    path: 'spec.components.engine.service.type',
                     uiType: 'select',
                   },
                   storageClass: {
@@ -442,7 +442,7 @@ export const mockProviders: any = {
                         },
                       ],
                     },
-                    path: 'spec.components.proxy.service.serviceType',
+                    path: 'spec.components.proxy.service.type',
                     uiType: 'select',
                   },
                   storageClass: {

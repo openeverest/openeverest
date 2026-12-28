@@ -17,8 +17,8 @@ package k8s
 import (
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 // k8sHandler is usually the last handler in the chain, so it does not have a next handler.

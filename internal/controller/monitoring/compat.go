@@ -22,8 +22,8 @@ import (
 
 	"github.com/blang/semver/v4"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 )
 
 // verdict says whether one execution mode can fulfil a class and, if not, why.
@@ -241,13 +241,13 @@ func componentEligibility(provider *corev1alpha1.Provider, componentType string,
 // meetsRequirements: the component exposes metrics, publishes logs and
 // accepts connections if the class requires them.
 func meetsRequirements(ct corev1alpha1.MonitoringComponentType, req monitoringv1alpha1.SourceRequirements) bool {
-	if req.Metrics && !servesMetrics(ct) {
+	if req.Metrics != nil && !servesMetrics(ct) {
 		return false
 	}
-	if req.Logs && !publishesLogs(ct) {
+	if req.Logs != nil && !publishesLogs(ct) {
 		return false
 	}
-	return !req.Connection || ct.Connection == corev1alpha1.ConnectionSupported
+	return req.Connection == nil || ct.Connection == corev1alpha1.ConnectionSupported
 }
 
 // offersSignal: the component publishes at least one of the signals the

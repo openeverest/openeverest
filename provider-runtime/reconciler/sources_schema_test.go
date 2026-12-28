@@ -33,10 +33,10 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // TestValidSourcesSatisfyStatusSchema feeds validMetrics, validConnections
@@ -161,7 +161,7 @@ type statusSchema struct {
 // status.monitoring.sources.
 func sourcesStatusSchema(t *testing.T) *statusSchema {
 	t.Helper()
-	data, err := bases.CRDs.ReadFile("core.openeverest.io_instances.yaml")
+	data, err := crds.CRDs.ReadFile("core.openeverest.io_instances.yaml")
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(data, crd))

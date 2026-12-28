@@ -27,6 +27,27 @@ ensure-localbin:
 	mkdir -p "$(LOCALBIN)"
 
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
+# TOOL runs a development tool pinned in hack/tools/go.mod. -modfile is refused
+# in workspace mode, hence GOWORK=off.
+TOOL = GOWORK=off go tool -modfile=$(CURDIR)/hack/tools/go.mod
+
+# MODULES lists the directories of the Go modules of this repository, the
+# root first. A pattern such as ./... stops at the boundary of a nested
+# module, even in workspace mode, so every target that covers the Go code
+# runs once in each of them. TOOL_MODULES hold only development tools.
+MODULES ?= . api backupstorageclasses client provider-runtime provider-sdk
+TOOL_MODULES = hack/tools
+# foreach_module runs the shell command $(1) in the directory of each module of
+# MODULES, with $$m set to that directory, and stops at the first failure.
+foreach_module = set -e; for m in $(MODULES); do (cd "$$m" && $(1)); done
+
+# LINT_MODULES are the modules the linters check. provider-sdk came from a
+# repository of its own that ran no linter, and joins once its backlog is
+# cleared.
+LINT_MODULES ?= $(filter-out provider-sdk,$(MODULES))
+
+# foreach_lint_module is foreach_module over LINT_MODULES.
+foreach_lint_module = set -e; for m in $(LINT_MODULES); do (cd "$$m" && $(1)); done
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 KUBECTL ?= kubectl
@@ -46,23 +67,27 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
 
 ##@ Development
 
-.PHONY: gen-crd-openapi
-gen-crds-openapi: ## Extract OpenAPI schemas from CRD manifests.
+.PHONY: generate-crds-openapi
+generate-crds-openapi: ## Extract OpenAPI schemas from CRD manifests.
 	go run hack/gen-crds-openapi/main.go
 
-.PHONY: gen-openapi-ts-types
-gen-openapi-ts-types: ## Generate TypeScript types from all OpenAPI YAML files in api/openapi/.
+.PHONY: generate-openapi-ts-types
+generate-openapi-ts-types: ## Generate TypeScript types from all OpenAPI YAML files in api/openapi/.
 	$(MAKE) -C ui generate-openapi-types
-	$(MAKE) -C api-tests gen-types
+	$(MAKE) -C api-tests generate-types
 
-# `make generate` is used by kubebuilder to create new API.
-# The presence of generate target is purely for kubebuilder succeed without an error.
+.PHONY: generate-kubebuilder-fixups
+generate-kubebuilder-fixups: ## Undo the two things `kubebuilder create api` gets wrong about the api module (see api/README.md).
+	@# config/crd loads every CRD from api/crds, so a bases/ entry names a file that doesn't exist.
+	@perl -ni -e 'print unless m{^- bases/}' config/crd/kustomization.yaml
+	@# Kubebuilder builds a resource's path from PROJECT's repo, the core module.
+	@perl -pi -e 's{github\.com/openeverest/openeverest/v2/api/}{github.com/openeverest/openeverest/api/v2/}' PROJECT
+
+# Kubebuilder also runs `make generate`, after `kubebuilder create api` and
+# `create webhook`.
 .PHONY: generate
-generate: gen
-
-.PHONY: gen
-gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-openapi gen-openapi-ts-types gen-contract ## Generate code.
-	go generate ./...
+generate: generate-kubebuilder-fixups generate-crds-deepcopy manifests generate-backupstorageclasses generate-crds-openapi generate-openapi-ts-types generate-contract generate-chart ## Generate code.
+	$(call foreach_module,GOWORK=off go generate ./...)
 	python3 hack/add_copyright.py \
 		internal/server/api/everest-server.gen.go \
 		internal/server/api/crds.gen.go \
@@ -75,28 +100,36 @@ gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-open
 	$(MAKE) format
 
 .PHONY: format
+# GO_FILES are the Go files of the repository the formatters rewrite: not
+# those in a directory the go command ignores, such as the provider-sdk
+# scaffold's templates, which are not Go until rendered.
+GO_FILES = $(shell git ls-files --cached --others --exclude-standard -- '*.go' | grep -v -E '(^|/)[_.]')
+# GO_HAND_WRITTEN_FILES are GO_FILES without generated code, which gofumpt
+# leaves alone when it walks a directory but not when a file is named.
+GO_HAND_WRITTEN_FILES = $(shell grep -L '^// Code generated .* DO NOT EDIT\.$$' $(GO_FILES))
+
 format:                 ## Format source code.
-	go tool gofumpt -l -w .
-	go tool goimports -local github.com/openeverest/openeverest/v2 -l -w .
-	go tool gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest/v2)" .
+	$(TOOL) gofumpt -l -w $(GO_HAND_WRITTEN_FILES)
+	$(TOOL) goimports -local github.com/openeverest/openeverest -l -w $(GO_FILES)
+	$(TOOL) gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest)" $(GO_FILES)
 
 .PHONY: check
 check:                  ## Run checks/linters for the whole project.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	go tool go-consistent -pedantic ./...
-	LOG_LEVEL=error go tool golangci-lint run
+	$(call foreach_lint_module,$(TOOL) go-consistent -pedantic ./...)
+	$(call foreach_lint_module,LOG_LEVEL=error $(TOOL) golangci-lint run)
 
 .PHONY: check-pr
 check-pr: ## Run checks/linters against main branch.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	go tool go-consistent -pedantic ./... \
+	{ $(call foreach_lint_module,$(TOOL) go-consistent -pedantic ./... | sed "s|^\./|$$m/|") ; } \
 	| { grep -v '/zz_generated\.' || true; } \
-	| go tool reviewdog -efm="%f:%l:%c: %m" -diff="git diff main" -reporter=local -filter-mode=added
-	LOG_LEVEL=error go tool golangci-lint run --new-from-rev=main
+	| $(TOOL) reviewdog -efm="%f:%l:%c: %m" -diff="git diff main" -reporter=local -filter-mode=added
+	$(call foreach_lint_module,LOG_LEVEL=error $(TOOL) golangci-lint run --new-from-rev=main)
 
 .PHONY: copyright-check
 copyright-check: COPYRIGHT_FLAGS=--check
@@ -139,7 +172,7 @@ copyright-run:
 	python3 hack/add_copyright.py $(COPYRIGHT_FLAGS) --paths-nul-file "$$TMP_FILES_LIST"
 
 .PHONY: charts
-HELM=go tool helm
+HELM=$(TOOL) helm
 charts:        ## Install Helm dependency charts for Everest CLI.
 	$(HELM) repo add openeverest https://openeverest.github.io/helm-charts/
 	$(HELM) repo update
@@ -152,9 +185,9 @@ export CGO_ENABLED = 0
 export GOARCH ?= $(shell go env GOHOSTARCH)
 
 # Everest API server
-SERVER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=Everest API Server'
+SERVER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=Everest API Server'
 SERVER_BUILD_TAGS =
 SERVER_GC_FLAGS =
 
@@ -171,7 +204,7 @@ build-server-helper: ensure-localbin
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	$(info Building Everest API server for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(SERVER_BUILD_TAGS) $(SERVER_GC_FLAGS) -ldflags "$(SERVER_LD_FLAGS)" -o "$(LOCALBIN)/everest" ./cmd
+	go build -v $(SERVER_BUILD_TAGS) $(SERVER_GC_FLAGS) -ldflags "$(SERVER_LD_FLAGS)" -o "$(LOCALBIN)/everest" ./cmd/openeverest-server
 
 .PHONY: build
 build: SERVER_LD_FLAGS += -s -w
@@ -187,8 +220,8 @@ build-debug: build-server-helper	## Build Everest API server binary with debug s
 # for testing, such as feature builds, run `TELEMETRY_URL= BUILD_CHANNEL=feature make rc`
 # to have none, and to report their own channel if one is set at runtime.
 TELEMETRY_URL ?= https://telemetry.openeverest.tech/v2/heartbeat
-TELEMETRY_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/cmd/config.TelemetryURL=$(TELEMETRY_URL)' \
-	-X 'github.com/openeverest/openeverest/v2/cmd/config.BuildChannel=$(BUILD_CHANNEL)'
+TELEMETRY_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/config.TelemetryURL=$(TELEMETRY_URL)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/config.BuildChannel=$(BUILD_CHANNEL)'
 
 .PHONY: rc
 rc: BUILD_CHANNEL ?= rc
@@ -203,9 +236,9 @@ release: build-server-helper	## Build Everest API server release version. (Use f
 release: build-controller-helper	## Build Everest controller release version. (Use for building release only!)
 
 # Everest CLI
-CLI_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everestctl'
+CLI_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everestctl'
 CLI_BUILD_TAGS =
 CLI_GC_FLAGS =
 
@@ -213,23 +246,23 @@ CLI_GC_FLAGS =
 .PHONY: build-cli-helper
 build-cli-helper: ensure-localbin charts
 	$(info Building Everest CLI for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(LOCALBIN)/everestctl" ./cmd/cli
+	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(LOCALBIN)/everestctl" ./cmd/openeverest
 
 .PHONY: build-cli
 build-cli: CLI_LD_FLAGS += -s -w
 build-cli: build-cli-helper	## Build Everest CLI binary.
 
 .PHONY: build-cli-debug
-build-cli-debug: CLI_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/pkg/version.EverestChannelOverride=fast-v0'
+build-cli-debug: CLI_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/internal/version.EverestChannelOverride=fast-v0'
 build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
 build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
 
 # everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
 # v2 in place. It is removed when v1 reaches end of life (#3923).
-V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everest-v1-to-v2'
+V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everest-v1-to-v2'
 # Where build-v1-to-v2 writes the binary; release-v1-to-v2 sets it per platform.
 V1_TO_V2_BIN = $(LOCALBIN)/everest-v1-to-v2
 # The GOOS/GOARCH pairs release-v1-to-v2 builds, which the Release workflow
@@ -240,7 +273,7 @@ V1_TO_V2_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
 build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
 	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/everest-v1-to-v2
+	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/openeverest-v1-to-v2
 
 .PHONY: release-v1-to-v2
 release-v1-to-v2: ## Build everest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/everest-v1-to-v2-<os>-<arch>. (Use for building release only!)
@@ -260,15 +293,15 @@ build-ui:
 .PHONY: release-cli
 release-cli: CLI_LD_FLAGS += -s -w
 release-cli: ## Build Everest CLI release versions for different OS and ARCH. (Use for building release only!).
-	GOOS=linux GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-amd64 ./cmd/cli
-	GOOS=linux GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-arm64 ./cmd/cli
-	GOOS=darwin GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-amd64 ./cmd/cli
-	GOOS=darwin GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-arm64 ./cmd/cli
-	GOOS=windows GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl.exe ./cmd/cli
+	GOOS=linux GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-amd64 ./cmd/openeverest
+	GOOS=linux GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-arm64 ./cmd/openeverest
+	GOOS=darwin GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-amd64 ./cmd/openeverest
+	GOOS=darwin GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-arm64 ./cmd/openeverest
+	GOOS=windows GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl.exe ./cmd/openeverest
 
 # Everest controller manager
-CONTROLLER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)'
+CONTROLLER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)'
 CONTROLLER_BUILD_TAGS =
 CONTROLLER_GC_FLAGS =
 
@@ -280,7 +313,7 @@ CONTROLLER_GC_FLAGS =
 build-controller-helper: GOOS = linux
 build-controller-helper: ensure-localbin
 	$(info Building Everest controller manager for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(CONTROLLER_BUILD_TAGS) $(CONTROLLER_GC_FLAGS) -ldflags "$(CONTROLLER_LD_FLAGS)" -o "$(LOCALBIN)/manager" ./cmd/controller
+	go build -v $(CONTROLLER_BUILD_TAGS) $(CONTROLLER_GC_FLAGS) -ldflags "$(CONTROLLER_LD_FLAGS)" -o "$(LOCALBIN)/manager" ./cmd/openeverest-controller
 
 .PHONY: build-controller
 build-controller: CONTROLLER_LD_FLAGS += -s -w
@@ -293,11 +326,27 @@ build-controller-debug: build-controller-helper	## Build Everest controller mana
 
 .PHONY: run-controller
 run-controller: ## Run the Everest controller manager from your host.
-	go run ./cmd/controller
+	go run ./cmd/openeverest-controller
 
 .PHONY: vet
 vet: ## Run go vet against code.
-	go vet ./...
+	$(call foreach_module,go vet ./...)
+
+.PHONY: modules
+modules: ## Print the directories of the Go modules, for scripts that loop over them.
+	@echo $(MODULES)
+
+.PHONY: lint-modules
+lint-modules: ## Print the directories of the Go modules the linters check.
+	@echo $(LINT_MODULES)
+
+.PHONY: mod-tidy
+mod-tidy: ## Run go mod tidy in every module, the tool modules included.
+	set -e; for m in $(MODULES) $(TOOL_MODULES); do (cd "$$m" && GOWORK=off go mod tidy); done
+
+.PHONY: mod-tidy-check
+mod-tidy-check: ## Fail when go mod tidy would change a go.mod or go.sum.
+	set -e; for m in $(MODULES) $(TOOL_MODULES); do (cd "$$m" && GOWORK=off go mod tidy -diff); done
 
 .PHONY: docker-build
 docker-build: ## Build docker image with Everest API server and controller.
@@ -326,7 +375,7 @@ test: setup-envtest ## Run unit tests.
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
-	CGO_ENABLED=1 go test -race -timeout=20m ./...
+	$(call foreach_module,CGO_ENABLED=1 go test -race -timeout=20m ./...)
 
 .PHONY: test-cover
 test-cover: setup-envtest ## Run unit tests and collect per-package coverage information.
@@ -336,7 +385,9 @@ test-cover: setup-envtest ## Run unit tests and collect per-package coverage inf
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
-	CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile=cover.out -covermode=atomic ./...
+	echo "mode: atomic" > cover.out
+	$(call foreach_module,CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile="$(CURDIR)/cover.part" -covermode=atomic ./... && tail -n +2 "$(CURDIR)/cover.part" >> "$(CURDIR)/cover.out")
+	rm -f cover.part
 
 .PHONY: test-crosscover
 test-crosscover: setup-envtest ## Run unit tests and collect cross-package coverage information.
@@ -346,7 +397,9 @@ test-crosscover: setup-envtest ## Run unit tests and collect cross-package cover
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
-	CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile=crosscover.out -covermode=atomic -p=1 -coverpkg=./... ./...
+	echo "mode: atomic" > crosscover.out
+	$(call foreach_module,CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile="$(CURDIR)/crosscover.part" -covermode=atomic -p=1 -coverpkg=./... ./... && tail -n +2 "$(CURDIR)/crosscover.part" >> "$(CURDIR)/crosscover.out")
+	rm -f crosscover.part
 
 # CI builds the controller image once (build_images in ci.yaml) and loads it
 # pre-built; SKIP_IMAGE_BUILD skips the local image build.
@@ -396,7 +449,7 @@ test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider dev-chart #
 	COMPAT_E2E_CHART="$(DEV_CHART_DIR)" \
 	COMPAT_E2E_IMAGE="$(IMG)" \
 	COMPAT_E2E_PROVIDER_IMAGE="$(COMPAT_E2E_PROVIDER_IMG)" \
-	COMPAT_E2E_HELM="$$(go tool -n helm)" \
+	COMPAT_E2E_HELM="$$($(TOOL) -n helm)" \
 	CLUSTER_PROVIDER=$(CLUSTER_PROVIDER) \
 	go test -tags e2e -timeout $(COMPAT_E2E_TIMEOUT) -count=1 -v ./test/compat
 
@@ -416,25 +469,19 @@ comma := ,
 DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
 # Namespace, and Helm release name, of the dev install.
 EVEREST_NAMESPACE ?= everest-system
-DEV_CHART_MODULE = github.com/openeverest/helm-charts/charts/everest
+# The Helm chart of OpenEverest.
+CHART_DIR = charts/openeverest
 DEV_CHART_DIR ?= $(LOCALBIN)/dev-chart
 # Extra flags for `helm upgrade --install`, e.g. --set server.apiRequestsRateLimit=200.
 HELM_ARGS ?=
 
 .PHONY: dev-chart
-dev-chart: ## Copy the Helm chart pinned in go.mod to DEV_CHART_DIR and build its dependencies.
+dev-chart: ## Copy the Helm chart in charts/openeverest to DEV_CHART_DIR and build its dependencies.
 	rm -rf "$(DEV_CHART_DIR)"
 	mkdir -p "$(DEV_CHART_DIR)"
-	@# go list reports no Dir for a module that isn't in the module cache yet,
-	@# as on a runner that built nothing importing the chart: download it first,
-	@# and never copy from an empty path, which would be "/".
-	go mod download $(DEV_CHART_MODULE)
-	src="$$(go list -m -f '{{.Dir}}' $(DEV_CHART_MODULE))"; \
-	test -n "$$src" || { echo "no module directory for $(DEV_CHART_MODULE)" >&2; exit 1; }; \
-	cp -R "$$src/." "$(DEV_CHART_DIR)/"
-	@# The module cache is read-only, and Go modules drop the chart's CRD symlinks.
-	chmod -R u+w "$(DEV_CHART_DIR)"
-	$(MAKE) -s -C "$(DEV_CHART_DIR)" link-crds > /dev/null
+	@# A copy keeps the dependencies Helm downloads out of the source tree.
+	@# cp -R copies the links in crds/ as links.
+	cp -R "$(CHART_DIR)/." "$(DEV_CHART_DIR)/"
 	@# The pmm dependency comes from an HTTP repo, which Helm only resolves once added.
 	$(HELM) repo add percona https://percona.github.io/percona-helm-charts/
 	$(HELM) dependency build "$(DEV_CHART_DIR)"
@@ -463,7 +510,7 @@ DEPLOY_HELM_ARGS = \
 	--set server.initialAdminPassword=admin
 
 .PHONY: deploy
-deploy: ## Deploy OpenEverest to the K8S cluster with Helm, from the chart pinned in go.mod.
+deploy: ## Deploy OpenEverest to the K8S cluster with Helm, from the chart in charts/openeverest.
 	$(MAKE) helm-install-dev HELM_ARGS="$(DEPLOY_HELM_ARGS) $(HELM_ARGS)"
 	$(MAKE) expose
 
@@ -619,32 +666,6 @@ dev-destroy: k3d-cluster-down-dev ## Destroy the k3d cluster.
 
 ##@ GitHub PR
 
-CHART_BRANCH ?= main
-.PHONY: update-dev-chart
-update-dev-chart: ## Update dependency to Everest Helm chart to the latest version from the specified branch (default main).
-	@COMMIT=$$(git ls-remote --exit-code https://github.com/openeverest/helm-charts refs/heads/$(CHART_BRANCH) | cut -f1) || \
-		{ echo "helm-charts branch '$(CHART_BRANCH)' not found. Set CHART_BRANCH to an existing branch."; exit 1; }; \
-	go get -u github.com/openeverest/helm-charts/charts/everest@$$COMMIT
-	go mod tidy
-
-.PHONY: check-dev-chart
-check-dev-chart: ## Verify the pinned Everest Helm chart commit is on CHART_BRANCH.
-	@PINNED=$$(go list -m -f '{{.Version}}' github.com/openeverest/helm-charts/charts/everest) && \
-	SHA=$${PINNED##*-} && \
-	TMP=$$(mktemp -d) && trap 'rm -rf "$$TMP"' EXIT && \
-	git clone --quiet --filter=blob:none --no-checkout --single-branch \
-		--branch $(CHART_BRANCH) https://github.com/openeverest/helm-charts "$$TMP" && \
-	if ! git -C "$$TMP" cat-file -e "$$SHA^{commit}" 2>/dev/null; then \
-		echo "Pinned chart commit $$SHA is not on helm-charts/$(CHART_BRANCH)."; \
-		echo "Run 'make update-dev-chart' to move the pin to the branch tip."; \
-		exit 1; \
-	fi; \
-	if ! git -C "$$TMP" merge-base --is-ancestor "$$SHA" HEAD; then \
-		echo "Pinned chart commit $$SHA is not an ancestor of helm-charts/$(CHART_BRANCH)."; \
-		exit 1; \
-	fi; \
-	echo "Pinned chart commit $$SHA is on helm-charts/$(CHART_BRANCH) ($$(git -C "$$TMP" rev-list --count "$$SHA"..HEAD) commit(s) behind tip)."
-
 EVEREST_OPERATOR_BRANCH ?= main
 .PHONY: update-dev-everest-operator
 update-dev-everest-operator: ## Update dependency to Everest operator to the latest version from the specified branch (default main).
@@ -652,36 +673,55 @@ update-dev-everest-operator: ## Update dependency to Everest operator to the lat
 	go mod tidy
 
 .PHONY: prepare-pr
-prepare-pr: gen ## Prepare code for pushing to GitHub PR (includes 'update-dev-chart' and 'update-dev-everest-operator' targets).
-	CHART_BRANCH=${CHART_BRANCH} $(MAKE) update-dev-chart
+prepare-pr: generate ## Prepare code for pushing to GitHub PR (includes the 'update-dev-everest-operator' target).
 	EVEREST_OPERATOR_BRANCH=${EVEREST_OPERATOR_BRANCH} $(MAKE) update-dev-everest-operator
 
-.PHONY: gen-crds-deepcopy
-gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
-	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
+.PHONY: generate-crds-deepcopy
+generate-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
+	$(call foreach_module,GOWORK=off "$(CONTROLLER_GEN)" object:headerFile="$(CURDIR)/hack/boilerplate.go.txt" paths="./...")
 
-# Both generators below write manifests that gen-contract stamps with the
+# Both generators below write manifests that generate-contract stamps with the
 # contract version, so each runs it after, to put the stamps back. The preset
-# CRDs embed the Instance spec; strip-transition-rules drops the rules on it
-# that read oldSelf, since nothing reconciles from a preset.
-.PHONY: gen-crds-manifests
-gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
-	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd:allowDangerousTypes=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases
-	go run ./hack/strip-transition-rules \
-		config/crd/bases/core.openeverest.io_instancepresets.yaml \
-		config/crd/bases/core.openeverest.io_clusterinstancepresets.yaml
+# CRDs embed the Instance spec; preset-crds drops the rules on it that read
+# oldSelf, since nothing reconciles from a preset, and its defaults, which
+# clients would copy from a preset into every Instance.
+.PHONY: manifests
+manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
+	GOWORK=off "$(CONTROLLER_GEN)" rbac:roleName=manager-role webhook paths="./..."
+	cd api && GOWORK=off "$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=crds
+	go run ./hack/preset-crds \
+		api/crds/core.openeverest.io_instancepresets.yaml \
+		api/crds/core.openeverest.io_clusterinstancepresets.yaml
+	@# api/crds/kustomization.yaml lists exactly the CRDs controller-gen wrote:
+	@# before the api module, kubebuilder's bases/ entry did that.
+	@# One line: make hands a backslash-newline to the shell, and perl would read the backslash.
+	@cd api/crds && perl -i -e 'my %disk = map { $$_ => 1 } grep { $$_ ne "kustomization.yaml" } glob "*.yaml"; my %listed; while (<>) { my ($$f) = /^- (\S+)$$/; my $$keep = !defined $$f || $$disk{$$f}; $$listed{$$f} = 1 if defined $$f && $$keep; print if $$keep; print map { "- $$_\n" } grep { !$$listed{$$_} } sort keys %disk if eof }' kustomization.yaml
 	go run ./hack/gen-contract
 
-.PHONY: gen-backupstorageclasses
-gen-backupstorageclasses: controller-gen ## Generate the built-in BackupStorageClasses from their Go types.
+.PHONY: generate-backupstorageclasses
+generate-backupstorageclasses: controller-gen ## Generate the built-in BackupStorageClasses from their Go types.
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
-	"$(CONTROLLER_GEN)" crd paths=./hack/gen-backupstorageclasses/_schema output:crd:dir="$$tmp" && \
+	GOWORK=off "$(CONTROLLER_GEN)" crd paths=./hack/gen-backupstorageclasses/_schema output:crd:dir="$$tmp" && \
 	go run ./hack/gen-backupstorageclasses -crd-dir "$$tmp" -out config/backupstorageclasses
 	go run ./hack/gen-contract
 
-# gen lists it after every generator whose output the contract fingerprint covers.
-.PHONY: gen-contract
-gen-contract: ## Work out the contract version from the contract artifacts and contract/releases, and stamp it on the manifests core ships.
+# generate-chart writes the files of the Helm chart that come from config/: the
+# CRDs, the controller's RBAC and the built-in BackupStorageClasses. Helm reads
+# no file outside the chart, and the templates add to what config/ holds, so
+# they are generated, and CI fails when they drift. generate runs it after
+# generate-contract, which stamps the manifests it reads. See hack/gen-chart.
+.PHONY: generate-chart
+generate-chart: kustomize ## Generate the chart's CRDs, controller RBAC and built-in BackupStorageClasses from config/.
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+	mkdir "$$tmp/crd" "$$tmp/rbac" "$$tmp/backupstorageclasses" && \
+	"$(KUSTOMIZE)" build config/crd --output "$$tmp/crd" && \
+	"$(KUSTOMIZE)" build config/rbac --output "$$tmp/rbac" && \
+	"$(KUSTOMIZE)" build config/backupstorageclasses --output "$$tmp/backupstorageclasses" && \
+	go run ./hack/gen-chart -chart $(CHART_DIR) -crds "$$tmp/crd" -rbac "$$tmp/rbac" -backupstorageclasses "$$tmp/backupstorageclasses"
+
+# generate lists it after every generator whose output the contract fingerprint covers.
+.PHONY: generate-contract
+generate-contract: ## Work out the contract version from the contract artifacts and api/contract/releases, and stamp it on the manifests core ships.
 	go run ./hack/gen-contract
 
 # The branch a release would be cut from: CI passes the base branch of the
@@ -703,17 +743,17 @@ ifndef ignore-not-found
 endif
 
 .PHONY: install
-install: gen-crds-manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
+install: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
 	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
 	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" apply -f -; else echo "No CRDs to install; skipping."; fi
 
 .PHONY: uninstall
-uninstall: gen-crds-manifests kustomize ## Uninstall CRDs from the K8s cluster specified in ~/.kube/config.
+uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified in ~/.kube/config.
 	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
 	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -; else echo "No CRDs to delete; skipping."; fi
 
 .PHONY: deploy-controller
-deploy-controller: gen-crds-manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
+deploy-controller: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
 	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" apply -f -
 
@@ -722,13 +762,13 @@ undeploy-controller: kustomize ## Undeploy controller from the K8s cluster speci
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
 .PHONY: build-installer
-build-installer: gen-crds-manifests kustomize ## Generate a consolidated YAML with CRDs and deployment.
+build-installer: manifests kustomize ## Generate a consolidated YAML with CRDs and deployment.
 	mkdir -p dist
 	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${IMG}
 	"$(KUSTOMIZE)" build config/default > dist/install.yaml
 
 .PHONY: deploy-test-controller
-deploy-test-controller: gen-crds-manifests kustomize deploy-cert-manager
+deploy-test-controller: manifests kustomize deploy-cert-manager
 	cd config/test && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/crd | kubectl apply -f -
 	kubectl wait --for condition=established --timeout=30s crd backupstorageclasses.backup.openeverest.io

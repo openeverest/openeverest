@@ -57,7 +57,7 @@ import (
 // from deploy/crd.yaml of the operators the providers run (pxc-1.20.0,
 // psmdb-1.24.0, pg-3.1.1), and from config/crd/bases of everest-operator
 // v1.17.0, the oldest v1 the tool migrates, whose CRDs v1.18.0 keeps.
-// v2's are those of config/crd/bases, and OLM's those of the
+// v2's are those of api/crds, and OLM's those of the
 // operator-framework/api module.
 const (
 	pxcCRD          = "perconaxtradbclusters.pxc.percona.com"
@@ -542,7 +542,7 @@ func loadCRDs(t *testing.T) map[string]*apiextensionsv1.JSONSchemaProps {
 	} {
 		add(crd)
 	}
-	for _, glob := range []string{"testdata/crds/*.json", "../../config/crd/bases/*.yaml"} {
+	for _, glob := range []string{"testdata/crds/*.json", "../../api/crds/*.openeverest.io_*.yaml"} {
 		files, err := filepath.Glob(glob)
 		require.NoError(t, err)
 		require.NotEmptyf(t, files, "no CRDs at %s", glob)

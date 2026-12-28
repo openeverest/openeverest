@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // referenceTestProvider adds ValidateReferences to readyTestProvider.
@@ -108,7 +108,7 @@ func TestReconcile_WarningsAreRecordedOncePerGeneration(t *testing.T) {
 		Spec: v1alpha1.ProviderSpec{
 			Components: map[string]v1alpha1.Component{"engine": {Type: "mongod"}},
 			ComponentTypes: map[string]v1alpha1.ComponentType{"mongod": {
-				Versions: []v1alpha1.ComponentVersion{{Version: "6.0.1", Deprecated: true}},
+				Versions: []v1alpha1.ComponentVersion{{Version: "6.0.1", Stage: v1alpha1.ComponentVersionStageDeprecated}},
 			}},
 		},
 	}

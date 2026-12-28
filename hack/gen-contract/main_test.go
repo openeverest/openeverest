@@ -253,7 +253,7 @@ func TestImportsNothingFromThisModule(t *testing.T) {
 }
 
 // TestGeneratedFilesAreUpToDate fails when the contract changed, or a
-// stamped manifest was generated again, without make gen-contract.
+// stamped manifest was generated again, without make generate-contract.
 func TestGeneratedFilesAreUpToDate(t *testing.T) {
 	t.Parallel()
 
@@ -262,9 +262,9 @@ func TestGeneratedFilesAreUpToDate(t *testing.T) {
 	require.NoError(t, err)
 	src, err := render(root, w)
 	require.NoError(t, err)
-	assert.Equal(t, string(src), readFile(t, root, outputPath), "run make gen-contract")
-	assert.Equal(t, w.version+"\n", readFile(t, root, versionFile), "run make gen-contract")
-	assert.Equal(t, w.minVersion+"\n", readFile(t, root, minVersionFile), "run make gen-contract")
+	assert.Equal(t, string(src), readFile(t, root, outputPath), "run make generate-contract")
+	assert.Equal(t, w.version+"\n", readFile(t, root, versionFile), "run make generate-contract")
+	assert.Equal(t, w.minVersion+"\n", readFile(t, root, minVersionFile), "run make generate-contract")
 	for _, s := range stamps {
 		files, err := glob(root, s.pattern)
 		require.NoError(t, err)
@@ -276,7 +276,7 @@ func TestGeneratedFilesAreUpToDate(t *testing.T) {
 			data := readFile(t, root, file)
 			stamped, err := stampManifest([]byte(data), s.annotations(w))
 			require.NoError(t, err, file)
-			assert.Equal(t, string(stamped), data, "%s: run make gen-contract", file)
+			assert.Equal(t, string(stamped), data, "%s: run make generate-contract", file)
 		}
 	}
 }

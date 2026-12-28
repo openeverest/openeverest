@@ -7,19 +7,19 @@ import (
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 
 	eventsv1 "k8s.io/api/events/v1"
 
 	mock "github.com/stretchr/testify/mock"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 
 	storagev1 "k8s.io/api/storage/v1"
 
 	v1 "k8s.io/api/core/v1"
 
-	v1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	v1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
 
 	watch "k8s.io/apimachinery/pkg/watch"
 )

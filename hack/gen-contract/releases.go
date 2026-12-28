@@ -30,7 +30,7 @@ import (
 )
 
 // releasesDir holds one record per core release, named <version>.yaml.
-const releasesDir = "contract/releases"
+const releasesDir = contractDir + "/releases"
 
 // The type of a release record. It is data for this command, not a
 // Kubernetes resource; the header lets a later format be told apart.
@@ -379,7 +379,7 @@ func noSchemeError(r release) error {
 		"Add them from the tag of the release:\n\n"+
 		"\tgit fetch upstream --tags   # or origin: the remote of openeverest/openeverest\n"+
 		"\tgo run ./hack/gen-contract rebaseline -version %[1]s\n\n"+
-		"then run make gen-contract again and commit the record. See contract/MAINTAINING.md",
+		"then run make generate-contract again and commit the record. See api/contract/MAINTAINING.md",
 		r.Version, recordPath(r.Version), scheme,
 	)
 }

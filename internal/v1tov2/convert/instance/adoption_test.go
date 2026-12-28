@@ -38,12 +38,12 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller" //nolint:depguard // test oracle: the helpers the providers render images with
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation" //nolint:depguard // test oracle: the checks the providers' admission runs
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller" //nolint:depguard // test oracle: the helpers the providers render images with
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation" //nolint:depguard // test oracle: the checks the providers' admission runs
 )
 
 // This file checks a conversion against what adopting its Instance does.
@@ -74,7 +74,7 @@ func admit(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider) {
 	assert.Empty(t, res.Errors, "provider admission: %s", validation.Summary(res.Errors))
 	assert.Empty(t, res.Warnings, "provider admission")
 
-	raw, err := bases.CRDs.ReadFile("core.openeverest.io_instances.yaml")
+	raw, err := crds.CRDs.ReadFile("core.openeverest.io_instances.yaml")
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(raw, crd))
@@ -693,9 +693,9 @@ func exposeOf(svc *corev1alpha1.Service) map[string]any {
 	if svc == nil {
 		return nil
 	}
-	expose := map[string]any{"type": string(svc.ServiceType), "annotations": svc.Annotations}
-	if svc.LoadBalancerService != nil {
-		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges())
+	expose := map[string]any{"type": string(svc.Type), "annotations": svc.Annotations}
+	if len(svc.LoadBalancerSourceRanges) > 0 {
+		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerSourceRanges.NormalizedSourceRanges())
 	}
 	return expose
 }
@@ -707,10 +707,10 @@ func mongoExpose(svc *corev1alpha1.Service) map[string]any {
 	if svc == nil {
 		return expose
 	}
-	expose["type"] = string(svc.ServiceType)
+	expose["type"] = string(svc.Type)
 	expose["annotations"] = svc.Annotations
-	if svc.ServiceType == corev1.ServiceTypeLoadBalancer && svc.LoadBalancerService != nil {
-		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges())
+	if svc.Type == corev1.ServiceTypeLoadBalancer && len(svc.LoadBalancerSourceRanges) > 0 {
+		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerSourceRanges.NormalizedSourceRanges())
 	}
 	return expose
 }

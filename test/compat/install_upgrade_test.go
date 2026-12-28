@@ -28,7 +28,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
 const (
@@ -191,7 +191,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			requirePublishes(t, this)
 			// The refused rollback leaves its revision pending-rollback, so
 			// every helm upgrade fails until a rollback to the revision still
-			// deployed clears it, as helm-charts' CONTRIBUTING.md says.
+			// deployed clears it, as charts/openeverest/docs/upgrade-check.md says.
 			mustHelm(t, "rollback", crdsRelease, crdsRevisionThis, "--namespace", coreNamespace, "--wait")
 			requirePublishes(t, this)
 		}},

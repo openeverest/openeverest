@@ -20,8 +20,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // A denied request is answered 403 with a cause for everything it lacks

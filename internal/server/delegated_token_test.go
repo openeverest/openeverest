@@ -36,12 +36,12 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 const (
@@ -74,12 +74,20 @@ func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1alpha
 	return &delegationFixture{key: key, tokens: plugintoken.NewServiceWithKey(key), kc: kc}
 }
 
+// pluginState returns the state of a plugin that is enabled or not.
+func pluginState(enabled bool) pluginv1alpha1.PluginState {
+	if enabled {
+		return pluginv1alpha1.PluginStateEnabled
+	}
+	return pluginv1alpha1.PluginStateDisabled
+}
+
 func testPlugin(name string, enabled bool, backendURL string) *pluginv1alpha1.Plugin {
 	return &pluginv1alpha1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid")},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: name,
-			Enabled:     enabled,
+			State:       pluginState(enabled),
 			Backend:     &pluginv1alpha1.PluginBackend{ExternalURL: backendURL},
 			Access: &pluginv1alpha1.PluginAccess{Delegated: &pluginv1alpha1.PluginDelegatedAccess{
 				Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "instances"}},
@@ -96,7 +104,7 @@ func (f *delegationFixture) withVerifiedToken(next echo.HandlerFunc) echo.Handle
 		if !ok {
 			return echo.NewHTTPError(http.StatusUnauthorized, "missing jwt")
 		}
-		token, err := jwt.ParseWithClaims(raw, jwt.MapClaims{}, func(*jwt.Token) (any, error) {
+		token, err := session.ParseAccessToken(raw, func(*jwt.Token) (any, error) {
 			return f.key.Public(), nil
 		})
 		if err != nil {
@@ -108,15 +116,39 @@ func (f *delegationFixture) withVerifiedToken(next echo.HandlerFunc) echo.Handle
 	}
 }
 
-// sign signs claims as an Everest session token would be.
+// sign signs claims as an Everest session token would be: an SSO session
+// when they name an OIDC issuer, and a password session otherwise.
 func (f *delegationFixture) sign(t *testing.T, claims jwt.MapClaims) string {
+	t.Helper()
+	kind := session.KindSession
+	if _, ok := claims[session.OIDCIssuerClaim]; ok {
+		kind = session.KindSSO
+	}
+	return f.signKind(t, kind, claims)
+}
+
+// signKind signs claims as a token of kind, issued for the API unless the
+// claims say otherwise.
+func (f *delegationFixture) signKind(t *testing.T, kind session.TokenKind, claims jwt.MapClaims) string {
 	t.Helper()
 	if _, ok := claims["iss"]; !ok {
 		claims["iss"] = session.SessionManagerClaimsIssuer
 	}
-	raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(f.key)
+	if _, ok := claims["aud"]; !ok {
+		claims["aud"] = []string{session.APIAudience}
+	}
+	raw, err := session.Sign(f.key, kind, claims)
 	require.NoError(t, err)
 	return raw
+}
+
+// userToken returns the verified session token of claims, as the JWT
+// middleware stores it.
+func userToken(t *testing.T, f *delegationFixture, claims jwt.MapClaims) *jwt.Token {
+	t.Helper()
+	token, err := session.ParseAccessToken(f.sign(t, claims), func(*jwt.Token) (any, error) { return f.key.Public(), nil })
+	require.NoError(t, err)
+	return token
 }
 
 func sessionClaims(extra jwt.MapClaims) jwt.MapClaims {
@@ -131,7 +163,7 @@ func sessionClaims(extra jwt.MapClaims) jwt.MapClaims {
 
 func (f *delegationFixture) delegated(t *testing.T, plugin string, mutate ...func(jwt.MapClaims)) string {
 	t.Helper()
-	raw, err := f.tokens.MintDelegated(sessionClaims(jwt.MapClaims{"groups": []any{"dba"}}), plugintoken.PluginRef{
+	raw, err := f.tokens.MintDelegated(userToken(t, f, sessionClaims(jwt.MapClaims{"groups": []any{"dba"}})), plugintoken.PluginRef{
 		Cluster: common.LocalClusterName,
 		Name:    plugin,
 		UID:     plugin + "-uid",
@@ -146,7 +178,7 @@ func (f *delegationFixture) delegated(t *testing.T, plugin string, mutate ...fun
 	for _, m := range mutate {
 		m(claims)
 	}
-	return f.sign(t, claims)
+	return f.signKind(t, session.KindDelegated, claims)
 }
 
 func TestDelegatedTokenMiddleware(t *testing.T) {
@@ -235,6 +267,33 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 			token: func(t *testing.T) string {
 				t.Helper()
 				return f.delegated(t, "sql-explorer", func(c jwt.MapClaims) { delete(c, plugintoken.PrincipalTypeClaim) })
+			},
+			want: http.StatusUnauthorized,
+		},
+		{
+			desc: "delegated claims in a session token",
+			token: func(t *testing.T) string {
+				t.Helper()
+				claims := jwt.MapClaims{}
+				_, err := jwt.ParseWithClaims(f.delegated(t, "sql-explorer"), claims, func(*jwt.Token) (any, error) { return f.key.Public(), nil })
+				require.NoError(t, err)
+				return f.signKind(t, session.KindSession, claims)
+			},
+			want: http.StatusUnauthorized,
+		},
+		{
+			desc: "session claims in a delegated token",
+			token: func(t *testing.T) string {
+				t.Helper()
+				return f.signKind(t, session.KindDelegated, sessionClaims(nil))
+			},
+			want: http.StatusUnauthorized,
+		},
+		{
+			desc: "session token without an audience",
+			token: func(t *testing.T) string {
+				t.Helper()
+				return f.signKind(t, session.KindSession, sessionClaims(jwt.MapClaims{"aud": nil}))
 			},
 			want: http.StatusUnauthorized,
 		},
@@ -358,10 +417,10 @@ g, alice, role:user`
 	t.Run("authenticated request carries a delegated token", func(t *testing.T) {
 		t.Parallel()
 		f, backend, e := setup(t)
-		session := f.sign(t, sessionClaims(jwt.MapClaims{"groups": []any{"dba"}}))
+		userSession := f.sign(t, sessionClaims(jwt.MapClaims{"groups": []any{"dba"}}))
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPluginPath+"/api/query", nil)
-		req.Header.Set("Authorization", "Bearer "+session)
+		req.Header.Set("Authorization", "Bearer "+userSession)
 		req.Header.Set(delegatedUserHeader, "forged-by-the-caller")
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)
@@ -370,11 +429,12 @@ g, alice, role:user`
 		got := backend.received()
 		require.Len(t, got, 1)
 		require.NotEqual(t, "forged-by-the-caller", got[0])
-		require.NotEqual(t, session, got[0], "the session token must never be the delegated token")
+		require.NotEqual(t, userSession, got[0], "the session token must never be the delegated token")
 
-		claims := jwt.MapClaims{}
-		_, err := jwt.ParseWithClaims(got[0], claims, func(*jwt.Token) (any, error) { return f.key.Public(), nil })
+		delegated, err := session.Parse(got[0], func(*jwt.Token) (any, error) { return f.key.Public(), nil }, session.KindDelegated)
 		require.NoError(t, err)
+		claims, ok := delegated.Claims.(jwt.MapClaims)
+		require.True(t, ok)
 		assert.Equal(t, "alice:login", claims["sub"])
 		actor, ok := plugintoken.DelegatedActor(claims)
 		assert.True(t, ok)
@@ -383,7 +443,7 @@ g, alice, role:user`
 		assert.NotContains(t, claims, "permissions")
 		aud, err := claims.GetAudience()
 		require.NoError(t, err)
-		assert.Equal(t, jwt.ClaimStrings{plugintoken.DelegatedAudience}, aud)
+		assert.Equal(t, jwt.ClaimStrings{session.APIAudience}, aud)
 	})
 
 	t.Run("declared asset request carries none", func(t *testing.T) {

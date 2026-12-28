@@ -19,10 +19,10 @@ import (
 	"path"
 	"strings"
 
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // ListPlugins returns the enabled plugins advertised to the frontend loader.
@@ -39,7 +39,7 @@ func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.Plugi
 
 	descriptors := make(api.PluginDescriptorList, 0, len(plugins.Items))
 	for _, p := range plugins.Items {
-		if !p.Spec.Enabled {
+		if !p.Spec.IsEnabled() {
 			continue
 		}
 		var extPoints []api.PluginExtensionPoint

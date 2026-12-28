@@ -26,9 +26,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 const testProviderSpec = `
@@ -36,7 +36,7 @@ componentTypes:
   mongod:
     versions:
     - {version: "7.0.1", image: "mongod:7.0.1"}
-    - {version: "6.0.1", image: "mongod:6.0.1", deprecated: true, removedInVersion: "0.9"}
+    - {version: "6.0.1", image: "mongod:6.0.1", stage: Deprecated, removedInVersion: "0.9"}
   mongos:
     versions:
     - {version: "7.0.2", image: "mongos:7.0.2"}
@@ -364,6 +364,29 @@ func TestRun_ProviderErrorsAndWarnings(t *testing.T) {
 			"spec.components[engine].version: version 6.0.1 is deprecated and is removed in provider release 0.9",
 			"from the provider",
 		},
+		res.Warnings,
+	)
+}
+
+func TestRun_PreviewVersionWarns(t *testing.T) {
+	t.Parallel()
+	provider := testProvider(t)
+	mongod := provider.Spec.ComponentTypes["mongod"]
+	mongod.Versions = append(mongod.Versions, v1alpha1.ComponentVersion{
+		Version: "8.0.1", Image: "mongod:8.0.1", Stage: v1alpha1.ComponentVersionStagePreview,
+	})
+	provider.Spec.ComponentTypes["mongod"] = mongod
+	in := replicaSet(func(in *v1alpha1.Instance) {
+		engine := in.Spec.Components["engine"]
+		engine.Version = "8.0.1"
+		in.Spec.Components["engine"] = engine
+	})
+
+	res := Run(t.Context(), &recordingValidator{}, controller.ValidationInput{Instance: in, Provider: provider})
+
+	assert.Empty(t, res.Errors)
+	assert.Equal(t,
+		[]string{"spec.components[engine].version: version 8.0.1 is a preview, not supported for production yet", "from the provider"},
 		res.Warnings,
 	)
 }

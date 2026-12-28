@@ -40,13 +40,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/structured-merge-diff/v6/value"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/contract/referents"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/backupclass"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
 )
 
 // =============================================================================
@@ -1225,41 +1224,19 @@ func (c *Context) BackupStorageCredentials(bs *backupv1alpha1.BackupStorage) (st
 	return mode, secret.Data, nil
 }
 
-// BackupStorageS3 decodes a BackupStorage of the s3 class: its connection
-// parameters and the credentials of its authentication mode. Parameters the
-// runtime does not know are backupstorageclasses.ErrUnsupportedParameter.
-func (c *Context) BackupStorageS3(bs *backupv1alpha1.BackupStorage) (s3class.Parameters, s3class.Credentials, error) {
-	if class := bs.Spec.BackupStorageClassRef.Name; class != s3class.ClassName {
-		return s3class.Parameters{}, s3class.Credentials{},
-			fmt.Errorf("BackupStorage %q is of BackupStorageClass %q, not %q", bs.Name, class, s3class.ClassName)
-	}
-	mode, data, err := c.BackupStorageCredentials(bs)
-	if err != nil {
-		return s3class.Parameters{}, s3class.Credentials{}, err
-	}
-	return decodeS3Storage(bs, mode, data)
-}
-
-// decodeS3Storage decodes an s3 BackupStorage with the s3 contract, together
-// with the data of its credentials Secret for mode.
-func decodeS3Storage(bs *backupv1alpha1.BackupStorage, mode string, data map[string][]byte) (s3class.Parameters, s3class.Credentials, error) {
-	var location s3class.Location
-	if store := bs.Spec.Location.ObjectStore; store != nil {
-		location = s3class.Location{Bucket: store.Bucket, Prefix: store.Prefix}
-	}
-	var raw []byte
-	if bs.Spec.Parameters != nil {
-		raw = bs.Spec.Parameters.Raw
-	}
-	params, err := s3class.Decode(location, raw)
-	if err != nil {
-		return s3class.Parameters{}, s3class.Credentials{}, err
-	}
-	creds, err := s3class.DecodeCredentials(mode, data)
-	if err != nil {
-		return s3class.Parameters{}, s3class.Credentials{}, err
-	}
-	return params, creds, nil
+// BackupStorageSettings returns what the class of a BackupStorage decodes:
+// its location, its raw spec.parameters, and the data of the credentials
+// Secret of its authentication mode. The runtime decodes no class; the
+// provider passes them to the package of the class, such as
+// backupstorageclasses/v2/s3:
+//
+//	st, err := c.BackupStorageSettings(bs)
+//	params, creds, err := s3.DecodeStorage(s3.Location{Bucket: st.Bucket, Prefix: st.Prefix}, st.Parameters, st.AuthMode, st.Credentials)
+//
+// A decode error the provider passes to RejectBackupStorage is reported with
+// the reason it carries.
+func (c *Context) BackupStorageSettings(bs *backupv1alpha1.BackupStorage) (StorageSettings, error) {
+	return ReadBackupStorage(c.ctx, c.client, bs)
 }
 
 // BackupsForInstance lists all Backup CRs in the instance namespace whose
@@ -1337,8 +1314,9 @@ type BackupExecutionStatus struct {
 	StartedAt *metav1.Time
 	// CompletedAt is when the backup completed. Optional.
 	CompletedAt *metav1.Time
-	// Size is the size of the backup data as reported by the engine. Optional.
-	Size *string
+	// Size is the size of the backup data as reported by the engine, in
+	// bytes (e.g. resource.NewQuantity(n, resource.BinarySI)). Optional.
+	Size *resource.Quantity
 }
 
 // RestoreExecutionStatus is returned by BackupProvider.SyncRestore. The runtime
@@ -1545,8 +1523,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		c.SetDataSourceStatus(s)
 		return s, nil
 	}
-	if ds.Type == backupv1alpha1.DataSourceTypePointInTime &&
-		(bc.Spec.ProviderManaged == nil || !bc.Spec.ProviderManaged.SupportsPITR) {
+	if ds.Type == backupv1alpha1.DataSourceTypePointInTime && !bc.Spec.SupportsPITR() {
 		s := DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,

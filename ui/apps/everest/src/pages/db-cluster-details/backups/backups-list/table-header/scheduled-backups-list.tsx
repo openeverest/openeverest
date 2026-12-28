@@ -147,7 +147,7 @@ const ScheduledBackupsList = () => {
             </Box>
             <Box sx={{ width: '30%' }}>
               <Typography variant="body2">
-                {item.retention?.type === 'time' && item.retention.duration
+                {item.retention?.type === 'Time' && item.retention.duration
                   ? Messages.retention(item.retention.duration)
                   : Messages.retentionCopies(
                       item.retention?.count ?? Messages.infinite

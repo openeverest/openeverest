@@ -22,9 +22,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
 func class(limits *backupv1alpha1.BackupClassLimits) *backupv1alpha1.BackupClass {
@@ -79,10 +79,10 @@ func TestProviderVerdict(t *testing.T) {
 		{
 			name: "incompatible",
 			entry: backupv1alpha1.BackupClassProviderCompatibility{
-				Compatibility: backupv1alpha1.CompatibilityIncompatible, Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.supportsImport",
+				Compatibility: backupv1alpha1.CompatibilityIncompatible, Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.backupImport",
 			},
 			want:   backupv1alpha1.CompatibilityIncompatible,
-			detail: "SpecDrift: spec.supportsImport",
+			detail: "SpecDrift: spec.backupImport",
 		},
 		{
 			name:   "pending",

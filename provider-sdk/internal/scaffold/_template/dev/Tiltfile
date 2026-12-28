@@ -1,0 +1,230 @@
+# Tiltfile for developing [[ .ProjectName ]].
+#
+# Installs the latest released OpenEverest v2 core, then builds and deploys this
+# provider with live-reload. You do NOT need a local checkout of the core.
+#
+# Usage:
+#   make dev-up            # create the k3d cluster and run `tilt up`
+#   tilt up -f dev/Tiltfile
+#
+# See dev/README.md for configuration and for developing against a core built
+# from source (INSTALL_OPENEVEREST=false).
+
+# ===========================
+# Utilities
+# ===========================
+def str2bool(v):
+    return str(v).lower() in ("yes", "true", "t", "1")
+
+# ===========================
+# Settings
+# ===========================
+# The OpenEverest core chart installs CRDs and multiple workloads; 30s (the
+# default) is not enough if container images are not cached on cold start.
+update_settings(k8s_upsert_timeout_secs=120)
+
+# ===========================
+# Configuration (.env)
+# ===========================
+load('ext://dotenv', 'dotenv')
+local_env_file = '{0}/.env'.format(config.main_dir)
+if os.path.exists(local_env_file):
+    print('Loading local .env file={0}'.format(local_env_file))
+    dotenv(fn=local_env_file)
+
+# Whether to install the released OpenEverest core. Set to false when you run
+# the core from source in a separate Tilt instance.
+install_openeverest = str2bool(os.getenv('INSTALL_OPENEVEREST', 'true'))
+
+# Released OpenEverest core version to install: the release go.mod requires.
+#
+# An exact version, not "latest" and not a range. v2 ships as pre-releases,
+# which Helm's default resolution skips: it would install v1, whose CRDs a v2
+# provider cannot use. A range such as `>=2.0.0-0 <3.0.0` picks the wrong one:
+# SemVer sorts pre-release labels alphabetically, so 2.0.0-dev.4 ranks above
+# 2.0.0-alpha.2. Move this together with the core version in go.mod.
+openeverest_version = os.getenv('OPENEVEREST_VERSION', '2.0.0-alpha.2')
+
+# Helm repository that hosts the OpenEverest core chart.
+openeverest_helm_repo = os.getenv(
+    'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
+
+# Namespaces.
+everest_namespace = os.getenv('EVEREST_NAMESPACE', 'everest-system')
+provider_namespace = os.getenv('PROVIDER_NAMESPACE', 'default')
+
+# Whether to deploy SeaweedFS + a BackupStorage CR for testing backups/restores.
+enable_seaweedfs = str2bool(os.getenv('ENABLE_SEAWEEDFS', 'false'))
+
+# Go build environment for the provider binary.
+provider_build_env = os.getenv('PROVIDER_BUILD_ENV', 'CGO_ENABLED=0 GOOS=linux')
+
+# Initial admin password for the Everest UI/API.
+ui_admin_password = os.getenv('UI_ADMIN_PASSWORD', 'admin')
+
+# ===========================
+# Paths
+# ===========================
+provider_dir = os.path.realpath('{0}/..'.format(config.main_dir))
+chart_dir = '{0}/charts/[[ .ProjectName ]]'.format(provider_dir)
+print('Using provider dir: {0}'.format(provider_dir))
+print('Using provider chart dir: {0}'.format(chart_dir))
+
+# ===========================
+# External cluster / registry
+# ===========================
+k8s_context = os.getenv('K8S_CONTEXT', '')
+if k8s_context:
+    print('Using Kubernetes context: {0}'.format(k8s_context))
+    allow_k8s_contexts(k8s_context)
+
+docker_registry_url = os.getenv('DOCKER_REGISTRY_URL', '')
+if docker_registry_url:
+    print('Using Docker registry URL: {0}'.format(docker_registry_url))
+    default_registry(docker_registry_url)
+
+# ===========================
+# Extensions
+# ===========================
+load('ext://helm_resource', 'helm_resource', 'helm_repo')
+load('ext://restart_process', 'docker_build_with_restart')
+
+# ===========================
+# OpenEverest core (released)
+# ===========================
+# Installed with a real `helm upgrade --install` (via the helm_resource
+# extension) so that the core CRDs bundled in the chart are applied correctly.
+if install_openeverest:
+    helm_repo(
+        'openeverest-repo',
+        openeverest_helm_repo,
+        labels=['openeverest'],
+    )
+
+    core_flags = [
+        '--create-namespace',
+        '--set', 'server.initialAdminPassword={0}'.format(ui_admin_password),
+        '--set', 'telemetry=false',
+        '--set', 'upgrade.preflightChecks=false',
+        # Keep the dev install lean: skip the monitoring stack.
+        '--set', 'kube-state-metrics.enabled=false',
+        '--set', 'monitoring.enabled=false',
+        '--set', 'createMonitoringResources=false',
+    ]
+    if openeverest_version:
+        core_flags = core_flags + ['--version', openeverest_version]
+
+    helm_resource(
+        'openeverest',
+        'openeverest-repo/openeverest',
+        release_name='everest',
+        namespace=everest_namespace,
+        flags=core_flags,
+        port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],
+        resource_deps=['openeverest-repo'],
+        labels=['openeverest'],
+    )
+
+# ===========================
+# Provider: generate + build
+# ===========================
+local_resource(
+    'provider-generate',
+    'make -C {0} generate'.format(provider_dir),
+    deps=['{0}/definition'.format(provider_dir)],
+    labels=['provider'],
+)
+
+local_resource(
+    'provider-build',
+    'cd {0} && {1} go build -o bin/provider ./cmd/provider/'.format(
+        provider_dir, provider_build_env),
+    deps=[
+        '{0}/go.mod'.format(provider_dir),
+        '{0}/go.sum'.format(provider_dir),
+        '{0}/cmd'.format(provider_dir),
+        '{0}/internal'.format(provider_dir),
+        '{0}/definition'.format(provider_dir),
+    ],
+    ignore=['{0}/**/*_test.go'.format(provider_dir)],
+    resource_deps=['provider-generate'],
+    labels=['provider'],
+)
+
+# ===========================
+# Provider: image (live update)
+# ===========================
+provider_image = 'ghcr.io/openeverest/[[ .ProjectName ]]:tilt-dev'
+docker_build_with_restart(
+    provider_image,
+    # bin/ is the context, not the repository root: the dev image needs exactly
+    # one file, and a repo-root context would force .dockerignore to admit the
+    # binary for every build, including the production one.
+    context='{0}/bin'.format(provider_dir),
+    dockerfile='{0}/dev/provider.Dockerfile'.format(provider_dir),
+    target='dev',
+    entrypoint=['/home/provider/provider'],
+    only=['provider'],
+    live_update=[
+        sync('{0}/bin/provider'.format(provider_dir), '/home/provider/provider'),
+    ],
+)
+
+# ===========================
+# Provider: Helm chart
+# ===========================
+# Deployed with a real `helm upgrade --install` (via the helm_resource
+# extension). Tilt injects the locally built image into the chart's
+# image.repository/image.tag values and live-updates the running pod. Using
+# helm_resource also guarantees the Provider CR is applied only after the core
+# CRDs exist.
+provider_resource_deps = ['provider-build']
+if install_openeverest:
+    provider_resource_deps = provider_resource_deps + ['openeverest']
+
+helm_resource(
+    '[[ .ProjectName ]]',
+    chart_dir,
+    namespace=provider_namespace,
+    flags=[
+        '--create-namespace',
+        '--set', 'image.pullPolicy=IfNotPresent',
+        '--set', 'securityContext.readOnlyRootFilesystem=false',
+    ],
+    image_deps=[provider_image],
+    image_keys=[('image.repository', 'image.tag')],
+    resource_deps=provider_resource_deps,
+    labels=['provider'],
+)
+
+# ===========================
+# Backup storage (SeaweedFS) — optional
+# ===========================
+if enable_seaweedfs:
+    k8s_yaml('{0}/dev/resources/seaweedfs.yaml'.format(config.main_dir))
+    k8s_resource(
+        workload='seaweedfs',
+        objects=[
+            'seaweedfs:namespace',
+            'seaweedfs-data:persistentvolumeclaim',
+        ],
+        port_forwards=[port_forward(9090, 8888, 'SeaweedFS Filer UI')],
+        labels=['backup-storage'],
+    )
+
+    # Render the BackupStorage CR (+ credentials Secret) into the provider
+    # namespace so the provider can be tested against it.
+    backupstorage_yaml = read_file('{0}/dev/resources/backupstorage.yaml'.format(
+        config.main_dir))
+    backupstorage_yaml = backupstorage_yaml.replace(
+        '__NAMESPACE__', provider_namespace)
+    k8s_yaml(blob(backupstorage_yaml))
+    k8s_resource(
+        objects=[
+            'backup-storage-seaweedfs-s3-credentials:secret:{0}'.format(provider_namespace),
+            'seaweedfs-s3:backupstorage:{0}'.format(provider_namespace),
+        ],
+        new_name='backup-storage',
+        resource_deps=['[[ .ProjectName ]]'],
+        labels=['backup-storage'],
+    )

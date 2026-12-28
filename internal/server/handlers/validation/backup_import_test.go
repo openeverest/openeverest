@@ -26,12 +26,12 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 func TestCreateBackupImport_Validation(t *testing.T) {
@@ -53,7 +53,7 @@ func TestCreateBackupImport_Validation(t *testing.T) {
 
 	importClass := judgedClass("import-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
 	noImportClass := judgedClass("no-import-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	noImportClass.Spec.SupportsImport = false
+	noImportClass.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
 	driftClass := judgedClass("drift-class", "test-provider", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
 	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
 	storage := judgedStorage("s1", "test-namespace",

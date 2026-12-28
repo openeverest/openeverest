@@ -52,8 +52,8 @@ spec:
                 providerManaged:
                   providerRef:
                     name: oa-provider
-                  supportsPITR: true
-                supportsImport: true
+                  pitr: Supported
+                backupImport: Supported
                 backupStorageClasses:
                   - name: s3
                     authModes: [AccessKey]
@@ -78,7 +78,7 @@ spec:
                 providerManaged:
                   providerRef:
                     name: oa-provider
-                supportsImport: true
+                backupImport: Supported
                 backupStorageClasses:
                   - name: s3
                     authModes: [AccessKey]
@@ -93,7 +93,7 @@ spec:
                 providerManaged:
                   providerRef:
                     name: oa-provider
-                supportsImport: true
+                backupImport: Supported
                 backupStorageClasses:
                   - name: s3
                     authModes: [AccessKey]
@@ -490,7 +490,7 @@ spec:
                   type: PointInTime
                   pointInTime:
                     source: {storageRef: {name: oa-gcs}}
-                    recoveryTarget: latest
+                    recoveryTarget: Latest
               YAML
             check:
               ($error != null): true

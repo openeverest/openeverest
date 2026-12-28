@@ -27,12 +27,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 type backupTestProvider struct {
@@ -74,7 +72,7 @@ func testBackupClass(mode backupv1alpha1.BackupExecutionMode, provider ...string
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode: mode,
 			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{
-				{Name: s3.ClassName, AuthModes: []string{s3.AuthModeAccessKey}},
+				{Name: "s3", AuthModes: []string{"AccessKey"}},
 			},
 		},
 	}
@@ -104,7 +102,7 @@ func compatibleBackupClass() *backupv1alpha1.BackupClass {
 
 // testBackupStorageClass returns the s3 BackupStorageClass at generation 1.
 func testBackupStorageClass() *backupv1alpha1.BackupStorageClass {
-	return &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: s3.ClassName, UID: "s3-uid", Generation: 1}}
+	return &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-uid", Generation: 1}}
 }
 
 // withStorageVerdict returns bs with core's verdict for the class of
@@ -129,10 +127,10 @@ func testBackupStorage(name, secret string, accepted metav1.ConditionStatus) *ba
 	bs := &backupv1alpha1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a"},
 		Spec: backupv1alpha1.BackupStorageSpec{
-			BackupStorageClassRef: common.ObjectRef{Name: s3.ClassName},
+			BackupStorageClassRef: common.ObjectRef{Name: "s3"},
 			Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "backups", Prefix: "prod"}},
 			Authentication: common.Authentication{
-				Mode:                 s3.AuthModeAccessKey,
+				Mode:                 "AccessKey",
 				CredentialsSecretRef: &common.SecretRef{Name: secret},
 			},
 		},
@@ -403,7 +401,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 			name:     "the provider rejects an entry",
 			instance: withBackup(true, "s3-prod"),
 			objs:     []func() client.Object{compatible, storage("s3-prod", metav1.ConditionTrue)},
-			reject:   map[string]error{"s3-prod": fmt.Errorf("decode: %w", backupstorageclasses.ErrUnsupportedParameter)},
+			reject:   map[string]error{"s3-prod": fmt.Errorf("decode: %w", errUnsupportedParameter)},
 			want: map[string]want{"s3-prod": {
 				reason:  v1alpha1.ReasonUnsupportedParameter,
 				message: "backup storage s3-prod: decode: unsupported parameter",
@@ -621,3 +619,12 @@ func TestReconcile_VolumeSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// errUnsupportedParameter stands for the error a class decoder returns for
+// a parameter it does not know: the runtime reads only its Reason.
+var errUnsupportedParameter error = reasonError("UnsupportedParameter")
+
+type reasonError string
+
+func (e reasonError) Error() string  { return "unsupported parameter" }
+func (e reasonError) Reason() string { return string(e) }

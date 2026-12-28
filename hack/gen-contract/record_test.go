@@ -24,11 +24,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
 // TestReleaseCommand records a fresh-install release, then an upgradable
-// one, and checks the window make gen-contract then publishes.
+// one, and checks the window make generate-contract then publishes.
 func TestReleaseCommand(t *testing.T) {
 	t.Parallel()
 
@@ -38,8 +38,8 @@ func TestReleaseCommand(t *testing.T) {
 
 	msg, err := execute([]string{"-root", root, "release", "-version", "2.0.0-alpha.2", "-type", "fresh-install"}, io.Discard, io.Discard)
 	require.NoError(t, err)
-	wantMsg := "recorded release 2.0.0-alpha.2 in contract/releases/2.0.0-alpha.2.yaml: fresh-install, " +
-		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.2]; run make gen-contract to publish it"
+	wantMsg := "recorded release 2.0.0-alpha.2 in api/contract/releases/2.0.0-alpha.2.yaml: fresh-install, " +
+		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.2]; run make generate-contract to publish it"
 	assert.Equal(t, wantMsg, msg)
 	wantRecord := record("2.0.0-alpha.2", "2.0.0-alpha.2", "2.0.0-alpha.2", "fresh-install", "[]", fps)
 	assertRecord(t, wantRecord, readFile(t, root, releasesDir+"/2.0.0-alpha.2.yaml"))
@@ -59,8 +59,8 @@ func TestReleaseCommand(t *testing.T) {
 	}
 	msg, err = execute(args, io.Discard, io.Discard)
 	require.NoError(t, err)
-	wantMsg = "recorded release 2.0.0-alpha.3 in contract/releases/2.0.0-alpha.3.yaml: upgradable, " +
-		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.3], upgradable from 2.0.0-alpha.2; run make gen-contract to publish it"
+	wantMsg = "recorded release 2.0.0-alpha.3 in api/contract/releases/2.0.0-alpha.3.yaml: upgradable, " +
+		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.3], upgradable from 2.0.0-alpha.2; run make generate-contract to publish it"
 	assert.Equal(t, wantMsg, msg)
 	wantRecord = record("2.0.0-alpha.3", "2.0.0-alpha.3", "2.0.0-alpha.2", "upgradable", "[2.0.0-alpha.2]", fps)
 	assertRecord(t, wantRecord, readFile(t, root, releasesDir+"/2.0.0-alpha.3.yaml"))
@@ -76,7 +76,7 @@ func TestReleaseCommand(t *testing.T) {
 	)
 
 	_, err = execute([]string{"-root", root, "release", "-version", "2.0.0-alpha.3", "-type", "fresh-install"}, io.Discard, io.Discard)
-	require.ErrorContains(t, err, "release 2.0.0-alpha.3 is recorded already, in contract/releases/2.0.0-alpha.3.yaml")
+	require.ErrorContains(t, err, "release 2.0.0-alpha.3 is recorded already, in api/contract/releases/2.0.0-alpha.3.yaml")
 }
 
 // assertRecord checks that a record file reads as the record want.
@@ -229,7 +229,7 @@ func TestNewReleaseErrors(t *testing.T) {
 		{
 			name:     "latest release again",
 			req:      releaseRequest{version: "2.0.1", typ: typeFreshInstall},
-			wantErrs: []string{"release 2.0.1 is recorded already, in contract/releases/2.0.1.yaml"},
+			wantErrs: []string{"release 2.0.1 is recorded already, in api/contract/releases/2.0.1.yaml"},
 		},
 		{
 			name:     "earlier release again",
@@ -296,7 +296,7 @@ func TestNewReleaseErrors(t *testing.T) {
 		{
 			name:     "upgradable from a release without a record",
 			req:      upgradable("2.0.1", "2.0.1", "2.0.2"),
-			wantErrs: []string{"-upgradable-from: release 2.0.2 has no record in contract/releases"},
+			wantErrs: []string{"-upgradable-from: release 2.0.2 has no record in api/contract/releases"},
 		},
 		{
 			name:     "upgradable from itself",
@@ -426,7 +426,7 @@ func TestReleaseFromTags(t *testing.T) {
 
 	args := []string{"-root", root, "release", "-version", "2.1.0", "-type", "upgradable", "-min", "2.0.0", "-upgradable-from", "2.0.0,2.0.1"}
 	_, err := execute(args, io.Discard, io.Discard)
-	require.ErrorContains(t, err, "release 2.0.1 has no record in contract/releases; read the records of releases cut on another branch from their tags with -tag-repo")
+	require.ErrorContains(t, err, "release 2.0.1 has no record in api/contract/releases; read the records of releases cut on another branch from their tags with -tag-repo")
 
 	msg, err := execute(append(args, "-tag-repo", root), io.Discard, io.Discard)
 	require.NoError(t, err)

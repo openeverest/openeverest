@@ -30,11 +30,11 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 )
 
 // An in-cluster plugin daemon proves its identity with the pod-bound
@@ -179,7 +179,7 @@ func pluginForServiceAccount(ctx context.Context, kc kubernetes.KubernetesConnec
 	var bound []*pluginv1alpha1.Plugin
 	for i := range plugins.Items {
 		p := &plugins.Items[i]
-		if p.Spec.Enabled && p.DeletionTimestamp.IsZero() && namesServiceAccount(p, namespace, name) {
+		if p.Spec.IsEnabled() && p.DeletionTimestamp.IsZero() && namesServiceAccount(p, namespace, name) {
 			bound = append(bound, p)
 		}
 	}

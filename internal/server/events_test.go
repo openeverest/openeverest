@@ -39,13 +39,14 @@ import (
 	"k8s.io/utils/clock"
 	clocktesting "k8s.io/utils/clock/testing"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func kubeEvent(name, rv, kind, reason string, at time.Time) eventsv1.Event {
@@ -69,7 +70,22 @@ func (f fakeTokenBlocklist) IsBlocked(context.Context, *jwt.Token) (bool, error)
 
 // withToken stores a token with claims in ctx, as the JWT middleware does.
 func withToken(ctx context.Context, claims jwt.MapClaims) context.Context {
-	return context.WithValue(ctx, common.UserCtxKey, &jwt.Token{Claims: claims}) //nolint:staticcheck // the JWT middleware stores the token under this string key
+	return context.WithValue(ctx, common.UserCtxKey, verifiedToken(claims)) //nolint:staticcheck // the JWT middleware stores the token under this string key
+}
+
+// verifiedToken returns a token with claims, of the kind the server signs
+// such claims as, as the JWT middleware stores it once verified.
+func verifiedToken(claims jwt.MapClaims) *jwt.Token {
+	kind := session.KindSession
+	switch {
+	case claims[plugintoken.PrincipalTypeClaim] == plugintoken.PrincipalTypeDelegated:
+		kind = session.KindDelegated
+	case claims[plugintoken.PrincipalTypeClaim] == plugintoken.PrincipalTypePlugin:
+		kind = session.KindWorkload
+	case claims[session.OIDCIssuerClaim] != nil:
+		kind = session.KindSSO
+	}
+	return &jwt.Token{Header: map[string]any{"alg": "RS256", "typ": string(kind)}, Claims: claims}
 }
 
 func expiresAt(t time.Time) jwt.MapClaims {
@@ -337,7 +353,7 @@ func TestStreamEventsEndWithPlugin(t *testing.T) {
 			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
 		},
 		"disabled": {
-			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.Enabled = false }),
+			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.State = pluginv1alpha1.PluginStateDisabled }),
 			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "no longer valid",
 		},
 		"declares less": {

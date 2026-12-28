@@ -31,7 +31,7 @@ export const DB_NAME = 'inst-u3y';
 // The provider name MUST match the mocked `/clusters/main/providers` fixture
 // (see ./providers.data.ts) so the overview/edit UIGenerator can resolve its
 // uiSchema. The provider is registered under `percona-server-mongodb` (see
-// commands/instance/create.go and api/core/v1alpha1/instance_types.go). This
+// internal/cli/commands/instance/create.go and api/core/v1alpha1/instance_types.go). This
 // intentionally differs from the `psmdb-provider` placeholder used by the src
 // unit-test __mocks__.
 const PROVIDER_NAME = 'percona-server-mongodb';
@@ -78,7 +78,7 @@ export const mockInstance = {
         type: 'mongos',
         replicas: 3,
         service: {
-          serviceType: 'LoadBalancer',
+          type: 'LoadBalancer',
           annotations: {
             'service.beta.kubernetes.io/aws-load-balancer-internal': 'true',
           },
@@ -126,13 +126,13 @@ export const mockInstanceWithSchedules = {
               name: 'daily-full',
               cron: '0 0 * * *',
               enabled: true,
-              retention: { type: 'count', count: 7 },
+              retention: { type: 'Count', count: 7 },
             },
             {
               name: 'weekly-full',
               cron: '0 0 * * 0',
               enabled: true,
-              retention: { type: 'count', count: 4 },
+              retention: { type: 'Count', count: 4 },
             },
           ],
         },

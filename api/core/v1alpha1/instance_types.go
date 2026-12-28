@@ -22,8 +22,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // InstanceSpec defines the desired state of Instance
@@ -60,8 +60,12 @@ type InstanceSpec struct {
 
 	// Components defines the component instances for this cluster.
 	// The keys are component names (e.g., "engine", "proxy", "backupAgent").
-	// Which components are valid depends on the selected topology.
+	// Which components are valid depends on the selected topology. A name
+	// becomes a label value and part of object names, so it is at most 63
+	// characters, starts with a lowercase letter, ends with a letter or digit,
+	// and holds only letters, digits and hyphens.
 	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))",message="component names must be at most 63 characters, start with a lowercase letter, end with a letter or digit, and contain only letters, digits and hyphens"
 	Components map[string]ComponentSpec `json:"components,omitempty"`
 
 	// Backup configures the backup feature for this Instance. When enabled,
@@ -290,7 +294,12 @@ type InstanceBackupSpec struct {
 	// is also the storage key the engine uses and the value that Backup CRs
 	// target via .spec.storageRef. Schedules and PITR are configured per
 	// storage via the nested .schedules and .pitr fields.
+	//
+	// The list is atomic: a server-side apply replaces it whole. An entry is
+	// keyed by its nested storageRef.name, which a list map key cannot be,
+	// so field managers cannot own single entries.
 	// +optional
+	// +listType=atomic
 	// +kubebuilder:validation:MaxItems=10
 	Storages []InstanceBackupStorage `json:"storages,omitempty"`
 	// VolumeSnapshot enables volume snapshot backups, which keep the backup
@@ -317,6 +326,8 @@ type InstanceBackupVolumeSnapshot struct {
 	// Schedules registers recurring volume snapshot backups. Schedule names
 	// must be unique across these and the schedules of all storages.
 	// +optional
+	// +listType=map
+	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=10
 	Schedules []InstanceVolumeSnapshotSchedule `json:"schedules,omitempty"`
 }
@@ -335,6 +346,8 @@ type InstanceBackupStorage struct {
 	// ProviderManaged BackupClasses. Schedule names must be unique across
 	// all storages on the Instance.
 	// +optional
+	// +listType=map
+	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=10
 	Schedules []InstanceBackupSchedule `json:"schedules,omitempty"`
 	// PITR enables and configures point-in-time recovery writing to this
@@ -349,42 +362,46 @@ type InstanceBackupStorage struct {
 
 // BackupScheduleRetentionType selects how a schedule's retention is expressed.
 //
-// +kubebuilder:validation:Enum=count;time
+// +kubebuilder:validation:Enum=Count;Time
 type BackupScheduleRetentionType string
 
 const (
 	// BackupScheduleRetentionTypeCount keeps the N most recent backups.
-	BackupScheduleRetentionTypeCount BackupScheduleRetentionType = "count"
+	BackupScheduleRetentionTypeCount BackupScheduleRetentionType = "Count"
 	// BackupScheduleRetentionTypeTime keeps backups inside a recovery window
 	// expressed as Nd/Nw/Nm.
-	BackupScheduleRetentionTypeTime BackupScheduleRetentionType = "time"
+	BackupScheduleRetentionTypeTime BackupScheduleRetentionType = "Time"
 )
 
 // BackupScheduleRetention configures how backups produced by a schedule are
 // retained. Type selects which field is meaningful:
-//   - count: keep Count recent backups (Count >= 1)
-//   - time:  keep backups within Duration (e.g. "30d", "4w", "2m")
+//   - Count: keep Count recent backups (Count >= 1)
+//   - Time:  keep backups within Duration (e.g. "30d", "4w", "2m")
 //
 // Omit Retention on the schedule to keep all backups.
 //
-// +kubebuilder:validation:XValidation:rule="self.type == 'count' ? has(self.count) : true",message="count is required when retention type is count"
-// +kubebuilder:validation:XValidation:rule="self.type == 'count' ? !has(self.duration) : true",message="duration is only allowed when retention type is time"
-// +kubebuilder:validation:XValidation:rule="self.type == 'time' ? !has(self.count) : true",message="count is only allowed when retention type is count"
-// +kubebuilder:validation:XValidation:rule="self.type == 'time' ? has(self.duration) : true",message="duration is required when retention type is time"
+// The rules read an omitted type as Count, its default, as the preset CRDs,
+// which carry these rules, do not apply defaults.
+//
+// +kubebuilder:validation:XValidation:rule="(!has(self.type) || self.type == 'Count') ? has(self.count) : true",message="count is required when retention type is Count"
+// +kubebuilder:validation:XValidation:rule="(!has(self.type) || self.type == 'Count') ? !has(self.duration) : true",message="duration is only allowed when retention type is Time"
+// +kubebuilder:validation:XValidation:rule="(has(self.type) && self.type == 'Time') ? !has(self.count) : true",message="count is only allowed when retention type is Count"
+// +kubebuilder:validation:XValidation:rule="(has(self.type) && self.type == 'Time') ? has(self.duration) : true",message="duration is required when retention type is Time"
 type BackupScheduleRetention struct {
-	// Type selects count-based or time-based retention.
-	// +kubebuilder:validation:Required
-	// +kubebuilder:default=count
-	Type BackupScheduleRetentionType `json:"type"`
-	// Count is the number of recent backups to keep when Type is count.
-	// Required when Type is count (minimum 1). Forbidden when Type is time.
+	// Type selects count-based or time-based retention. Omitted means
+	// Count.
+	// +optional
+	// +kubebuilder:default=Count
+	Type BackupScheduleRetentionType `json:"type,omitempty"`
+	// Count is the number of recent backups to keep when Type is Count.
+	// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 	// Omit Retention on the schedule to keep all backups.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	Count *int32 `json:"count,omitempty"`
-	// Duration is the recovery window when Type is time, in the form
+	// Duration is the recovery window when Type is Time, in the form
 	// <positive-integer><unit> where unit is d (days), w (weeks), or m
-	// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+	// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 	// +optional
 	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*[dwm]$`
 	Duration string `json:"duration,omitempty"`
@@ -497,7 +514,7 @@ type TopologySpec struct {
 // storage.type has no rule here: the provider decides whether it may
 // change, and provider-runtime refuses a change by default.
 // The preset CRDs, which embed this type, have the transition rules
-// stripped by make gen: nothing reconciles from a preset.
+// stripped by make generate: nothing reconciles from a preset.
 
 // ComponentSpec is one component of an Instance. On an Instance, once
 // set, type, replicas and storage may not be removed, and
@@ -558,31 +575,35 @@ type ComponentSpec struct {
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 }
 
+// Service defines how a component is exposed. Its fields carry the names of
+// the Kubernetes Service fields they map to.
 type Service struct {
-	// ServiceType defines how the component is exposed.
-	// The provider ultimately decides and validates supported service types.
+	// Type defines how the component is exposed. The provider ultimately
+	// decides and validates the service types it supports.
 	// +kubebuilder:default:=ClusterIP
-	ServiceType corev1.ServiceType `json:"serviceType,omitempty"`
+	// +kubebuilder:validation:Enum=ClusterIP;NodePort;LoadBalancer
+	// +optional
+	Type corev1.ServiceType `json:"type,omitempty"`
 	// Annotations is a map of key-value pairs for annotating the Service.
 	// Commonly used to configure cloud provider settings
 	// (e.g., AWS ELB annotations, GCP load balancer settings).
 	// +optional
+	// +kubebuilder:validation:MaxProperties=64
 	Annotations map[string]string `json:"annotations,omitempty"`
-	// LoadBalancerService contains LoadBalancer-specific configuration.
-	// Only applicable for "LoadBalancer" ServiceType.
+	// LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+	// allowed to reach the load balancer. Only applicable when Type is
+	// LoadBalancer. Unset, there is no restriction.
 	// +optional
-	LoadBalancerService *LoadBalancerService `json:"loadBalancerService,omitempty"`
+	LoadBalancerSourceRanges SourceRanges `json:"loadBalancerSourceRanges,omitempty"`
 }
 
+// SourceRanges lists IP addresses and CIDR ranges.
+//
+// +listType=set
+// +kubebuilder:validation:MaxItems=64
+// +kubebuilder:validation:items:MaxLength=43
+// +kubebuilder:validation:items:XValidation:rule="isCIDR(self) || isIP(self)",message="must be an IP address or a CIDR range"
 type SourceRanges []string
-
-type LoadBalancerService struct {
-	// SourceRanges lists IP source ranges (CIDR notation) that are
-	// allowed to access the load balancer.
-	// If unset, there is no limitations.
-	// +optional
-	SourceRanges SourceRanges `json:"sourceRanges,omitempty"`
-}
 
 // StorageType says how long a component's data lives.
 // +kubebuilder:validation:Enum=Persistent;Ephemeral
@@ -781,6 +802,7 @@ type InstanceStatus struct {
 	// provider currently requests above the Instance's tolerance, so it can
 	// never go stale: an action the provider stops requesting disappears.
 	// +optional
+	// +listType=atomic
 	PendingMaintenance []PendingMaintenanceAction `json:"pendingMaintenance,omitempty"`
 	// Monitoring is what the Instance exposes to monitoring (sources) and
 	// one read-only summary per spec.monitoring.destinations[] entry.
@@ -1618,7 +1640,8 @@ type ComponentStorageStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=in;inst
+// +kubebuilder:resource:shortName=in;inst,categories=openeverest
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$')",message="an Instance name must be an RFC 1035 label: at most 63 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit"
 // +kubebuilder:selectablefield:JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerRef.name"
 // +kubebuilder:printcolumn:name="Version",type="string",JSONPath=".status.version"
@@ -1630,7 +1653,9 @@ type ComponentStorageStatus struct {
 // +kubebuilder:printcolumn:name="Topology",type="string",JSONPath=".spec.topology.type",priority=1
 // +kubebuilder:printcolumn:name="Message",type="string",JSONPath=".status.conditions[?(@.type==\"Ready\")].message",priority=1
 
-// Instance is the Schema for the instances API
+// Instance is the Schema for the instances API. Its name is an RFC 1035
+// label of at most 63 characters, as it names the Instance's Services and is
+// the value of the core.openeverest.io/instance label.
 type Instance struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional
@@ -1654,5 +1679,5 @@ type InstanceList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&Instance{}, &InstanceList{})
+	objectTypes = append(objectTypes, new(Instance), new(InstanceList))
 }

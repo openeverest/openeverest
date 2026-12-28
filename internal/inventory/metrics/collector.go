@@ -31,13 +31,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 const (
@@ -156,7 +156,6 @@ func (c *Collector) emitInventory(e *emitter) {
 }
 
 func emitSnapshot(e *emitter, s *inventory.Snapshot) {
-	emitExtensions(e, s.InstalledExtensions)
 	emitPlugins(e, s.Plugins)
 	emitProviders(e, s.Providers)
 	emitClasses(e, s)
@@ -165,15 +164,6 @@ func emitSnapshot(e *emitter, s *inventory.Snapshot) {
 	emitInstances(e, s.Instances)
 	emitBackups(e, s.Backups, s.Instances)
 	emitRestores(e, s.Restores)
-}
-
-func emitExtensions(e *emitter, extensions []extensionsv1alpha1.InstalledExtension) {
-	for i := range extensions {
-		ie := &extensions[i]
-		typ := string(ie.Spec.Type)
-		e.gauge(extensionInfo, 1, typ, ie.Name, ie.Spec.Version)
-		e.oneHot(extensionPhase, string(ie.Status.Phase), extensionPhases, typ, ie.Name)
-	}
 }
 
 func emitPlugins(e *emitter, plugins []extensionsv1alpha1.Plugin) {

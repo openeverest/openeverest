@@ -121,7 +121,7 @@ jobs:
                 # The tool, the suite, and what they build with: the packages
                 # they import (go list -deps), the module, the make targets
                 # and the dev manifests the suite applies.
-                if grep -qE '^(cmd/everest-v1-to-v2/|internal/v1tov2/|test/v1tov2/|contract/|pkg/|dev/|go\.mod$|go\.sum$|Makefile$|\.github/workflows/v1-to-v2-e2e)' <<< "$files"; then
+                if grep -qE '^(cmd/openeverest-v1-to-v2/|internal/|test/v1tov2/|api/|dev/|go\.mod$|go\.sum$|Makefile$|\.github/workflows/v1-to-v2-e2e)' <<< "$files"; then
                   smoke=true
                 fi
               fi ;;

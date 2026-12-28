@@ -1144,7 +1144,7 @@ func restoredInstance(ctx context.Context, d *framework.Database, backup string)
 			continue
 		}
 		if _, ok := m["service"]; ok {
-			m["service"] = map[string]any{"serviceType": "ClusterIP"}
+			m["service"] = map[string]any{"type": "ClusterIP"}
 		}
 		if d.Engine == framework.PXC && name == "engine" {
 			for _, kind := range []string{"requests", "limits"} {

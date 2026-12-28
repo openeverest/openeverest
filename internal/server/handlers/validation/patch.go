@@ -19,7 +19,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/openeverest/openeverest/v2/pkg/events"
+	"github.com/openeverest/openeverest/v2/internal/events"
 )
 
 // validateMergePatch rejects a merge patch naming a member no caller may write,

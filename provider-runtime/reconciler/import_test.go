@@ -26,10 +26,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 const testImportProvider = "test-provider"
@@ -65,7 +65,7 @@ func providerManagedBackupClass(name string) *backupv1alpha1.BackupClass {
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode:   backupv1alpha1.BackupExecutionModeProviderManaged,
 			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: testImportProvider}},
-			SupportsImport:  true,
+			BackupImport:    backupv1alpha1.BackupCapabilitySupported,
 		},
 	}
 }
@@ -464,6 +464,47 @@ func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
 			assert.ElementsMatch(t, tt.wantCreated, created)
 		})
 	}
+}
+
+// observingImporter records the state the BackupImport has in the API
+// server while the import runs.
+type observingImporter struct {
+	client client.Client
+	seen   backupv1alpha1.BackupImportStatus
+}
+
+func (o *observingImporter) ImportBackups(
+	ctx context.Context,
+	imp *backupv1alpha1.BackupImport,
+	_ *backupv1alpha1.BackupStorage,
+) (controller.BackupImportExecutionStatus, error) {
+	live := &backupv1alpha1.BackupImport{}
+	if err := o.client.Get(ctx, client.ObjectKeyFromObject(imp), live); err != nil {
+		return controller.BackupImportExecutionStatus{}, err
+	}
+	o.seen = live.Status
+	return controller.BackupImportExecutionStatus{State: backupv1alpha1.BackupImportStateSucceeded}, nil
+}
+
+func TestBackupImportReconcile_RunningWhileImporting(t *testing.T) {
+	t.Parallel()
+
+	storage := testStorage()
+	imp := backupImport(testImportNamespace, "import-1", "class-1", storage.Name)
+	imp.Generation = 1
+	c := newImportFakeClient(providerManagedBackupClass("class-1"), storage, imp)
+	importer := &observingImporter{client: c}
+	r := &backupImportReconciler{client: c, importer: importer, providerName: testImportProvider}
+
+	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(imp)})
+	require.NoError(t, err)
+
+	assert.Equal(t, backupv1alpha1.BackupImportStateRunning, importer.seen.State)
+	assert.Equal(t, "discovering backups in BackupStorage "+storage.Name, importer.seen.Message)
+	assert.Equal(t, int64(1), importer.seen.ObservedGeneration)
+	got := &backupv1alpha1.BackupImport{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(imp), got))
+	assert.Equal(t, backupv1alpha1.BackupImportStateSucceeded, got.Status.State)
 }
 
 func TestBackupImportReconcile_Status(t *testing.T) {

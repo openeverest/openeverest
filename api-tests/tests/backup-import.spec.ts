@@ -123,7 +123,7 @@ test.describe.parallel('Backup Import tests', () => {
         spec: {
           executionMode: 'ProviderManaged',
           providerManaged: {providerRef: {name: 'test-provider'}},
-          supportsImport: true,
+          backupImport: 'Supported',
           backupStorageClasses: [{name: 's3', authModes: ['AccessKey']}],
         },
       },
