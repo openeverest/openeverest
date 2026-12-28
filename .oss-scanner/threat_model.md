@@ -11,7 +11,7 @@ Project security policy: `SECURITY.md`.
 
 ## Components and where untrusted input enters
 
-- **API server** (`cmd/main.go`, `internal/server/`, Echo framework). This is the main network-facing component.
+- **API server** (`cmd/openeverest-server`, `internal/server/`, Echo framework). This is the main network-facing component.
   It serves the REST API defined in `api/openapi/http-api.yaml` under `/v1`, the embedded UI (`public/`) and
   plugin assets and backend proxies. Treat every HTTP request, path parameter, query, header, body, JWT and
   OIDC response as attacker-controlled. Request handling is a chain (`internal/server/everest.go`
