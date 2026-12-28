@@ -39,6 +39,9 @@ export type DatabasesView = {
   namespaces: string[];
   providersNamesFilter: { text: string; value: string }[];
   hasCreatePermission: boolean;
+  // Whether the providers list holds every installed provider: the server
+  // drops those the user may not read, so an empty list may hide some.
+  providersListComplete: boolean;
   canAddCluster: boolean;
   hasAuthorizationError: boolean;
 };
@@ -52,6 +55,10 @@ export const useDatabasesView = (): DatabasesView => {
   const cluster = useClusterName();
   const namespaceVisibility = useOperationReview({
     operation: 'listNamespaces',
+    params: { cluster },
+  });
+  const providerVisibility = useOperationReview({
+    operation: 'listProviders',
     params: { cluster },
   });
   const readReview = useNamespaceOperationReviews((cluster, namespace) => ({
@@ -131,7 +138,8 @@ export const useDatabasesView = (): DatabasesView => {
     // resolved and a fresh instances fetch has confirmed the list is genuinely
     // empty rather than a stale pre-create cache. It never waits on a plugin.
     !instancesFetchedAfterMount ||
-    loadingProviders
+    loadingProviders ||
+    providerVisibility.isLoading
   ) {
     state = { status: 'loading' };
   } else {
@@ -143,6 +151,7 @@ export const useDatabasesView = (): DatabasesView => {
     namespaces: readableNamespaces,
     providersNamesFilter,
     hasCreatePermission,
+    providersListComplete: providerVisibility.scope === 'all',
     canAddCluster,
     hasAuthorizationError:
       readReview.isError || createReview.isError || namespaceVisibility.isError,

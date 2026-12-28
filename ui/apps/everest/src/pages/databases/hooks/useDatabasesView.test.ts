@@ -16,6 +16,8 @@ import { renderHook } from '@testing-library/react';
 import type { OperationReviewRequest } from 'api/self-access-reviews';
 import type { OperationReview } from 'hooks/api/self-access-reviews';
 import {
+  failedReview,
+  loadingReview,
   namespaceReviews,
   scopeReview,
 } from 'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures';
@@ -28,6 +30,7 @@ const mocks = vi.hoisted(() => {
     read?: NamespaceReviews;
     create?: NamespaceReviews;
     namespaceVisibility?: OperationReview;
+    providerVisibility?: OperationReview;
     fetchedNamespaces: string[];
   } = { fetchedNamespaces: [] };
   return {
@@ -55,7 +58,10 @@ vi.mock(
     ...(await importOriginal<
       typeof import('hooks/api/self-access-reviews/useOperationReview')
     >()),
-    useOperationReview: () => mocks.state.namespaceVisibility,
+    useOperationReview: (request: OperationReviewRequest) =>
+      request.operation === 'listProviders'
+        ? mocks.state.providerVisibility
+        : mocks.state.namespaceVisibility,
   })
 );
 
@@ -77,14 +83,17 @@ const configure = ({
   read,
   create = namespaceReviews({ denied: ['ns-a'] }),
   namespaceVisibility = scopeReview('all'),
+  providerVisibility = scopeReview('all'),
 }: {
   read: NamespaceReviews;
   create?: NamespaceReviews;
   namespaceVisibility?: OperationReview;
+  providerVisibility?: OperationReview;
 }) => {
   mocks.state.read = read;
   mocks.state.create = create;
   mocks.state.namespaceVisibility = namespaceVisibility;
+  mocks.state.providerVisibility = providerVisibility;
 };
 
 describe('useDatabasesView RBAC', () => {
@@ -142,6 +151,36 @@ describe('useDatabasesView RBAC', () => {
   it('keeps the page neutral while reviews load', () => {
     configure({
       read: namespaceReviews({ authorized: ['ns-a'], isLoading: true }),
+    });
+
+    const { result } = renderHook(() => useDatabasesView());
+
+    expect(result.current.state).toEqual({ status: 'loading' });
+  });
+
+  it.each([
+    ['all', () => scopeReview('all'), true],
+    ['some', () => scopeReview('some'), false],
+    ['none', () => scopeReview('none'), false],
+    ['a failed review', failedReview, false],
+  ])(
+    'trusts an empty providers list only with listProviders scope %s',
+    (_, providerVisibility, complete) => {
+      configure({
+        read: namespaceReviews({ authorized: ['ns-a'] }),
+        providerVisibility: providerVisibility(),
+      });
+
+      const { result } = renderHook(() => useDatabasesView());
+
+      expect(result.current.providersListComplete).toBe(complete);
+    }
+  );
+
+  it('holds the empty state while the listProviders review loads', () => {
+    configure({
+      read: namespaceReviews({ authorized: ['ns-a'] }),
+      providerVisibility: loadingReview(),
     });
 
     const { result } = renderHook(() => useDatabasesView());

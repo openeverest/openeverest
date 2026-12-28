@@ -23,6 +23,7 @@ import type { EmptyStateDatabasesProps } from './empty-state-databases.types';
 
 const EmptyStateDatabases = ({
   hasCreatePermission = false,
+  providersListComplete = false,
 }: EmptyStateDatabasesProps) => {
   const { data: providers = [] } = useProviders();
 
@@ -43,6 +44,24 @@ const EmptyStateDatabases = ({
                 here
               </Link>{' '}
               to learn how to get permissions.
+            </Typography>
+          </>
+        }
+      />
+    );
+  }
+
+  if (providers.length === 0 && !providersListComplete) {
+    return (
+      <EmptyState
+        showCreationButton={false}
+        contentSlot={
+          <>
+            <Typography variant="h5" sx={{ mb: 0.5 }}>
+              {Messages.noProvidersAvailableTitle}
+            </Typography>
+            <Typography color="text.secondary" textAlign="center">
+              {Messages.askAdminForAccess}
             </Typography>
           </>
         }

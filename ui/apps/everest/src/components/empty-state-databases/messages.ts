@@ -22,5 +22,7 @@ export const Messages = {
   installProvider: 'Install a provider to get started.',
   askAdminToInstall: 'Ask your administrator to install one.',
   howToInstall: 'How to install a provider',
+  noProvidersAvailableTitle: 'No providers are available to you',
+  askAdminForAccess: 'Ask your administrator for access.',
   browseCatalog: (label: string) => `Browse ${label}`,
 };

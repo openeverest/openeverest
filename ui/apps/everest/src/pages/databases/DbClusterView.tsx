@@ -57,6 +57,7 @@ export const DbClusterView = () => {
     namespaces,
     providersNamesFilter,
     hasCreatePermission,
+    providersListComplete,
     canAddCluster,
     hasAuthorizationError,
   } = useDatabasesView();
@@ -230,7 +231,10 @@ export const DbClusterView = () => {
         ) : state.status === 'no-namespaces' ? (
           <EmptyStateNamespaces />
         ) : state.status === 'empty' ? (
-          <EmptyStateDatabases hasCreatePermission={hasCreatePermission} />
+          <EmptyStateDatabases
+            hasCreatePermission={hasCreatePermission}
+            providersListComplete={providersListComplete}
+          />
         ) : (
           <Table
             getRowId={(row) => row.instanceName}
