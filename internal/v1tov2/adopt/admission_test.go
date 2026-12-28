@@ -83,7 +83,7 @@ func TestAdmissionRefusesAnInstanceTheToolDidntCreate(t *testing.T) {
 		annotations map[string]string
 	}{
 		{name: "no annotation"},
-		{name: "another database's", annotations: map[string]string{"openeverest.io/adopted-from-uid": "other"}},
+		{name: "another database's", annotations: map[string]string{"migration.openeverest.io/adopted-from-uid": "other"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

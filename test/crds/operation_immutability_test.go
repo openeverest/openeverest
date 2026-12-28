@@ -213,7 +213,7 @@ func TestRestoreSpecIsImmutable(t *testing.T) {
 
 		obj := restoreObject(namespace)
 		require.NoError(t, c.Create(t.Context(), obj))
-		obj.SetLabels(map[string]string{"app.kubernetes.io/managed-by": "everest"})
+		obj.SetLabels(map[string]string{"app.kubernetes.io/managed-by": "openeverest"})
 		require.NoError(t, c.Update(t.Context(), obj))
 	})
 }

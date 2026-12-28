@@ -2193,7 +2193,7 @@
           "creationTimestamp": "2026-01-20T12:00:00Z",
           "deletionTimestamp": "2026-03-01T11:50:00Z",
           "finalizers": [
-            "everest.percona.com/provider-finalizer"
+            "core.openeverest.io/instance-cleanup"
           ]
         },
         "status": {

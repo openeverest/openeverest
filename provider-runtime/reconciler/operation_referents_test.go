@@ -83,7 +83,7 @@ func testBackup(state backupv1alpha1.BackupState) *backupv1alpha1.Backup {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "nightly",
 			Namespace:  "team-a",
-			Finalizers: []string{backupRuntimeFinalizer},
+			Finalizers: []string{backupFinalizer.name()},
 		},
 		Spec: backupv1alpha1.BackupSpec{
 			Origin: backupv1alpha1.BackupOrigin{

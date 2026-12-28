@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
@@ -96,10 +97,11 @@ func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	guard := inuse.Guard{
-		Client:       r.Client,
-		Recorder:     r.Recorder,
-		Finalizer:    monitoringv1alpha1.InUseProtectionFinalizer,
-		ReferrerKind: "Instance",
+		Client:          r.Client,
+		Recorder:        r.Recorder,
+		Finalizer:       monitoringv1alpha1.InUseProtectionFinalizer,
+		LegacyFinalizer: contract.LegacyMonitoringDestinationFinalizer,
+		ReferrerKind:    "Instance",
 	}
 	if err := guard.Protect(ctx, dst); err != nil {
 		return ctrl.Result{}, err

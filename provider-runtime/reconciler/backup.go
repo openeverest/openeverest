@@ -24,7 +24,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -37,7 +36,6 @@ import (
 )
 
 const (
-	backupRuntimeFinalizer = "everest.percona.com/backup-runtime-finalizer"
 	// defaultBackupRequeue is used when the operator backup is still in progress
 	// and the provider did not return an explicit WaitFor duration.
 	defaultBackupRequeue = 10 * time.Second
@@ -145,7 +143,7 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 	inCtx := newContext(ctx, r.client, r.reader, instance, r.provider, r.providerName)
 
 	if !backup.DeletionTimestamp.IsZero() {
-		if !controllerutil.ContainsFinalizer(backup, backupRuntimeFinalizer) {
+		if !backupFinalizer.held(backup) {
 			return reconcile.Result{}, nil
 		}
 		if backup.Status.State != backupv1alpha1.BackupStateDeleting {
@@ -164,14 +162,14 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 		if !done {
 			return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
 		}
-		controllerutil.RemoveFinalizer(backup, backupRuntimeFinalizer)
+		backupFinalizer.release(backup)
 		if err := r.client.Update(ctx, backup); err != nil {
 			return reconcile.Result{}, err
 		}
 		return reconcile.Result{}, nil
 	}
 
-	if controllerutil.AddFinalizer(backup, backupRuntimeFinalizer) {
+	if backupFinalizer.ensure(backup) {
 		if err := r.client.Update(ctx, backup); err != nil {
 			return reconcile.Result{}, err
 		}

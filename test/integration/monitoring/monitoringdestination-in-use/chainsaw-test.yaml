@@ -51,7 +51,7 @@ spec:
           metadata:
             name: in-use
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - assert:
@@ -61,7 +61,7 @@ spec:
           metadata:
             name: unused
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 0
 
@@ -112,7 +112,7 @@ spec:
             name: in-use
             (deletionTimestamp != null): true
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - assert:
@@ -188,7 +188,7 @@ spec:
           metadata:
             name: together
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - script:
@@ -218,7 +218,7 @@ spec:
             name: together
             (deletionTimestamp != null): true
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - script:

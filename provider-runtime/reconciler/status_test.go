@@ -104,7 +104,7 @@ func readyTestInstance(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
 			Namespace:  "team-a",
 			Generation: 2,
 			Labels:     map[string]string{contract.ProviderLabel: "test-provider"},
-			Finalizers: []string{finalizerName},
+			Finalizers: []string{instanceFinalizer.name()},
 		},
 		Spec: v1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
 	}
@@ -382,7 +382,7 @@ func TestReconcile_FirstPassWritesNoStatus(t *testing.T) {
 
 	got, res := st.pass()
 
-	assert.Equal(t, []string{finalizerName}, got.Finalizers)
+	assert.Equal(t, []string{instanceFinalizer.name()}, got.Finalizers)
 	assert.Zero(t, st.writes, "the status default says in progress until the next pass writes")
 	assert.Empty(t, got.Status.Conditions)
 	assert.True(t, res.Requeue) //nolint:staticcheck // the pass that follows is immediate

@@ -555,6 +555,10 @@ func (c *Context) List(list client.ObjectList, opts ...client.ListOption) error 
 // HELPER METHODS
 // =============================================================================
 
+// managedBy is the app.kubernetes.io/managed-by value of the objects the
+// runtime creates. It is informational: nothing selects by it.
+const managedBy = "openeverest"
+
 // ObjectMeta returns a pre-configured ObjectMeta for creating resources. It
 // labels the object with InstanceLabel, not app.kubernetes.io/instance: Helm
 // sets that label to the release name and Argo CD tracks Applications by it,
@@ -565,7 +569,7 @@ func (c *Context) ObjectMeta(name string) metav1.ObjectMeta {
 		Name:      name,
 		Namespace: c.Namespace(),
 		Labels: map[string]string{
-			"app.kubernetes.io/managed-by": "everest",
+			"app.kubernetes.io/managed-by": managedBy,
 			InstanceLabel:                  c.Name(),
 			contract.ProviderLabel:         c.providerName,
 		},
@@ -1568,7 +1572,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		if restore.Labels == nil {
 			restore.Labels = map[string]string{}
 		}
-		restore.Labels["app.kubernetes.io/managed-by"] = "everest"
+		restore.Labels["app.kubernetes.io/managed-by"] = managedBy
 		restore.Labels[InstanceLabel] = c.in.Name
 		restore.Spec.InstanceRef = apicommon.ObjectRef{Name: c.in.Name}
 		restore.Spec.DataSource = *ds

@@ -254,7 +254,7 @@ func (a *adoption) pgBackupAfter(ctx context.Context, sc *steps.Context, repo st
 // pgRepoSlotMapAnnotation is the annotation of the PerconaPGCluster in
 // which the PostgreSQL provider records the pgBackRest repository slot,
 // from 0, of each storage.
-const pgRepoSlotMapAnnotation = "openeverest.io/repo-slot-map"
+const pgRepoSlotMapAnnotation = "migration.openeverest.io/repo-slot-map"
 
 // pgRepo1Storage returns the storage of the PostgreSQL database that is
 // pgBackRest's repo1: the provider's slot 0, or, before it records the

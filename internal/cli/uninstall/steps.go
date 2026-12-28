@@ -26,9 +26,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/cli/helm"
 	"github.com/openeverest/openeverest/v2/internal/cli/steps"
-	"github.com/openeverest/openeverest/v2/internal/common"
 	inuseuninstall "github.com/openeverest/openeverest/v2/internal/inuse/uninstall"
 )
 
@@ -150,7 +150,7 @@ func (u *Uninstall) deleteEverestCRDs(ctx context.Context) error {
 }
 
 func (u *Uninstall) listAndDeleteEverestCRDs(ctx context.Context) error {
-	crds, err := u.kubeConnector.ListCRDs(ctx, ctrlclient.MatchingLabels{common.PerconaEverestCRDLabel: "true"})
+	crds, err := u.kubeConnector.ListCRDs(ctx, ctrlclient.MatchingLabels{contract.CoreCRDLabel: "true"})
 	if err != nil {
 		return fmt.Errorf("failed to list CRDs: %w", err)
 	}

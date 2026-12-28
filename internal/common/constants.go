@@ -22,9 +22,6 @@ import (
 )
 
 const (
-	// Everest ...
-	Everest = "everest"
-
 	// MySQLProductName holds the name of the product.
 	MySQLProductName = "MySQL"
 	// MySQLOperatorName holds operator name in k8s.
@@ -55,8 +52,6 @@ const (
 	PerconaEverestOperatorDeploymentName = "everest-operator"
 	// EverestContainerNameInDeployment is the name of the API server's container in its Deployment.
 	EverestContainerNameInDeployment = "server"
-	// PerconaEverestCRDLabel is the label used to identify Everest CRDs.
-	PerconaEverestCRDLabel = "everest.percona.com/crd"
 
 	// EverestOperatorName holds the name for Everest operator.
 	EverestOperatorName = "everest-operator"
@@ -92,8 +87,11 @@ const (
 	EverestSettingsConfigMapName = "openeverest-settings"
 	// EverestRBACConfigMapName is the name of the RBAC ConfigMap.
 	EverestRBACConfigMapName = "openeverest-rbac"
-	// KubernetesManagedByLabel is the label used to identify resources managed by Everest.
-	KubernetesManagedByLabel = "app.kubernetes.io/managed-by"
+	// ManagedNamespaceLabel marks, with the value ManagedNamespaceValue, the
+	// namespaces OpenEverest manages databases in.
+	ManagedNamespaceLabel = "openeverest.io/managed-namespace"
+	// ManagedNamespaceValue is the value of ManagedNamespaceLabel.
+	ManagedNamespaceValue = "true"
 	// DatabaseClusterNameLabel is the label used to identify resources by DB cluster name.
 	DatabaseClusterNameLabel = "clusterName"
 	// InstanceNameLabel is the label used to identify resources by instance name.

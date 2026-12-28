@@ -132,7 +132,7 @@ func TestReconcile_ProviderPanics(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "panic: boom")
 		assert.Equal(t, v1alpha1.InstancePhaseTerminating, got.Status.Phase)
-		assert.Equal(t, []string{finalizerName}, got.Finalizers, "cleanup is not done")
+		assert.Equal(t, []string{instanceFinalizer.name()}, got.Finalizers, "cleanup is not done")
 
 		st.advance(syncGrace)
 		got, _, err = st.reconcile()

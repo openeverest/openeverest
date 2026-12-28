@@ -125,7 +125,9 @@ func upgradeCheck(ctx context.Context, r client.Reader, target upgrade.Target, s
 		return exitUpgradeSupported
 	}
 	_, _ = fmt.Fprintln(stderr, err)
-	if _, refused := errors.AsType[*upgrade.RefusedError](err); refused {
+	_, refused := errors.AsType[*upgrade.RefusedError](err)
+	_, stale := errors.AsType[*upgrade.StaleError](err)
+	if refused || stale {
 		return exitUpgradeRefused
 	}
 	return exitError

@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
@@ -217,7 +218,7 @@ func dumpDiagnostics(t *testing.T) {
 	}
 	run(cfg.helm, "list", "--all", "--namespace", coreNamespace)
 	run(cfg.helm, "history", crdsRelease, "--namespace", coreNamespace)
-	run("kubectl", "get", "crd", "-l", "everest.percona.com/crd", "-L", "openeverest.io/version")
+	run("kubectl", "get", "crd", "-l", contract.CoreCRDLabel, "-L", contract.CoreVersionKey)
 	run("kubectl", "get", "providers", "-o", "custom-columns=NAME:.metadata.name,BUILT-FOR:.metadata.annotations.openeverest\\.io/contract-version,RUNNING:.status.contractVersion,ACKNOWLEDGED:.metadata.annotations.openeverest\\.io/compatibility-acknowledged")
 	run("kubectl", "get", "pods,jobs", "--namespace", coreNamespace, "-o", "wide")
 	run("kubectl", "get", "pods", "--namespace", providerNamespace, "-o", "wide")

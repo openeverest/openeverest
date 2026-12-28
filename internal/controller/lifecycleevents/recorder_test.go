@@ -288,7 +288,7 @@ func TestRecorder_Include(t *testing.T) {
 	handler.OnAdd(namespace(nil), false)
 	assert.Empty(t, emitter.records, "namespaces not managed by OpenEverest are ignored")
 
-	managed := namespace(map[string]string{common.KubernetesManagedByLabel: common.Everest})
+	managed := namespace(map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue})
 	handler.OnAdd(managed, false)
 	assert.Equal(t, []events.Reason{events.ReasonCreated}, emitter.reasons())
 

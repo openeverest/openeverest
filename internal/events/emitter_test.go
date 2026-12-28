@@ -72,7 +72,7 @@ func TestEmitter(t *testing.T) {
 		assert.Equal(t, LabelLifecycleEventValue, ev.Labels[LabelLifecycleEvent])
 		assert.Equal(t, "PhaseChanged", ev.Reason)
 		assert.Equal(t, corev1.EventTypeWarning, ev.Type)
-		assert.Equal(t, ReportingController, ev.ReportingController)
+		assert.Equal(t, "openeverest.io/server", ev.ReportingController)
 		assert.Equal(t, "controller-0", ev.ReportingInstance)
 		assert.Equal(t, instance, ev.Regarding)
 		wantAnnotations := map[string]string{

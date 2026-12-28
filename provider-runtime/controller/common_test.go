@@ -241,7 +241,7 @@ func TestContext_ObjectMeta(t *testing.T) {
 	assert.Equal(t, "db-cfg", got.Name)
 	assert.Equal(t, "ns", got.Namespace)
 	want := map[string]string{
-		"app.kubernetes.io/managed-by": "everest",
+		"app.kubernetes.io/managed-by": "openeverest",
 		InstanceLabel:                  "db",
 		contract.ProviderLabel:         "psmdb",
 	}

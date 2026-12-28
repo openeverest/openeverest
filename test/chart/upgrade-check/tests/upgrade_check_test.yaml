@@ -31,14 +31,14 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-alpha.2
           spec:
             group: core.openeverest.io
     asserts:
       - containsDocument: *passed
 
-  - it: refuses a fresh-install release over the CRDs of 2.0.0-alpha.1, which carry only everest.percona.com/version
+  - it: refuses a fresh-install release over another release
     set: *freshInstall
     kubernetesProvider:
       objects: &alpha1
@@ -47,8 +47,8 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
-              everest.percona.com/version: 2.0.0-alpha.1
+              openeverest.io/crd: "true"
+              openeverest.io/version: 2.0.0-alpha.1
           spec:
             group: core.openeverest.io
         - apiVersion: apiextensions.k8s.io/v1
@@ -56,8 +56,8 @@ tests:
           metadata:
             name: providers.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
-              everest.percona.com/version: 2.0.0-alpha.1
+              openeverest.io/crd: "true"
+              openeverest.io/version: 2.0.0-alpha.1
           spec:
             group: core.openeverest.io
     asserts:
@@ -81,7 +81,7 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-rc.2
           spec:
             group: core.openeverest.io
@@ -97,7 +97,7 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-alpha.2
           spec:
             group: core.openeverest.io
@@ -138,23 +138,6 @@ tests:
     asserts:
       - containsDocument: *passed
 
-  - it: reads openeverest.io/version before everest.percona.com/version
-    set: *freshInstall
-    kubernetesProvider:
-      objects:
-        - apiVersion: apiextensions.k8s.io/v1
-          kind: CustomResourceDefinition
-          metadata:
-            name: instances.core.openeverest.io
-            labels:
-              everest.percona.com/crd: "true"
-              everest.percona.com/version: 2.0.0-alpha.1
-              openeverest.io/version: 2.0.0-alpha.2
-          spec:
-            group: core.openeverest.io
-    asserts:
-      - containsDocument: *passed
-
   - it: ignores CRDs that are not OpenEverest's core CRDs, or carry no release
     set: *freshInstall
     kubernetesProvider:
@@ -183,9 +166,18 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
           spec:
             group: core.openeverest.io
+        # A CRD of a core group without the core label.
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backups.backup.openeverest.io
+            labels:
+              openeverest.io/version: 2.0.0-alpha.1
+          spec:
+            group: backup.openeverest.io
     asserts:
       - containsDocument: *passed
 
@@ -201,8 +193,8 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
-              everest.percona.com/version: 2.0.0-alpha.1
+              openeverest.io/crd: "true"
+              openeverest.io/version: 2.0.0-alpha.1
           spec:
             group: core.openeverest.io
         - apiVersion: apiextensions.k8s.io/v1
@@ -210,7 +202,7 @@ tests:
           metadata:
             name: backups.backup.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-alpha.2
           spec:
             group: backup.openeverest.io
@@ -219,7 +211,7 @@ tests:
           metadata:
             name: providers.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-alpha.2
           spec:
             group: core.openeverest.io
@@ -236,7 +228,7 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-alpha.3
           spec:
             group: core.openeverest.io
@@ -257,7 +249,7 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.1
           spec:
             group: core.openeverest.io
@@ -277,8 +269,8 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
-              everest.percona.com/version: 2.0.0-alpha.1
+              openeverest.io/crd: "true"
+              openeverest.io/version: 2.0.0-alpha.1
           spec:
             group: core.openeverest.io
         - apiVersion: apiextensions.k8s.io/v1
@@ -286,7 +278,7 @@ tests:
           metadata:
             name: backups.backup.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-alpha.3
           spec:
             group: backup.openeverest.io
@@ -295,7 +287,7 @@ tests:
           metadata:
             name: providers.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-beta.1
           spec:
             group: core.openeverest.io
@@ -325,7 +317,7 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.2
           spec:
             group: core.openeverest.io
@@ -345,7 +337,7 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: 2.0.0-dev.4
           spec:
             group: core.openeverest.io
@@ -366,10 +358,95 @@ tests:
           metadata:
             name: instances.core.openeverest.io
             labels:
-              everest.percona.com/crd: "true"
+              openeverest.io/crd: "true"
               openeverest.io/version: "2.1"
           spec:
             group: core.openeverest.io
     asserts:
       - failedTemplate:
           errorPattern: "^OpenEverest 2\\.0\\.0-alpha\\.2 needs a fresh install: it can't upgrade OpenEverest 2\\.1 in place\\. .* set upgrade\\.acknowledgeUnsupportedFrom=2\\.1\\.$"
+
+  - it: refuses the CRDs of 2.0.0-alpha.1, which carry only everest.percona.com labels
+    set: *freshInstall
+    kubernetesProvider:
+      objects:
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: instances.core.openeverest.io
+            labels:
+              everest.percona.com/crd: "true"
+              everest.percona.com/version: 2.0.0-alpha.1
+          spec:
+            group: core.openeverest.io
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: providers.core.openeverest.io
+            labels:
+              everest.percona.com/crd: "true"
+              everest.percona.com/version: 2.0.0-alpha.1
+          spec:
+            group: core.openeverest.io
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            OpenEverest 2.0.0-alpha.2 can't be installed over CRDs that an
+            earlier pre-release of OpenEverest 2 left, which carry the
+            everest.percona.com/crd or everest.percona.com/version label:
+            instances.core.openeverest.io, providers.core.openeverest.io. Back
+            up your databases, uninstall OpenEverest and delete these CRDs,
+            then install 2.0.0-alpha.2.
+
+  - it: refuses the CRDs of a pre-release that carry openeverest.io/version and everest.percona.com/crd
+    set: *freshInstall
+    kubernetesProvider:
+      objects: &preRename
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: instances.core.openeverest.io
+            labels:
+              everest.percona.com/crd: "true"
+              openeverest.io/version: 2.0.0-alpha.2
+          spec:
+            group: core.openeverest.io
+    asserts:
+      - failedTemplate:
+          errorPattern: "can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, .*: instances\\.core\\.openeverest\\.io\\. "
+
+  - it: refuses stale CRDs even for an acknowledged release
+    set:
+      <<: *freshInstall
+      upgrade:
+        acknowledgeUnsupportedFrom: 2.0.0-alpha.2
+    kubernetesProvider:
+      objects: *preRename
+    asserts:
+      - failedTemplate:
+          errorPattern: "can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left"
+
+  - it: names the stale CRDs of a group core no longer serves next to current ones
+    set: *freshInstall
+    kubernetesProvider:
+      objects:
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: instances.core.openeverest.io
+            labels:
+              openeverest.io/crd: "true"
+              openeverest.io/version: 2.0.0-alpha.2
+          spec:
+            group: core.openeverest.io
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: plugins.plugin.openeverest.io
+            labels:
+              everest.percona.com/crd: "true"
+          spec:
+            group: plugin.openeverest.io
+    asserts:
+      - failedTemplate:
+          errorPattern: "label: plugins\\.plugin\\.openeverest\\.io\\. Back up"

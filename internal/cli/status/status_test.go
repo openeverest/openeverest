@@ -301,27 +301,27 @@ func TestGetManagedNamespaces(t *testing.T) {
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:   "everest",
-						Labels: map[string]string{common.KubernetesManagedByLabel: common.Everest},
+						Labels: map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue},
 					},
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:   "prod-db",
-						Labels: map[string]string{common.KubernetesManagedByLabel: common.Everest},
+						Labels: map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue},
 					},
 				},
 				// System namespace should be filtered out.
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:   "test-ns",
-						Labels: map[string]string{common.KubernetesManagedByLabel: common.Everest},
+						Labels: map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue},
 					},
 				},
 				// Monitoring namespace should be filtered out.
 				{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:   common.MonitoringNamespace,
-						Labels: map[string]string{common.KubernetesManagedByLabel: common.Everest},
+						Labels: map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue},
 					},
 				},
 			},
@@ -411,7 +411,7 @@ func TestRun_Healthy(t *testing.T) {
 			&corev1.Namespace{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:   "everest",
-					Labels: map[string]string{common.KubernetesManagedByLabel: common.Everest},
+					Labels: map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue},
 				},
 			},
 		)

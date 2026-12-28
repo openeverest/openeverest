@@ -42,6 +42,12 @@ const (
 	// so it can be selected, and an annotation in the core Chart.yaml.
 	CoreVersionKey = "openeverest.io/version"
 
+	// CoreCRDLabel marks, with the value "true", the CRDs core serves.
+	// make generate-chart writes it on every core CRD; the chart's upgrade
+	// guards, the upgrade check and everestctl uninstall find the core CRDs
+	// by it.
+	CoreCRDLabel = "openeverest.io/crd"
+
 	// AcknowledgeValuePath is the Helm value of an extension chart that lets
 	// a user install it anyway. It names the core release on which the user
 	// acknowledged the incompatibility, and the chart writes it on the
