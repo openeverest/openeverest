@@ -65,7 +65,7 @@ func init() {
 	listCmd.Flags().StringVarP(&listOpts.Namespace, cli.FlagRestoreNamespace, "n", "", "Namespace the instance is located in")
 	listCmd.Flags().StringVar(&listOpts.Instance, cli.FlagRestoreInstance, "", "Instance to list restores for")
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagRestoreCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 
 	_ = listCmd.MarkFlagRequired(cli.FlagRestoreNamespace)
 	_ = listCmd.MarkFlagRequired(cli.FlagRestoreInstance)
@@ -77,7 +77,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

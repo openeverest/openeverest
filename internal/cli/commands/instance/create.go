@@ -135,7 +135,7 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagInstanceCluster, "main", "Cluster name")
 	createCmd.Flags().StringVar(&createOpts.Version, cli.FlagInstanceVersion, "", "Provider version bundle to use (default: the preset's version; a preset that sets none leaves it to the server, which applies the provider's default; with no preset, the provider's default)")
 	createCmd.Flags().StringVar(&createOpts.Topology, cli.FlagInstanceTopology, "", "Topology name; cannot be used with --preset or --clusterpreset (default: the provider's defaultTopology, else its first topology)")
-	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: current context)")
+	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	createCmd.Flags().StringVarP(&createOpts.ValuesFile, cli.FlagInstanceFile, "f", "", "Path to a YAML file with component overrides (--set takes precedence)")
 	createCmd.Flags().StringArrayVar(&createOpts.Set, cli.FlagInstanceSet, nil, "Set a spec field: --set components.engine.replicas=3 or --set backup.enabled=true (repeatable)")
 	createCmd.Flags().BoolVar(&createOpts.Wait, cli.FlagInstanceWait, false, "Block until the instance is ready; exit non-zero if it will not become ready without intervention, is deleted, or the wait times out")
@@ -158,7 +158,7 @@ func createPreRun(cmd *cobra.Command, _ []string) { //nolint:revive
 }
 
 func createRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), createCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)

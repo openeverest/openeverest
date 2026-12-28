@@ -88,7 +88,7 @@ var indexPhases = map[string]bool{"assess": true, "plan": true, "run": true}
 // tool's step engine: crash-after:<phase>/<step>, fail-before:<phase>/<step>
 // or crash-mid:<phase>/<step>.
 func FaultEnv(spec string) string {
-	return "EVEREST_V1TOV2_FAULT=" + spec
+	return "OPENEVEREST_V1TOV2_FAULT=" + spec
 }
 
 // Result is the outcome of a run of the tool.

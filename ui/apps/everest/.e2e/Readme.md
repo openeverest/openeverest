@@ -40,7 +40,7 @@ Generates (or overwrites) all `.png` baseline files in `pr/visual/visual-baselin
 
 ```bash
 cd .e2e
-EVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
+OPENEVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
   npx playwright test --project=pr:visual --update-snapshots --workers=1
 ```
 
@@ -50,7 +50,7 @@ Compares current UI against existing baselines. Fails if any screenshot differs 
 
 ```bash
 cd .e2e
-EVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
+OPENEVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
   npx playwright test --project=pr:visual --workers=1
 ```
 

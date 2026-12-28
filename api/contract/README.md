@@ -17,4 +17,6 @@ Between releases, `Version` is a development value that sorts after the last rel
 - **Check.** Every enforcement point checks `MinVersion ≤ stamp ≤ Version` by SemVer 2.0.0 precedence, with `Check`, or with `Window.Check` on a window `WindowFromAnnotations` reads. A reader that sees several CRDs takes the `Intersect` of their windows.
 - **Gate the rollout.** Every workload built with an OpenEverest SDK runs [`gate`](gate) at startup, before it starts controllers or serves requests, because some apply paths bypass the install-time checks and admission. A new build, one whose `Version` differs from the `status.contractVersion` on its root object, waits alive and unready until the window on the CRD of its root kind supports it or an acknowledgement holds, then records its version there. A build with the recorded version starts without the check, so restarts and a core rolled back underneath it never take a running extension down.
 
+The environment variables clients and extensions use to find and authenticate to the API server: [ENVIRONMENT.md](ENVIRONMENT.md).
+
 How core works out the version, what the other files here are, what the release records hold and when a pull request needs a decision label: [MAINTAINING.md](MAINTAINING.md).

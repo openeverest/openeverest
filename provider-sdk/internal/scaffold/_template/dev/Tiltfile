@@ -50,7 +50,7 @@ openeverest_helm_repo = os.getenv(
     'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
 
 # Namespaces.
-everest_namespace = os.getenv('EVEREST_NAMESPACE', 'everest-system')
+openeverest_namespace = os.getenv('OPENEVEREST_NAMESPACE', 'everest-system')
 provider_namespace = os.getenv('PROVIDER_NAMESPACE', 'default')
 
 # Whether to deploy SeaweedFS + a BackupStorage CR for testing backups/restores.
@@ -118,7 +118,7 @@ if install_openeverest:
         'openeverest',
         'openeverest-repo/openeverest',
         release_name='openeverest',
-        namespace=everest_namespace,
+        namespace=openeverest_namespace,
         flags=core_flags,
         port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],
         resource_deps=['openeverest-repo'],

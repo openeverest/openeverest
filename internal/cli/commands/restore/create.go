@@ -76,7 +76,7 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.Backup, cli.FlagRestoreBackup, "", "Backup to restore from (required)")
 	createCmd.Flags().StringVar(&createOpts.Name, cli.FlagRestoreName, "", "Restore name (default: generated from instance name)")
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagRestoreCluster, "main", "Cluster name")
-	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: current context)")
+	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	createCmd.Flags().BoolVar(&createOpts.Wait, cli.FlagRestoreWait, false, "Block until the restore reaches a terminal state; exit non-zero if it fails or times out")
 	createCmd.Flags().DurationVar(&createOpts.Timeout, cli.FlagRestoreTimeout, 30*time.Minute, "Maximum time to wait (only valid with --wait); must be positive")
 
@@ -91,7 +91,7 @@ func createPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func createRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), createCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)

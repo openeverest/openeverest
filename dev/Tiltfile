@@ -4,8 +4,8 @@ def str2bool(v):
 
 # ===========================
 # CONSTANTS
-EVEREST_NAMESPACE = 'everest-system'
-EVEREST_MONITORING_NAMESPACE = 'everest-monitoring'
+OPENEVEREST_NAMESPACE = 'everest-system'
+OPENEVEREST_MONITORING_NAMESPACE = 'everest-monitoring'
 UI_ADMIN_PASSWORD = 'admin'
 
 # Load Config
@@ -54,8 +54,8 @@ if not os.path.exists(frontend_dir):
     fail('Frontend dir does not exist: {0}'.format(frontend_dir))
 print('Using frontend dir: {0}'.format(frontend_dir))
 
-# The chart in this checkout, unless EVEREST_CHART_DIR names another.
-everest_chart_dir = os.getenv('EVEREST_CHART_DIR') or '{0}/charts/openeverest'.format(backend_dir)
+# The chart in this checkout, unless OPENEVEREST_CHART_DIR names another.
+everest_chart_dir = os.getenv('OPENEVEREST_CHART_DIR') or '{0}/charts/openeverest'.format(backend_dir)
 everest_chart_dir = os.path.realpath(everest_chart_dir)
 if not os.path.exists(everest_chart_dir):
     fail('Chart dir does not exist: {0}'.format(everest_chart_dir))
@@ -69,7 +69,7 @@ print('Using chart dir: {0}'.format(everest_chart_dir))
 
 # Check for Everest server backend Go build options
 go_default_build_env = 'CGO_ENABLED=0 GOOS=linux'
-everest_backend_build_env = os.getenv('EVEREST_BACKEND_BUILD_ENV', go_default_build_env)
+everest_backend_build_env = os.getenv('OPENEVEREST_BACKEND_BUILD_ENV', go_default_build_env)
 print('Using Everest server backend build ENV vars: {0}'.format(everest_backend_build_env))
 
 # External resources set up
@@ -80,7 +80,7 @@ if docker_registry_url:
     default_registry(docker_registry_url)
 
 # Check for Everest debug
-everest_debug = str2bool(os.getenv('EVEREST_DEBUG', 'False'))
+everest_debug = str2bool(os.getenv('OPENEVEREST_DEBUG', 'False'))
 print('Using Everest debug: {0}'.format(everest_debug))
 
 # Check whether we need to create backup storage
@@ -102,10 +102,10 @@ watch_settings(
 
 # Create namespace
 load('ext://namespace', 'namespace_create')
-namespace_create(EVEREST_NAMESPACE)
+namespace_create(OPENEVEREST_NAMESPACE)
 k8s_resource(
   objects=[
-    '{0}:namespace'.format(EVEREST_NAMESPACE)
+    '{0}:namespace'.format(OPENEVEREST_NAMESPACE)
   ],
   new_name='everest-namespace',
 )
@@ -205,7 +205,7 @@ fi'''.format(
 everest_helm_set = [
     'telemetry=false',
     'upgrade.preflightChecks=false',
-    'monitoringNamespace={0}'.format(EVEREST_MONITORING_NAMESPACE),
+    'monitoringNamespace={0}'.format(OPENEVEREST_MONITORING_NAMESPACE),
     'server.initialAdminPassword={0}'.format(UI_ADMIN_PASSWORD),
 ]
 if not enable_plugin_hub:
@@ -216,13 +216,13 @@ elif not enable_plugin_hub_installer:
 everest_yaml = helm(
     everest_chart_dir,
     name='openeverest',
-    namespace=EVEREST_NAMESPACE,
+    namespace=OPENEVEREST_NAMESPACE,
     skip_crds=True,
     values=['./helm-values/webhook-tls-cert-values.yaml'],
     set=everest_helm_set,
 )
 # Helm hooks (upgrade preflight checks) are not needed in a dev environment.
-hooks_yaml, everest_yaml = filter_yaml(everest_yaml, kind='Job', namespace=EVEREST_NAMESPACE)
+hooks_yaml, everest_yaml = filter_yaml(everest_yaml, kind='Job', namespace=OPENEVEREST_NAMESPACE)
 # Built-in BackupStorageClasses are deployed from this repo's config/backupstorageclasses
 # (see backup-storage-classes below) so local changes apply without regenerating the chart.
 chart_backup_storage_classes_yaml, everest_yaml = filter_yaml(everest_yaml, kind='BackupStorageClass')
@@ -294,7 +294,7 @@ if enable_frontend:
 
   local_resource(
     'frontend-build',
-    'make -C "{0}" build EVEREST_OUT_DIR="{1}/public/dist"'.format(frontend_dir, backend_dir),
+    'make -C "{0}" build OPENEVEREST_OUT_DIR="{1}/public/dist"'.format(frontend_dir, backend_dir),
     deps=[
         '{0}/apps'.format(frontend_dir),
     ],
@@ -415,14 +415,14 @@ docker_build_with_restart(CONTROLLER_TILT_IMAGE,
 k8s_resource(
     workload='openeverest-server',
     objects=[
-    'openeverest-initial-admin-password:secret:{0}'.format(EVEREST_NAMESPACE),
-    'openeverest-jwt:secret:{0}'.format(EVEREST_NAMESPACE),
-    'openeverest-rbac:configmap:{0}'.format(EVEREST_NAMESPACE),
-    'openeverest-settings:configmap:{0}'.format(EVEREST_NAMESPACE),
-    'openeverest-server:role:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-initial-admin-password:secret:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-jwt:secret:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-rbac:configmap:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-settings:configmap:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-server:role:{0}'.format(OPENEVEREST_NAMESPACE),
     'openeverest-server:clusterrole',
     'openeverest-server:clusterrolebinding',
-    'openeverest-server:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-server:serviceaccount:{0}'.format(OPENEVEREST_NAMESPACE),
     'openeverest-server:rolebinding'
     ],
     resource_deps = [
@@ -438,12 +438,12 @@ k8s_resource(
 k8s_resource(
     workload='openeverest-controller',
     objects=[
-    'openeverest-controller:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
-    'openeverest-controller-leader-election:role:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller:serviceaccount:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-controller-leader-election:role:{0}'.format(OPENEVEREST_NAMESPACE),
     'openeverest-controller:clusterrole',
-    'openeverest-controller-leader-election:rolebinding:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller-leader-election:rolebinding:{0}'.format(OPENEVEREST_NAMESPACE),
     'openeverest-controller:clusterrolebinding',
-    'openeverest-controller-webhook-tls:secret:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller-webhook-tls:secret:{0}'.format(OPENEVEREST_NAMESPACE),
     ],
     resource_deps = [
       'everest-namespace',

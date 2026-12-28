@@ -110,7 +110,7 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.CASecret, cli.FlagBackupStorageCASecret, "", "Existing Secret holding the PEM CA bundle, as NAME[:KEY] (KEY defaults to ca.crt)")
 	createCmd.Flags().BoolVar(&createOpts.InsecureSkipTLSVerify, cli.FlagBackupStorageInsecureSkipTLSVerify, false, "Do not verify the server certificate of the store")
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagBackupStorageCluster, "main", "Cluster name")
-	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: current context)")
+	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	createCmd.Flags().StringVar(&createOpts.DryRun, cli.FlagBackupStorageDryRun, cli.DryRunNone,
 		`"client" prints the backup storage and the Secrets' keys without sending anything; "server" has the server validate them, without creating them`,
 	)
@@ -128,7 +128,7 @@ func createPreRun(cmd *cobra.Command, _ []string) {
 func createRun(cmd *cobra.Command, _ []string) {
 	readParameterShorthands(cmd, &createOpts.Parameters)
 
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), createCfg.Pretty)
 		os.Exit(1)

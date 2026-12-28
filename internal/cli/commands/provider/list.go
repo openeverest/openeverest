@@ -58,7 +58,7 @@ version catalog, and schemas remain available via -o json / --verbose.`,
 
 func init() {
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagProviderCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagProviderContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagProviderContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 }
 
 func listPreRun(cmd *cobra.Command, _ []string) {
@@ -67,7 +67,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

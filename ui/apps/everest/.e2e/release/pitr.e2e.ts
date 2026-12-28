@@ -105,8 +105,8 @@ function getBackupStorage(): string {
   );
 
   if (
-    process.env.EVEREST_S3_ACCESS_KEY &&
-    process.env.EVEREST_S3_SECRET_KEY &&
+    process.env.OPENEVEREST_S3_ACCESS_KEY &&
+    process.env.OPENEVEREST_S3_SECRET_KEY &&
     hasEverestTesting
   ) {
     return 'everest-testing';
@@ -174,7 +174,7 @@ test.describe.serial(
       try {
         const cleanupToken = await getCITokenFromLocalStorage();
         const ctx = await apiRequest.newContext({
-          baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+          baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
         });
         await ctx.delete(
           `/v1/clusters/main/namespaces/${namespace}/instances/${clusterName}`,

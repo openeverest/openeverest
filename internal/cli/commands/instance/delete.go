@@ -75,7 +75,7 @@ func init() {
 	deleteCmd.Flags().StringVar(&deleteOpts.Name, cli.FlagInstanceName, "", "Instance name (required)")
 	deleteCmd.Flags().StringVarP(&deleteOpts.Namespace, cli.FlagInstanceNamespace, "n", "", "Namespace the instance is in (required)")
 	deleteCmd.Flags().StringVar(&deleteOpts.Cluster, cli.FlagInstanceCluster, "main", "Cluster name")
-	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: current context)")
+	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	deleteCmd.Flags().StringVar(&deleteOpts.DeletionPolicy, cli.FlagInstanceDeletionPolicy, "",
 		"Override the instance's deletion policy for this delete: Cascade or Orphan (default: the instance's own spec.deletionPolicy)")
 	deleteCmd.Flags().BoolVarP(&deleteOpts.Yes, cli.FlagYes, "y", false, "Skip the confirmation prompt")
@@ -94,7 +94,7 @@ func deletePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func deleteRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), deleteCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)

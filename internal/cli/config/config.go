@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
 // Config is the top-level credential configuration file.
@@ -69,6 +71,15 @@ type User struct {
 	AccessToken  string    `yaml:"accessToken"`
 	RefreshToken string    `yaml:"refreshToken"`
 	ExpiresAt    time.Time `yaml:"expiresAt"`
+}
+
+// Path returns the path to the config file: the one OPENEVEREST_CONFIG
+// names, or DefaultPath.
+func Path() (string, error) {
+	if p := os.Getenv(contract.ConfigEnv); p != "" {
+		return p, nil
+	}
+	return DefaultPath()
 }
 
 // DefaultPath returns the default path to the config file.

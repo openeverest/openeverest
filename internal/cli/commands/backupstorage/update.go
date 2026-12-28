@@ -73,7 +73,7 @@ func init() {
 	updateCmd.Flags().StringVar(&updateOpts.Name, cli.FlagBackupStorageName, "", "Backup storage name (required)")
 	updateCmd.Flags().StringVarP(&updateOpts.Namespace, cli.FlagBackupStorageNamespace, "n", "", "Namespace the backup storage is in (required)")
 	updateCmd.Flags().StringVar(&updateOpts.Cluster, cli.FlagBackupStorageCluster, "main", "Cluster name")
-	updateCmd.Flags().StringVar(&updateOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: current context)")
+	updateCmd.Flags().StringVar(&updateOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	updateCmd.Flags().StringVar(&updateOpts.DryRun, cli.FlagBackupStorageDryRun, cli.DryRunNone,
 		`"client" prints the patch without sending it; "server" has the server validate it, without persisting it`,
 	)
@@ -102,7 +102,7 @@ func updateRun(cmd *cobra.Command, _ []string) {
 		updateOpts.InsecureSkipTLSVerify = &v
 	}
 
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), updateCfg.Pretty)
 		os.Exit(1)

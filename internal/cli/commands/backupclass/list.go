@@ -58,7 +58,7 @@ as job specs, config schemas, and UI hints remain available via -o json / --verb
 
 func init() {
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagBackupClassCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupClassContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupClassContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 }
 
 func listPreRun(cmd *cobra.Command, _ []string) {
@@ -67,7 +67,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

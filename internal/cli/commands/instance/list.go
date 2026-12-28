@@ -62,7 +62,7 @@ func init() {
 	listCmd.Flags().StringVarP(&listOpts.Namespace, cli.FlagInstanceNamespace, "n", "", "Namespace to list instances in")
 	listCmd.Flags().BoolVarP(&listOpts.AllNamespaces, cli.FlagInstanceAllNamespaces, "A", false, "List instances across all namespaces")
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagInstanceCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 
 	listCmd.MarkFlagsOneRequired(cli.FlagInstanceNamespace, cli.FlagInstanceAllNamespaces)
 	listCmd.MarkFlagsMutuallyExclusive(cli.FlagInstanceNamespace, cli.FlagInstanceAllNamespaces)
@@ -74,7 +74,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

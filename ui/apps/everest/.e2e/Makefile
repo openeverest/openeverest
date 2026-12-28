@@ -79,11 +79,11 @@ test:
   	export RBAC_PASSWORD="rbac-e2e-test" ;\
     export SESSION_USER="session" ;\
     export SESSION_PASS="session1234" ;\
-	export EVEREST_BUCKETS_NAMESPACES_MAP='[["bucket-1","everest"]]' ;\
-	export EVEREST_LOCATION_ACCESS_KEY="seaweedfsadmin" ;\
-	export EVEREST_LOCATION_SECRET_KEY="seaweedfsadmin" ;\
-	export EVEREST_LOCATION_REGION="us-east-1" ;\
-	export EVEREST_LOCATION_URL="https://seaweedfs.seaweedfs.svc.cluster.local" ;\
+	export OPENEVEREST_BUCKETS_NAMESPACES_MAP='[["bucket-1","everest"]]' ;\
+	export OPENEVEREST_LOCATION_ACCESS_KEY="seaweedfsadmin" ;\
+	export OPENEVEREST_LOCATION_SECRET_KEY="seaweedfsadmin" ;\
+	export OPENEVEREST_LOCATION_REGION="us-east-1" ;\
+	export OPENEVEREST_LOCATION_URL="https://seaweedfs.seaweedfs.svc.cluster.local" ;\
 	projects=$$(echo $(PROJECT) | tr ',' ' ') ;\
 	cmd_proj="" ;\
 	for project in $${projects} ; do \

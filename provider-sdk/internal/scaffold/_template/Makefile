@@ -5,7 +5,7 @@ CONTAINER_TOOL ?= docker
 IMG ?= ghcr.io/openeverest/[[ .ProjectName ]]-dev:latest
 
 # Image URL for OpenEverest controller used in integration tests (must be pre-built).
-OPENEVEREST_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0.0
+CORE_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0.0
 
 # Split IMG into repository and tag for Helm values
 _IMG_REPO = $(firstword $(subst :, ,$(IMG)))
@@ -155,7 +155,7 @@ load-image: ## Import the provider image (IMG) into the k3d cluster.
 
 .PHONY: load-openeverest-controller-image
 load-openeverest-controller-image: ## Import the OpenEverest controller image into the k3d cluster.
-	k3d image import ${OPENEVEREST_CONTROLLER_IMG} -c ${K3D_CLUSTER_NAME}
+	k3d image import ${CORE_CONTROLLER_IMG} -c ${K3D_CLUSTER_NAME}
 
 .PHONY: install-crds
 install-crds: ## Install the OpenEverest CRDs of the core version pinned in go.mod (and your operator's CRDs) into the cluster.

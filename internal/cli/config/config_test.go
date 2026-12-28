@@ -33,6 +33,27 @@ func TestDefaultPath(t *testing.T) {
 	assert.True(t, strings.HasSuffix(path, filepath.Join("everest", "config.yaml")))
 }
 
+func TestPath(t *testing.T) {
+	defaultPath, err := DefaultPath()
+	require.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		env  string
+		want string
+	}{
+		"unset": {want: defaultPath},
+		"set":   {env: "/etc/openeverest/config.yaml", want: "/etc/openeverest/config.yaml"},
+		"empty": {env: "", want: defaultPath},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("OPENEVEREST_CONFIG", tc.env)
+			got, err := Path()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestLoad_FileAbsent(t *testing.T) {
 	t.Parallel()
 	cfg, err := Load(filepath.Join(t.TempDir(), "config.yaml"))

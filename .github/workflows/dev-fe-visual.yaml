@@ -54,7 +54,7 @@ jobs:
       - name: Run visual screenshot tests
         shell: bash
         env:
-          EVEREST_URL: "http://localhost:3000"
+          OPENEVEREST_URL: "http://localhost:3000"
         run: |
           cd ui
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.update_baselines }}" = "true" ]; then

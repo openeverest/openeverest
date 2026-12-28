@@ -1,5 +1,5 @@
 IMAGE_PREFIX ?= ghcr.io/openeverest
-EVEREST_SERVER_DEV_IMAGE_NAME ?= openeverest-dev
+SERVER_DEV_IMAGE_NAME ?= openeverest-dev
 
 init:               ## Install dependencies
 	npm ci
@@ -8,10 +8,10 @@ init:               ## Install dependencies
 
 install-operators:  ## Install OpenEverest to k8s with Helm
 	$(MAKE) -C .. helm-install-dev \
-		EVEREST_NAMESPACE=openeverest-system \
+		OPENEVEREST_NAMESPACE=openeverest-system \
 		DB_NAMESPACES=percona-everest-operators \
 		IMAGE_PREFIX=$(IMAGE_PREFIX) \
-		EVEREST_SERVER_DEV_IMAGE_NAME=$(EVEREST_SERVER_DEV_IMAGE_NAME)
+		SERVER_DEV_IMAGE_NAME=$(SERVER_DEV_IMAGE_NAME)
 
 test-cli:           ## Run all tests
 	npx playwright test --project=cli
