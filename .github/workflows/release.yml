@@ -896,3 +896,308 @@ jobs:
             echo "::error::Could not look up the release $GH_TAG: $draft"
             exit 1
           fi
+
+  # The core chart and its CRD chart are packaged once, from the tag, and
+  # published two ways from those same .tgz files: to OCI, for pinning and
+  # GitOps, and on the GitHub release of the tag, whose assets the Helm
+  # repository on this repository's Pages site lists once the release is
+  # published (pages.yml). The packaging runs with a read-only token.
+  build-chart:
+    name: Build the chart
+    needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      CHART_DIR: charts/openeverest
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/tags/v${{ github.event.inputs.version }}
+          persist-credentials: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.17.0
+
+      - name: Set up Go release
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      # version and appVersion become the release version, and the chart gets
+      # the images the release built, the CRDs' version label and the
+      # compatibility window annotations. A pre-release runs the
+      # openeverest-dev images, which are the only ones the build job pushes
+      # for it, and gets the upgrade check too.
+      - name: Prepare the chart
+        run: |
+          set -euo pipefail
+          if [[ $VERSION == *-* ]]; then
+            make -C "$CHART_DIR" release-dev VERSION="$VERSION" UPGRADE_CHECK=true
+          else
+            make -C "$CHART_DIR" release VERSION="$VERSION"
+          fi
+
+      # Runs on the prepared chart: its window and its locked dependencies are
+      # the ones the next step packages.
+      - name: Check bundled extensions
+        run: make -C "$CHART_DIR" check-bundled-compat
+
+      - name: Package the charts
+        run: |
+          set -euo pipefail
+          # The CRD chart is the subchart named *-crds, whatever its name.
+          shopt -s nullglob
+          crds=("$CHART_DIR"/charts/*-crds)
+          if (( ${#crds[@]} != 1 )); then
+            echo "::error::Expected one CRD chart, $CHART_DIR/charts/*-crds, and found ${#crds[@]}: ${crds[*]}"
+            exit 1
+          fi
+          mkdir dist
+          helm package "$CHART_DIR" "${crds[0]}" --destination dist
+          for tgz in dist/*.tgz; do
+            got=$(helm show chart "$tgz" | yq -r '.version + " " + .appVersion')
+            if [[ $got != "$VERSION $VERSION" ]]; then
+              echo "::error::$tgz has version and appVersion $got, not $VERSION."
+              exit 1
+            fi
+          done
+          ls -l dist
+
+      - name: Upload the charts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart
+          path: dist/*.tgz
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # Pushes the charts to oci://ghcr.io/openeverest/charts once the images
+  # they run exist, and signs each pushed digest with keyless cosign. A tag
+  # is pushed once: a re-run finds it, pulls the chart it holds and publishes
+  # that one, so that a tag never moves to another digest and the release
+  # carries the bytes the registry serves.
+  push-chart:
+    name: Push the chart to OCI
+    needs: [build-chart, create-manifests]
+    runs-on: ubuntu-latest
+    # Two runs of one release must not both find a tag missing and push it.
+    concurrency:
+      group: release-chart-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      charts: ${{ steps.push.outputs.charts }}
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      REGISTRY_REPO: ${{ github.repository_owner }}/charts
+    steps:
+      - name: Download the charts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: chart
+          path: dist
+
+      - name: Install Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.17.0
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+          echo "$GH_TOKEN" | cosign login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push the charts
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # Prints the digest the registry has for name:VERSION, or nothing
+          # when it has no such tag. Any other answer fails.
+          digest_of() {
+            local name=$1 token headers status
+            token=$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" \
+              "https://$REGISTRY/token?service=$REGISTRY&scope=repository:$REGISTRY_REPO/$name:pull" | jq -r .token)
+            headers=$(mktemp)
+            status=$(curl -sS -o /dev/null -D "$headers" -w '%{http_code}' -I \
+              -H "Authorization: Bearer $token" \
+              -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+              "https://$REGISTRY/v2/$REGISTRY_REPO/$name/manifests/$VERSION")
+            case $status in
+              200) tr -d '\r' < "$headers" | awk 'tolower($1) == "docker-content-digest:" { print $2 }' ;;
+              404) ;;
+              *) echo "::error::Could not look up $REGISTRY/$REGISTRY_REPO/$name:$VERSION: HTTP $status" >&2; return 1 ;;
+            esac
+          }
+
+          charts=()
+          for tgz in dist/*.tgz; do
+            name=$(helm show chart "$tgz" | yq -r .name)
+            ref=$REGISTRY/$REGISTRY_REPO/$name
+            digest=$(digest_of "$name")
+            if [[ -n $digest ]]; then
+              echo "::notice::$ref:$VERSION exists already, as $digest: it is kept, and the release gets the chart it holds."
+              rm "$tgz"
+              helm pull "oci://$ref" --version "$VERSION" --destination dist
+            else
+              digest=$(helm push "$tgz" "oci://$REGISTRY/$REGISTRY_REPO" 2>&1 | tee /dev/stderr | awk '$1 == "Digest:" { print $2 }')
+              if [[ $(digest_of "$name") != "$digest" ]]; then
+                echo "::error::$ref:$VERSION does not resolve to $digest, the digest helm pushed."
+                exit 1
+              fi
+            fi
+            if [[ ! -f dist/$name-$VERSION.tgz ]]; then
+              echo "::error::dist/$name-$VERSION.tgz is missing."
+              exit 1
+            fi
+            charts+=("$(jq -cn --arg name "$name" --arg ref "$ref" --arg digest "$digest" '$ARGS.named')")
+          done
+          echo "charts=$(jq -cs . <<< "${charts[*]}")" >> "$GITHUB_OUTPUT"
+
+      # The certificate names this workflow and the ref it ran from. Check a
+      # chart with:
+      # cosign verify ghcr.io/openeverest/charts/<chart>:<version>
+      #   --certificate-identity-regexp '^https://github.com/openeverest/openeverest/.github/workflows/release.yml@'
+      #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Sign the charts
+        env:
+          CHARTS: ${{ steps.push.outputs.charts }}
+          IDENTITY: https://github.com/${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          jq -r '.[] | .ref + "@" + .digest' <<< "$CHARTS" | while read -r image; do
+            cosign sign --yes "$image"
+            cosign verify "$image" \
+              --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            echo "Signed and verified $image"
+          done
+
+      - name: Upload the published charts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart-published
+          path: dist/*.tgz
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # Attests the build provenance of each chart push-chart published, in the
+  # registry, as the images' is. actions/attest takes one subject name a
+  # call, hence a job per chart.
+  attest-chart:
+    name: Attest ${{ matrix.chart.name }}
+    needs: push-chart
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        chart: ${{ fromJSON(needs.push-chart.outputs.charts) }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ matrix.chart.ref }}
+          subject-digest: ${{ matrix.chart.digest }}
+          push-to-registry: true
+
+  # Attaches the charts the registry holds to the GitHub release of the tag,
+  # with publish-v1-to-v2's rules: with no release yet it creates a draft, and
+  # it never replaces the assets of a published release. Their provenance is
+  # stored with the repository's attestations:
+  # gh attestation verify <chart>-<version>.tgz --repo openeverest/openeverest
+  #   --signer-workflow openeverest/openeverest/.github/workflows/release.yml
+  attach-chart:
+    name: Attach the chart to the release
+    needs: push-chart
+    runs-on: ubuntu-latest
+    # Every job that attaches assets to a release runs in this group, so
+    # only one of them can find no release and create the draft.
+    concurrency:
+      group: release-assets-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      GH_TAG: v${{ github.event.inputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the published charts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: chart-published
+          path: dist
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.tgz
+
+      - name: Verify the attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for tgz in dist/*.tgz; do
+            gh attestation verify "$tgz" --repo "$GH_REPO" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+          done
+
+      - name: Attach the charts to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          assets=(dist/*.tgz)
+          if draft=$(gh release view "$GH_TAG" --json isDraft --jq .isDraft 2>&1); then
+            if [[ $draft == true ]]; then
+              gh release upload "$GH_TAG" "${assets[@]}" --clobber
+            else
+              # Users may have downloaded the assets of a published release
+              # already, so they are never replaced: the upload fails if they
+              # are there.
+              gh release upload "$GH_TAG" "${assets[@]}"
+            fi
+          elif [[ $draft == "release not found" ]]; then
+            flags=(--draft --verify-tag)
+            if [[ $VERSION == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$GH_TAG" "${assets[@]}" "${flags[@]}"
+          else
+            echo "::error::Could not look up the release $GH_TAG: $draft"
+            exit 1
+          fi

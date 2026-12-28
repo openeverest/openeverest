@@ -45,7 +45,10 @@ install_openeverest = str2bool(os.getenv('INSTALL_OPENEVEREST', 'true'))
 # 2.0.0-alpha.2. Move this together with the core version in go.mod.
 openeverest_version = os.getenv('OPENEVEREST_VERSION', '2.0.0-alpha.2')
 
-# Helm repository that hosts the OpenEverest core chart.
+# Helm repository that hosts the OpenEverest core chart. Releases up to
+# 2.0.0-alpha.2 are in this one, later ones in
+# https://openeverest.io/openeverest, which core's Release workflow publishes
+# to. Move it with openeverest_version.
 openeverest_helm_repo = os.getenv(
     'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
 
