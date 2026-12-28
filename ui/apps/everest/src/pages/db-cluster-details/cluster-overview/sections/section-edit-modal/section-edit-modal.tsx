@@ -42,6 +42,14 @@ import {
   getFieldLabels,
 } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
+import { INSTANCE_COMPONENT_API_DEFAULTS } from './section-edit-modal.constants';
+import { getSectionEditValidationIssue } from './section-edit-modal.validation';
+import { SectionEditValidationAlert } from './section-edit-validation-alert';
+
+interface SectionEditSubmission {
+  formData: Record<string, unknown>;
+  spec: unknown;
+}
 
 const SectionEditModal = ({
   sectionKey,
@@ -56,6 +64,7 @@ const SectionEditModal = ({
   const [instance, setInstance] = useState(currentInstance);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
+  const [submission, setSubmission] = useState<SectionEditSubmission>();
   const clusterName = useClusterName();
   const { data: storageClasses } = useStorageClassesList(clusterName);
 
@@ -127,6 +136,7 @@ const SectionEditModal = ({
       setSubmissionError(error);
     },
     suppressForbiddenNotifications: true,
+    suppressInvalidNotifications: true,
     suppressConflictNotifications: true,
   });
 
@@ -139,6 +149,7 @@ const SectionEditModal = ({
       formData,
       sections: editSections,
       sectionKey,
+      apiDefaults: INSTANCE_COMPONENT_API_DEFAULTS,
     }) as Instance['spec'],
   });
 
@@ -153,13 +164,26 @@ const SectionEditModal = ({
       edited: withFormData(formData),
       latest: instance,
     });
+    setSubmission({ formData, spec: rebased.spec });
     mutate(rebased);
   };
 
   const handleLoadLatest = (latest: Instance) => {
     setSubmissionError(undefined);
+    setSubmission(undefined);
     setInstance(latest);
   };
+
+  const validationIssue = submission
+    ? getSectionEditValidationIssue({
+        error: submissionError,
+        originalSpec: instance.spec,
+        submittedSpec: submission.spec,
+        formData: submission.formData,
+        sections: editSections,
+        sectionKey,
+      })
+    : undefined;
 
   return (
     <FormDialog
@@ -182,6 +206,10 @@ const SectionEditModal = ({
             error={submissionError}
             fieldPaths={authorizationFieldPaths}
             fieldAliases={authorizationFieldAliases}
+          />
+          <SectionEditValidationAlert
+            issue={validationIssue}
+            sectionKey={sectionKey}
           />
           <InstanceConflictAlert
             error={submissionError}

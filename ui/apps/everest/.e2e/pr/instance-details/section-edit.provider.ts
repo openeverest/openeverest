@@ -27,8 +27,13 @@ export const providerManifest = {
         versions: [{ version: '17.0', image: 'postgres:17.0' }],
       },
     },
-    components: { engine: { type: 'postgresql' } },
-    topologies: { cluster: { components: { engine: {} } } },
+    components: {
+      engine: { type: 'postgresql' },
+      hidden: { type: 'postgresql' },
+    },
+    topologies: {
+      cluster: { components: { engine: {}, hidden: {} } },
+    },
     uiSchema: {
       cluster: {
         sections: {
@@ -49,6 +54,27 @@ export const providerManifest = {
                 uiType: 'number',
                 path: 'spec.components.engine.storage.size',
                 fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
+              },
+              hiddenNodes: {
+                uiType: 'group',
+                groupType: 'toggleable',
+                label: 'Hidden nodes',
+                components: {
+                  replicas: {
+                    uiType: 'number',
+                    path: 'spec.components.hidden.replicas',
+                    fieldParams: { label: 'Hidden replicas' },
+                  },
+                  disk: {
+                    uiType: 'number',
+                    path: 'spec.components.hidden.storage.size',
+                    fieldParams: {
+                      label: 'Hidden disk',
+                      badge: 'Gi',
+                      badgeToApi: true,
+                    },
+                  },
+                },
               },
             },
           },

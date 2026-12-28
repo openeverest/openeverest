@@ -47,6 +47,10 @@ test.describe('Section edit', () => {
               resources: { limits: { cpu: '500m', memory: '1Gi' } },
               storage: { size: '10Gi' },
             },
+            hidden: {
+              replicas: 2,
+              storage: { size: '5Gi' },
+            },
           },
         },
       },
@@ -111,5 +115,34 @@ test.describe('Section edit', () => {
       storage: { size: '20Gi' },
     });
     expect(spec.topology?.type).toBeUndefined();
+  });
+
+  test('Removes a component when its toggle is switched off', async ({
+    page,
+    request,
+  }) => {
+    await goToUrl(page, `/instances/${NAMESPACE}/${name}/overview`);
+    await page.getByTestId('resources-edit-button').click();
+
+    const dialog = page.getByRole('dialog');
+    const toggle = dialog.getByRole('switch', {
+      name: 'Enable Hidden nodes',
+    });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        response.url().endsWith(`/instances/${name}`)
+    );
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    const response = await saved;
+    expect(response.status(), await response.text()).toBe(200);
+
+    const stored = await request.get(`${instancesUrl}/${name}`, { headers });
+    const { spec } = await stored.json();
+    expect(spec.components.hidden).toBeUndefined();
+    expect(spec.components.engine).toBeDefined();
   });
 });

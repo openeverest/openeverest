@@ -42,6 +42,7 @@ type UpdateMutationOptions = MutateOptions<
   InstanceEdit
 > & {
   suppressForbiddenNotifications?: boolean;
+  suppressInvalidNotifications?: boolean;
   // For a form that shows the InstanceConflictError itself.
   suppressConflictNotifications?: boolean;
 };
@@ -53,16 +54,18 @@ export const updateDbInstance = (
   namespace: string,
   instanceName: string,
   data: Instance,
-  suppressForbiddenNotifications = false
+  suppressForbiddenNotifications = false,
+  suppressInvalidNotifications = false
 ) =>
   updateDbInstanceFn(CLUSTER_NAME, namespace, instanceName, data, {
-    // A 409 here is a resourceVersion conflict this hook retries with a fresh
-    // copy, so suppress the interceptor's generic error toast for the transient
-    // conflict and let the retry own the UX.
+    // The retry owns 409. Forms that can render structured 403/422 responses
+    // suppress the interceptor's duplicate generic toast.
     disableNotifications: (e) => {
       const status = e.response?.status ?? e.status;
       return (
-        status === 409 || (suppressForbiddenNotifications && status === 403)
+        status === 409 ||
+        (suppressForbiddenNotifications && status === 403) ||
+        (suppressInvalidNotifications && status === 422)
       );
     },
   });
@@ -111,6 +114,7 @@ export const useUpdateDbInstanceWithConflictRetry = (
     onSuccess: ownOnSuccess,
     onError: ownOnError,
     suppressForbiddenNotifications = false,
+    suppressInvalidNotifications = false,
     suppressConflictNotifications = false,
     ...restMutationOptions
   } = mutationOptions || {};
@@ -135,7 +139,8 @@ export const useUpdateDbInstanceWithConflictRetry = (
             namespace,
             instanceName,
             toSave,
-            suppressForbiddenNotifications
+            suppressForbiddenNotifications,
+            suppressInvalidNotifications
           ),
         () => getDbInstanceFn(CLUSTER_NAME, namespace, instanceName)
       ),

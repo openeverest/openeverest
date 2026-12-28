@@ -1,5 +1,7 @@
 # Groups
 
+Last updated: 2026-12-29
+
 Groups allow you to organize multiple fields together with different layout options.
 
 ## Table of Contents
@@ -104,7 +106,8 @@ customConfig:
 
 **Behavior**
 
-- **Off:** the fields are hidden, not validated and not sent to the API. On an existing instance, turning the group off removes its saved values.
+- **Off:** the fields are hidden, not validated and not sent to the API. On an existing instance, turning the group off removes its saved values and only those values.
+- **Empty parents:** section edit also removes a parent object when the removed fields leave it empty. A leftover value can be removed with those parents only when it equals an app-supplied CRD default, sits beside a just-removed path and no other field in the form writes it. The form does not infer who wrote that value; an identical value written through the API or YAML has the same meaning. This is generic path cleanup, not component detection; every other sibling stays untouched.
 - **Initial state:** off for a new instance. On if the instance, preset or restored backup already has a value in any of the group's fields (`false` and `0` count). Default values from the schema don't turn it on.
 - **Options:** selects with a `dataSource` inside the group load their options only while the group is on.
 - **Topology switch:** if the new topology has the same group (same section and group key), the switch keeps its state; otherwise it starts off.
@@ -122,6 +125,7 @@ customConfig:
   `!has(spec.monitoring.interval) || spec.backup.retention >= spec.monitoring.interval`
   Development builds warn about an unguarded reference. See
   [Optional Fields and `has()`](validation.md#optional-fields-and-has).
+- A toggle never means "switch off this entire component." Values written by fields outside the group, including fields on another section, remain. If the API can't remove the component with them present, the edit dialog names those values and where to change them.
 - Don't put fields that can't be changed after creation (read-only in edit mode) inside the group: turning it off would delete them.
 
 **Current limitations**
