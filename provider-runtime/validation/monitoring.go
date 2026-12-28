@@ -26,7 +26,7 @@ func checkMonitoring(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) []strin
 		warnings = append(warnings, "spec.monitoring.sources.metrics.policy: Always has no effect: the provider serves no metrics for the components of this Instance")
 	}
 	if in.GetLogsSourcePolicy() == v1alpha1.MonitoringSourcePolicyAlways && !anyServes(spec, types, servesLogs) {
-		warnings = append(warnings, "spec.monitoring.sources.logs.policy: Always has no effect: the provider publishes no logs for the components of this Instance")
+		warnings = append(warnings, "spec.monitoring.sources.logs.policy: Always has no effect: none of this Instance's components runs a log tailer")
 	}
 	return warnings
 }
@@ -36,7 +36,7 @@ func servesMetrics(ct v1alpha1.MonitoringComponentType) bool {
 }
 
 func servesLogs(ct v1alpha1.MonitoringComponentType) bool {
-	return ct.Logs != nil
+	return ct.Logs != nil && ct.Logs.Source == v1alpha1.LogsSourceSidecar
 }
 
 func anyServes(spec *v1alpha1.ProviderSpec, types map[string]struct{}, serves func(v1alpha1.MonitoringComponentType) bool) bool {
