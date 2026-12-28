@@ -25,15 +25,6 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// GetClusterServiceVersion retrieves a ClusterServiceVersion that matches the criteria.
-func (k *Kubernetes) GetClusterServiceVersion(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.ClusterServiceVersion, error) {
-	result := &olmv1alpha1.ClusterServiceVersion{}
-	if err := k.k8sClient.Get(ctx, key, result); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
 // ListClusterServiceVersion list all CSVs that match the criteria.
 // This method returns a list of full objects (meta and spec).
 func (k *Kubernetes) ListClusterServiceVersion(ctx context.Context, opts ...ctrlclient.ListOption) (*olmv1alpha1.ClusterServiceVersionList, error) {
@@ -53,11 +44,6 @@ func (k *Kubernetes) listClusterServiceVersionMeta(ctx context.Context, opts ...
 		return nil, err
 	}
 	return result, nil
-}
-
-// DeleteClusterServiceVersion deletes a ClusterServiceVersion that matches the criteria.
-func (k *Kubernetes) DeleteClusterServiceVersion(ctx context.Context, obj *olmv1alpha1.ClusterServiceVersion) error {
-	return k.k8sClient.Delete(ctx, obj)
 }
 
 // DeleteClusterServiceVersions deletes all ClusterServiceVersion that match the criteria.
