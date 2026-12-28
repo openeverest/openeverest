@@ -12,19 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { TypographyProps } from '@mui/material';
 import type { Provider } from 'shared-types/api.types';
 
 export interface ProviderIdentityProps {
   label: string;
-  description?: string;
   icon?: string;
-  // When true, render the description helper (tooltip icon) if there is a
-  // description. Used by the tiles grid; drawer rows leave this off.
-  showDescription?: boolean;
   // When true, clamp the label to a single ellipsised line. Used by drawer rows.
   ellipsis?: boolean;
-  labelVariant?: TypographyProps['variant'];
 }
 
 export interface ProviderDisplay {

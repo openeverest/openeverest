@@ -14,7 +14,6 @@
 
 export { ProviderIdentity } from './provider-identity';
 export {
-  humanizeName,
   providerInitial,
   resolveProviderDisplay,
 } from './provider-identity.utils';

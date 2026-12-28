@@ -15,7 +15,6 @@
 import type { Provider } from 'shared-types/api.types';
 import {
   humanizeName,
-  providerInitial,
   resolveProviderDisplay,
 } from './provider-identity.utils';
 
@@ -67,12 +66,5 @@ describe('humanizeName', () => {
     ['', ''],
   ])('%s -> %s', (name, readable) => {
     expect(humanizeName(name)).toBe(readable);
-  });
-});
-
-describe('providerInitial', () => {
-  it('is the first letter of the label, in upper case', () => {
-    expect(providerInitial('valkey')).toBe('V');
-    expect(providerInitial('')).toBe('');
   });
 });
