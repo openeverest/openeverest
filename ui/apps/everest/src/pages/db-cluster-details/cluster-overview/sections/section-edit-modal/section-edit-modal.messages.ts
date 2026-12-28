@@ -12,7 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { formatQuantity } from 'components/ui-generator/utils/quantity';
+import type { ProvisionedSize } from 'utils/provisioned-storage';
+
+const listSizes = (sizes: ProvisionedSize[]) =>
+  sizes
+    .map(({ componentName, size }) => {
+      const amount = formatQuantity(size, 'Gi') ?? size;
+      return sizes.length > 1 ? `${componentName} ${amount}` : amount;
+    })
+    .join(', ');
+
 export const Messages = {
   onSuccess: 'Section updated successfully',
   submitMessage: 'Save',
+  missingSizes: (sizes: ProvisionedSize[]) =>
+    `This instance has no disk size set. Saving also records its current size (${listSizes(sizes)}), unless you enter another one.`,
 };
