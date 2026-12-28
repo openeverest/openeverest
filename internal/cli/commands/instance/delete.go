@@ -51,19 +51,19 @@ fails immediately instead of hanging on a prompt nobody can answer.
 both the confirmation prompt and --wait entirely, since there's nothing to
 confirm or wait for. If --wait times out, the deletion is still running
 server-side, and a stuck cascade is almost always a Backup/Restore that
-won't finalize, so point at 'everestctl backup list'/'everestctl restore
+won't finalize, so point at 'openeverest backup list'/'openeverest restore
 list' for the namespace.`,
 		Example: `  # Delete an instance (states blast radius, asks to type the name)
-  everestctl instance delete --name my-mongo --namespace everest
+  openeverest instance delete --name my-mongo --namespace everest
 
   # Keep backups around despite the instance's Cascade policy
-  everestctl instance delete --name my-mongo --namespace everest --deletion-policy Orphan
+  openeverest instance delete --name my-mongo --namespace everest --deletion-policy Orphan
 
   # Scripted teardown, skip the prompt, wait until fully removed
-  everestctl instance delete --name ci-run-421 --namespace ci --yes --wait --timeout 10m
+  openeverest instance delete --name ci-run-421 --namespace ci --yes --wait --timeout 10m
 
   # Idempotent teardown: treat "already gone" as success
-  everestctl instance delete --name ci-run-421 --namespace ci --yes --ignore-not-found`,
+  openeverest instance delete --name ci-run-421 --namespace ci --yes --ignore-not-found`,
 		PreRun: deletePreRun,
 		Run:    deleteRun,
 	}
@@ -110,8 +110,8 @@ func deleteRun(cmd *cobra.Command, _ []string) {
 	id := instancecli.NewDeleter(*deleteCfg, logger.GetLogger())
 	runErr := id.Run(cmd.Context(), *deleteOpts, cfgPath)
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), deleteCfg.Pretty,
-		fmt.Sprintf("wait cancelled; instance %q deletion continues in the background — check with 'everestctl instance status'", deleteOpts.Name),
-		fmt.Sprintf("timed out after %s waiting for instance %q to be deleted; deletion is still running server-side — a stuck cascade is almost always a Backup or Restore that won't finalize, check 'everestctl backup list --namespace %s' / 'everestctl restore list --namespace %s'",
+		fmt.Sprintf("wait cancelled; instance %q deletion continues in the background — check with 'openeverest instance status'", deleteOpts.Name),
+		fmt.Sprintf("timed out after %s waiting for instance %q to be deleted; deletion is still running server-side — a stuck cascade is almost always a Backup or Restore that won't finalize, check 'openeverest backup list --namespace %s' / 'openeverest restore list --namespace %s'",
 			deleteOpts.Timeout, deleteOpts.Name, deleteOpts.Namespace, deleteOpts.Namespace),
 	))
 }

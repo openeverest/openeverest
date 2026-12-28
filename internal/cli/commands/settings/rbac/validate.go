@@ -40,7 +40,7 @@ var (
 		Args:    cobra.NoArgs,
 		Long:    "Validate RBAC settings",
 		Short:   "Validate RBAC settings",
-		Example: "everestctl settings rbac validate --policy-file <file_path>",
+		Example: "openeverest settings rbac validate --policy-file <file_path>",
 		PreRun:  settingsRBACValidatePreRun,
 		Run:     settingsRBACValidateRun,
 	}

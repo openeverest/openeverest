@@ -62,31 +62,31 @@ PEM bundle),
 
 Secrets the CLI created are deleted again if the backup storage is not
 created. The server checks the storage against its class afterwards: see
-the ACCEPTED column of 'everestctl backup-storage list'.`,
+the ACCEPTED column of 'openeverest backup-storage list'.`,
 		Example: `  # S3, credentials read from a KEY=VALUE file
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --region us-east-1 --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-file ./s3.env
 
   # Reference an existing credentials Secret, write under a prefix
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --prefix team-a/prod --region us-east-1 \
     --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-secret s3-prod-credentials
 
   # MinIO with a private CA, parameters spelled out
-  everestctl bs create --name minio -n team-a --bucket backups \
+  openeverest bs create --name minio -n team-a --bucket backups \
     --parameter region=us-east-1 --parameter endpointURL=https://minio.minio.svc:9000 \
     --parameter forcePathStyle=true --parameter implementation=minio \
     --credentials-file ./minio.env --ca-file ./minio-ca.pem
 
   # Have the server validate the Secret and the backup storage without creating them
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --region us-east-1 --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-file ./s3.env --dry-run=server
 
   # Specific cluster and context
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --region us-east-1 --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-secret s3-prod-credentials --cluster staging --context staging-ctx`,
 		PreRun: createPreRun,

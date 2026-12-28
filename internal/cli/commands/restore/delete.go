@@ -57,16 +57,16 @@ restore is the normal way to clear it.
 both the confirmation prompt and --wait entirely, since there's nothing to
 confirm or wait for.`,
 		Example: `  # Delete a finished restore record (prompts y/N)
-  everestctl restore delete --name my-mongo-restore-x7k2q --namespace everest
+  openeverest restore delete --name my-mongo-restore-x7k2q --namespace everest
 
   # Scripted cleanup of finished restores
-  everestctl restore delete --name my-mongo-restore-x7k2q --namespace everest -y --ignore-not-found
+  openeverest restore delete --name my-mongo-restore-x7k2q --namespace everest -y --ignore-not-found
 
   # Abort and delete a restore that is still running
-  everestctl restore delete --name my-mongo-restore-x7k2q --namespace everest -y --force
+  openeverest restore delete --name my-mongo-restore-x7k2q --namespace everest -y --force
 
   # Scripted teardown, wait until fully removed
-  everestctl restore delete --name my-mongo-restore-x7k2q --namespace everest --yes --wait --timeout 5m`,
+  openeverest restore delete --name my-mongo-restore-x7k2q --namespace everest --yes --wait --timeout 5m`,
 		PreRun: deletePreRun,
 		Run:    deleteRun,
 	}
@@ -112,8 +112,8 @@ func deleteRun(cmd *cobra.Command, _ []string) {
 	rd := restorecli.NewDeleter(*deleteCfg, logger.GetLogger())
 	runErr := rd.Run(cmd.Context(), *deleteOpts, cfgPath)
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), deleteCfg.Pretty,
-		fmt.Sprintf("wait cancelled; restore %q deletion continues in the background — check with 'everestctl restore list --namespace %s --instance <instance>'", deleteOpts.Name, deleteOpts.Namespace),
-		fmt.Sprintf("timed out after %s waiting for restore %q to be deleted; deletion is still running server-side, check with 'everestctl restore list --namespace %s --instance <instance>'",
+		fmt.Sprintf("wait cancelled; restore %q deletion continues in the background — check with 'openeverest restore list --namespace %s --instance <instance>'", deleteOpts.Name, deleteOpts.Namespace),
+		fmt.Sprintf("timed out after %s waiting for restore %q to be deleted; deletion is still running server-side, check with 'openeverest restore list --namespace %s --instance <instance>'",
 			deleteOpts.Timeout, deleteOpts.Name, deleteOpts.Namespace),
 	))
 }

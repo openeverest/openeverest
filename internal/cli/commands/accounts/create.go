@@ -34,7 +34,7 @@ var (
 	accountsCreateCmd = &cobra.Command{
 		Use:     "create [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts create --username user1 --password $USER_PASS",
+		Example: "openeverest accounts create --username user1 --password $USER_PASS",
 		Short:   "Create a new Everest user account",
 		Long:    "Create a new Everest user account",
 		PreRun:  accountsCreatePreRun,

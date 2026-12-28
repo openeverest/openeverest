@@ -27,12 +27,12 @@ CI_INIT_DEPS += deploy-seaweedfs create-test-manifests
 .PHONY: ci-init
 ci-init: $(CI_INIT_DEPS) 	## Prepare environment for running tests.
 
-EVERESTCTL=$(TEST_ROOT)/../bin/everestctl
+OPENEVEREST_CLI=$(TEST_ROOT)/../bin/openeverest
 .PHONY: create-test-users
 create-test-users: ## Create test users and add everest_ci user to admin role.
 	$(info Creating test users in Everest)
-	$(EVERESTCTL) accounts create -u test -p password
-	$(EVERESTCTL) accounts create -u everest_ci -p password
+	$(OPENEVEREST_CLI) accounts create -u test -p password
+	$(OPENEVEREST_CLI) accounts create -u everest_ci -p password
 	kubectl patch configmap openeverest-rbac -n everest-system --patch "$$(kubectl get configmap openeverest-rbac -n everest-system -o json | jq '.data["policy.csv"] += "\ng, everest_ci, role:admin"' | jq '{data: { "policy.csv": .data["policy.csv"] } }')"
 	kubectl get configmap openeverest-rbac -n everest-system -ojsonpath='{.data.policy\.csv}'
 

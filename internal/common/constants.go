@@ -147,7 +147,7 @@ const (
 // InitialPasswordWarningMessage is the message that is shown to the user after the installation/upgrade,
 // regarding insecure admin password.
 const InitialPasswordWarningMessage = "Run the following command to get the initial admin password:\n\n" +
-	"\teverestctl accounts initial-admin-password\n\n" +
+	"\topeneverest accounts initial-admin-password\n\n" +
 	"NOTE: The initial password is stored in plain text in the Secret " + InitialAdminPasswordSecretName + " until it is changed." +
 	" For security, change it immediately using the following command, which deletes that Secret:\n\n" +
-	"\teverestctl accounts set-password --username admin"
+	"\topeneverest accounts set-password --username admin"

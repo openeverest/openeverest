@@ -41,7 +41,7 @@ type (
 
 var (
 	rootCmd = &cobra.Command{
-		Use:              "everestctl <command> [flags]",
+		Use:              "openeverest <command> [flags]",
 		Long:             "CLI for managing Percona Everest",
 		Short:            "CLI for managing Percona Everest",
 		PersistentPreRun: rootPersistentPreRun,
@@ -62,7 +62,7 @@ func init() {
 }
 
 func rootPersistentPreRun(_ *cobra.Command, _ []string) {
-	logger.InitLoggerInRootCmd(rootCmdFlags.Verbose, rootCmdFlags.Output == cli.OutputJSON, "everestctl")
+	logger.InitLoggerInRootCmd(rootCmdFlags.Verbose, rootCmdFlags.Output == cli.OutputJSON, "openeverest")
 
 	// This is required because controller-runtime requires a logger
 	// to be set within 30 seconds of the program initialization.

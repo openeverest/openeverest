@@ -95,7 +95,7 @@ jobs:
       - name: Get Everest admin password
         shell: bash
         run: |
-          echo "OPENEVEREST_ADMIN_PASSWORD=$(./bin/everestctl accounts initial-admin-password)" >> $GITHUB_ENV
+          echo "OPENEVEREST_ADMIN_PASSWORD=$(./bin/openeverest accounts initial-admin-password)" >> $GITHUB_ENV
 
       # NodePort 30080 is mapped to host port 8080 by dev/kind_config.yaml; unlike a
       # long-lived background `kubectl port-forward`, this cannot go stale before the

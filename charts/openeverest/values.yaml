@@ -49,7 +49,7 @@ server:
     loadBalancerClass: ""
   # -- Key for signing JWT tokens. This needs to be an RSA private key.
   # This is created during installation only.
-  # To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use everestctl.
+  # To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use `openeverest accounts reset-jwt-keys`.
   jwtKey: ""
   # -- Audience of the projected ServiceAccount tokens that plugin daemons exchange at `POST /v1/auth/token` for an OpenEverest workload token.
   # Defaults to `openeverest-workload:<namespace>`, where `<namespace>` is the namespace OpenEverest is installed in, if not set.

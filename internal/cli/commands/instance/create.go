@@ -61,62 +61,62 @@ preset, -f and --set. --cpu and --memory set the request and the limit alike.
 Sizing given through them, -f or --set (any storage.size or resources) skips
 the default preset: the instance gets exactly what you gave.`,
 		Example: `  # Minimal: sizing from the provider's default preset for the topology
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb
 
   # Size the engine yourself (no default preset applied)
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     --storage-size 50Gi --cpu 2 --memory 4Gi
 
   # Bootstrap from a namespace-scoped InstancePreset (provider inferred; version/topology/components from preset)
-  everestctl instance create --name my-mongo --namespace everest --preset mongodb-production
+  openeverest instance create --name my-mongo --namespace everest --preset mongodb-production
 
   # Bootstrap from a cluster-wide ClusterInstancePreset
-  everestctl instance create --name my-mongo --namespace everest --clusterpreset mongodb-default
+  openeverest instance create --name my-mongo --namespace everest --clusterpreset mongodb-default
 
   # Preset as base, override a field on top
-  everestctl instance create --name my-mongo --namespace everest --preset mongodb-production \
+  openeverest instance create --name my-mongo --namespace everest --preset mongodb-production \
     --set components.engine.replicas=5
 
   # Preset as base, with more storage
-  everestctl instance create --name my-mongo --namespace everest --clusterpreset mongodb-default \
+  openeverest instance create --name my-mongo --namespace everest --clusterpreset mongodb-default \
     --storage-size 100Gi
 
   # Override component fields via --set
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     --set components.engine.replicas=3 \
     --set components.engine.storage.size=50Gi
 
   # Enable backup alongside component config
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     --set components.engine.replicas=3 \
     --set backup.enabled=true
 
   # Complex config via values file (like helm -f values.yaml)
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     -f my-values.yaml
 
   # File as base, --set overrides specific fields on top
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     -f my-values.yaml --set components.engine.replicas=5
 
   # Explicit version and topology
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     --version 8.0.12 --topology sharded
 
   # Print the instance that would be sent, or have the server validate it without creating it
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=client
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=server
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=client
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=server
 
   # Write a complete manifest for Git: the Instance as the server would store it, without status
   # and the metadata fields the server fills in
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     --dry-run=server -o yaml > my-mongo.yaml
 
   # Block until the instance is ready (Ctrl-C only stops waiting; the instance keeps provisioning)
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --wait
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb --wait
 
   # Bounded wait for CI, then check that clients can connect
-  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+  openeverest instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
     --wait --timeout 15m -o json | jq -r '.status.conditions[] | select(.type == "Available") | .status'`,
 		PreRun: createPreRun,
 		Run:    createRun,
@@ -188,7 +188,7 @@ func createRun(cmd *cobra.Command, _ []string) {
 		timeoutMsg = timedOut.Error()
 	}
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), createCfg.Pretty,
-		fmt.Sprintf("wait cancelled; instance %q is still provisioning — check with 'everestctl instance status'", createOpts.Name),
+		fmt.Sprintf("wait cancelled; instance %q is still provisioning — check with 'openeverest instance status'", createOpts.Name),
 		timeoutMsg,
 	))
 }

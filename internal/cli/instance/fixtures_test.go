@@ -30,7 +30,7 @@ import (
 )
 
 // displayFixture is one case of the fixtures that every reader of an
-// Instance's status is held to, decoded the way everestctl receives an
+// Instance's status is held to, decoded the way openeverest receives an
 // Instance: as the API client's type.
 type displayFixture struct {
 	Name     string          `json:"name"`
@@ -73,7 +73,7 @@ func displayFixtureNamed(t *testing.T, name string) displayFixture {
 	return displayFixture{}
 }
 
-// everestctl reads an Instance through the API client's type. It has to read
+// openeverest reads an Instance through the API client's type. It has to read
 // every case exactly as the Kubernetes type is read, and its --wait has to
 // end when that reading says so.
 func TestStatusInput_Fixtures(t *testing.T) {

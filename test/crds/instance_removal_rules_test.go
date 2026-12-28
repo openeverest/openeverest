@@ -153,7 +153,7 @@ func TestInstanceRemovalRules(t *testing.T) {
 }
 
 // TestInstanceRemovalRulesMergePatch sends the changes as JSON merge
-// patches, which Helm 3, kubectl patch and everestctl instance update send.
+// patches, which Helm 3, kubectl patch and openeverest instance update send.
 func TestInstanceRemovalRulesMergePatch(t *testing.T) {
 	t.Parallel()
 

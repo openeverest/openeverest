@@ -44,17 +44,17 @@ of the formatted table.
 There is currently no API to list backups across an entire namespace, so
 --instance is required.`,
 		Example: `  # List backups for an instance
-  everestctl backup list --namespace everest --instance my-mongo
+  openeverest backup list --namespace everest --instance my-mongo
 
   # Using the ls alias
-  everestctl backup ls --namespace everest --instance my-mongo
+  openeverest backup ls --namespace everest --instance my-mongo
 
   # JSON output — check the latest completed backup
-  everestctl backup list --namespace everest --instance my-mongo -o json \
+  openeverest backup list --namespace everest --instance my-mongo -o json \
     | jq '[.[] | select(.status.state == "Succeeded")] | last'
 
   # Specific cluster and context
-  everestctl backup list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
+  openeverest backup list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}

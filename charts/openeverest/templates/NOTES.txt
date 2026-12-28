@@ -41,7 +41,7 @@ Secret. Run the following command to fetch it:
 
 Change it after you log in for the first time, which deletes the Secret:
 
-    everestctl accounts set-password --username admin
+    openeverest accounts set-password --username admin
 
 ACCESS THE OPENEVEREST UI
 ==========================

@@ -41,16 +41,16 @@ Upgrading, Crash loop, ...) and AVAILABLE whether clients can connect to it
 (Yes, No, or - when that is not known). Pass -o json / --verbose to get the raw
 API response instead of the formatted table.`,
 		Example: `  # List instances in a namespace
-  everestctl instance list --namespace everest
+  openeverest instance list --namespace everest
 
   # List across all namespaces
-  everestctl instance ls --all-namespaces
+  openeverest instance ls --all-namespaces
 
   # JSON output for scripting
-  everestctl instance list --namespace everest -o json | jq '.[].metadata.name'
+  openeverest instance list --namespace everest -o json | jq '.[].metadata.name'
 
   # Specific cluster and context
-  everestctl instance list --namespace everest --cluster staging --context staging-ctx`,
+  openeverest instance list --namespace everest --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}

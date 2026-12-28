@@ -43,17 +43,17 @@ table.
 There is currently no API to list restores across an entire namespace, so
 --instance is required.`,
 		Example: `  # List restores for an instance
-  everestctl restore list --namespace everest --instance my-mongo
+  openeverest restore list --namespace everest --instance my-mongo
 
   # Using the ls alias
-  everestctl restore ls --namespace everest --instance my-mongo
+  openeverest restore ls --namespace everest --instance my-mongo
 
   # JSON output — check the state of the most recent restore
-  everestctl restore list --namespace everest --instance my-mongo -o json \
+  openeverest restore list --namespace everest --instance my-mongo -o json \
     | jq 'last | .status.state'
 
   # Specific cluster and context
-  everestctl restore list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
+  openeverest restore list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}

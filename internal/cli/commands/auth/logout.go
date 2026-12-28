@@ -31,7 +31,7 @@ var (
 	logoutCmd = &cobra.Command{
 		Use:     "logout",
 		Args:    cobra.NoArgs,
-		Example: "everestctl auth logout",
+		Example: "openeverest auth logout",
 		Short:   "Log out of the current Everest server",
 		Long: `Revoke the current session on the Everest server and remove its credentials
 from the local config (~/.config/everest/config.yaml).`,

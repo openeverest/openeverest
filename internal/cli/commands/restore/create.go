@@ -49,19 +49,19 @@ terminal state (Succeeded or Failed); --timeout bounds how long --wait blocks
 for. Ctrl-C during --wait stops the CLI but leaves the restore running
 server-side.`,
 		Example: `  # Restore an instance from a backup
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup pre-upgrade
 
   # Wait for the restore to finish, bounded for CI
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup nightly-20260727 --wait --timeout 30m
 
   # Specific cluster and context
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup pre-upgrade --cluster staging --context staging-ctx
 
   # Bounded wait for CI, then grab the state (Ctrl-C only stops waiting; the restore keeps running)
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup pre-upgrade --wait --timeout 15m -o json | jq '.status.state'`,
 		PreRun: createPreRun,
 		Run:    createRun,
@@ -117,7 +117,7 @@ func createRun(cmd *cobra.Command, _ []string) {
 	// Name omitted from the cancel message: the runner already printed it
 	// before waiting began.
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), createCfg.Pretty,
-		"wait cancelled; the restore is still running — check with 'everestctl restore list'",
+		"wait cancelled; the restore is still running — check with 'openeverest restore list'",
 		fmt.Sprintf("timed out after %s waiting for restore to complete", createOpts.Timeout),
 	))
 }

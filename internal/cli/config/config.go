@@ -13,11 +13,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package config manages the everestctl credential configuration file.
+// Package config manages the openeverest credential configuration file.
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,6 +28,16 @@ import (
 
 	"github.com/openeverest/openeverest/api/v2/contract"
 )
+
+// APIVersion is the apiVersion of the configuration file the CLI writes.
+const APIVersion = "config.openeverest.io/v1"
+
+// legacyAPIVersion is the apiVersion CLIs before 2.0.0 wrote. Load still
+// reads such a file, as APIVersion, so the next Save upgrades it.
+const legacyAPIVersion = "config.openeverest.io/v1alpha1"
+
+// Kind is the kind of the configuration file.
+const Kind = "ClientConfig"
 
 // Config is the top-level credential configuration file.
 type Config struct {
@@ -82,8 +94,20 @@ func Path() (string, error) {
 	return DefaultPath()
 }
 
-// DefaultPath returns the default path to the config file.
+// DefaultPath returns the default path to the config file,
+// openeverest/config.yaml in the user's configuration directory.
 func DefaultPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("could not determine config directory: %w", err)
+	}
+	return filepath.Join(dir, "openeverest", "config.yaml"), nil
+}
+
+// legacyPath returns the path development builds of the CLI before 2.0.0
+// kept the config file at, everest/config.yaml in the user's configuration
+// directory.
+func legacyPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("could not determine config directory: %w", err)
@@ -91,27 +115,56 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "everest", "config.yaml"), nil
 }
 
-// Load reads the config file at path. Returns an empty Config if the file does not exist.
+// Load reads the config file at path. When path is DefaultPath and has no
+// file, it reads the file at the legacy path instead, which it leaves in
+// place: Save writes to path. It returns an empty Config if neither file
+// exists, and an error for a file of another apiVersion or kind.
 func Load(path string) (*Config, error) {
+	var fallback string
+	if def, err := DefaultPath(); err == nil && path == def {
+		if fallback, err = legacyPath(); err != nil {
+			return nil, err
+		}
+	}
+	return load(path, fallback)
+}
+
+// load reads the config file at path or, when that does not exist and
+// fallback is set, at fallback.
+func load(path, fallback string) (*Config, error) {
 	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return &Config{APIVersion: "config.openeverest.io/v1alpha1", Kind: "ClientConfig"}, nil
+	if errors.Is(err, fs.ErrNotExist) && fallback != "" {
+		path = fallback
+		data, err = os.ReadFile(path) //nolint:gosec // the CLI's own config file
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return &Config{APIVersion: APIVersion, Kind: Kind}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to read config file: %w", err)
 	}
 	var cfg Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("failed to parse config file: %w", err)
+		return nil, fmt.Errorf("failed to parse config file %s: %w", path, err)
 	}
+	if cfg.APIVersion != APIVersion && cfg.APIVersion != legacyAPIVersion {
+		return nil, fmt.Errorf("config file %s has apiVersion %q; this CLI reads %s and %s",
+			path, cfg.APIVersion, APIVersion, legacyAPIVersion)
+	}
+	if cfg.Kind != Kind {
+		return nil, fmt.Errorf("config file %s has kind %q; this CLI reads %s", path, cfg.Kind, Kind)
+	}
+	cfg.APIVersion = APIVersion
 	return &cfg, nil
 }
 
-// Save writes the config to path with mode 0600, creating parent directories as needed.
+// Save writes the config to path, as APIVersion, with mode 0600, creating
+// parent directories as needed.
 func (c *Config) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}
+	c.APIVersion, c.Kind = APIVersion, Kind
 	data, err := yaml.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)

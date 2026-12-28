@@ -54,28 +54,28 @@ server applies:
     Removing schedulingPolicy brings back the provider's default placement;
     {} means none. To return a field to a default, set the value.`,
 		Example: `  # Scale the engine
-  everestctl instance update --name my-mongo --namespace everest \
+  openeverest instance update --name my-mongo --namespace everest \
     --set components.engine.replicas=5
 
   # Preview a change before applying it
-  everestctl instance update --name my-mongo --namespace everest \
+  openeverest instance update --name my-mongo --namespace everest \
     --set components.engine.storage.size=100Gi --dry-run=client
 
   # Have the server validate a change, admission checks included, without applying it
-  everestctl instance update --name my-mongo --namespace everest \
+  openeverest instance update --name my-mongo --namespace everest \
     --set components.engine.storage.size=100Gi --dry-run=server
 
   # Grow storage and enable backups in one go
-  everestctl instance update --name my-mongo --namespace everest \
+  openeverest instance update --name my-mongo --namespace everest \
     --set components.engine.storage.size=100Gi \
     --set backup.enabled=true
 
   # Remove an optional component, such as the hidden members of a replica set
-  everestctl instance update --name my-mongo --namespace everest \
+  openeverest instance update --name my-mongo --namespace everest \
     --set components.hidden=null
 
   # Bulk changes from a values file (merged, absent fields stay untouched)
-  everestctl instance update --name my-mongo --namespace everest -f new-values.yaml`,
+  openeverest instance update --name my-mongo --namespace everest -f new-values.yaml`,
 		PreRun: updatePreRun,
 		Run:    updateRun,
 	}
