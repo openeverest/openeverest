@@ -74,6 +74,11 @@ func TestClassCompatibilityMatrix(t *testing.T) {
 			class: pmmClass(),
 			want: []monitoringv1alpha1.ProviderCompatibility{
 				{
+					Name:    "kserve",
+					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
+					Message: `Provider "kserve" does not declare integration "pmm"`,
+				},
+				{
 					Name:    "mariadb",
 					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
 					Message: `Provider "mariadb" declares no monitoring contract`,
@@ -81,17 +86,17 @@ func TestClassCompatibilityMatrix(t *testing.T) {
 				{Name: "percona-postgresql", Mode: corev1alpha1.MonitoringExecutionModeProviderManaged, Disruption: monitoringv1alpha1.DisruptionRollingRestart},
 				{Name: "percona-server-mongodb", Mode: corev1alpha1.MonitoringExecutionModeProviderManaged, Disruption: monitoringv1alpha1.DisruptionRollingRestart},
 				{Name: "percona-xtradb-cluster", Mode: corev1alpha1.MonitoringExecutionModeProviderManaged, Disruption: monitoringv1alpha1.DisruptionRollingRestart},
-				{
-					Name:    "provider-kserve",
-					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
-					Message: `Provider "provider-kserve" does not declare integration "pmm"`,
-				},
 			},
 		},
 		{
 			name:  "ProviderManaged class with an agent outside the providers' range",
 			class: oldAgent,
 			want: []monitoringv1alpha1.ProviderCompatibility{
+				{
+					Name:    "kserve",
+					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
+					Message: `Provider "kserve" does not declare integration "pmm"`,
+				},
 				{
 					Name:    "mariadb",
 					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
@@ -100,17 +105,17 @@ func TestClassCompatibilityMatrix(t *testing.T) {
 				outOfRange("percona-postgresql"),
 				outOfRange("percona-server-mongodb"),
 				outOfRange("percona-xtradb-cluster"),
-				{
-					Name:    "provider-kserve",
-					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
-					Message: `Provider "provider-kserve" does not declare integration "pmm"`,
-				},
 			},
 		},
 		{
 			name:  "ProviderManaged class whose modes no provider renders",
 			class: basicAuthPMM,
 			want: []monitoringv1alpha1.ProviderCompatibility{
+				{
+					Name:    "kserve",
+					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
+					Message: `Provider "kserve" does not declare integration "pmm"`,
+				},
 				{
 					Name:    "mariadb",
 					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
@@ -119,17 +124,13 @@ func TestClassCompatibilityMatrix(t *testing.T) {
 				noMode("percona-postgresql"),
 				noMode("percona-server-mongodb"),
 				noMode("percona-xtradb-cluster"),
-				{
-					Name:    "provider-kserve",
-					Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
-					Message: `Provider "provider-kserve" does not declare integration "pmm"`,
-				},
 			},
 		},
 		{
 			name:  "ExtensionManaged class",
 			class: prometheusClass(),
 			want: []monitoringv1alpha1.ProviderCompatibility{
+				{Name: "kserve", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, Disruption: monitoringv1alpha1.DisruptionNone},
 				{
 					Name:    "mariadb",
 					Reason:  monitoringv1alpha1.ReasonIncompatible,
@@ -144,13 +145,17 @@ func TestClassCompatibilityMatrix(t *testing.T) {
 				{Name: "percona-server-mongodb", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, Disruption: monitoringv1alpha1.DisruptionRollingRestart},
 				// haproxy is native, pxc needs an exporter: the worst case wins.
 				{Name: "percona-xtradb-cluster", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, Disruption: monitoringv1alpha1.DisruptionRollingRestart},
-				{Name: "provider-kserve", Mode: corev1alpha1.MonitoringExecutionModeExtensionManaged, Disruption: monitoringv1alpha1.DisruptionNone},
 			},
 		},
 		{
 			name:  "ExtensionManaged class requiring connections and requesting pod metadata",
 			class: annotationDiscoveryClass(),
 			want: []monitoringv1alpha1.ProviderCompatibility{
+				{
+					Name:    "kserve",
+					Reason:  monitoringv1alpha1.ReasonKindUnsupported,
+					Message: `no component is of a kind MonitoringClass "coroot" supports (mongodb, postgresql); found vllm`,
+				},
 				{
 					Name:    "mariadb",
 					Reason:  monitoringv1alpha1.ReasonIncompatible,
@@ -169,11 +174,6 @@ func TestClassCompatibilityMatrix(t *testing.T) {
 					Name:    "percona-xtradb-cluster",
 					Reason:  monitoringv1alpha1.ReasonKindUnsupported,
 					Message: `no component is of a kind MonitoringClass "coroot" supports (mongodb, postgresql); found haproxy, mysql`,
-				},
-				{
-					Name:    "provider-kserve",
-					Reason:  monitoringv1alpha1.ReasonKindUnsupported,
-					Message: `no component is of a kind MonitoringClass "coroot" supports (mongodb, postgresql); found vllm`,
 				},
 			},
 		},
@@ -251,12 +251,12 @@ func TestClassCompatibilityKeepsClassControllerCondition(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, accepted.Status)
 	assert.Equal(t, "claimed by openeverest.io/monitoring-pmm", accepted.Message)
 	assert.Equal(t, []monitoringv1alpha1.ProviderCompatibility{
-		{Name: "percona-xtradb-cluster", Mode: corev1alpha1.MonitoringExecutionModeProviderManaged, Disruption: monitoringv1alpha1.DisruptionRollingRestart},
 		{
-			Name:    "provider-kserve",
+			Name:    "kserve",
 			Reason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
-			Message: `Provider "provider-kserve" does not declare integration "pmm"`,
+			Message: `Provider "kserve" does not declare integration "pmm"`,
 		},
+		{Name: "percona-xtradb-cluster", Mode: corev1alpha1.MonitoringExecutionModeProviderManaged, Disruption: monitoringv1alpha1.DisruptionRollingRestart},
 	}, class.Status.Providers,
 	)
 }

@@ -200,7 +200,7 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-prod")},
 			check:       "pmm",
 			wantReason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
-			wantMessage: `Provider "provider-kserve" does not declare integration "pmm"`,
+			wantMessage: `Provider "kserve" does not declare integration "pmm"`,
 			wantClass:   "pmm",
 		},
 		{

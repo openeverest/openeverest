@@ -291,7 +291,7 @@ func psmdbProvider() *corev1alpha1.Provider {
 }
 
 func kserveProvider() *corev1alpha1.Provider {
-	return newProvider("provider-kserve",
+	return newProvider("kserve",
 		map[string]string{"model": "llm"},
 		map[string]string{"llm": "vllm"},
 		&corev1alpha1.ProviderMonitoring{

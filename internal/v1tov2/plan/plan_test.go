@@ -87,7 +87,7 @@ func TestBuild(t *testing.T) {
 		assert.NotEmpty(t, e.ArchiveSHA256)
 		require.NoError(t, planfile.VerifyChart(in.Workdir, e), "the chart is kept in the work directory")
 	}
-	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=provider-percona-postgresql"}
+	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=percona-postgresql"}
 	assert.Equal(t, want, names, "in install order, with the names of the Providers they install")
 	require.NoError(t, planfile.VerifyChart(in.Workdir, l.Core))
 	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
