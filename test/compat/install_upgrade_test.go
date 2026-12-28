@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,9 +36,9 @@ const (
 	// coreNamespace and coreReleaseName are those of the install docs.
 	coreNamespace   = "openeverest-system"
 	coreReleaseName = "openeverest"
-	// crdsRelease is the release the upgrade docs install the everest-crds
+	// crdsRelease is the release the upgrade docs install the openeverest-crds
 	// chart as, to upgrade the CRDs before the core.
-	crdsRelease = "everest-crds"
+	crdsRelease = "openeverest-crds"
 	// crdsRevisionPrevious and crdsRevisionThis are the revisions of
 	// crdsRelease that install previous and this.
 	crdsRevisionPrevious = "1"
@@ -50,9 +51,10 @@ const (
 //
 //   - a fresh install publishes its window, and a provider built for a newer
 //     core waits for it, alive and unready, unless acknowledged;
-//   - the everest-crds chart refuses an upgrade the release doesn't support,
+//   - the openeverest-crds chart refuses an upgrade the release doesn't support,
 //     leaving nothing behind, and performs one it does; the core chart
-//     upgrades only after it;
+//     upgrades only after it, and core past the chart's checks refuses to
+//     start on the older CRDs while the core that runs keeps running;
 //   - the waiting provider starts by itself once the core accepts it;
 //   - the upgrade check's hook Job refuses a helm rollback to an older core,
 //     and the documented recovery clears the release it leaves pending;
@@ -84,6 +86,10 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 	waiting := testProvider{name: "compat-e2e-waiting"}
 	acknowledged := testProvider{name: "compat-e2e-acknowledged", acknowledged: previous.Version}
 
+	if cfg.previousContract != previous.Current {
+		t.Fatalf("COMPAT_E2E_PREVIOUS_CONTRACT is %s, but previous's contract version is %s: make them equal",
+			cfg.previousContract, previous.Current)
+	}
 	if contract.Compare(previous.Current, contract.Version) >= 0 {
 		t.Fatalf("previous (%s) must not serve this checkout's contract version %s: pick an older previous", previous, contract.Version)
 	}
@@ -116,7 +122,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			mustHelm(t, append([]string{
 				"install", coreReleaseName, previousChart, "--namespace", coreNamespace, "--create-namespace",
 				"--wait", "--timeout", "10m",
-			}, coreValues()...)...)
+			}, coreValues(cfg.previousImage)...)...)
 			requirePublishes(t, previous)
 		}},
 		{"ProviderBuiltForNewerCoreWaits", func(t *testing.T) {
@@ -152,9 +158,30 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			requireRefused(t, out, err, "Ensure that CRDs are upgraded first")
 			requirePublishes(t, previous)
 		}},
+		{"CoreRefusesToStartOnOlderCRDs", func(t *testing.T) {
+			// Past the render check, as helm template | kubectl apply or
+			// Flux would be, and past the hooks: only core is left to
+			// refuse the CRDs of previous.
+			mustHelm(t, append([]string{
+				"upgrade", coreReleaseName, thisChart, "--namespace", coreNamespace,
+				"--reuse-values", "--no-hooks", "--set", "upgrade.crdChecks=false",
+			}, imageValues(cfg.image)...)...)
+			want := fmt.Sprintf("OpenEverest needs its CRDs at contract version %s or newer", contract.Version)
+			for _, component := range []string{"controller", "server"} {
+				eventually(t, "the new "+component+" refuses to start", func(ctx context.Context) error {
+					return refusedToStart(ctx, component, cfg.image, want, "Upgrade the CRDs first")
+				})
+			}
+			// The rollout is stuck: the core that runs keeps running.
+			requireAvailable(t, "openeverest-controller", "openeverest-server")
+			requirePublishes(t, previous)
+			// Go back to the release that runs, so the upgrade below starts
+			// from it.
+			mustHelm(t, "rollback", coreReleaseName, "1", "--namespace", coreNamespace, "--no-hooks", "--wait")
+		}},
 		{"CRDsUpgradeAsDocumented", func(t *testing.T) {
 			// First adopt the CRDs at the installed release, as a GitOps
-			// setup that manages everest-crds on its own does, so that
+			// setup that manages openeverest-crds on its own does, so that
 			// helm rollback has a revision to go back to. Its pre-install
 			// hook runs the upgrade check against the live cluster.
 			mustHelm(t, append([]string{
@@ -169,8 +196,10 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			requirePublishes(t, this)
 		}},
 		{"CoreUpgradesOnceItsCRDsDo", func(t *testing.T) {
-			mustHelm(t, "upgrade", coreReleaseName, thisChart, "--namespace", coreNamespace,
-				"--reuse-values", "--wait", "--timeout", "10m")
+			mustHelm(t, append([]string{
+				"upgrade", coreReleaseName, thisChart, "--namespace", coreNamespace,
+				"--reuse-values", "--wait", "--timeout", "10m",
+			}, imageValues(cfg.image)...)...)
 		}},
 		{"WaitingProviderStartsByItself", func(t *testing.T) {
 			eventually(t, "the waiting provider starts", func(ctx context.Context) error {
@@ -216,20 +245,26 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 }
 
 // coreValues are the values of every install of the core chart, those of
-// make helm-install-dev: this checkout's image, and nothing the suite does
-// not need, so that installs stay quick.
-func coreValues() []string {
-	return []string{
-		"--set", "server.image.repository=" + cfg.imageRepository(),
-		"--set", "server.image.tag=" + cfg.imageTag(),
+// make helm-install-dev: the core image, and nothing the suite does not
+// need, so that installs stay quick.
+func coreValues(image string) []string {
+	return append(imageValues(image),
 		"--set", "telemetry=false",
 		"--set", "upgrade.preflightChecks=false",
 		"--set", "dbNamespace.enabled=false",
 		"--set", "plugins.hub.enabled=false",
+	)
+}
+
+// imageValues point the core chart's server and controller at image.
+func imageValues(image string) []string {
+	return []string{
+		"--set", "server.image.repository=" + repository(image),
+		"--set", "server.image.tag=" + tag(image),
 	}
 }
 
-// crdsValues are the values of every install of the everest-crds chart:
+// crdsValues are the values of every install of the openeverest-crds chart:
 // its upgrade check's hook Job runs this checkout's controller.
 func crdsValues() []string {
 	return []string{
@@ -347,4 +382,58 @@ func upgradeCheckLogs(t *testing.T) string {
 		fmt.Fprintf(&logs, "--- %s (%s)\n%s\n", p.Name, p.CreationTimestamp.Format(time.RFC3339), b)
 	}
 	return logs.String()
+}
+
+// refusedToStart returns nil once a pod of the core's component, running
+// image, has terminated with every one of want in its termination message,
+// which the chart takes from the end of its log.
+func refusedToStart(ctx context.Context, component, image string, want ...string) error {
+	pods := &corev1.PodList{}
+	if err := k8s.List(ctx, pods, client.InNamespace(coreNamespace), client.MatchingLabels{
+		"app.kubernetes.io/name": "openeverest", "app.kubernetes.io/component": component,
+	}); err != nil {
+		return fmt.Errorf("list the %s's pods: %w", component, err)
+	}
+	var seen []string
+	for _, p := range pods.Items {
+		for _, c := range p.Status.ContainerStatuses {
+			if c.Image != image && !strings.HasSuffix(c.Image, "/"+image) {
+				continue
+			}
+			for _, state := range []corev1.ContainerState{c.State, c.LastTerminationState} {
+				if state.Terminated == nil {
+					continue
+				}
+				if containsAll(state.Terminated.Message, want) {
+					return nil
+				}
+				seen = append(seen, state.Terminated.Message)
+			}
+		}
+	}
+	return fmt.Errorf("%w: no %s pod of %s terminated with %q; seen %q", errNotYet, component, image, want, seen)
+}
+
+func containsAll(s string, subs []string) bool {
+	for _, sub := range subs {
+		if !strings.Contains(s, sub) {
+			return false
+		}
+	}
+	return true
+}
+
+// requireAvailable fails unless every Deployment named, in the core's
+// namespace, still has an available replica.
+func requireAvailable(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		d := &appsv1.Deployment{}
+		if err := k8s.Get(t.Context(), client.ObjectKey{Namespace: coreNamespace, Name: name}, d); err != nil {
+			t.Fatalf("read the Deployment %s: %v", name, err)
+		}
+		if d.Status.AvailableReplicas < 1 {
+			t.Fatalf("the Deployment %s has no available replica: a refused rollout replaced the pods that ran", name)
+		}
+	}
 }

@@ -1,1 +1,1 @@
-{{- include "everest-crds.upgradeCheckHook" (dict "root" . "release" .Values.release "annotations" .Values.annotations) }}
+{{- include "openeverest-crds.upgradeCheckHook" (dict "root" . "release" .Values.release "annotations" .Values.annotations) }}

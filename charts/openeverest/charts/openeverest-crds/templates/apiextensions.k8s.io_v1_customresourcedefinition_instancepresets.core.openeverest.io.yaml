@@ -6,7 +6,8 @@ metadata:
     openeverest.io/contract-version: 2.0.0-alpha.2.next
     openeverest.io/min-contract-version: 2.0.0-alpha.2
     openeverest.io/upgradable-from: ""
-  name: clusterinstancepresets.core.openeverest.io
+    helm.sh/resource-policy: keep
+  name: instancepresets.core.openeverest.io
   labels:
     openeverest.io/crd: "true"
     openeverest.io/version: 2.0.0-dev.2
@@ -15,14 +16,14 @@ spec:
   names:
     categories:
       - openeverest
-    kind: ClusterInstancePreset
-    listKind: ClusterInstancePresetList
-    plural: clusterinstancepresets
+    kind: InstancePreset
+    listKind: InstancePresetList
+    plural: instancepresets
     shortNames:
-      - cpre
-      - cpreset
-    singular: clusterinstancepreset
-  scope: Cluster
+      - pre
+      - preset
+    singular: instancepreset
+  scope: Namespaced
   versions:
     - additionalPrinterColumns:
         - jsonPath: .spec.providerRef.name
@@ -38,12 +39,18 @@ spec:
       schema:
         openAPIV3Schema:
           description: |-
-            ClusterInstancePreset is a cluster-scoped template of provider-specific
-            defaults for creating Instances.
+            InstancePreset is a namespace-scoped template for creating Instances
+            within a single namespace.
 
-            It is similar to an InstancePreset. But it is cluster-scoped and it is
-            used to create Instances in any namespace. Therefore it must not embed
-            any namespace-scoped reference.
+            Because an InstancePreset lives in the same namespace as the Instances
+            it produces, it may reference namespace-scoped objects (Secrets, etc.)
+            directly by name. It is used for capturing a known-good configuration,
+            including concrete local references, and reuse it to create Instances
+            in that namespace.
+
+            It is similar to a ClusterInstancePreset, however it is scoped to a single
+            namespace and can therefore only be used to create Instances within that
+            same namespace.
           properties:
             apiVersion:
               description: |-
@@ -63,7 +70,7 @@ spec:
             metadata:
               type: object
             spec:
-              description: spec defines the desired state of ClusterInstancePreset
+              description: spec defines the desired state of InstancePreset
               properties:
                 backup:
                   description: |-
@@ -2063,18 +2070,12 @@ spec:
                   rule: '!has(self.lifecycle)'
                 - message: 'a preset cannot set maintenance.approved: it approves one action of one Instance'
                   rule: '!has(self.maintenance) || !has(self.maintenance.approved)'
-                - message: 'a ClusterInstancePreset cannot set userSecretRef: it names a Secret in the Instance''s namespace'
-                  rule: '!has(self.userSecretRef)'
-                - message: 'a ClusterInstancePreset cannot set backup.storages: they name BackupStorages in the Instance''s namespace'
-                  rule: '!has(self.backup) || !has(self.backup.storages)'
-                - message: 'a ClusterInstancePreset cannot set monitoring.destinations: they name MonitoringDestinations in the Instance''s namespace'
-                  rule: '!has(self.monitoring) || !has(self.monitoring.destinations)'
                 - message: spec.dataSource requires spec.backup.enabled=true with at least one storage so the provider can read the source backup
                   rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
                 - message: 'spec.dataSource.pointInTime.source.instanceRef is required when seeding an Instance: a new Instance has no stream of its own, so there is no target Instance to default to'
                   rule: '!has(self.dataSource) || self.dataSource.type != ''PointInTime'' || has(self.dataSource.pointInTime.source.instanceRef)'
             status:
-              description: status defines the observed state of ClusterInstancePreset
+              description: status defines the observed state of InstancePreset
               properties:
                 conditions:
                   items:
@@ -2139,6 +2140,8 @@ spec:
           required:
             - spec
           type: object
+      selectableFields:
+        - jsonPath: .spec.providerRef.name
       served: true
       storage: true
       subresources:

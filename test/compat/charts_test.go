@@ -48,18 +48,18 @@ type coreRelease struct {
 
 func (r coreRelease) String() string { return "OpenEverest " + r.Version }
 
-// crdsChart is the directory of the everest-crds chart inside the
+// crdsChart is the directory of the openeverest-crds chart inside the
 // openeverest chart dir, which users install as its own release to upgrade
 // the CRDs.
 func crdsChart(dir string) string { return filepath.Join(dir, crdsChartPath) }
 
 // crdsChartPath is where crdsChart is, relative to the openeverest chart.
-const crdsChartPath = "charts/everest-crds"
+const crdsChartPath = "charts/openeverest-crds"
 
 // buildChart copies the dev chart src to dst and stamps it as release r,
 // the way a chart release does (prepare-chart, annotate-chart with
 // UPGRADE_CHECK=true): every CRD carries r's version and window, and the
-// openeverest and everest-crds charts r's version and, in their
+// openeverest and openeverest-crds charts r's version and, in their
 // annotations, its window. Only the dev chart's metadata changes: the CRD
 // schemas, templates and images stay those under test.
 //
@@ -67,7 +67,7 @@ const crdsChartPath = "charts/everest-crds"
 // missing, so a chart that stops shipping them fails the suite rather than
 // being stamped by it.
 func buildChart(src, dst string, r coreRelease) error {
-	// The chart's crds/ links to its everest-crds templates; CopyFS keeps
+	// The chart's crds/ links to its openeverest-crds templates; CopyFS keeps
 	// the links, so they point to the copy's stamped templates.
 	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
 		return fmt.Errorf("copy the dev chart: %w", err)
@@ -151,10 +151,10 @@ func stampChartYAML(chart *os.Root, path string, r coreRelease) error {
 		annotations[k] = v
 	}
 	meta["annotations"] = annotations
-	// The openeverest chart pins its everest-crds subchart's version.
+	// The openeverest chart pins its openeverest-crds subchart's version.
 	if deps, ok := meta["dependencies"].([]any); ok {
 		for _, d := range deps {
-			if dep, ok := d.(map[string]any); ok && dep["name"] == "everest-crds" {
+			if dep, ok := d.(map[string]any); ok && dep["name"] == "openeverest-crds" {
 				dep["version"] = r.Version
 			}
 		}

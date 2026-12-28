@@ -1,1 +1,1 @@
-../charts/everest-crds/templates/apiextensions.k8s.io_v1_customresourcedefinition_backupimports.backup.openeverest.io.yaml
+../charts/openeverest-crds/templates/apiextensions.k8s.io_v1_customresourcedefinition_backupimports.backup.openeverest.io.yaml

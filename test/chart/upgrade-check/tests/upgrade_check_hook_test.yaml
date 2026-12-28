@@ -1,11 +1,11 @@
 suite: upgrade check hook
 templates:
   - templates/hook.yaml
-# The everest-crds chart's values, so the suite checks their defaults.
+# The openeverest-crds chart's values, so the suite checks their defaults.
 values:
-  - ../../../../charts/openeverest/charts/everest-crds/values.yaml
+  - ../../../../charts/openeverest/charts/openeverest-crds/values.yaml
 release:
-  name: everest-crds
+  name: openeverest-crds
   namespace: oe-render-test
 set:
   release: 2.0.0
@@ -92,6 +92,22 @@ tests:
               verbs:
                 - get
                 - list
+            - apiGroups:
+                - apps
+              resources:
+                - deployments
+              resourceNames:
+                - everest-operator
+              verbs:
+                - get
+            - apiGroups:
+                - ""
+              resources:
+                - namespaces
+              resourceNames:
+                - everest-system
+              verbs:
+                - get
         documentSelector:
           path: kind
           value: ClusterRole
@@ -100,7 +116,7 @@ tests:
           value:
             apiGroup: rbac.authorization.k8s.io
             kind: ClusterRole
-            name: everest-crds-upgrade-check
+            name: openeverest-crds-upgrade-check
         documentSelector: &binding
           path: kind
           value: ClusterRoleBinding
@@ -108,12 +124,12 @@ tests:
           path: subjects
           value:
             - kind: ServiceAccount
-              name: everest-crds-upgrade-check
+              name: openeverest-crds-upgrade-check
               namespace: oe-render-test
         documentSelector: *binding
       - equal:
           path: spec.template.spec.serviceAccountName
-          value: everest-crds-upgrade-check
+          value: openeverest-crds-upgrade-check
         documentSelector: *job
 
   - it: names every resource after the release

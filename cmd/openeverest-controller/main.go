@@ -123,6 +123,15 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
+	restConfig := ctrl.GetConfigOrDie()
+	// Without a namespace, as out of a cluster without POD_NAMESPACE, the
+	// checks only leave it out of their messages.
+	namespace, _ := controllerNamespace(serviceAccountNamespaceFile)
+	if err := runStartupCheck(restConfig, namespace); err != nil {
+		setupLog.Error(err, "Refusing to start")
+		os.Exit(1)
+	}
+
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
 	// prevent from being vulnerable to the HTTP/2 Stream Cancellation and
@@ -190,7 +199,7 @@ func main() {
 		metricsServerOptions.KeyName = metricsCertKey
 	}
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,

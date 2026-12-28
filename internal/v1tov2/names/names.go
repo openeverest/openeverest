@@ -151,7 +151,7 @@ type Row struct {
 const (
 	// v1SystemNamespace is the namespace v1 runs in, which a migrated
 	// install keeps.
-	v1SystemNamespace = "everest-system"
+	v1SystemNamespace = common.V1SystemNamespace
 	// DefaultServerService is the name of v1's server Service when its
 	// chart's server.service.name isn't set.
 	DefaultServerService = "everest"

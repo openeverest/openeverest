@@ -18,12 +18,17 @@
 // Replacing the CRDs of any other release, or of a newer one, can leave
 // objects that the new CRDs no longer describe.
 //
-// The everest-crds chart runs the same check twice: when it renders, with
+// The openeverest-crds chart runs the same check twice: when it renders, with
 // Helm's lookup, and in a hook Job that runs the controller's upgrade-check
 // subcommand. The Job covers what never renders against the cluster: Argo
 // CD syncs and helm rollback. The two must agree, messages included.
 //
-// Check only reads.
+// CheckV1 refuses running next to OpenEverest v1. The core chart applies
+// it when it renders, the upgrade-check hook Job after Check, and the
+// controller and the server at startup, for installs that neither render
+// against the cluster nor run hooks.
+//
+// Check and CheckV1 only read.
 package upgrade
 
 import (
@@ -39,7 +44,7 @@ import (
 	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
-// DefaultAcknowledgeValue is the everest-crds chart's value that names an
+// DefaultAcknowledgeValue is the openeverest-crds chart's value that names an
 // installed release to replace anyway.
 const DefaultAcknowledgeValue = "upgrade.acknowledgeUnsupportedFrom"
 
@@ -67,7 +72,7 @@ type Target struct {
 
 // RefusedError is the error Check returns when the cluster runs a release
 // that Target.Release can't replace in place. Its message is the one the
-// everest-crds chart fails its render with.
+// openeverest-crds chart fails its render with.
 type RefusedError struct {
 	// Release is Target.Release.
 	Release string
@@ -110,7 +115,7 @@ func (e *RefusedError) Error() string {
 // carry everest.percona.com/crd or everest.percona.com/version
 // (contract.IsStaleCoreCRD): the CRDs of 2.0.0-alpha.2 and earlier, and of
 // groups core no longer serves. No acknowledgement lets a release replace
-// them. Its message is the one the everest-crds chart fails its render
+// them. Its message is the one the openeverest-crds chart fails its render
 // with.
 type StaleError struct {
 	// Release is Target.Release.

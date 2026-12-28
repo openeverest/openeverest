@@ -6,6 +6,7 @@ metadata:
     openeverest.io/contract-version: 2.0.0-alpha.2.next
     openeverest.io/min-contract-version: 2.0.0-alpha.2
     openeverest.io/upgradable-from: ""
+    helm.sh/resource-policy: keep
   name: plugins.extensions.openeverest.io
   labels:
     openeverest.io/crd: "true"

@@ -77,7 +77,7 @@ func acknowledging(t Target, release string) Target {
 	return t
 }
 
-// The cases follow the everest-crds chart's suite for its render-time check,
+// The cases follow the openeverest-crds chart's suite for its render-time check,
 // test/chart/upgrade-check, which must agree with Check.
 // A chart without the openeverest.io/upgradable-from annotation, which that
 // suite also covers, renders no hook Job, so it has no counterpart here.
@@ -265,14 +265,14 @@ func TestCheckNamesTheAcknowledgeValue(t *testing.T) {
 
 	c := newClient(t, interceptor.Funcs{}, coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"))
 	target := freshInstall()
-	target.AcknowledgeValue = "everest-crds.upgrade.acknowledgeUnsupportedFrom"
+	target.AcknowledgeValue = "openeverest-crds.upgrade.acknowledgeUnsupportedFrom"
 
 	err := Check(t.Context(), c, target)
 
 	require.Error(t, err)
 	assert.Equal(t, "OpenEverest 2.0.0-alpha.2 needs a fresh install: it can't upgrade OpenEverest 2.0.0-alpha.1 in place. "+
 		"Back up your databases, uninstall OpenEverest and its CRDs, then install 2.0.0-alpha.2. "+
-		"To try the upgrade anyway, set everest-crds.upgrade.acknowledgeUnsupportedFrom=2.0.0-alpha.1.",
+		"To try the upgrade anyway, set openeverest-crds.upgrade.acknowledgeUnsupportedFrom=2.0.0-alpha.1.",
 		err.Error(),
 	)
 }
@@ -357,7 +357,7 @@ func TestCheckNeverWrites(t *testing.T) {
 	assert.Zero(t, writes)
 }
 
-// The cases follow the stale cases of the everest-crds chart's suite,
+// The cases follow the stale cases of the openeverest-crds chart's suite,
 // test/chart/upgrade-check.
 func TestCheckRefusesStaleCRDs(t *testing.T) {
 	t.Parallel()

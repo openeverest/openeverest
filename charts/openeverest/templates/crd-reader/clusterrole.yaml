@@ -1,7 +1,7 @@
 {{- /*
 The role names the CRDs this chart ships in crds/, read here at render time, so
 the list cannot drift from them. It lives in this chart rather than in the
-everest-crds sub-chart because that sub-chart is disabled here by default: the
+openeverest-crds sub-chart because that sub-chart is disabled here by default: the
 CRDs come from crds/, which Helm installs but never templates.
 A rule without resourceNames would cover every CRD in the cluster, so an empty
 list fails the render instead.

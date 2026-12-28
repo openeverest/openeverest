@@ -49,7 +49,12 @@ const (
 	// PerconaEverestCatalogName is the name of the Everest catalog source.
 	PerconaEverestCatalogName = "everest-catalog"
 	// PerconaEverestOperatorDeploymentName stores the name of everest operator deployment.
+	// It is also v1's operator Deployment, in V1SystemNamespace, which
+	// internal/upgrade looks for to refuse running next to v1.
 	PerconaEverestOperatorDeploymentName = "everest-operator"
+	// V1SystemNamespace is the namespace OpenEverest v1 runs in: its chart
+	// always installs there. A v2 install migrated from v1 keeps it.
+	V1SystemNamespace = "everest-system"
 	// EverestContainerNameInDeployment is the name of the API server's container in its Deployment.
 	EverestContainerNameInDeployment = "server"
 
