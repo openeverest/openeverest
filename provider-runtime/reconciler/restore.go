@@ -143,6 +143,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 	inCtx := newContext(ctx, r.client, r.reader, instance, r.provider, r.providerName)
 
 	if controllerutil.AddFinalizer(restore, restoreRuntimeFinalizer) {
+		claimInstanceUID(restore, instance)
 		if err := r.client.Update(ctx, restore); err != nil {
 			return reconcile.Result{}, err
 		}
