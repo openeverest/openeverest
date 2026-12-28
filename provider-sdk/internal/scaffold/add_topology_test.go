@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestAddTopology(t *testing.T) {
@@ -89,4 +90,22 @@ func TestAddTopology(t *testing.T) {
 			assert.NoError(t, err, "invalid types.go"+string(typesContent))
 		})
 	}
+}
+
+func TestAddTopologyDeclaresTheFirstAsDefault(t *testing.T) {
+	setupMinimalProvider(t)
+	defaultTopology := func() any {
+		data, err := os.ReadFile("definition/provider.yaml")
+		require.NoError(t, err)
+		var provider map[string]any
+		require.NoError(t, yaml.Unmarshal(data, &provider))
+		return provider["defaultTopology"]
+	}
+	require.Nil(t, defaultTopology())
+
+	require.NoError(t, AddTopology(&AddTopologyConfig{TopologyName: "replicaSet"}))
+	assert.Equal(t, "replicaSet", defaultTopology())
+
+	require.NoError(t, AddTopology(&AddTopologyConfig{TopologyName: "sharded"}))
+	assert.Equal(t, "replicaSet", defaultTopology())
 }

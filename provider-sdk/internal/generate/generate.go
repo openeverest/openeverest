@@ -76,11 +76,17 @@ func Run(opts Options) error {
 		return fmt.Errorf("assembling definition files: %w", err)
 	}
 
-	// 1a. Point version pickers at the declared default so the UI can
+	// 1a. Reject a provider whose default topology the UI cannot start a form
+	//     from.
+	if err := ValidateDefaultTopology(cfg); err != nil {
+		return fmt.Errorf("validating the default topology: %w", err)
+	}
+
+	// 1b. Point version pickers at the declared default so the UI can
 	//     pre-select it.
 	InjectDefaultValuePaths(cfg)
 
-	// 1b. Assemble BackupClasses, collecting any additional type references
+	// 1c. Assemble BackupClasses, collecting any additional type references
 	//     into the same TypeRefs set so a single ResolveSchemas pass picks
 	//     them up alongside topology and component schemas.
 	backupClasses, err := AssembleBackupClasses(opts.DefinitionDir, cfg.TypeRefs)
@@ -88,13 +94,13 @@ func Run(opts Options) error {
 		return fmt.Errorf("assembling backup classes: %w", err)
 	}
 
-	// 1c. Assemble Secrets, collecting type references for schema resolution.
+	// 1d. Assemble Secrets, collecting type references for schema resolution.
 	secrets, err := AssembleSecrets(opts.DefinitionDir, cfg.TypeRefs)
 	if err != nil {
 		return fmt.Errorf("assembling secrets: %w", err)
 	}
 
-	// 1d. Assemble ConfigMaps, collecting type references for schema resolution.
+	// 1e. Assemble ConfigMaps, collecting type references for schema resolution.
 	configMaps, err := AssembleConfigMaps(opts.DefinitionDir, cfg.TypeRefs)
 	if err != nil {
 		return fmt.Errorf("assembling configmaps: %w", err)
