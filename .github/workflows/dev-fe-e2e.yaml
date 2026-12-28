@@ -230,7 +230,7 @@ jobs:
           CI_PASSWORD: "${{ env.OPENEVEREST_ADMIN_PASSWORD }}"
         run: |
           cd ui
-          pnpm --filter "@percona/everest" e2e:offline
+          pnpm --filter "@openeverest/everest" e2e:offline
 
       - name: Run debug commands on failure
         if: ${{ failure() }}
