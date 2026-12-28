@@ -220,6 +220,9 @@ spec:
         # Shows why the check refused in the pod's status too.
         terminationMessagePolicy: FallbackToLogsOnError
       restartPolicy: Never
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, into the OPENEVEREST_ prefix too.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         {{- include "openeverest-crds.podRunAsUser" .root | nindent 8 }}

@@ -32,6 +32,10 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "[[ .ProjectName ]].serviceAccountName" . }}
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, OpenEverest's included, into the
+      # OPENEVEREST_ prefix the provider reads its configuration from.
+      enableServiceLinks: false
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- with .Values.topologySpreadConstraints }}
       topologySpreadConstraints:

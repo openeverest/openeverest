@@ -131,6 +131,10 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: openeverest-crds-upgrade-check
         documentSelector: *job
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+        documentSelector: *job
 
   - it: names every resource after the release
     set:

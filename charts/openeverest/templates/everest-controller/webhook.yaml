@@ -6,14 +6,15 @@ kind: ValidatingWebhookConfiguration
 metadata:
   labels:
     {{- include "openeverest.labels" (list $ "controller-webhook") | nindent 4 }}
-  name: openeverest-controller-webhook
+  # Named after the Service it calls.
+  name: {{ include "openeverest.webhookServiceName" . }}
 webhooks:
 - admissionReviewVersions:
   - v1
   clientConfig:
     caBundle: {{ index $tls "ca.crt" }}
     service:
-      name: openeverest-controller-webhook
+      name: {{ include "openeverest.webhookServiceName" $ }}
       namespace: {{ .Release.Namespace }}
       path: /validate-backup-openeverest-io-v1-backup
   failurePolicy: Fail
@@ -34,7 +35,7 @@ webhooks:
   clientConfig:
     caBundle: {{ index $tls "ca.crt" }}
     service:
-      name: openeverest-controller-webhook
+      name: {{ include "openeverest.webhookServiceName" $ }}
       namespace: {{ .Release.Namespace }}
       path: /validate-backup-openeverest-io-v1-backupimport
   failurePolicy: Fail
@@ -55,7 +56,7 @@ webhooks:
   clientConfig:
     caBundle: {{ index $tls "ca.crt" }}
     service:
-      name: openeverest-controller-webhook
+      name: {{ include "openeverest.webhookServiceName" $ }}
       namespace: {{ .Release.Namespace }}
       path: /validate-backup-openeverest-io-v1-restore
   failurePolicy: Fail

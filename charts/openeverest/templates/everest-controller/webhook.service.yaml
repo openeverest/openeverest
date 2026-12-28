@@ -4,7 +4,7 @@ kind: Service
 metadata:
   labels:
     {{- include "openeverest.labels" (list $ "controller-webhook") | nindent 4 }}
-  name: openeverest-controller-webhook
+  name: {{ include "openeverest.webhookServiceName" . }}
   namespace: {{ .Release.Namespace }}
 spec:
   ports:

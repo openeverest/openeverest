@@ -28,9 +28,12 @@ import (
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
+	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/provider-sdk/v2/internal/chartrender"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/compat"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/generate"
 )
@@ -316,6 +319,30 @@ func TestScaffoldInstallsIntoOpenEverestSystem(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
+}
+
+// The provider's pod gets no service-link variables: beside core, those of
+// core's Services would land in the OPENEVEREST_ prefix.
+func TestScaffoldDeploymentTurnsServiceLinksOff(t *testing.T) {
+	t.Parallel()
+
+	dest := filepath.Join(t.TempDir(), "provider-test-db")
+	require.NoError(t, Scaffold(&Config{ProviderName: "test-db", ModulePath: "github.com/example/provider-test-db"}, dest))
+
+	objects, err := chartrender.Render(filepath.Join(dest, "charts", "provider-test-db"), chartrender.Options{})
+	require.NoError(t, err)
+	var deployments int
+	for _, obj := range objects {
+		if !obj.Own() || obj.GroupKind != (schema.GroupKind{Group: "apps", Kind: "Deployment"}) {
+			continue
+		}
+		deployments++
+		var deployment appsv1.Deployment
+		require.NoError(t, yaml.Unmarshal([]byte(obj.Manifest), &deployment))
+		require.NotNil(t, deployment.Spec.Template.Spec.EnableServiceLinks, obj.Name)
+		assert.False(t, *deployment.Spec.Template.Spec.EnableServiceLinks, obj.Name)
+	}
+	assert.Equal(t, 1, deployments)
 }
 
 func TestScaffoldMonitoringExampleIsValid(t *testing.T) {

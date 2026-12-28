@@ -42,7 +42,7 @@ Core publishes nothing for its extensions to discover: no annotation, no ConfigM
 
 ## Reserved prefixes
 
-No variable may start with `OPENEVEREST_SERVER_` or `OPENEVEREST_CONTROLLER_`. Kubernetes injects service-link variables named after every Service in a pod's namespace, such as `OPENEVEREST_SERVER_SERVICE_HOST` and `OPENEVEREST_SERVER_PORT` for the `openeverest-server` Service, unless the pod sets `enableServiceLinks: false`. `IsReservedEnv` reports whether a name is reserved. Find the server through `OPENEVEREST_URL`, not through service-link variables.
+No variable may start with `OPENEVEREST_SERVER_` or `OPENEVEREST_CONTROLLER_`. Kubernetes injects service-link variables named after every Service in a pod's namespace, such as `OPENEVEREST_SERVER_SERVICE_HOST` and `OPENEVEREST_SERVER_PORT` for the `openeverest-server` Service, unless the pod sets `enableServiceLinks: false`, as every pod of core's chart and the Deployment the provider-sdk scaffolds do. `IsReservedEnv` reports whether a name is reserved. Find the server through `OPENEVEREST_URL`, not through service-link variables.
 
 ## Not part of the contract
 

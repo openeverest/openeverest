@@ -34,6 +34,9 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, into the OPENEVEREST_ prefix too.
+      enableServiceLinks: false
       serviceAccountName: openeverest-server
       {{- include "everest.imagePullSecrets" . | nindent 6 }}
       {{- with .Values.server.priorityClassName }}
@@ -194,7 +197,7 @@ spec:
         {{- end }}
         {{- end }}
         - name: SERVICE_NAME
-          value: {{ .Values.server.service.name | quote }}
+          value: {{ include "openeverest.serverServiceName" . | quote }}
         - name: HELM_RELEASE
           value: {{ .Release.Name | quote }}
         {{- if .Values.server.env }}

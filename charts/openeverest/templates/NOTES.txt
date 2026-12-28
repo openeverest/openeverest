@@ -27,7 +27,7 @@ Thank you for installing OpenEverest (v{{ .Chart.AppVersion }})!
 {{- $pfSrcPort = "8443" }}
 {{- $pfUrlProto = "https" }}
 {{- end }}
-{{- $pfCmd := printf "kubectl port-forward svc/%s %s:%s -n %s" .Values.server.service.name $pfSrcPort $pfDstPort .Release.Namespace }}
+{{- $pfCmd := printf "kubectl port-forward svc/%s %s:%s -n %s" (include "openeverest.serverServiceName" .) $pfSrcPort $pfDstPort .Release.Namespace }}
 {{- $pfUrl := printf "%s://localhost:%s" $pfUrlProto $pfSrcPort }}
 
 Follow the steps below to get started:

@@ -121,6 +121,9 @@ spec:
         volumeMounts: []
       volumes: []
       dnsPolicy: ClusterFirst
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, into the OPENEVEREST_ prefix too.
+      enableServiceLinks: false
       restartPolicy: Always
       serviceAccountName: controller-manager
       terminationGracePeriodSeconds: 10
