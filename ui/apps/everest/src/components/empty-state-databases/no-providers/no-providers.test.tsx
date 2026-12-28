@@ -93,7 +93,10 @@ describe('NoProviders', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('says neither while the review loads', () => {
+  it('shows no next step and no button while the review loads', () => {
+    mocks.extensionCatalogs = [
+      { pluginName: 'hub', label: 'Plugin Hub', to: '/plugins/hub/providers' },
+    ];
     mocks.review = loadingReview();
     renderNoProviders();
 
@@ -102,7 +105,17 @@ describe('NoProviders', () => {
       screen.queryByTestId('no-providers-next-step')
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId('install-provider-docs-button')
+      screen.queryByTestId('no-providers-actions')
+    ).not.toBeInTheDocument();
+  });
+
+  it('leaves out the actions row when it would have no button', () => {
+    mocks.review = scopeReview('none');
+    renderNoProviders();
+
+    expect(screen.getByTestId('no-providers-next-step')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('no-providers-actions')
     ).not.toBeInTheDocument();
   });
 

@@ -37,6 +37,7 @@ export const NoProviders = () => {
     params: { cluster },
   });
   const canInstall = installReview.scope === 'all';
+  const hasActions = canInstall || extensionCatalogs.length > 0;
 
   return (
     <>
@@ -46,41 +47,47 @@ export const NoProviders = () => {
       <Typography color="text.secondary" textAlign="center">
         {Messages.noProvidersBody}
       </Typography>
+      {/* The next step and its buttons appear together, once the review has
+          answered, so no button moves under the pointer. */}
       {!installReview.isLoading && (
-        <Typography
-          color="text.secondary"
-          textAlign="center"
-          data-testid="no-providers-next-step"
-        >
-          {canInstall ? Messages.installProvider : Messages.askAdminToInstall}
-        </Typography>
+        <>
+          <Typography
+            color="text.secondary"
+            textAlign="center"
+            data-testid="no-providers-next-step"
+          >
+            {canInstall ? Messages.installProvider : Messages.askAdminToInstall}
+          </Typography>
+          {hasActions && (
+            <Box sx={actionsSx} data-testid="no-providers-actions">
+              {canInstall && (
+                <Button
+                  variant="contained"
+                  href={INSTALL_PROVIDERS_DOCS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  endIcon={<OpenInNewIcon />}
+                  data-testid="install-provider-docs-button"
+                >
+                  {Messages.howToInstall}
+                </Button>
+              )}
+              {extensionCatalogs.map((catalog) => (
+                <Button
+                  key={catalog.to}
+                  variant="outlined"
+                  component={Link}
+                  to={catalog.to}
+                  endIcon={<ArrowForwardIcon />}
+                  data-testid={`extension-catalog-link-${catalog.pluginName}`}
+                >
+                  {Messages.browseCatalog(catalog.label)}
+                </Button>
+              ))}
+            </Box>
+          )}
+        </>
       )}
-      <Box sx={actionsSx}>
-        {canInstall && (
-          <Button
-            variant="outlined"
-            href={INSTALL_PROVIDERS_DOCS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            endIcon={<OpenInNewIcon />}
-            data-testid="install-provider-docs-button"
-          >
-            {Messages.howToInstall}
-          </Button>
-        )}
-        {extensionCatalogs.map((catalog) => (
-          <Button
-            key={catalog.to}
-            variant="outlined"
-            component={Link}
-            to={catalog.to}
-            endIcon={<ArrowForwardIcon />}
-            data-testid={`extension-catalog-link-${catalog.pluginName}`}
-          >
-            {Messages.browseCatalog(catalog.label)}
-          </Button>
-        ))}
-      </Box>
     </>
   );
 };
