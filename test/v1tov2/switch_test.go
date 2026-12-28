@@ -171,7 +171,7 @@ func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) {
 		removeDatabases(ctx, t, engines)
 	}
 	require.NotEmpty(t, installation.Databases)
-	coreArgs, _ := coreChartArgs(ctx, t, t.TempDir())
+	coreArgs, _ := coreChartArgs(ctx, t)
 	res, err := tool.Run(ctx, slices.Concat([]string{"plan"}, coreArgs, pinned)...)
 	require.NoError(t, err)
 	writeArtifact(t, "plan.txt", res.Stdout+res.Stderr)
@@ -504,6 +504,7 @@ func checkV2Runs(ctx context.Context, t *testing.T, lock *planfile.Lock) {
 		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, d))
 		assert.Positive(t, d.Status.AvailableReplicas, name)
 	}
+	checkCoreImages(ctx, t)
 	for _, c := range lock.Extensions {
 		if c.ProviderName == "" {
 			continue
@@ -514,6 +515,28 @@ func checkV2Runs(ctx context.Context, t *testing.T, lock *planfile.Lock) {
 	v1Releases, err := helmx.DiscoverV1Releases(ctx, cluster.Client, ns, "", installation.V1.DBNamespaces())
 	if err == nil {
 		assert.Empty(t, v1Releases.All(), "no v1 release is left")
+	}
+}
+
+// checkCoreImages checks, when the run loaded the core's images
+// (E2E_CORE_IMAGES), that v2's server and controller run them: the core
+// built from the checkout, whose images no registry has, so that a
+// Deployment available with them runs what the run loaded.
+func checkCoreImages(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if cfg.CoreImages == "" {
+		return
+	}
+	want, err := framework.ArchiveImages(cfg.CoreImages)
+	require.NoError(t, err)
+	for _, name := range []string{"everest-server", "everest-controller"} {
+		d := &appsv1.Deployment{}
+		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: name}, d))
+		for _, c := range d.Spec.Template.Spec.Containers {
+			assert.Contains(t, want, c.Image, "%s, container %s, runs the core built from the checkout", name, c.Name)
+			t.Logf("v2's %s, container %s, runs %s", name, c.Name, c.Image)
+		}
+		assert.Positive(t, d.Status.AvailableReplicas, name)
 	}
 }
 

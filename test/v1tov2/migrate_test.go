@@ -46,7 +46,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -94,29 +93,6 @@ func migrationTool(t *testing.T) *framework.Tool {
 // one after the other, each may wait for its takeover up to 20 minutes,
 // and a single-node PXC can take most of that to recover from the roll.
 const adoptToolTimeout = 40 * time.Minute
-
-// migrationCoreChart returns the OpenEverest chart plan installs, which a
-// build of the tool from a checkout can't name: E2E_CORE_CHART, or else
-// the release E2E_CORE_CHART_VERSION names, by default the latest v2
-// release, downloaded to the artifacts.
-func migrationCoreChart(ctx context.Context, t *testing.T) string {
-	t.Helper()
-	if p := os.Getenv("E2E_CORE_CHART"); p != "" {
-		return p
-	}
-	version := os.Getenv("E2E_CORE_CHART_VERSION")
-	if version == "" {
-		version = "2.0.0-alpha.2"
-	}
-	p := filepath.Join(cfg.Artifacts, "openeverest-"+version+".tgz")
-	if _, err := os.Stat(p); err == nil { //nolint:gosec // a file in the artifacts directory.
-		return p
-	}
-	data, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, version)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(p, data, 0o600)) //nolint:gosec // a file in the artifacts directory.
-	return p
-}
 
 // pgProviderVersion is the PostgreSQL provider release the migration
 // lanes pin with --provider: E2E_PG_PROVIDER, by default 0.8.0. Provider
@@ -354,11 +330,12 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
-	args := append([]string{"run", "--yes", "--until", "switch", "--core-chart", migrationCoreChart(ctx, t)}, providerPins()...)
+	args := append([]string{"run", "--yes", "--until", "switch", "--core-chart", coreChart(ctx, t).Path}, providerPins()...)
 	res, err := tool.Run(ctx, args...)
 	require.NoError(t, err)
 	writeArtifact(t, "run-until-switch.txt", res.String())
 	require.Equal(t, 0, res.ExitCode, res.String())
+	checkCoreImages(ctx, t)
 	checkMonitoringSwitched(ctx, t, tool)
 
 	stats := writers.Stop()
