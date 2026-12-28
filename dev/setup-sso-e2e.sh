@@ -25,7 +25,7 @@ fi
 kubectl -n kube-system rollout status deployment/coredns --timeout=2m
 kubectl -n dex rollout status deployment/dex --timeout=2m
 
-# What `everestctl settings oidc configure` does, without its reachability
+# What `openeverest settings oidc configure` does, without its reachability
 # check: that runs on this host, where dex.localhost need not resolve.
 # The value is the YAML the CLI writes; "\n" in the JSON patch are its newlines.
 kubectl -n "${OPENEVEREST_NAMESPACE}" patch configmap openeverest-settings --type merge \

@@ -89,7 +89,7 @@ func NewInitialAccountsSecret(namespace, passwordHash string) (*corev1.Secret, e
 }
 
 // NewInitialAdminPasswordSecret returns the Secret of namespace that holds
-// pw, the initial admin password, so that `everestctl accounts
+// pw, the initial admin password, so that `openeverest accounts
 // initial-admin-password` can print it until the password is changed.
 func NewInitialAdminPasswordSecret(namespace, pw string) *corev1.Secret {
 	return &corev1.Secret{

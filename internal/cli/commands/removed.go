@@ -26,8 +26,8 @@ const (
 	docsUninstallURL = "https://openeverest.io/docs/current/uninstall/uninstall_everest_helm/"
 )
 
-// removedCommands are the everestctl commands OpenEverest 2 has no use
-// for: Helm, Argo CD and Flux own the install lifecycle, and any namespace
+// removedCommands are the commands of the v1 CLI that OpenEverest 2 has
+// no use for: Helm, Argo CD and Flux own the install lifecycle, and any namespace
 // holds databases without being added first. They stay as hidden commands
 // so that a user who types one learns what to do instead.
 var removedCommands = []struct{ name, hint string }{

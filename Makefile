@@ -231,27 +231,32 @@ release: SERVER_LD_FLAGS += $(TELEMETRY_LD_FLAGS)
 release: build-server-helper	## Build Everest API server release version. (Use for building release only!)
 release: build-controller-helper	## Build Everest controller release version. (Use for building release only!)
 
-# Everest CLI
+# openeverest, the OpenEverest CLI.
 CLI_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
 	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everestctl'
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=openeverest'
 CLI_BUILD_TAGS =
 CLI_GC_FLAGS =
+# Where build-cli-helper writes the binary; release-cli sets it per platform.
+CLI_BIN = $(LOCALBIN)/openeverest
+# The GOOS/GOARCH pairs release-cli builds, as the release assets
+# openeverest-<os>-<arch>, with .exe on Windows.
+CLI_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 
 # Helper target to build Everest CLI binary.
 .PHONY: build-cli-helper
 build-cli-helper: ensure-localbin
-	$(info Building Everest CLI for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(LOCALBIN)/everestctl" ./cmd/openeverest
+	$(info Building the openeverest CLI for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
+	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(CLI_BIN)" ./cmd/openeverest
 
 .PHONY: build-cli
 build-cli: CLI_LD_FLAGS += -s -w
-build-cli: build-cli-helper	## Build Everest CLI binary.
+build-cli: build-cli-helper	## Build the openeverest CLI binary.
 
 .PHONY: build-cli-debug
 build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
-build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols.
+build-cli-debug: build-cli-helper	## Build the openeverest CLI binary with debug symbols.
 
 # everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
 # v2 in place. It is removed when v1 reaches end of life (#3923).
@@ -286,13 +291,13 @@ build-ui:
 	$(MAKE) -C "$(UI_DIR)" build OPENEVEREST_OUT_DIR="$(CWD)/public/dist"
 
 .PHONY: release-cli
-release-cli: CLI_LD_FLAGS += -s -w
-release-cli: ## Build Everest CLI release versions for different OS and ARCH. (Use for building release only!).
-	GOOS=linux GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-amd64 ./cmd/openeverest
-	GOOS=linux GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-arm64 ./cmd/openeverest
-	GOOS=darwin GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-amd64 ./cmd/openeverest
-	GOOS=darwin GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-arm64 ./cmd/openeverest
-	GOOS=windows GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl.exe ./cmd/openeverest
+release-cli: ## Build the openeverest CLI for every platform in CLI_PLATFORMS, as dist/openeverest-<os>-<arch>, with .exe on Windows. (Use for building release only!)
+	@set -e; for platform in $(CLI_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; \
+		ext=""; if [ "$$os" = windows ]; then ext=".exe"; fi; \
+		$(MAKE) --no-print-directory build-cli GOOS=$$os GOARCH=$$arch \
+			CLI_BIN="$(CWD)/dist/openeverest-$$os-$$arch$$ext"; \
+	done
 
 # Everest controller manager
 CONTROLLER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \

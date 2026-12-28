@@ -23,7 +23,6 @@ jobs:
     env:
       IMAGE_PREFIX: 'ghcr.io/openeverest'
       SERVER_DEV_IMAGE_NAME: 'openeverest-dev'
-      CLI_DEV_IMAGE_NAME: 'everestctl-dev'
     steps:
       - name: Check out code into the Go module directory
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -73,19 +72,4 @@ jobs:
           target: openeverest
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-
-      - name: Setup docker build metadata for everestctl
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: everestctl_meta
-        with:
-          images: ${{ env.IMAGE_PREFIX }}/${{ env.CLI_DEV_IMAGE_NAME }}
-          tags: 0.0.0
-
-      - name: Build and Push everestctl dev image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: build/package/cli/Dockerfile
-          push: true
-          tags: ${{ steps.everestctl_meta.outputs.tags }}
 

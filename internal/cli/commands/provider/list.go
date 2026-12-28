@@ -39,16 +39,16 @@ var (
 Displays a table with NAME and AGE. Details such as supported topologies,
 version catalog, and schemas remain available via -o json / --verbose.`,
 		Example: `  # List installed providers
-  everestctl provider list
+  openeverest provider list
 
   # Using aliases
-  everestctl prov ls
+  openeverest prov ls
 
   # JSON output — inspect the full version catalog
-  everestctl provider list -o json | jq '.[].spec.versions'
+  openeverest provider list -o json | jq '.[].spec.versions'
 
   # Specific cluster and context
-  everestctl provider list --cluster staging --context staging-ctx`,
+  openeverest provider list --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}

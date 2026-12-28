@@ -45,7 +45,7 @@ kubectl port-forward svc/openeverest-server -n everest-system 8080:8080
 Notes:
 * The default username to login to the OpenEverest UI is `admin`.
 * You may specify the initial admin password using the `server.initialAdminPassword` parameter during installation. Otherwise the server generates a random one when it first starts.
-* The server stores only PBKDF2 hashes of passwords, in the `openeverest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `everestctl accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
+* The server stores only PBKDF2 hashes of passwords, in the `openeverest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `openeverest accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
 
 ### 4. Uninstall
 

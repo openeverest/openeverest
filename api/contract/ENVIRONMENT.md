@@ -1,6 +1,6 @@
 # Environment variables
 
-Clients and extensions find an OpenEverest API server and authenticate to it through environment variables: the CLI (`everestctl`), the MCP server, plugin backends and the tooling the provider-sdk scaffolds. They all use the names below, and no other name for the same thing. The names are part of the contract and freeze at GA. Go clients take them from this package ([env.go](env.go)) rather than spelling them out.
+Clients and extensions find an OpenEverest API server and authenticate to it through environment variables: the CLI (`openeverest`), the MCP server, plugin backends and the tooling the provider-sdk scaffolds. They all use the names below, and no other name for the same thing. The names are part of the contract and freeze at GA. Go clients take them from this package ([env.go](env.go)) rather than spelling them out.
 
 ## The vocabulary
 
@@ -19,12 +19,12 @@ A component reads only the variables it needs. Where a component also has flags 
 
 ### The CLI
 
-- `everestctl auth login` takes the server, username and password from `--server`, `--username` and `--password`, then from `OPENEVEREST_URL`, `OPENEVEREST_USERNAME` and `OPENEVEREST_PASSWORD`, and prompts for anything still missing.
+- `openeverest auth login` takes the server, username and password from `--server`, `--username` and `--password`, then from `OPENEVEREST_URL`, `OPENEVEREST_USERNAME` and `OPENEVEREST_PASSWORD`, and prompts for anything still missing.
 - Every command reads and writes the config file `OPENEVEREST_CONFIG` names, or the default one.
 - A command that calls the API uses the context its `--context` flag names. Without the flag:
   - with `OPENEVEREST_TOKEN` or `OPENEVEREST_TOKEN_FILE` set (not both), it sends that token to `OPENEVEREST_URL`, or to the server of the context below when `OPENEVEREST_URL` is unset. Such a token is used as it is: it is never refreshed or written to the config file, so a CI job needs no config file at all;
   - otherwise it uses the context `OPENEVEREST_CONTEXT` names, or the current context. If `OPENEVEREST_URL` is set too, it must name that context's server: the CLI refuses to send a context's tokens anywhere else.
-- `everestctl auth logout` ends the session of the context `OPENEVEREST_CONTEXT` names, or of the current context.
+- `openeverest auth logout` ends the session of the context `OPENEVEREST_CONTEXT` names, or of the current context.
 
 ## Reserved prefixes
 

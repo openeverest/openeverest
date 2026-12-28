@@ -2,9 +2,9 @@
   "description": [
     "Shared fixtures for the function that turns an Instance's status into what a person sees:",
     "a tone, a status word and whether the database is available.",
-    "The Go implementation (everestctl) and the TypeScript one (the UI) both run every case.",
+    "The Go implementation (the openeverest CLI) and the TypeScript one (the UI) both run every case.",
     "'kstatus' is what kstatus-based tools (Flux, Helm 4) make of the same object,",
-    "and 'wait' is the outcome of everestctl's --wait.",
+    "and 'wait' is the outcome of the openeverest CLI's --wait.",
     "'components' are the cases for a component's ready count, such as 2/3, read from one entry of status.components."
   ],
   "labels": {

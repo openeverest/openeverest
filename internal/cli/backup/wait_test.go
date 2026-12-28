@@ -144,7 +144,7 @@ func TestNewBackupPoll_UnauthorizedIsTerminal(t *testing.T) {
 	require.Error(t, err)
 	var re *wait.RetryableError
 	require.NotErrorAs(t, err, &re, "401 must be terminal, not retryable")
-	assert.Contains(t, err.Error(), "run 'everestctl auth login' again")
+	assert.Contains(t, err.Error(), "run 'openeverest auth login' again")
 }
 
 func TestNewBackupPoll_FailedTokenRefreshIsTerminal(t *testing.T) {

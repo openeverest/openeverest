@@ -47,20 +47,20 @@ or the instance is deleted. Each tick appends a --- separator in pretty and
 -o yaml modes (a YAML multi-document stream), or emits one JSON object per
 line (NDJSON) in -o json mode.`,
 		Example: `  # Single fetch
-  everestctl instance status --name my-mongo --namespace everest
+  openeverest instance status --name my-mongo --namespace everest
 
   # Continuously watch until Ctrl-C
-  everestctl instance status --name my-mongo --namespace everest --watch
+  openeverest instance status --name my-mongo --namespace everest --watch
 
   # Watch with custom poll interval
-  everestctl instance status --name my-mongo --namespace everest -w --interval 5s
+  openeverest instance status --name my-mongo --namespace everest -w --interval 5s
 
   # Stream NDJSON — pipe to jq
-  everestctl instance status --name my-mongo --namespace everest --watch -o json \
+  openeverest instance status --name my-mongo --namespace everest --watch -o json \
     | jq -r '.status.conditions[]? | select(.type == "Ready") | .reason'
 
   # Specific cluster and context
-  everestctl instance status --name my-mongo --namespace everest \
+  openeverest instance status --name my-mongo --namespace everest \
     --cluster staging --context staging-ctx`,
 		PreRun: statusPreRun,
 		Run:    statusRun,

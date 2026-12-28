@@ -9,7 +9,7 @@ This guide outlines these issues and provides recommended configurations.
 * The chart contains resources whose values are randomly generated if not explicitly specified. 
 Since ArgoCD rerenders templates on every sync, these values will change, leading to your Application always appearing out of sync.
 To resolve this, you need to include these resources in the `spec.ignoreDifferences` fields (see example below).
-* The chart doesn't render the `openeverest-accounts` Secret: the API server creates it when it first starts, with a hash of the initial admin password, and `everestctl` changes it.
+* The chart doesn't render the `openeverest-accounts` Secret: the API server creates it when it first starts, with a hash of the initial admin password, and `openeverest accounts` changes it.
 The initial admin password is in the `openeverest-initial-admin-password` Secret, which the server creates with a random password, or the chart renders from `server.initialAdminPassword` when it is set.
 Changing the admin password deletes that Secret, but ArgoCD renders it again on the next sync while `server.initialAdminPassword` is set, with a password that no longer works: set the value only for the first sync, or leave it unset.
 * Unless `controller.webhook.certs` is set, the chart generates the controller's webhook certificate, and the CA that signs it, at render time.

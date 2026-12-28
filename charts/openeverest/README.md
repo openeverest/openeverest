@@ -45,7 +45,7 @@ kubectl port-forward svc/openeverest-server -n everest-system 8080:8080
 Notes:
 * The default username to login to the OpenEverest UI is `admin`.
 * You may specify the initial admin password using the `server.initialAdminPassword` parameter during installation. Otherwise the server generates a random one when it first starts.
-* The server stores only PBKDF2 hashes of passwords, in the `openeverest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `everestctl accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
+* The server stores only PBKDF2 hashes of passwords, in the `openeverest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `openeverest accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
 
 ### 4. Uninstall
 
@@ -163,7 +163,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | server.image.repository | string | `"ghcr.io/openeverest/openeverest"` | Repository for the server image. |
 | server.image.tag | string | `""` | Tag for the server image. Defaults to `.Chart.AppVersion` if not set. |
 | server.initialAdminPassword | string | `""` | The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `openeverest-accounts` Secret when it first starts. If unset, the server generates a random password and creates that Secret with it. It is strongly recommended to reset the admin password after installation, which deletes the Secret. |
-| server.jwtKey | string | `""` | Key for signing JWT tokens. This needs to be an RSA private key. This is created during installation only. To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use everestctl. |
+| server.jwtKey | string | `""` | Key for signing JWT tokens. This needs to be an RSA private key. This is created during installation only. To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use `openeverest accounts reset-jwt-keys`. |
 | server.metrics.enabled | bool | `false` | Serves the API server's Prometheus metrics (`openeverest_rbac_*`, Go and process metrics) on their own port. |
 | server.metrics.port | int | `8443` | Port of the metrics endpoint. |
 | server.metrics.secure | bool | `true` | Serves the metrics over HTTPS with a self-signed certificate, letting through only a scrape whose token the Kubernetes API authenticates and authorizes to get `/metrics`: bind the `openeverest-metrics-reader` ClusterRole to the service account that scrapes it. false serves plain HTTP to anyone who can reach the port. |

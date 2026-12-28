@@ -32,7 +32,7 @@ var (
 	accountsResetJWTKeysCmd = &cobra.Command{
 		Use:     "reset-jwt-keys [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts reset-jwt-keys",
+		Example: "openeverest accounts reset-jwt-keys",
 		Long:    "Reset the JWT keys used for Everest user authentication",
 		Short:   "Reset the JWT keys used for Everest user authentication",
 		PreRun:  accountsResetJWTKeysPreRun,

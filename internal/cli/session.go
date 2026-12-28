@@ -68,7 +68,7 @@ func LoadSession(cfgPath, contextName string) (*Session, error) {
 		contextName = cfg.CurrentContext
 		ctx, ok = cfg.GetCurrentContext()
 		if !ok {
-			return nil, fmt.Errorf("no active context found in config — run 'everestctl auth login' first")
+			return nil, fmt.Errorf("no active context found in config — run 'openeverest auth login' first")
 		}
 	}
 

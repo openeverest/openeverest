@@ -36,7 +36,7 @@ var (
 	loginCmd = &cobra.Command{
 		Use:     "login [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl auth login --server http://localhost:8080 --username admin",
+		Example: "openeverest auth login --server http://localhost:8080 --username admin",
 		Short:   "Log in to an Everest server",
 		Long: `Authenticate with an Everest server and store credentials locally.
 

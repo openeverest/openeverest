@@ -50,18 +50,18 @@ The class and the location (bucket and prefix) cannot change: engines
 treat the location as their catalog. Re-homing a storage is create-new +
 delete-old, not an update.`,
 		Example: `  # Rotate credentials: point at a Secret holding the new keys
-  everestctl backup-storage update --name s3-prod -n team-a \
+  openeverest backup-storage update --name s3-prod -n team-a \
     --credentials-secret s3-prod-credentials-2
 
   # Move to another endpoint and region
-  everestctl backup-storage update --name s3-prod -n team-a \
+  openeverest backup-storage update --name s3-prod -n team-a \
     --endpoint-url https://s3.eu-west-1.amazonaws.com --region eu-west-1
 
   # Trust a private CA
-  everestctl bs update --name minio -n team-a --ca-secret minio-ca:ca.crt
+  openeverest bs update --name minio -n team-a --ca-secret minio-ca:ca.crt
 
   # Have the server validate a change without applying it
-  everestctl bs update --name minio -n team-a --ca-secret minio-ca:ca.crt --dry-run=server`,
+  openeverest bs update --name minio -n team-a --ca-secret minio-ca:ca.crt --dry-run=server`,
 		PreRun: updatePreRun,
 		Run:    updateRun,
 	}

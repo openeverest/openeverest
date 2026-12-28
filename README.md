@@ -77,7 +77,7 @@ kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonp
 
 - Default username: **admin**
 - The server generates the initial admin password when it first starts. You can set it instead with the server.initialAdminPassword parameter during installation.
-- Passwords are stored only as hashes. The initial admin password stays in the `openeverest-initial-admin-password` Secret until you change it with `everestctl accounts set-password --username admin`, which deletes that Secret.
+- Passwords are stored only as hashes. The initial admin password stays in the `openeverest-initial-admin-password` Secret until you change it with `openeverest accounts set-password --username admin`, which deletes that Secret.
 
 4. **Access the OpenEverest UI:**
 

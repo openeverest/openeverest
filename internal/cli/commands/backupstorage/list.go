@@ -45,19 +45,19 @@ the reason a storage is not accepted remain available via -o json /
 --backup-class keeps only the storages that BackupClass can write to, and
 --class only those of that BackupStorageClass.`,
 		Example: `  # List backup storages in a namespace
-  everestctl backup-storage list --namespace everest
+  openeverest backup-storage list --namespace everest
 
   # List across all namespaces
-  everestctl bs ls --all-namespaces
+  openeverest bs ls --all-namespaces
 
   # Only the storages the pbm backup class can write to
-  everestctl backup-storage list --namespace everest --backup-class pbm
+  openeverest backup-storage list --namespace everest --backup-class pbm
 
   # JSON output — inspect connection parameters and conditions
-  everestctl backup-storage list --namespace everest -o json | jq '.[] | {name: .metadata.name, parameters: .spec.parameters, conditions: .status.conditions}'
+  openeverest backup-storage list --namespace everest -o json | jq '.[] | {name: .metadata.name, parameters: .spec.parameters, conditions: .status.conditions}'
 
   # Specific cluster and context
-  everestctl backup-storage list --namespace everest --cluster staging --context staging-ctx`,
+  openeverest backup-storage list --namespace everest --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}

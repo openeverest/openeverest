@@ -63,16 +63,16 @@ or wait for. If --wait times out, cleanup (engine resource and, for policy
 Delete, the storage artifact) is still running server-side behind a
 finalizer.`,
 		Example: `  # Delete a backup (policy Delete: type-the-name; policy Retain: y/N)
-  everestctl backup delete --name pre-upgrade --namespace everest
+  openeverest backup delete --name pre-upgrade --namespace everest
 
   # Scripted retention pruning
-  everestctl backup delete --name nightly-20260701 --namespace everest -y --ignore-not-found
+  openeverest backup delete --name nightly-20260701 --namespace everest -y --ignore-not-found
 
   # Abort and delete a backup that is still running
-  everestctl backup delete --name hung-backup --namespace everest -y --force
+  openeverest backup delete --name hung-backup --namespace everest -y --force
 
   # Wait until the artifact cleanup finished
-  everestctl backup delete --name pre-upgrade --namespace everest -y --wait --timeout 10m`,
+  openeverest backup delete --name pre-upgrade --namespace everest -y --wait --timeout 10m`,
 		PreRun: deletePreRun,
 		Run:    deleteRun,
 	}
@@ -118,8 +118,8 @@ func deleteRun(cmd *cobra.Command, _ []string) {
 	bd := backupcli.NewDeleter(*deleteCfg, logger.GetLogger())
 	runErr := bd.Run(cmd.Context(), *deleteOpts, cfgPath)
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), deleteCfg.Pretty,
-		fmt.Sprintf("wait cancelled; backup %q deletion continues in the background — check with 'everestctl backup list --namespace %s --instance <instance>'", deleteOpts.Name, deleteOpts.Namespace),
-		fmt.Sprintf("timed out after %s waiting for backup %q to be deleted; cleanup is still running server-side, check with 'everestctl backup list --namespace %s --instance <instance>'",
+		fmt.Sprintf("wait cancelled; backup %q deletion continues in the background — check with 'openeverest backup list --namespace %s --instance <instance>'", deleteOpts.Name, deleteOpts.Namespace),
+		fmt.Sprintf("timed out after %s waiting for backup %q to be deleted; cleanup is still running server-side, check with 'openeverest backup list --namespace %s --instance <instance>'",
 			deleteOpts.Timeout, deleteOpts.Name, deleteOpts.Namespace),
 	))
 }

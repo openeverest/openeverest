@@ -18,7 +18,7 @@ import Output from '@support/output';
 import shell from 'shelljs';
 
 export class CliHelper {
-  constructor(private pathToBinary = '../bin/everestctl') {}
+  constructor(private pathToBinary = '../bin/openeverest') {}
 
   /**
    * Shell(sh) exec() wrapper to use outside {@link test}
