@@ -555,14 +555,18 @@ func (c *Context) List(list client.ObjectList, opts ...client.ListOption) error 
 // HELPER METHODS
 // =============================================================================
 
-// ObjectMeta returns a pre-configured ObjectMeta for creating resources.
+// ObjectMeta returns a pre-configured ObjectMeta for creating resources. It
+// labels the object with InstanceLabel, not app.kubernetes.io/instance: Helm
+// sets that label to the release name and Argo CD tracks Applications by it,
+// so an object created at runtime that carries it with the Instance's name
+// looks like part of an Application named after the database.
 func (c *Context) ObjectMeta(name string) metav1.ObjectMeta {
 	return metav1.ObjectMeta{
 		Name:      name,
 		Namespace: c.Namespace(),
 		Labels: map[string]string{
 			"app.kubernetes.io/managed-by": "everest",
-			"app.kubernetes.io/instance":   c.Name(),
+			InstanceLabel:                  c.Name(),
 			contract.ProviderLabel:         c.providerName,
 		},
 	}
@@ -1274,7 +1278,8 @@ const IndexBackupInstanceName = "spec.origin.instanceRef.name"
 const IndexRestoreInstanceName = "spec.instanceRef.name"
 
 // InstanceLabel and ComponentLabel identify the Instance and component a pod
-// belongs to. See Context.PodLabels.
+// belongs to. See Context.PodLabels. InstanceLabel also marks every object the
+// runtime creates for an Instance: see Context.ObjectMeta.
 const (
 	InstanceLabel  = "core.openeverest.io/instance"
 	ComponentLabel = "core.openeverest.io/component"
@@ -1564,7 +1569,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 			restore.Labels = map[string]string{}
 		}
 		restore.Labels["app.kubernetes.io/managed-by"] = "everest"
-		restore.Labels["app.kubernetes.io/instance"] = c.in.Name
+		restore.Labels[InstanceLabel] = c.in.Name
 		restore.Spec.InstanceRef = apicommon.ObjectRef{Name: c.in.Name}
 		restore.Spec.DataSource = *ds
 		return controllerutil.SetControllerReference(c.in, restore, c.client.Scheme())

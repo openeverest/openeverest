@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
@@ -275,4 +276,38 @@ func TestReconcileDataSource_ClassVerdict(t *testing.T) {
 			assert.Equal(t, tc.expected, got)
 		})
 	}
+}
+
+// The seeding Restore carries the runtime's Instance label, never
+// app.kubernetes.io/instance, which Helm and Argo CD own.
+func TestReconcileDataSource_RestoreLabels(t *testing.T) {
+	t.Parallel()
+
+	s := runtime.NewScheme()
+	require.NoError(t, v1alpha1.AddToScheme(s))
+	require.NoError(t, backupv1alpha1.AddToScheme(s))
+	in := seedingInstance()
+	// A volume snapshot Backup names no storage, so the Instance needs none.
+	source := &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "deleted-with-its-instance", Namespace: "ns"},
+		Spec:       backupv1alpha1.BackupSpec{ClassRef: common.ObjectRef{Name: "snap"}},
+		Status:     backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+	}
+	class := &backupv1alpha1.BackupClass{
+		ObjectMeta: metav1.ObjectMeta{Name: "snap", Generation: 1},
+		Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged},
+		Status: backupv1alpha1.BackupClassStatus{Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
+			Name: "test-provider", Compatibility: backupv1alpha1.CompatibilityCompatible, ClassGeneration: 1,
+		}}},
+	}
+	cl := fake.NewClientBuilder().WithScheme(s).WithObjects(in, source, class).Build()
+	c := NewContext(context.Background(), cl, in, "test-provider")
+
+	_, err := c.ReconcileDataSource()
+	require.NoError(t, err)
+
+	restore := &backupv1alpha1.Restore{}
+	require.NoError(t, cl.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "clone" + DataSourceRestoreNameSuffix}, restore))
+	assert.Equal(t, "clone", restore.Labels[InstanceLabel])
+	assert.NotContains(t, restore.Labels, "app.kubernetes.io/instance")
 }
