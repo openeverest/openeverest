@@ -48,7 +48,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/rollback"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -473,7 +472,11 @@ func runSwitch(ctx context.Context, t *testing.T, tool *framework.Tool, exit int
 	if fault != "" {
 		env = []string{fault}
 	}
-	return run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	res := run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	if exit == 0 {
+		checkCoreImages(ctx, t)
+	}
+	return res
 }
 
 // rollbackV1 rolls back, breaking the lock a crash left.
@@ -527,14 +530,16 @@ func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationA
 // prepare plans and prepares the migration, again after a rollback.
 func prepare(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
-	args, _ := coreChartArgs(ctx, t, t.TempDir())
+	args, _ := coreChartArgs(ctx, t)
 	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins)...)
 	run(ctx, t, tool, 0, nil, "prepare", "--yes")
 }
 
 // serverImage is the server's image repository in the core chart's
-// values, which the controller's defaults to.
-var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/\S+$`)
+// values, which the controller's defaults to: the first image repository
+// set there, ghcr.io/openeverest/openeverest in a published chart and
+// openeverest.local/openeverest in the checkout's (make v1-to-v2-e2e-core).
+var serverImage = regexp.MustCompile(`(?m)^    repository: [a-z0-9.-]+/\S+$`)
 
 // brokenCoreChart returns the core chart with images that don't exist,
 // for switch to fail at install-core, as when a registry is unreachable:
@@ -542,7 +547,8 @@ var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/
 // that ran it could never uninstall v2.
 func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	in, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
+	c := coreChart(ctx, t)
+	in, err := os.ReadFile(c.Path)
 	require.NoError(t, err)
 	zr, err := gzip.NewReader(bytes.NewReader(in))
 	require.NoError(t, err)
@@ -573,7 +579,7 @@ func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	require.True(t, changed, "the core chart's values name its image repository")
 	require.NoError(t, tw.Close())
 	require.NoError(t, zw.Close())
-	p := filepath.Join(t.TempDir(), "openeverest-"+coreChartVersion()+".tgz")
+	p := filepath.Join(t.TempDir(), "openeverest-"+c.Version+".tgz")
 	require.NoError(t, os.WriteFile(p, out.Bytes(), 0o600))
 	return p
 }

@@ -422,6 +422,31 @@ E2E_TIMEOUT ?= 110m
 test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
 	go test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v $(E2E_GOFLAGS) $(if $(E2E_RUN),-run "$$E2E_RUN") ./test/v1tov2
 
+# The core the everest-v1-to-v2 e2e suite migrates into, built from this
+# checkout, in V1_TO_V2_E2E_CORE_DIR: the image of the server and the
+# controller, saved as images.tar (E2E_CORE_IMAGES, which the suite loads
+# into its cluster), and the chart in charts/openeverest packaged to run it,
+# openeverest-<version>.tgz (E2E_CORE_CHART). The chart keeps its version
+# and appVersion, the image's tag; only the server's image repository, which
+# the controller's defaults to, changes, to one no registry has, so that v2
+# can only run the image the suite loaded.
+V1_TO_V2_E2E_CORE_DIR ?= $(LOCALBIN)/v1-to-v2-e2e-core
+V1_TO_V2_E2E_CORE_REPOSITORY ?= openeverest.local/openeverest
+V1_TO_V2_E2E_CORE_IMG = $(V1_TO_V2_E2E_CORE_REPOSITORY):$(shell sed -n 's/^appVersion: *"*\([^"]*\)"*$$/\1/p' $(CHART_DIR)/Chart.yaml)
+.PHONY: v1-to-v2-e2e-core
+v1-to-v2-e2e-core: build build-controller dev-chart ## Build the core the everest-v1-to-v2 e2e suite migrates into, from this checkout: image and chart.
+	docker build -f build/package/server/Dockerfile --target openeverest -t $(V1_TO_V2_E2E_CORE_IMG) .
+	sed 's|^    repository: ghcr.io/openeverest/openeverest$$|    repository: $(V1_TO_V2_E2E_CORE_REPOSITORY)|' \
+		"$(DEV_CHART_DIR)/values.yaml" > "$(DEV_CHART_DIR)/values.yaml.e2e"
+	grep -q '^    repository: $(V1_TO_V2_E2E_CORE_REPOSITORY)$$' "$(DEV_CHART_DIR)/values.yaml.e2e" \
+		|| { echo "$(CHART_DIR)/values.yaml no longer names the server's image repository as this target expects" >&2; exit 1; }
+	mv "$(DEV_CHART_DIR)/values.yaml.e2e" "$(DEV_CHART_DIR)/values.yaml"
+	rm -rf "$(V1_TO_V2_E2E_CORE_DIR)"
+	mkdir -p "$(V1_TO_V2_E2E_CORE_DIR)"
+	$(HELM) package "$(DEV_CHART_DIR)" --destination "$(V1_TO_V2_E2E_CORE_DIR)"
+	docker save -o "$(V1_TO_V2_E2E_CORE_DIR)/images.tar" $(V1_TO_V2_E2E_CORE_IMG)
+	@echo "E2E_CORE_CHART=$$(ls "$(V1_TO_V2_E2E_CORE_DIR)"/openeverest-*.tgz) E2E_CORE_IMAGES=$(V1_TO_V2_E2E_CORE_DIR)/images.tar"
+
 # Checks, against the live v1 releases and Plugin Hub index, that the newest
 # v1 release can be upgraded by the provider releases the tool would choose.
 .PHONY: test-v1-to-v2-drift

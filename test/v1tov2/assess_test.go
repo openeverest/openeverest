@@ -223,7 +223,7 @@ func TestAssess(t *testing.T) {
 		writeArtifact(t, "assess.json", pinned.Stdout)
 		p := &assess.Assessment{}
 		require.NoError(t, pinned.DecodeJSON(p), pinned.String())
-		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.Index == "" {
+		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.LiveIndex() {
 			t.Skipf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
 				"pin another release in wantPinned", strings.Join(marked, ", "),
 			)

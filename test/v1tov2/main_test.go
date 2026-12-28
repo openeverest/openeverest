@@ -119,6 +119,12 @@ func setUp(ctx context.Context) error {
 	if cluster, err = framework.EnsureCluster(ctx, cfg); err != nil {
 		return err
 	}
+	// The core of the checkout, which no registry has, for v2 to run.
+	if cfg.CoreImages != "" {
+		if err := cluster.LoadImages(ctx, cfg.CoreImages); err != nil {
+			return fmt.Errorf("load the core's images: %w", err)
+		}
+	}
 	installation = framework.NewInstallation(cfg)
 	if err := installation.Setup(ctx, cluster, cfg); err != nil {
 		return err
