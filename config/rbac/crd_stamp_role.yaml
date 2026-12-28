@@ -1,0 +1,44 @@
+# Lets the controller stamp its namespace on the core CRDs at startup, and
+# read the leader-election Lease of another OpenEverest, in any namespace,
+# to tell whether it still runs (see internal/controller/stamp). Written by
+# hand, like the chart's templates/crd-stamp: controller-gen markers would
+# put it in role.yaml, which the chart ships as the controller's
+# ClusterRole. The CRD names must be those of api/crds, which
+# internal/controller/stamp tests. The chart's admission policy that holds
+# the patch to the stamp is not in config/policy: this controller applies
+# config/policy itself, and could rewrite a policy it applies.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crd-stamp-role
+rules:
+- apiGroups:
+  - apiextensions.k8s.io
+  resources:
+  - customresourcedefinitions
+  resourceNames:
+  - backupclasses.backup.openeverest.io
+  - backupimports.backup.openeverest.io
+  - backups.backup.openeverest.io
+  - backupstorageclasses.backup.openeverest.io
+  - backupstorages.backup.openeverest.io
+  - clusterinstancepresets.core.openeverest.io
+  - instancepresets.core.openeverest.io
+  - instances.core.openeverest.io
+  - monitoringbindings.monitoring.openeverest.io
+  - monitoringclasses.monitoring.openeverest.io
+  - monitoringdestinations.monitoring.openeverest.io
+  - plugins.extensions.openeverest.io
+  - providers.core.openeverest.io
+  - restores.backup.openeverest.io
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  resourceNames:
+  - d5bfff76.openeverest.io
+  verbs:
+  - get

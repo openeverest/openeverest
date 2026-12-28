@@ -1,0 +1,15 @@
+# Tells extensions and clients how to reach this OpenEverest: they read the
+# namespace from the openeverest.io/system-namespace annotation the
+# controller writes on the core CRDs, then this ConfigMap in that namespace
+# (contract.InfoConfigMap in api/contract). The URL is deployment
+# configuration the chart knows at render time, so the chart publishes it,
+# from the same values as the server Service.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openeverest-info
+  namespace: {{ include "everest.namespace" . }}
+  labels:
+    {{- include "openeverest.labels" "server" | nindent 4 }}
+data:
+  serverURL: {{ include "openeverest.serverURL" . | quote }}

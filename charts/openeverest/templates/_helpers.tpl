@@ -107,6 +107,42 @@ app.kubernetes.io/part-of: openeverest
 {{- end }}
 
 {{/*
+The names of the CRDs this chart ships in crds/, as a JSON list, read at
+render time so that the list cannot drift from them. The CRDs come from
+crds/, which Helm installs but never templates. A rule without
+resourceNames would cover every CRD in the cluster, so an empty list fails
+the render instead.
+*/}}
+{{- define "openeverest.coreCRDNames" -}}
+{{- $names := list }}
+{{- range $path, $_ := .Files.Glob "crds/*.yaml" }}
+  {{- $name := dig "metadata" "name" "" ($.Files.Get $path | fromYaml) }}
+  {{- if not $name }}
+    {{- fail (printf "cannot read the CRD name from %s" $path) }}
+  {{- end }}
+  {{- $names = append $names $name }}
+{{- end }}
+{{- if not $names }}
+  {{- fail "no CRDs found in crds/; run make link-crds" }}
+{{- end }}
+{{- sortAlpha $names | toJson }}
+{{- end }}
+
+{{/*
+The in-cluster base URL of the API server, from the values its Service is
+rendered with: port 443 when TLS is on, server.service.port otherwise.
+openeverest-info publishes it.
+*/}}
+{{- define "openeverest.serverURL" -}}
+{{- $host := printf "%s.%s.svc" .Values.server.service.name (include "everest.namespace" .) }}
+{{- if .Values.server.tls.enabled }}
+{{- printf "https://%s" $host }}
+{{- else }}
+{{- printf "http://%s:%v" $host .Values.server.service.port }}
+{{- end }}
+{{- end }}
+
+{{/*
 Create the name of the service account to use
 */}}
 {{- define "chart.serviceAccountName" -}}

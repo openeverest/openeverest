@@ -26,7 +26,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/internal/cli"
-	"github.com/openeverest/openeverest/v2/internal/cli/helm"
 	"github.com/openeverest/openeverest/v2/internal/cli/output"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/logger"
@@ -109,12 +108,7 @@ func settingsRBACCanRun(cmd *cobra.Command, args []string) {
 			l = logger.GetLogger().With("component", "rbac")
 		}
 
-		ns, err := helm.DiscoverOpenEverestNamespace(rbacCanKubeconfigPath)
-		if err != nil {
-			output.PrintError(err, logger.GetLogger(), rbacCanPretty)
-			os.Exit(1)
-		}
-		client, err := kubernetes.New(rbacCanKubeconfigPath, l, ns)
+		client, err := kubernetes.NewForCore(cmd.Context(), rbacCanKubeconfigPath, l)
 		if err != nil {
 			output.PrintError(err, logger.GetLogger(), rbacCanPretty)
 			os.Exit(1)

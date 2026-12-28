@@ -47,6 +47,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/controller/lifecycleevents"
 	monitoringcontroller "github.com/openeverest/openeverest/v2/internal/controller/monitoring"
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
+	"github.com/openeverest/openeverest/v2/internal/controller/stamp"
 	"github.com/openeverest/openeverest/v2/internal/events"
 	inventorymetrics "github.com/openeverest/openeverest/v2/internal/inventory/metrics"
 	webhookbackupv1 "github.com/openeverest/openeverest/v2/internal/webhook/backup/v1"
@@ -210,7 +211,7 @@ func main() {
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "d5bfff76.openeverest.io",
+		LeaderElectionID:       stamp.LeaderElectionID,
 		// The leader steps down when the Manager ends, so a rolling update of
 		// several replicas hands the controllers over at once instead of after
 		// LeaseDuration. This is safe because the program ends as soon as the
@@ -364,8 +365,14 @@ func main() {
 		}
 	}
 
+	ctx := ctrl.SetupSignalHandler()
+	if err := stampCoreCRDs(ctx, restConfig); err != nil {
+		setupLog.Error(err, "Failed to stamp the core CRDs")
+		os.Exit(1)
+	}
+
 	setupLog.Info("Starting manager")
-	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+	if err := mgr.Start(ctx); err != nil {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)
 	}

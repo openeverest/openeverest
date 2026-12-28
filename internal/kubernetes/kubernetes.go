@@ -120,6 +120,14 @@ func (k *Kubernetes) Kubeconfig() string {
 
 // New returns new Kubernetes object based on provided kubeconfig.
 func New(kubeconfigPath string, l *zap.SugaredLogger, namespace string) (KubernetesConnector, error) {
+	k, err := newFromKubeconfig(kubeconfigPath, l, namespace)
+	if err != nil {
+		return nil, err
+	}
+	return k, nil
+}
+
+func newFromKubeconfig(kubeconfigPath string, l *zap.SugaredLogger, namespace string) (*Kubernetes, error) {
 	home := os.Getenv("HOME")
 	path := strings.ReplaceAll(kubeconfigPath, "~", home)
 	path = filepath.Clean(path)

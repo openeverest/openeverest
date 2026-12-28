@@ -17,6 +17,15 @@ Between releases, `Version` is a development value that sorts after the last rel
 - **Check.** Every enforcement point checks `MinVersion ≤ stamp ≤ Version` by SemVer 2.0.0 precedence, with `Check`, or with `Window.Check` on a window `WindowFromAnnotations` reads. A reader that sees several CRDs takes the `Intersect` of their windows.
 - **Gate the rollout.** Every workload built with an OpenEverest SDK runs [`gate`](gate) at startup, before it starts controllers or serves requests, because some apply paths bypass the install-time checks and admission. A new build, one whose `Version` differs from the `status.contractVersion` on its root object, waits alive and unready until the window on the CRD of its root kind supports it or an acknowledgement holds, then records its version there. A build with the recorded version starts without the check, so restarts and a core rolled back underneath it never take a running extension down.
 
+## Finding core
+
+Core runs in the namespace it was installed into: `openeverest-system` for a fresh install, `everest-system` for one migrated from OpenEverest v1, or any other. Find it in two steps, instead of assuming a namespace or a Service name:
+
+- **The namespace.** Core's controller writes `SystemNamespaceAnnotation` (`openeverest.io/system-namespace`) on every core CRD at startup, before its controllers run. Read it from `instances.core.openeverest.io`, which every authenticated identity can `get`. It says which install owns the CRDs, the way Helm's `meta.helm.sh/release-namespace` does; the release stays in the `CoreVersionKey` label.
+- **The API server.** The core chart renders the ConfigMap `InfoConfigMap` (`openeverest-info`) in that namespace. Its `InfoServerURLKey` (`serverURL`) holds the API server's in-cluster base URL, `http://<service>.<namespace>.svc:<port>`, or `https://<service>.<namespace>.svc` with TLS. Every authenticated identity can `get` that ConfigMap, and only that one.
+
+The stamp is also an interlock: a controller refuses to start while the stamp on `instances.core.openeverest.io` names another namespace whose controller still holds its leader-election Lease, so only one core runs in a cluster. Once that core is uninstalled or its namespace deleted, its Lease lapses and the next controller takes the stamp over. A core installed without leader election holds no Lease, so it does not keep another from starting. The chart's admission policy `crd-stamp.openeverest.io` lets the controller change nothing on a core CRD but that annotation.
+
 The environment variables clients and extensions use to find and authenticate to the API server: [ENVIRONMENT.md](ENVIRONMENT.md).
 
 How core works out the version, what the other files here are, what the release records hold and when a pull request needs a decision label: [MAINTAINING.md](MAINTAINING.md).

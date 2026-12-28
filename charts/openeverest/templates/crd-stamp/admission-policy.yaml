@@ -1,0 +1,71 @@
+{{- if .Values.controller.enabled }}
+{{- $controller := printf "system:serviceaccount:%s:openeverest-controller" (include "everest.namespace" .) }}
+# Holds the controller's patch on the core CRDs, which clusterrole.yaml
+# grants, to the stamp: an update by the controller's ServiceAccount may set
+# openeverest.io/system-namespace to the namespace it runs in, and change
+# nothing else of spec, labels, annotations, finalizers or ownerReferences.
+# patch on a CRD could otherwise change its schema, validation and
+# conversion, so a compromised controller could weaken every core API.
+# status and the metadata the API server keeps (resourceVersion,
+# generation, managedFields) are not compared. Other identities, such as
+# Helm or Argo CD upgrading the CRDs, are not matched.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: crd-stamp.openeverest.io
+  labels:
+    {{- include "openeverest.labels" "controller" | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["apiextensions.k8s.io"]
+      apiVersions: ["*"]
+      operations: ["UPDATE"]
+      resources: ["customresourcedefinitions"]
+      resourceNames:
+        {{- range include "openeverest.coreCRDNames" . | fromJsonArray }}
+        - {{ . }}
+        {{- end }}
+  matchConditions:
+  - name: controller
+    expression: request.userInfo.username == {{ $controller | squote }}
+  variables:
+  - name: stamp
+    expression: "'openeverest.io/system-namespace'"
+  - name: oldAnnotations
+    expression: oldObject.metadata.?annotations.orValue({})
+  - name: newAnnotations
+    expression: object.metadata.?annotations.orValue({})
+  validations:
+  - expression: object.spec == oldObject.spec
+    message: the OpenEverest controller may not change the spec of a core CRD
+    reason: Forbidden
+  - expression: >-
+      object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({}) &&
+      object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) &&
+      object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([])
+    message: the OpenEverest controller may not change the labels, finalizers or ownerReferences of a core CRD
+    reason: Forbidden
+  - expression: >-
+      variables.newAnnotations.all(k, k == variables.stamp ||
+        (k in variables.oldAnnotations && variables.oldAnnotations[k] == variables.newAnnotations[k])) &&
+      variables.oldAnnotations.all(k, k == variables.stamp || k in variables.newAnnotations)
+    message: the OpenEverest controller may change no annotation of a core CRD but openeverest.io/system-namespace
+    reason: Forbidden
+  - expression: >-
+      variables.newAnnotations[?variables.stamp] == variables.oldAnnotations[?variables.stamp] ||
+      variables.newAnnotations[?variables.stamp] == optional.of({{ include "everest.namespace" . | squote }})
+    message: {{ printf "the OpenEverest controller may set openeverest.io/system-namespace on a core CRD only to %s" (include "everest.namespace" .) | quote }}
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: crd-stamp.openeverest.io
+  labels:
+    {{- include "openeverest.labels" "controller" | nindent 4 }}
+spec:
+  policyName: crd-stamp.openeverest.io
+  validationActions: ["Deny"]
+{{- end }}

@@ -1,0 +1,28 @@
+{{- if .Values.controller.enabled }}
+# Lets the controller stamp the namespace it runs in on the OpenEverest CRDs
+# at startup, and read the leader-election Lease of another OpenEverest, in
+# any namespace, to tell whether it still runs: the controller refuses to
+# start beside a live one. Only those CRDs and that Lease, by name: nothing
+# else cluster-wide. admission-policy.yaml holds the patch to that one
+# annotation. Written by hand, apart from the controller ClusterRole that
+# make generate-chart writes from config/rbac.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openeverest-controller-crd-stamp
+  labels:
+    {{- include "openeverest.labels" "controller" | nindent 4 }}
+rules:
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    resourceNames:
+      {{- range include "openeverest.coreCRDNames" . | fromJsonArray }}
+      - {{ . }}
+      {{- end }}
+    verbs: ["get", "patch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    # The controller's leader-election Lease, cmd/openeverest-controller.
+    resourceNames: ["d5bfff76.openeverest.io"]
+    verbs: ["get"]
+{{- end }}

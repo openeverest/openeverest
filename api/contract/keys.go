@@ -42,6 +42,25 @@ const (
 	// so it can be selected, and an annotation in the core Chart.yaml.
 	CoreVersionKey = "openeverest.io/version"
 
+	// SystemNamespaceAnnotation carries, on every core CRD, the namespace
+	// core runs in. Core's controller writes it at startup, before its
+	// controllers run, so extensions and clients find core wherever it is
+	// installed. It is also the interlock that keeps a second core from
+	// starting: on instances.core.openeverest.io, a controller writes it only
+	// while it is absent, names its own namespace, or names one whose
+	// controller no longer holds its leader-election Lease.
+	SystemNamespaceAnnotation = "openeverest.io/system-namespace"
+
+	// InfoConfigMap is the ConfigMap in which the core chart publishes how to
+	// reach core, in the namespace SystemNamespaceAnnotation names. Every
+	// authenticated identity can get it.
+	InfoConfigMap = "openeverest-info"
+
+	// InfoServerURLKey is the key of InfoConfigMap that holds the in-cluster
+	// base URL of core's API server, such as
+	// http://openeverest-server.openeverest-system.svc:8080.
+	InfoServerURLKey = "serverURL"
+
 	// CoreCRDLabel marks, with the value "true", the CRDs core serves.
 	// make generate-chart writes it on every core CRD; the chart's upgrade
 	// guards, the upgrade check and everestctl uninstall find the core CRDs

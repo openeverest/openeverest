@@ -16,24 +16,19 @@
 package utils
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"net/url"
 
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/internal/cli/helm"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 )
 
-// NewKubeConnector creates a new Kubernetes client.
-// It auto-discovers the namespace OpenEverest is installed from the Helm release.
+// NewKubeConnector creates a new Kubernetes client for the namespace
+// OpenEverest runs in, which its controller stamps on its CRDs.
 func NewKubeConnector(l *zap.SugaredLogger, kubeconfigPath string) (kubernetes.KubernetesConnector, error) {
-	namespace, err := helm.DiscoverOpenEverestNamespace(kubeconfigPath)
-	if err != nil {
-		return nil, fmt.Errorf("could not discover OpenEverest namespace: %w", err)
-	}
-	k, err := kubernetes.New(kubeconfigPath, l, namespace)
+	k, err := kubernetes.NewForCore(context.Background(), kubeconfigPath, l)
 	if err != nil {
 		if _, ok := errors.AsType[*url.Error](err); ok {
 			l.Error("Could not connect to Kubernetes. " +

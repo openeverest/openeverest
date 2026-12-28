@@ -1,0 +1,16 @@
+# Lets every authenticated identity get openeverest-info, and nothing else
+# in this namespace, as openeverest-crd-reader lets it get the core CRDs. The
+# ConfigMap holds only the API server's in-cluster URL, which cluster DNS
+# already gives anyone who knows the Service's name.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: openeverest-info-reader
+  namespace: {{ include "everest.namespace" . }}
+  labels:
+    {{- include "openeverest.labels" "server" | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["openeverest-info"]
+    verbs: ["get"]

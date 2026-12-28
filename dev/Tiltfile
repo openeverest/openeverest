@@ -428,7 +428,10 @@ k8s_resource(
     'openeverest-server:clusterrole',
     'openeverest-server:clusterrolebinding',
     'openeverest-server:serviceaccount:{0}'.format(OPENEVEREST_NAMESPACE),
-    'openeverest-server:rolebinding'
+    'openeverest-server:rolebinding',
+    'openeverest-info:configmap:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-info-reader:role:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-info-reader:rolebinding:{0}'.format(OPENEVEREST_NAMESPACE),
     ],
     resource_deps = [
       'everest-namespace',
@@ -448,6 +451,10 @@ k8s_resource(
     'openeverest-controller:clusterrole',
     'openeverest-controller-leader-election:rolebinding:{0}'.format(OPENEVEREST_NAMESPACE),
     'openeverest-controller:clusterrolebinding',
+    'openeverest-controller-crd-stamp:clusterrole',
+    'openeverest-controller-crd-stamp:clusterrolebinding',
+    'crd-stamp.openeverest.io:validatingadmissionpolicy',
+    'crd-stamp.openeverest.io:validatingadmissionpolicybinding',
     'openeverest-controller-webhook-tls:secret:{0}'.format(OPENEVEREST_NAMESPACE),
     ],
     resource_deps = [
