@@ -27,6 +27,7 @@ import (
 	"github.com/labstack/echo/v4"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -246,16 +247,19 @@ func (pp *pluginProxy) canUsePlugin(c echo.Context) (bool, error) {
 // client address and scheme Everest resolved through its trusted proxies, not
 // ones the caller claims. The backend cannot set cookies either: its
 // responses are served from the Everest origin, where a cookie would reach
-// every Everest endpoint. Nor can it send an Everest-Authz-Revision: a
-// plugin must not make clients revalidate their access decisions, and a
-// proxied response carries none of the server's either (spec 013 §4.10).
+// every Everest endpoint. Nor can it send any header reserved to core
+// (contract.IsReservedHeader), such as OpenEverest-Authz-Revision: a plugin
+// must not make clients revalidate their access decisions, and a proxied
+// response carries none of the server's either (spec 013 §4.10).
 //
 // The backend path is the part of the request path after the plugin's base,
 // exactly as the caller escaped it, joined to the backend URL's own path.
 //
-// The user's identity travels in X-Everest-User as the delegated user token,
-// when there is one; any X-Everest-User the caller sent is always dropped
-// (spec 003 §10.2).
+// The user's identity travels in OpenEverest-Delegated-Token as the delegated
+// user token, when there is one (spec 003 §10.2). Every reserved header the
+// caller sent is always dropped first, under its OpenEverest name or a
+// former Everest one such as X-Everest-User, so a backend that still reads
+// an old name never trusts a value the proxy did not mint.
 func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken string) error {
 	rawSub := "/" + c.Param("*")
 	sub, err := url.PathUnescape(rawSub)
@@ -278,9 +282,9 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 			out.Header.Del("X-Real-IP")
 			out.Header.Del("Authorization")
 			out.Header.Del("Cookie")
-			out.Header.Del(delegatedUserHeader)
+			deleteReservedHeaders(out.Header)
 			if delegatedToken != "" {
-				out.Header.Set(delegatedUserHeader, delegatedToken)
+				out.Header.Set(delegatedTokenHeader, delegatedToken) //nolint:canonicalheader // the contract spells it OpenEverest-; Set canonicalizes it
 			}
 			pr.SetXForwarded()
 			// SetXForwarded names the immediate peer and its scheme, which
@@ -291,7 +295,7 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
-			resp.Header.Del(authzRevisionHeader)
+			deleteReservedHeaders(resp.Header)
 			return nil
 		},
 	}
@@ -299,6 +303,16 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 	c.Response().Header().Del(authzRevisionHeader)
 	proxy.ServeHTTP(c.Response(), c.Request())
 	return nil
+}
+
+// deleteReservedHeaders deletes from h every header reserved to core, in any
+// case: those only the proxy or the server may set.
+func deleteReservedHeaders(h http.Header) {
+	for name := range h {
+		if contract.IsReservedHeader(name) {
+			delete(h, name)
+		}
+	}
 }
 
 // mintDelegatedToken mints the delegated user token for the authenticated

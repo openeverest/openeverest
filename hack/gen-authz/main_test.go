@@ -63,11 +63,11 @@ func specWith(t *testing.T, pathItem string) *openapi3.T {
 info: {title: t, version: "1"}
 security:
   - BearerAuth: []
-x-everest-authz-pseudo-operations: {}
-x-everest-authz-routes: []
+x-openeverest-authz-pseudo-operations: {}
+x-openeverest-authz-routes: []
 paths:
   /clusters/{cluster}/namespaces/{namespace}/things:
-    x-everest-resource-name: instances
+    x-openeverest-resource-name: instances
 ` + pathItem + `
 components:
   securitySchemes:
@@ -87,17 +87,17 @@ func TestBuildRefuses(t *testing.T) {
 		wantErr  string
 	}{
 		{
-			name: "operation without x-everest-authz",
+			name: "operation without x-openeverest-authz",
 			pathItem: `    get:
       operationId: listThings
       responses: {"200": {description: ok}}`,
-			wantErr: "no x-everest-authz",
+			wantErr: "no x-openeverest-authz",
 		},
 		{
 			name: "public operation that requires authentication",
 			pathItem: `    get:
       operationId: listThings
-      x-everest-authz: {public: true}
+      x-openeverest-authz: {public: true}
       responses: {"200": {description: ok}}`,
 			wantErr: "public is true",
 		},
@@ -105,7 +105,7 @@ func TestBuildRefuses(t *testing.T) {
 			name: "unknown param in the object",
 			pathItem: `    get:
       operationId: getThing
-      x-everest-authz: {object: '{cluster}/{namespace}/{thing}'}
+      x-openeverest-authz: {object: '{cluster}/{namespace}/{thing}'}
       responses: {"200": {description: ok}}`,
 			wantErr: "unknown param thing",
 		},
@@ -113,7 +113,7 @@ func TestBuildRefuses(t *testing.T) {
 			name: "create without name",
 			pathItem: `    post:
       operationId: createThing
-      x-everest-authz: {object: '{cluster}/{namespace}/*'}
+      x-openeverest-authz: {object: '{cluster}/{namespace}/*'}
       responses: {"200": {description: ok}}`,
 			wantErr: "must declare name",
 		},
@@ -121,7 +121,7 @@ func TestBuildRefuses(t *testing.T) {
 			name: "delegated set to its default",
 			pathItem: `    get:
       operationId: getThing
-      x-everest-authz: {authenticated: true, delegated: true}
+      x-openeverest-authz: {authenticated: true, delegated: true}
       responses: {"200": {description: ok}}`,
 			wantErr: "delegated: true is the default",
 		},
@@ -130,7 +130,7 @@ func TestBuildRefuses(t *testing.T) {
 			pathItem: `    get:
       operationId: getThing
       security: []
-      x-everest-authz: {public: true, delegated: false}
+      x-openeverest-authz: {public: true, delegated: false}
       responses: {"200": {description: ok}}`,
 			wantErr: "a public operation takes no token",
 		},
@@ -138,7 +138,7 @@ func TestBuildRefuses(t *testing.T) {
 			name: "unknown action",
 			pathItem: `    get:
       operationId: getThing
-      x-everest-authz: {action: peek, object: '{cluster}/{namespace}/*'}
+      x-openeverest-authz: {action: peek, object: '{cluster}/{namespace}/*'}
       responses: {"200": {description: ok}}`,
 			wantErr: `unknown action "peek"`,
 		},
@@ -146,7 +146,7 @@ func TestBuildRefuses(t *testing.T) {
 			name: "unknown field",
 			pathItem: `    get:
       operationId: getThing
-      x-everest-authz: {objekt: '{cluster}/{namespace}/*'}
+      x-openeverest-authz: {objekt: '{cluster}/{namespace}/*'}
       responses: {"200": {description: ok}}`,
 			wantErr: `unknown field "objekt"`,
 		},
@@ -154,7 +154,7 @@ func TestBuildRefuses(t *testing.T) {
 			name: "body param without its field",
 			pathItem: `    post:
       operationId: createThing
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params: {name: null}
       responses: {"200": {description: ok}}`,
@@ -164,7 +164,7 @@ func TestBuildRefuses(t *testing.T) {
 			name: "list that needs no grant and no unknown-cluster grants",
 			pathItem: `    get:
       operationId: listThings
-      x-everest-authz:
+      x-openeverest-authz:
         authenticated: true
         list: {hooks: [thingReadable]}
       responses: {"200": {description: ok}}`,
@@ -174,11 +174,11 @@ func TestBuildRefuses(t *testing.T) {
 			name: "requirement on an undeclared resource",
 			pathItem: `    get:
       operationId: getThing
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/*'
         requires: [{grant: 'gadgets:read:{cluster}/{namespace}/*'}]
       responses: {"200": {description: ok}}`,
-			wantErr: `resource "gadgets" is not the x-everest-resource-name of any path`,
+			wantErr: `resource "gadgets" is not the x-openeverest-resource-name of any path`,
 		},
 	}
 	for _, tc := range testCases {
@@ -196,7 +196,7 @@ func TestBuildDefaults(t *testing.T) {
 
 	built, err := build(specWith(t, `    get:
       operationId: getThing
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           instance: {from: spec.instanceRef.name, absent: '*'}
@@ -204,7 +204,7 @@ func TestBuildDefaults(t *testing.T) {
       responses: {"200": {description: ok}}
     post:
       operationId: createThing
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params: {name: metadata.name}
       responses: {"200": {description: ok}}`))
@@ -238,7 +238,7 @@ func TestBuildRefusesDelegated(t *testing.T) {
 
 	built, err := build(specWith(t, `    get:
       operationId: getThing
-      x-everest-authz: {authenticated: true, delegated: false}
+      x-openeverest-authz: {authenticated: true, delegated: false}
       responses: {"200": {description: ok}}`))
 	require.NoError(t, err)
 	require.Len(t, built.Operations, 1)

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Command gen-authz generates the requirements table from the
-// x-everest-authz extensions of api/openapi/http-api.yaml (spec 013 §4.10):
+// x-openeverest-authz extensions of api/openapi/http-api.yaml (spec 013 §4.10):
 //
 //   - internal/rbac/requirements.gen.go, the table the server enforces and
 //     answers self-access reviews with;
@@ -25,7 +25,7 @@
 //     methods that enforce the table, for the operations whose method is
 //     not hand-written (see gates.go).
 //
-// It fails on an operation without x-everest-authz, so no operation is
+// It fails on an operation without x-openeverest-authz, so no operation is
 // left undecided.
 package main
 

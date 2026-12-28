@@ -26,6 +26,7 @@ import (
 	"go.uber.org/zap"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -34,9 +35,9 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
-// delegatedUserHeader carries the delegated user token the plugin proxy mints
+// delegatedTokenHeader carries the delegated user token the plugin proxy mints
 // for each request it forwards to a plugin backend (spec 003 §10.2).
-const delegatedUserHeader = "X-Everest-User"
+const delegatedTokenHeader = contract.DelegatedTokenHeader
 
 // delegatedTokenMiddleware resolves the authenticated principal. It runs
 // after the JWT and blocklist middleware, so the token is already verified.

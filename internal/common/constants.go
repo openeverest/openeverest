@@ -105,9 +105,9 @@ const (
 	// LocalClusterName is the name of the Kubernetes cluster this server serves.
 	LocalClusterName = "main"
 
-	// EverestAPIExtnResourceName is the name of the Everest API extension header
-	// that holds the name of the resource being served by an API endpoint.
-	EverestAPIExtnResourceName = "x-everest-resource-name"
+	// EverestAPIExtnResourceName is the name of the OpenAPI extension that
+	// holds the name of the resource served by an API endpoint.
+	EverestAPIExtnResourceName = "x-openeverest-resource-name"
 
 	// OpenEverestManagedLabel marks a Secret or ConfigMap created through the OpenEverest API.
 	// For a Secret it gates changing the data through the API, not whether the API shows it.

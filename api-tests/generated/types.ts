@@ -184,7 +184,7 @@ export interface paths {
         };
         /**
          * The caller's authorization revision
-         * @description Returns the caller's authorization revision, the `Everest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+         * @description Returns the caller's authorization revision, the `OpenEverest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
          *     Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
          *     The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
          *
@@ -572,7 +572,7 @@ export interface paths {
          *     seconds of its Plugin being disabled or removed, or declaring other
          *     permissions.
          *
-         *     Like every response, a stream carries the caller's `Everest-Authz-Revision`
+         *     Like every response, a stream carries the caller's `OpenEverest-Authz-Revision`
          *     header when it opens. The stream does not report later changes to it: read
          *     `GET /v1/authorization/revision` for the current revision.
          *
@@ -1364,7 +1364,7 @@ export interface components {
         };
         /** @description The answer to every item of a review request. */
         SelfAccessReview: {
-            /** @description The `Everest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
+            /** @description The `OpenEverest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
             revision?: string;
             items: components["schemas"]["SelfAccessReviewAnswer"][];
         };
@@ -1448,7 +1448,7 @@ export interface components {
         /** @description The caller's authorization revision. */
         AuthorizationRevision: {
             /**
-             * @description The caller's `Everest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+             * @description The caller's `OpenEverest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
              *     Absent when the server computes no revision, which says nothing about the revision and is never a change.
              * @example Z0n2Vt1xq8Q6sJm4bW3kTw
              */
@@ -9461,7 +9461,7 @@ export interface components {
          * @description The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
          * @example Z0n2Vt1xq8Q6sJm4bW3kTw
          */
-        EverestAuthzRevision: string;
+        OpenEverestAuthzRevision: string;
         /**
          * @description The caller's authorization revision as a strong entity tag, `"<revision>"`. Absent when the server computes none.
          * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
@@ -9752,7 +9752,7 @@ export interface operations {
             /** @description The caller's revision */
             200: {
                 headers: {
-                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
                     ETag: components["headers"]["AuthorizationRevisionETag"];
                     "Cache-Control": components["headers"]["PrivateNoCache"];
                     Vary: components["headers"]["VaryAuthorization"];
@@ -9765,7 +9765,7 @@ export interface operations {
             /** @description The revision is the one `If-None-Match` names. No body. */
             304: {
                 headers: {
-                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
                     ETag: components["headers"]["AuthorizationRevisionETag"];
                     "Cache-Control": components["headers"]["PrivateNoCache"];
                     Vary: components["headers"]["VaryAuthorization"];

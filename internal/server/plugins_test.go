@@ -36,6 +36,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -571,7 +572,9 @@ func (a fixedRevisionAuthorizer) Revision(context.Context, rbac.User) (rbac.Revi
 
 // A plugin backend must not make clients revalidate their access decisions,
 // and a proxied response carries none of the server's revision either. The
-// proxy's own responses are the server's, and carry it.
+// proxy's own responses are the server's, and carry it. Nor does a proxied
+// response carry any other reserved header the backend sent, under an
+// OpenEverest name or a former Everest one.
 func TestPluginProxy_AuthzRevisionIsNeverProxied(t *testing.T) {
 	t.Parallel()
 
@@ -580,6 +583,11 @@ g, alice, role:user`
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set(authzRevisionHeader, "forged")
+		w.Header().Set("Everest-Authz-Revision", "forged-legacy")
+		w.Header().Set("Everest-Anything", "forged-anything")
+		w.Header().Set("X-Everest-User", "forged-user")
+		w.Header().Set("Openeverest-Anything", "forged-anything")
+		w.Header().Set("X-Plugin-Header", "kept")
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(backend.Close)
@@ -620,6 +628,14 @@ g, alice, role:user`
 
 			require.Equal(t, tc.code, rec.Code, rec.Body.String())
 			assert.Equal(t, tc.revision, rec.Header().Values(authzRevisionHeader))
+			for name := range rec.Header() {
+				if name != http.CanonicalHeaderKey(authzRevisionHeader) {
+					assert.False(t, contract.IsReservedHeader(name), "the response carries the plugin's %s", name)
+				}
+			}
+			if tc.code == http.StatusOK {
+				assert.Equal(t, "kept", rec.Header().Get("X-Plugin-Header"), "the plugin's own headers pass")
+			}
 		})
 	}
 }
