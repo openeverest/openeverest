@@ -317,6 +317,9 @@ type window struct {
 	minVersion     string
 	fingerprints   map[string]string
 	upgradableFrom []string
+	// release is the latest release while the contract is the one it was
+	// cut with, and empty otherwise.
+	release string
 }
 
 // A comparison is the outcome of comparing the fingerprints of a tree with
@@ -444,6 +447,7 @@ func decide(releases []release, fps map[string]string) (window, comparison, erro
 	if c.equal() {
 		w.version = latest.ContractVersion
 		w.upgradableFrom = slices.Clone(latest.UpgradableFrom)
+		w.release = latest.Version
 	} else {
 		w.version = developmentAfter(latest.Version)
 	}

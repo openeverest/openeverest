@@ -62,6 +62,9 @@ spec:
         - --health-probe-bind-address={{ .Values.controller.healthProbeBindAddress }}
         - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
         - --apply-builtin-manifests=false
+        {{- with .Values.upgrade.acknowledgeUnsupportedFrom | default (dig "openeverest-crds" "upgrade" "acknowledgeUnsupportedFrom" "" .Values.AsMap) }}
+        - --acknowledge-unsupported-from={{ . }}
+        {{- end }}
         {{- /* The controller protects Secrets by default; only turning it off
         needs the flag, so the default render suits any controller image. */}}
         {{- if not .Values.secretProtection.enabled }}

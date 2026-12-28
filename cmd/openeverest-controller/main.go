@@ -86,6 +86,7 @@ func main() {
 	var secretProtection bool
 	var applyBuiltinManifests bool
 	var apiServerServiceAccount string
+	var acknowledgeUnsupportedFrom string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -115,6 +116,10 @@ func main() {
 	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "openeverest-server",
 		"The name of the ServiceAccount running the OpenEverest API server.",
 	)
+	flag.StringVar(&acknowledgeUnsupportedFrom, "acknowledge-unsupported-from", "",
+		"Start anyway over this OpenEverest release, which the release record names, although this release can't "+
+			"upgrade it in place, or roll back or downgrade from it when it's newer. The chart sets it from "+
+			"upgrade.acknowledgeUnsupportedFrom.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -125,9 +130,9 @@ func main() {
 
 	restConfig := ctrl.GetConfigOrDie()
 	// Without a namespace, as out of a cluster without POD_NAMESPACE, the
-	// checks only leave it out of their messages.
+	// checks leave it out of their messages and skip the release record.
 	namespace, _ := controllerNamespace(serviceAccountNamespaceFile)
-	if err := runStartupCheck(restConfig, namespace); err != nil {
+	if err := runStartupCheck(restConfig, newStartupConfig(namespace, acknowledgeUnsupportedFrom)); err != nil {
 		setupLog.Error(err, "Refusing to start")
 		os.Exit(1)
 	}

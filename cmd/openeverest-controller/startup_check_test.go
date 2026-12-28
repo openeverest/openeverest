@@ -32,6 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -39,6 +40,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/upgrade"
 )
 
@@ -102,7 +104,7 @@ func TestStartupCheck(t *testing.T) {
 			c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(tc.objs()...).
 				WithInterceptorFuncs(tc.funcs).Build()
 
-			err := startupCheck(t.Context(), c, "openeverest-system")
+			err := startupCheck(t.Context(), c, startupConfig{buildVersion: "v0.0.0-a1b2c3d", namespace: "openeverest-system"})
 
 			switch {
 			case tc.wantV1:
@@ -166,4 +168,108 @@ func TestCRDRuleNamesCoreCRDs(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, want, names, "update the customresourcedefinitions marker in startup_check.go")
+}
+
+func TestStartupCheckRecord(t *testing.T) {
+	t.Parallel()
+
+	const ns = "openeverest-system"
+	record := func(release string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: contract.ReleaseConfigMap},
+			Data:       map[string]string{contract.ReleaseKey: release},
+		}
+	}
+	release := startupConfig{
+		target: upgrade.Target{
+			Release: "2.0.0", UpgradableFrom: []string{"2.0.0-rc.1", "2.0.0-rc.2"},
+			AcknowledgeValue: upgrade.DefaultAcknowledgeValue,
+		},
+		isRelease: true, buildVersion: "v2.0.0", namespace: ns,
+	}
+	acknowledging := release
+	acknowledging.target.AcknowledgedFrom = "2.0.0-beta.1"
+	development := startupConfig{buildVersion: "v0.0.0-a1b2c3d", namespace: ns}
+	noNamespace := release
+	noNamespace.namespace = ""
+	testCases := []struct {
+		name        string
+		cfg         startupConfig
+		record      *corev1.ConfigMap
+		wantRefused bool
+		// crdsVersion is the core CRDs' contract version; empty, this
+		// checkout's.
+		crdsVersion     string
+		wantRefusedCRDs bool
+		// wantRecord is the release recorded afterwards, "" for none.
+		wantRecord string
+	}{
+		{name: "records the release on a fresh install", cfg: release, wantRecord: "2.0.0"},
+		{name: "starts again on its own record", cfg: release, record: record("2.0.0"), wantRecord: "2.0.0"},
+		{name: "moves the record from a release it upgrades", cfg: release, record: record("2.0.0-rc.2"), wantRecord: "2.0.0"},
+		{
+			name: "refuses a release it can't upgrade, keeping its record", cfg: release,
+			record: record("2.0.0-beta.1"), wantRefused: true, wantRecord: "2.0.0-beta.1",
+		},
+		{
+			name: "refuses a rollback from a newer release, keeping its record", cfg: release,
+			record: record("2.1.0"), wantRefused: true, wantRecord: "2.1.0",
+		},
+		{
+			name: "moves the record from the acknowledged release", cfg: acknowledging,
+			record: record("2.0.0-beta.1"), wantRecord: "2.0.0",
+		},
+		{
+			name: "skips the check and the record in a development build", cfg: development,
+			record: record("2.0.0-beta.1"), wantRecord: "2.0.0-beta.1",
+		},
+		{name: "records nothing from a development build", cfg: development},
+		{name: "skips the record without a namespace", cfg: noNamespace},
+		{
+			name: "refuses older CRDs before it reads the record, keeping it", cfg: release,
+			crdsVersion: "2.0.0-alpha.1", record: record("2.0.0-rc.2"), wantRefusedCRDs: true, wantRecord: "2.0.0-rc.2",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			crdsVersion := tc.crdsVersion
+			if crdsVersion == "" {
+				crdsVersion = contract.Version
+			}
+			b := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+				Namespace: ns, Name: common.ControllerDeploymentName, UID: "controller-uid",
+			}}).WithObjects(coreCRDs(t, crdsVersion)...)
+			if tc.record != nil {
+				b = b.WithObjects(tc.record)
+			}
+			c := b.Build()
+
+			err := startupCheck(t.Context(), c, tc.cfg)
+
+			switch {
+			case tc.wantRefusedCRDs:
+				_, ok := errors.AsType[*upgrade.CRDsError](err)
+				assert.True(t, ok, "a *upgrade.CRDsError, got %v", err)
+			case tc.wantRefused:
+				_, ok := errors.AsType[*upgrade.RefusedError](err)
+				assert.True(t, ok, "a *upgrade.RefusedError, got %v", err)
+			default:
+				require.NoError(t, err)
+			}
+			cm := &corev1.ConfigMap{}
+			err = c.Get(t.Context(), client.ObjectKey{Namespace: ns, Name: contract.ReleaseConfigMap}, cm)
+			if tc.wantRecord == "" {
+				assert.True(t, apierrors.IsNotFound(err), "no record, got %v", err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantRecord, cm.Data[contract.ReleaseKey])
+			if tc.cfg.isRelease && !tc.wantRefused && !tc.wantRefusedCRDs {
+				// helm uninstall, deleting the Deployment, takes the record away.
+				require.Len(t, cm.OwnerReferences, 1)
+				assert.Equal(t, types.UID("controller-uid"), cm.OwnerReferences[0].UID)
+			}
+		})
+	}
 }

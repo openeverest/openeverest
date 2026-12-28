@@ -504,16 +504,36 @@ docker-build-compat-previous: ensure-localbin ## Build the compat e2e suite's pr
 		-o "$(LOCALBIN)/compat-e2e-previous/openeverest-controller" ./cmd/openeverest-controller
 	docker build -f test/compat/previous/Dockerfile -t $(COMPAT_E2E_PREVIOUS_IMG) "$(LOCALBIN)/compat-e2e-previous"
 
+# The suite's controller image holds this checkout's controller built as
+# COMPAT_E2E_CONTROLLER_RELEASE, a release that needs a fresh install: only
+# a release's build checks the release record at startup. It runs on the
+# CRDs of previous, so it needs only previous's contract version too.
+COMPAT_E2E_CONTROLLER_IMG ?= $(IMAGE_PREFIX)/compat-e2e-controller:$(IMAGE_TAG)
+COMPAT_E2E_CONTROLLER_RELEASE ?= 99.0.0
+
+.PHONY: docker-build-compat-controller
+docker-build-compat-controller: ensure-localbin ## Build the compat e2e suite's controller image, this checkout's controller built as release COMPAT_E2E_CONTROLLER_RELEASE.
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "\
+		-X 'github.com/openeverest/openeverest/v2/internal/version.Version=v$(COMPAT_E2E_CONTROLLER_RELEASE)' \
+		-X 'github.com/openeverest/openeverest/v2/internal/upgrade.Release=$(COMPAT_E2E_CONTROLLER_RELEASE)' \
+		-X 'github.com/openeverest/openeverest/v2/internal/upgrade.upgradableFrom=' \
+		$(COMPAT_E2E_PREVIOUS_LD_FLAGS)" \
+		-o "$(LOCALBIN)/compat-e2e-controller/openeverest-controller" ./cmd/openeverest-controller
+	docker build -f test/compat/controller/Dockerfile -t $(COMPAT_E2E_CONTROLLER_IMG) "$(LOCALBIN)/compat-e2e-controller"
+
 .PHONY: test-compat-e2e
-test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider docker-build-compat-previous dev-chart ## Run the compat e2e suite: install, upgrade and rollback checks with a provider built from this checkout.
+test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider docker-build-compat-previous docker-build-compat-controller dev-chart ## Run the compat e2e suite: install, upgrade and rollback checks with a provider built from this checkout.
 	$(MAKE) $(CLUSTER_PROVIDER)-upload-server-image
 	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PROVIDER_IMG)
 	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PREVIOUS_IMG)
+	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_CONTROLLER_IMG)
 	COMPAT_E2E_CHART="$(DEV_CHART_DIR)" \
 	COMPAT_E2E_IMAGE="$(IMG)" \
 	COMPAT_E2E_PROVIDER_IMAGE="$(COMPAT_E2E_PROVIDER_IMG)" \
 	COMPAT_E2E_PREVIOUS_IMAGE="$(COMPAT_E2E_PREVIOUS_IMG)" \
 	COMPAT_E2E_PREVIOUS_CONTRACT="$(COMPAT_E2E_PREVIOUS_CONTRACT)" \
+	COMPAT_E2E_CONTROLLER_IMAGE="$(COMPAT_E2E_CONTROLLER_IMG)" \
+	COMPAT_E2E_CONTROLLER_RELEASE="$(COMPAT_E2E_CONTROLLER_RELEASE)" \
 	COMPAT_E2E_HELM="$$($(TOOL) -n helm)" \
 	CLUSTER_PROVIDER=$(CLUSTER_PROVIDER) \
 	go test -tags e2e -timeout $(COMPAT_E2E_TIMEOUT) -count=1 -v ./test/compat

@@ -153,6 +153,12 @@ func Check(ctx context.Context, r client.Reader, t Target) error {
 	if len(stale) > 0 {
 		return &StaleError{Release: t.Release, CRDs: stale}
 	}
+	return refuse(t, installed)
+}
+
+// refuse returns a *RefusedError when t can't replace one of the installed
+// releases in place, or nil: see Check.
+func refuse(t Target, installed []string) error {
 	var refused, newer []string
 	for _, v := range installed {
 		if v == t.Release || slices.Contains(t.UpgradableFrom, v) || v == t.AcknowledgedFrom {

@@ -49,3 +49,23 @@ OpenEverest needs its CRDs at contract version <version> or newer (<the CRDs at 
 
 This covers `helm template | kubectl apply`, `helm upgrade --no-hooks`, Flux, Argo CD and `helm rollback` to a release whose CRDs were since rolled back. An equal or newer contract version passes: the CRDs go first in an upgrade, and a patch release keeps its line's contract version, so upgrading core alone within a line passes. A development build compares its tree's development contract version, such as `2.0.0-alpha.2.next`, which the CRDs of the same tree carry, so `make deploy` and Tilt pass. With the RollingUpdate strategy the pods that run keep running while the new ones fail. Every authenticated identity may get the core CRDs by name (the `openeverest-crd-reader` ClusterRole), and a read core may not make fails the check.
 
+## The controller's release record
+
+The checks above read the CRDs before they are replaced, so they don't run when the chart is applied without rendering against the cluster and without hooks: `helm template | kubectl apply`, `helm upgrade --no-hooks`, Flux with `disableHooks`, `upgrade.check.hook.enabled=false`, or CRDs applied on their own. By the time core starts, the CRDs already carry the new release.
+
+So the controller records the release it runs in the ConfigMap `openeverest-release` in its namespace, which only it writes and Helm doesn't render. At startup, before it starts anything and in the same step as the v1 check, the controller of a release compares the recorded release with its own, with the rules and messages of the checks above:
+
+- it starts for its own release, a release it upgrades in place from (its `upgradableFrom`, which `make generate-contract` writes into `internal/upgrade`), and the release `upgrade.acknowledgeUnsupportedFrom` names, which the chart passes as `--acknowledge-unsupported-from` (it defaults to `openeverest-crds.upgrade.acknowledgeUnsupportedFrom`);
+- it starts without a record: a fresh install, a migration from v1, or a release older than the record;
+- a development build, whose version isn't the release its tree was cut as, neither checks nor moves the record;
+- it refuses anything else, a newer release (a rollback) included, and exits.
+
+The record moves to the new release only once the check passes. With the RollingUpdate strategy the controller that runs keeps running while the new one fails, so a refused upgrade is a stuck rollout, and the new pods' logs and termination message say why:
+
+```sh
+kubectl logs -n <namespace> deployment/openeverest-controller
+```
+
+Set `upgrade.acknowledgeUnsupportedFrom` to the release the message names to start anyway.
+
+The controller's Deployment owns the record: `helm upgrade` keeps both, and `helm uninstall` deletes the Deployment and the garbage collector the record, so a fresh install in the same namespace starts without one. The controller reads and updates the record by name, and creates it with the bootstrap Role's `configmaps` `create` in its namespace.

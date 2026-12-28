@@ -196,6 +196,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | telemetry.enabled | bool | `true` | Sends the anonymous usage report. Only release and RC builds have an endpoint to send it to. |
 | telemetry.interval | string | `""` | How often the report is sent, at least `1h`. Empty: `24h`. |
 | telemetry.url | string | `""` | Where the report is sent, instead of the endpoint the build sets, e.g. an organisation's own collector. |
+| upgrade.acknowledgeUnsupportedFrom | string | `""` | Start the controller anyway over this OpenEverest release, e.g. `2.0.0-alpha.1`, which the controller's release record (the `openeverest-release` ConfigMap) names, although this release can't upgrade it in place, or roll back or downgrade from it when it's newer. Without it, the controller of a release refuses to start there. Defaults to `openeverest-crds.upgrade.acknowledgeUnsupportedFrom`. |
 | upgrade.crdChecks | bool | `true` | Ensures that CRDs are upgraded first (default: true). Set to false to disable. |
 
 ## Notice for developers

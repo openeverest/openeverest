@@ -8,6 +8,15 @@ metadata:
 rules:
 - apiGroups:
   - ""
+  resourceNames:
+  - openeverest-release
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - update
+- apiGroups:
+  - ""
   resources:
   - namespaces
   verbs:
@@ -56,6 +65,7 @@ rules:
   - apps
   resourceNames:
   - everest-operator
+  - openeverest-controller
   resources:
   - deployments
   verbs:
