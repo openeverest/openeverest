@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import createCache, { type EmotionCache } from "@emotion/cache";
-import { CacheProvider } from "@emotion/react";
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import createCache, { type EmotionCache } from '@emotion/cache';
+import { CacheProvider } from '@emotion/react';
 import {
   createTheme,
   ThemeProvider,
@@ -23,16 +23,16 @@ import {
   type SimplePaletteColorOptions,
   type ThemeOptions,
   type TypographyVariantsOptions,
-} from "@mui/material";
+} from '@mui/material';
 
 // One variant's style options (fontFamily/fontSize/textTransform/...), derived
 // from MUI's own type so we never re-declare or cast it.
-type VariantStyle = NonNullable<TypographyVariantsOptions["button"]>;
+type VariantStyle = NonNullable<TypographyVariantsOptions['button']>;
 
 // The host publishes its active color scheme here (see @openeverest/design
 // ThemeContextProvider). Plugins can't read the host React context because
 // they bundle their own MUI, so they observe this attribute instead.
-const HOST_COLOR_SCHEME_ATTR = "data-openeverest-color-scheme";
+const HOST_COLOR_SCHEME_ATTR = 'data-openeverest-color-scheme';
 
 // Reads a host-owned `--openeverest-*` CSS variable's *computed* value. We resolve
 // to concrete values rather than passing `var(...)` into the theme, because
@@ -40,8 +40,8 @@ const HOST_COLOR_SCHEME_ATTR = "data-openeverest-color-scheme";
 // (error #9). The `--openeverest-*` names are the host's stable design contract, so
 // a host MUI upgrade that renames MUI's internal `--mui-*` vars can't break us.
 function readVar(name: string): string {
-  if (typeof document === "undefined") {
-    return "";
+  if (typeof document === 'undefined') {
+    return '';
   }
   return getComputedStyle(document.documentElement)
     .getPropertyValue(name)
@@ -69,12 +69,12 @@ function colorFromHost(name: string): SimplePaletteColorOptions | undefined {
 function hostPalette(mode: PaletteMode): PaletteOptions {
   const palette: PaletteOptions = { mode };
 
-  const primary = colorFromHost("primary");
-  const secondary = colorFromHost("secondary");
-  const error = colorFromHost("error");
-  const warning = colorFromHost("warning");
-  const info = colorFromHost("info");
-  const success = colorFromHost("success");
+  const primary = colorFromHost('primary');
+  const secondary = colorFromHost('secondary');
+  const error = colorFromHost('error');
+  const warning = colorFromHost('warning');
+  const info = colorFromHost('info');
+  const success = colorFromHost('success');
   if (primary) palette.primary = primary;
   if (secondary) palette.secondary = secondary;
   if (error) palette.error = error;
@@ -82,10 +82,10 @@ function hostPalette(mode: PaletteMode): PaletteOptions {
   if (info) palette.info = info;
   if (success) palette.success = success;
 
-  const textPrimary = readVar("--openeverest-color-text-primary");
+  const textPrimary = readVar('--openeverest-color-text-primary');
   if (textPrimary) {
-    const secondaryText = readVar("--openeverest-color-text-secondary");
-    const disabledText = readVar("--openeverest-color-text-disabled");
+    const secondaryText = readVar('--openeverest-color-text-secondary');
+    const disabledText = readVar('--openeverest-color-text-disabled');
     palette.text = {
       primary: textPrimary,
       ...(secondaryText && { secondary: secondaryText }),
@@ -93,16 +93,16 @@ function hostPalette(mode: PaletteMode): PaletteOptions {
     };
   }
 
-  const bgDefault = readVar("--openeverest-color-background-default");
+  const bgDefault = readVar('--openeverest-color-background-default');
   if (bgDefault) {
-    const paper = readVar("--openeverest-color-background-paper");
+    const paper = readVar('--openeverest-color-background-paper');
     palette.background = {
       default: bgDefault,
       ...(paper && { paper }),
     };
   }
 
-  const divider = readVar("--openeverest-color-divider");
+  const divider = readVar('--openeverest-color-divider');
   if (divider) {
     palette.divider = divider;
   }
@@ -112,32 +112,32 @@ function hostPalette(mode: PaletteMode): PaletteOptions {
 
 // The typography variants the host publishes as `--openeverest-font-*` tokens.
 const TYPOGRAPHY_VARIANTS = [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "subtitle1",
-  "subtitle2",
-  "body1",
-  "body2",
-  "button",
-  "caption",
-  "overline",
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'subtitle1',
+  'subtitle2',
+  'body1',
+  'body2',
+  'button',
+  'caption',
+  'overline',
 ] as const;
 
 // CSS `text-transform` keywords the host may publish. Narrowing against this set
 // lets us assign to the typed `textTransform` field without an `as` cast.
 const TEXT_TRANSFORMS = [
-  "none",
-  "capitalize",
-  "uppercase",
-  "lowercase",
+  'none',
+  'capitalize',
+  'uppercase',
+  'lowercase',
 ] as const;
 
 function isTextTransform(
-  value: string,
+  value: string
 ): value is (typeof TEXT_TRANSFORMS)[number] {
   return (TEXT_TRANSFORMS as readonly string[]).includes(value);
 }
@@ -196,8 +196,8 @@ function hostTypography(): TypographyVariantsOptions | undefined {
   return Object.keys(typography).length ? typography : undefined;
 }
 
-function hostShape(): ThemeOptions["shape"] {
-  const radius = parseFloat(readVar("--openeverest-radius"));
+function hostShape(): ThemeOptions['shape'] {
+  const radius = parseFloat(readVar('--openeverest-radius'));
   return Number.isFinite(radius) ? { borderRadius: radius } : undefined;
 }
 
@@ -205,7 +205,7 @@ function hostShape(): ThemeOptions["shape"] {
 const caches = new Map<string, EmotionCache>();
 
 function getCache(key: string, nonce?: string): EmotionCache {
-  const id = `${key}:${nonce ?? ""}`;
+  const id = `${key}:${nonce ?? ''}`;
   let cache = caches.get(id);
   if (!cache) {
     cache = createCache({ key, nonce, prepend: true });
@@ -215,11 +215,11 @@ function getCache(key: string, nonce?: string): EmotionCache {
 }
 
 function readHostColorScheme(): PaletteMode {
-  if (typeof document === "undefined") {
-    return "light";
+  if (typeof document === 'undefined') {
+    return 'light';
   }
   const value = document.documentElement.getAttribute(HOST_COLOR_SCHEME_ATTR);
-  return value === "dark" ? "dark" : "light";
+  return value === 'dark' ? 'dark' : 'light';
 }
 
 // Tracks the host color scheme so plugin components re-render on dark-mode toggle.
