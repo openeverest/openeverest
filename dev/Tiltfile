@@ -343,7 +343,6 @@ local_resource(
         '{0}/internal/server/handlers'.format(backend_dir),
         '{0}/pkg/kubernetes'.format(backend_dir),
         '{0}/pkg/rbac'.format(backend_dir),
-        '{0}/pkg/version_service'.format(backend_dir),
         ],
     ignore=[
         '{0}/**/mocks'.format(backend_dir),

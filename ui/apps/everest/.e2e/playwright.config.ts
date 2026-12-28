@@ -211,17 +211,5 @@ export default defineConfig({
     //       : ['release-rbac', 'release-rbac-teardown']),
     //   ],
     // },
-
-    // Upgrade project
-    // {
-    //   name: 'upgrade',
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //     video: 'retain-on-failure',
-    //     actionTimeout: 10000,
-    //   },
-    //   testDir: 'upgrade',
-    //   dependencies: ['setup'],
-    // },
   ],
 });

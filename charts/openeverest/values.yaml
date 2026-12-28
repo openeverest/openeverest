@@ -250,8 +250,6 @@ controller:
     # It also has no effect under `helm template`, which is how Argo CD renders the chart: see docs/argocd.md.
     # @default -- true
     preserveTLSCerts: true
-# -- URL of the Version Metadata Service.
-versionMetadataURL: "https://check.percona.com"
 upgrade:
   # -- Ensures that CRDs are upgraded first (default: true). Set to false to disable.
   crdChecks: true

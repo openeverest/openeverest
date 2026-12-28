@@ -305,7 +305,7 @@ func newUnknownClusterChain(t *testing.T) handlers.Handler {
 		Build()
 	connector := kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").WithKubernetesClient(fakeClient)
 	h := replay(t, &rbacHandler{authorizer: authorizer, log: zap.NewNop().Sugar(), userGetter: rbac.GetUser})
-	h.SetNext(k8shandler.New(zap.NewNop().Sugar(), connector, ""))
+	h.SetNext(k8shandler.New(zap.NewNop().Sugar(), connector))
 	return h
 }
 

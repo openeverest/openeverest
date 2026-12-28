@@ -555,7 +555,7 @@ func TestServerChainStopsAuthorizationDryRuns(t *testing.T) {
 			authorizer, err := rbac.NewAuthorizer(t.Context(), kc, log)
 			require.NoError(t, err)
 			e := &EverestServer{l: log, authorizer: authorizer}
-			require.NoError(t, e.setupHandlers(log, kc, ""))
+			require.NoError(t, e.setupHandlers(log, kc))
 
 			claims := jwt.MapClaims{"sub": "alice", "iss": session.SessionManagerClaimsIssuer}
 			require.NoError(t, e.handler.DeleteConfigMap(tt.ctx(withToken(t.Context(), claims)), "main", "ns", "settings"))

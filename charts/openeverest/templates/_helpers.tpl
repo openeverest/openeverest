@@ -129,10 +129,6 @@ The port of the controller's metrics endpoint, or "" when it is off.
 {{- end -}}
 {{- end }}
 
-{{- define "everest.versionMetadataURL" }}
-{{- trimSuffix "/" (default "https://check.percona.com" .Values.versionMetadataURL) -}}
-{{- end }}
-
 {{- define "everest.tlsCerts" -}}
 {{- $svcName := printf "everest" }}
 {{- $svcNameWithNS := ( printf "%s.%s" $svcName (include "everest.namespace" .) ) }}

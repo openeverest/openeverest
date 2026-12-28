@@ -518,7 +518,6 @@ helm-install-dev: dev-chart ## Install the dev chart and image into EVEREST_NAME
 	--namespace $(EVEREST_NAMESPACE) --create-namespace \
 	--set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
 	--set server.image.tag=$(IMAGE_TAG) \
-	--set versionMetadataURL=https://check-dev.percona.com \
 	--set telemetry=false \
 	--set upgrade.preflightChecks=false \
 	--set dbNamespace.enabled=false \

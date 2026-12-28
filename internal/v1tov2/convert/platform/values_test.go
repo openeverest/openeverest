@@ -41,12 +41,11 @@ func TestCoreValues(t *testing.T) {
 			"tls":       map[string]any{"enabled": true},
 			"resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
 		},
-		"ingress":            map[string]any{"enabled": true},
-		"telemetry":          map[string]any{"enabled": true},
-		"versionMetadataURL": "https://check.example.com",
+		"ingress":   map[string]any{"enabled": true},
+		"telemetry": map[string]any{"enabled": true},
 	}, got,
 	)
-	assert.Equal(t, []string{"operator.affinity", "operator.env", "proxy.noProxy", "server.image"}, dropped,
+	assert.Equal(t, []string{"operator.affinity", "operator.env", "proxy.noProxy", "server.image", "versionMetadataURL"}, dropped,
 		"every leaf not carried over, an empty object included, sorted",
 	)
 
@@ -58,17 +57,20 @@ func TestCoreValues(t *testing.T) {
 func TestDroppedValues(t *testing.T) {
 	t.Parallel()
 	notes := DroppedValues("everest-system/everest", map[string]any{
-		"operator":  map[string]any{"resources": map[string]any{"requests": map[string]any{"memory": "1Gi"}}},
-		"proxy":     map[string]any{"httpsProxy": "http://proxy:3128"},
-		"olm":       map[string]any{"install": false},
-		"telemetry": false,
+		"operator":           map[string]any{"resources": map[string]any{"requests": map[string]any{"memory": "1Gi"}}},
+		"proxy":              map[string]any{"httpsProxy": "http://proxy:3128"},
+		"olm":                map[string]any{"install": false},
+		"telemetry":          false,
+		"versionMetadataURL": "https://check.example.com",
 	})
-	if assert.Len(t, notes, 3) {
+	if assert.Len(t, notes, 4) {
 		assert.Equal(t, Note{Object: "Helm release everest-system/everest", Field: "olm.install", Message: droppedValueReason("olm.install")}, notes[0])
 		assert.Equal(t, "operator.resources.requests.memory", notes[1].Field)
 		assert.Contains(t, notes[1].Message, "the Everest operator it configures is gone in v2")
 		assert.Equal(t, "proxy.httpsProxy", notes[2].Field)
 		assert.Contains(t, notes[2].Message, "HTTP_PROXY, HTTPS_PROXY and NO_PROXY")
+		assert.Equal(t, "versionMetadataURL", notes[3].Field)
+		assert.Contains(t, notes[3].Message, "v2 has no version service")
 	}
 	assert.Contains(t, droppedValueReason("olm.install"), "no such value")
 	assert.Empty(t, DroppedValues("everest-system/everest", nil))

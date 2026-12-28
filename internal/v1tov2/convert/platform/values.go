@@ -42,7 +42,6 @@ func CarriedValues() [][]string {
 		{keyServer, "topologySpreadConstraints"},
 		{"ingress"},
 		{"compatibility"},
-		{"versionMetadataURL"},
 	}
 }
 
@@ -102,6 +101,9 @@ func droppedValueReason(path string) string {
 	case "proxy":
 		return "v2's chart has no proxy values: to keep using the HTTP proxy, set HTTP_PROXY, HTTPS_PROXY and NO_PROXY " +
 			"in the core chart's server.env, and in the env of the providers' operators, after switch"
+	case "versionMetadataURL":
+		return "v2 has no version service: each provider publishes the engine versions it supports, " +
+			"so nothing replaces it"
 	default:
 		return "v2's chart has no such value, so switch doesn't carry it over"
 	}
