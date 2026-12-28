@@ -16,6 +16,7 @@ require (
 	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-alpha.2.next
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
+	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/tools v0.53.0
 	gopkg.in/yaml.v3 v3.0.1

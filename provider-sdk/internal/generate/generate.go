@@ -323,6 +323,8 @@ func detectChartDir() (string, error) {
 func buildSpecMap(cfg *AssembledConfig, schemas map[string]any, secrets []SecretDefinitionAssembled, configMaps []ConfigMapDefinitionAssembled) map[string]any {
 	spec := make(map[string]any)
 
+	buildIdentitySpec(spec, cfg.Identity)
+
 	if cfg.ComponentTypes != nil {
 		spec["componentTypes"] = cfg.ComponentTypes
 	}
