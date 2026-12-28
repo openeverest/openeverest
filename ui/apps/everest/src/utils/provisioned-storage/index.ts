@@ -13,8 +13,10 @@
 // limitations under the License.
 
 export {
+  formatSizes,
   getMissingSizes,
   getProvisionedSizes,
+  getUnsizedStorages,
   withoutSizes,
   withSizes,
 } from './provisioned-storage';

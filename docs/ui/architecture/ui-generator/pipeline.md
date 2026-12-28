@@ -419,6 +419,11 @@ no size or its field is `required`, says so above the fields, and writes it with
 section. Any other empty size stays empty: a provider may give it a meaning, such as "the same as
 the engine". When the provider reports no size, nothing is filled.
 
+Edits made outside the modal (monitoring, backups) need the size as much, so
+`useUpdateDbInstanceWithConflictRetry`, which saves every edit of an instance, adds it to a storage
+that has none and says so once saved. It has no schema to look at, so a component with no storage
+at all is filled by the modal only, when its field is `required`.
+
 The form shows the instance and no defaults, so `withEmptyFormValues` gives a map or a list the
 instance has no value for its one empty row. A rule reads such a field as unset, in the form and
 in `original` alike.
@@ -632,4 +637,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-28
+- Last updated: 2026-12-29

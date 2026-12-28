@@ -46,6 +46,7 @@ import type { SectionEditModalProps } from './section-edit-modal.types';
 import {
   applyRuntimeOverrides,
   getFieldLabels,
+  hasEditableField,
 } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
 
@@ -199,7 +200,13 @@ const SectionEditModal = ({
           />
           {missingSizes.length > 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              {Messages.missingSizes(missingSizes)}
+              {Messages.missingSizes(
+                missingSizes,
+                hasEditableField(
+                  section,
+                  missingSizes.map(({ path }) => path)
+                )
+              )}
             </Alert>
           )}
           <UIGenerator

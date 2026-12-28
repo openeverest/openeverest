@@ -26,6 +26,7 @@ import {
 } from 'components/ui-generator/utils/object-path';
 import { getComponentTargetPaths } from 'components/ui-generator/utils/preprocess/normalized-component';
 import {
+  formatQuantity,
   readQuantity,
   writeQuantity,
 } from 'components/ui-generator/utils/quantity/quantity';
@@ -86,21 +87,42 @@ const getRequiredPaths = (sections: Record<string, Section>): Set<string> => {
   return paths;
 };
 
+const isSizeUnset = (instance: Instance, { path }: ProvisionedSize): boolean =>
+  isEmptyFieldValue(getByPath(instance, path));
+
+const hasStorage = (
+  { spec }: Instance,
+  { componentName }: ProvisionedSize
+): boolean => isPlainObject(spec.components?.[componentName]?.storage);
+
 // The sizes an instance stored before they were required doesn't have, though
-// its form or its storage needs one. Any other empty size means something to
-// the provider, such as "the same as the engine", so it is left alone.
+// its storage needs them: the provider applies no change without them.
+export const getUnsizedStorages = (instance: Instance): ProvisionedSize[] =>
+  getProvisionedSizes(instance).filter(
+    (size) => isSizeUnset(instance, size) && hasStorage(instance, size)
+  );
+
+// The same, and the sizes the form needs. Any other empty size means something
+// to the provider, such as "the same as the engine", so it is left alone.
 export const getMissingSizes = (
   instance: Instance,
   sections: Record<string, Section>
 ): ProvisionedSize[] => {
   const requiredPaths = getRequiredPaths(sections);
   return getProvisionedSizes(instance).filter(
-    ({ componentName, path }) =>
-      isEmptyFieldValue(getByPath(instance, path)) &&
-      (requiredPaths.has(path) ||
-        isPlainObject(instance.spec.components?.[componentName]?.storage))
+    (size) =>
+      isSizeUnset(instance, size) &&
+      (requiredPaths.has(size.path) || hasStorage(instance, size))
   );
 };
+
+export const formatSizes = (sizes: ProvisionedSize[]): string =>
+  sizes
+    .map(({ componentName, size }) => {
+      const amount = formatQuantity(size, 'Gi') ?? size;
+      return sizes.length > 1 ? `${componentName} ${amount}` : amount;
+    })
+    .join(', ');
 
 export const withSizes = (
   instance: Instance,
