@@ -15,7 +15,7 @@
 import { useMemo } from 'react';
 import { Alert, Stack } from '@mui/material';
 import { useFormContext } from 'react-hook-form';
-import { CardPicker } from '@percona/ui-lib';
+import { CardPicker } from '@openeverest/ui-lib';
 import ActionableAlert from 'components/actionable-alert';
 import { DbWizardFormFields } from 'consts';
 import { usePresetSelectionContext } from '../preset-selection-context';

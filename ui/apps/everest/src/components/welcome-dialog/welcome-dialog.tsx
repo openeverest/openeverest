@@ -20,7 +20,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { EverestMainIcon } from '@percona/ui-lib';
+import { EverestMainIcon } from '@openeverest/ui-lib';
 import { useNavigate } from 'react-router-dom';
 import { Messages } from './welcome-dialog.messages';
 

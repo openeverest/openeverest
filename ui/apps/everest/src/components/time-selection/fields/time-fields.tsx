@@ -14,7 +14,7 @@
 
 import { Box, Divider, MenuItem, Tooltip, Typography } from '@mui/material';
 import { useFormContext } from 'react-hook-form';
-import { SelectInput } from '@percona/ui-lib';
+import { SelectInput } from '@openeverest/ui-lib';
 import { AM_PM, HOURS_AM_PM, MINUTES } from '../time-selection.constants';
 import { Messages } from '../time-selection.messages';
 import { TimeSelectionFields } from '../time-selection.types';

@@ -15,12 +15,12 @@
 // limitations under the License.
 
 import { APIRequestContext, expect } from '@playwright/test';
-import { dbTypeToDbEngine, dbTypeToProxyType } from '@percona/utils';
+import { dbTypeToDbEngine, dbTypeToProxyType } from '@openeverest/utils';
 import { getEnginesVersions } from './database-engines';
 import { getClusterDetailedInfo } from './storage-class';
 import { getCITokenFromLocalStorage } from './localStorage';
 import { getNamespacesFn } from './namespaces';
-import { DbType } from '@percona/types';
+import { DbType } from '@openeverest/types';
 import { execSync } from 'child_process';
 import { checkError } from '@e2e/utils/generic';
 import { EVEREST_CI_CLUSTER, TIMEOUTS } from '@e2e/constants';

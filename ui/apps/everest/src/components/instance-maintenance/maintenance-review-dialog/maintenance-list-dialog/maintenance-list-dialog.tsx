@@ -24,7 +24,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { Dialog, DialogTitle } from '@percona/ui-lib';
+import { Dialog, DialogTitle } from '@openeverest/ui-lib';
 import { PendingMaintenanceAction } from 'shared-types/instance-maintenance.types';
 import { canApproveMaintenanceAction } from 'utils/instance-maintenance';
 import { Messages } from '../../instance-maintenance.messages';

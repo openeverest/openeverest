@@ -23,7 +23,7 @@ import {
   SwitchInput,
   TextArray,
   TextInput,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import { Messages } from './messages';
 import {
   AdvancedConfigurationFields,
@@ -32,7 +32,7 @@ import {
 } from './advanced-configuration.types';
 import { ProxyExposeType } from 'shared-types/dbCluster.types';
 import { useFormContext } from 'react-hook-form';
-import { DbEngineType, DbType } from '@percona/types';
+import { DbEngineType, DbType } from '@openeverest/types';
 import { getParamsPlaceholderFromDbType } from './advanced-configuration.utils';
 import {
   Box,
@@ -56,7 +56,7 @@ import { FormCard } from 'components/form-card';
 import { usePodSchedulingPolicies, useSplitHorizonConfigs } from 'hooks';
 import PoliciesDialog from './policies.dialog';
 import { PodSchedulingPolicy } from 'shared-types/affinity.types';
-import { dbTypeToDbEngine } from '@percona/utils';
+import { dbTypeToDbEngine } from '@openeverest/utils';
 import { emtpyConfig, SELECT_WIDTH } from './constants';
 import { useLoadBalancerConfigs } from 'hooks/api/load-balancer';
 import { LoadBalancerConfig } from 'shared-types/loadbalancer.types';

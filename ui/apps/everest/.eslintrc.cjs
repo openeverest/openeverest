@@ -56,7 +56,7 @@ const noHardCodedPluginPaths = [
 
 module.exports = {
   root: true,
-  extends: ['@percona/eslint-config-react'],
+  extends: ['@openeverest/eslint-config-react'],
   rules: {
     'no-restricted-imports': [
       'error',

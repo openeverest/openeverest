@@ -14,7 +14,7 @@
 
 import { useContext, useState } from 'react';
 import { IconButton, TextField } from '@mui/material';
-import { CopyToClipboardButton } from '@percona/ui-lib';
+import { CopyToClipboardButton } from '@openeverest/ui-lib';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { HiddenPasswordToggle } from 'components/hidden-row';

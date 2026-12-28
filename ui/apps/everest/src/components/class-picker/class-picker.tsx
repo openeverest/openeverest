@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { MenuItem, Typography } from '@mui/material';
-import { SelectInput } from '@percona/ui-lib';
+import { SelectInput } from '@openeverest/ui-lib';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { ClassPickerProps } from './class-picker.types';
 

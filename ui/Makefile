@@ -35,7 +35,7 @@ preflight:
 
 # This might change in the future if we have more apps, but for now keep it simple
 dev:
-	pnpm --filter "@percona/everest" dev
+	pnpm --filter "@openeverest/everest" dev
 
 ##@ OpenAPI TypeScript Types Generation
 

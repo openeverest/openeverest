@@ -675,9 +675,10 @@ jobs:
 
       - name: Unit tests
         run: |
-          pnpm --filter "@percona/utils" test
-          pnpm --filter "@percona/ui-lib" test
-          pnpm --filter "@percona/everest" test:unit
+          pnpm --filter "@openeverest/utils" test
+          pnpm --filter "@openeverest/ui-lib" test
+          pnpm --filter "@openeverest/plugin-theme" test
+          pnpm --filter "@openeverest/everest" test:unit
 
   fe_browser_tests:
     name: FE Browser Tests

@@ -23,7 +23,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import { InstanceStatusWithMaintenance } from 'components/instance-maintenance/instance-status-with-maintenance/instance-status-with-maintenance';
 import { type MRT_ColumnDef } from 'material-react-table';
 import { useMemo } from 'react';

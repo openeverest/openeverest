@@ -21,7 +21,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { CodeCopyBlock, LabeledContent } from '@percona/ui-lib';
+import { CodeCopyBlock, LabeledContent } from '@openeverest/ui-lib';
 import { FormDialog } from 'components/form-dialog';
 import { Messages } from '../../instance-maintenance.messages';
 import { requiresOutageAcknowledgement } from '../../instance-maintenance.utils';
