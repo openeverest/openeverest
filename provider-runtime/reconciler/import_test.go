@@ -290,6 +290,40 @@ func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
 		wantCreated []string
 	}{
 		{
+			name: "another namespace's Instance on a shared bucket",
+			existing: []client.Object{
+				&backupv1.BackupStorage{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "storage-b"},
+					Spec:       backupv1.BackupStorageSpec{Location: location},
+				},
+				&oecorev1.Instance{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "orders", UID: "uid-b"},
+				},
+			},
+			discovered: []*backupv1.Backup{
+				externalBackup("import-other-ns", "storage-1", "backups/team-b/orders/uid-b/storage-b/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{},
+		},
+		{
+			name: "another namespace's Instance on a different bucket",
+			existing: []client.Object{
+				&backupv1.BackupStorage{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "storage-b"},
+					Spec: backupv1.BackupStorageSpec{Location: backupv1.BackupStorageLocation{
+						ObjectStore: &backupv1.ObjectStoreLocation{Bucket: "other-bucket", Prefix: "prod"},
+					}},
+				},
+				&oecorev1.Instance{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "orders", UID: "uid-b"},
+				},
+			},
+			discovered: []*backupv1.Backup{
+				externalBackup("import-other-ns", "storage-1", "backups/team-b/orders/uid-b/storage-b/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-other-ns"},
+		},
+		{
 			name:     "own backup, nested layout",
 			existing: []client.Object{instanceBackup("storage-1", instanceDir(backupv1.BackupPathNested, "storage-1"))},
 			discovered: []*backupv1.Backup{

@@ -209,17 +209,26 @@ func (r *backupImportReconciler) updateErrorStatus(
 // long as one of its Backups is left, because a Backup records only that
 // directory in status.path and not where its own data is. The data is
 // imported when none of them are left.
+type storageIdentity struct {
+	namespace string
+	name      string
+}
+
 func (r *backupImportReconciler) dedupBackups(
 	ctx context.Context,
 	storage *backupv1.BackupStorage,
 	backups []*backupv1.Backup,
 ) ([]*backupv1.Backup, error) {
 	style := controller.BackupPathStyleOf(r.importer)
-	seen, instanceDirs, err := r.existingBackups(ctx, storage, style)
+	sharedStorages, err := r.sharedStorageIdentities(ctx, storage)
 	if err != nil {
 		return nil, err
 	}
-	dirs, err := r.instanceBackupDirs(ctx, storage, style)
+	seen, instanceDirs, err := r.existingBackups(ctx, storage, style, sharedStorages)
+	if err != nil {
+		return nil, err
+	}
+	dirs, err := r.instanceBackupDirs(ctx, storage, style, sharedStorages)
 	if err != nil {
 		return nil, err
 	}
@@ -250,18 +259,66 @@ func (r *backupImportReconciler) dedupBackups(
 	return toCreate, nil
 }
 
+// sharedStorageIdentities lists the BackupStorages in every namespace that
+// point at the same bucket and prefix as storage. A BackupImport must not
+// import the data of an Instance that backs up to one of these shared
+// storages, even when that Instance lives in another namespace.
+func (r *backupImportReconciler) sharedStorageIdentities(
+	ctx context.Context,
+	storage *backupv1.BackupStorage,
+) ([]storageIdentity, error) {
+	list := &backupv1.BackupStorageList{}
+	if err := r.client.List(ctx, list); err != nil {
+		return nil, fmt.Errorf("list BackupStorages: %w", err)
+	}
+
+	identities := make([]storageIdentity, 0, 1)
+	found := false
+	for i := range list.Items {
+		s := &list.Items[i]
+		if !sameStorageLocation(s.Spec.Location, storage.Spec.Location) {
+			continue
+		}
+		identities = append(identities, storageIdentity{namespace: s.Namespace, name: s.Name})
+		if s.Namespace == storage.Namespace && s.Name == storage.Name {
+			found = true
+		}
+	}
+	if !found {
+		identities = append(identities, storageIdentity{namespace: storage.Namespace, name: storage.Name})
+	}
+	return identities, nil
+}
+
+func sameStorageLocation(a, b backupv1.BackupStorageLocation) bool {
+	if a.ObjectStore == nil || b.ObjectStore == nil {
+		return a.ObjectStore == b.ObjectStore
+	}
+	return a.ObjectStore.Bucket == b.ObjectStore.Bucket && a.ObjectStore.Prefix == b.ObjectStore.Prefix
+}
+
+func hasStorageIdentity(identities []storageIdentity, namespace, name string) bool {
+	for _, id := range identities {
+		if id.namespace == namespace && id.name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // existingBackups lists the Backups already present in the storage's
 // namespace. It indexes the external ones by their (storageRef,
 // external.path) identity, and returns the directories that the Instances'
-// Backups on the storage write to, laid out in style, so dedupBackups can
-// skip data that is already tracked.
+// Backups on the shared storages write to, laid out in style, so dedupBackups
+// can skip data that is already tracked.
 func (r *backupImportReconciler) existingBackups(
 	ctx context.Context,
 	storage *backupv1.BackupStorage,
 	style backupv1.BackupPathStyle,
+	sharedStorages []storageIdentity,
 ) (map[string]struct{}, []string, error) {
 	list := &backupv1.BackupList{}
-	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+	if err := r.client.List(ctx, list); err != nil {
 		return nil, nil, fmt.Errorf("list existing Backups: %w", err)
 	}
 
@@ -270,39 +327,48 @@ func (r *backupImportReconciler) existingBackups(
 	for i := range list.Items {
 		b := &list.Items[i]
 		if key := externalBackupKey(b.Spec.StorageRef.Name, b.Spec.Origin.External); key != "" {
-			index[key] = struct{}{}
-		} else if b.Spec.StorageRef.Name == storage.Name && b.Status.Path != "" {
+			if b.Namespace == storage.Namespace {
+				index[key] = struct{}{}
+			}
+			continue
+		}
+		if b.Status.Path != "" && hasStorageIdentity(sharedStorages, b.Namespace, b.Spec.StorageRef.Name) {
 			instanceDirs = append(instanceDirs, style.Apply(b.Status.Path))
 		}
 	}
 	return index, instanceDirs, nil
 }
 
-// instanceBackupDirs returns the directories the Instances in the storage's
-// namespace back up to on the storage: the location each reports in
-// status.backup.storages, and the path core assigns it there, which also
-// covers an Instance that has not reported one yet. Both are laid out in
-// style.
+// instanceBackupDirs returns the directories the Instances on the shared
+// storages back up to: the location each reports in status.backup.storages,
+// and the path core assigns it there, which also covers an Instance that has
+// not reported one yet. Both are laid out in style.
 func (r *backupImportReconciler) instanceBackupDirs(
 	ctx context.Context,
 	storage *backupv1.BackupStorage,
 	style backupv1.BackupPathStyle,
+	sharedStorages []storageIdentity,
 ) ([]string, error) {
 	list := &oecorev1.InstanceList{}
-	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+	if err := r.client.List(ctx, list); err != nil {
 		return nil, fmt.Errorf("list Instances: %w", err)
 	}
 
 	dirs := make([]string, 0, len(list.Items))
 	for i := range list.Items {
 		in := &list.Items[i]
-		dirs = append(dirs, backupv1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, storage.Name))
-		if in.Status.Backup == nil {
-			continue
-		}
-		for _, s := range in.Status.Backup.Storages {
-			if s.Name == storage.Name && s.Location != "" {
-				dirs = append(dirs, style.Apply(s.Location))
+		for _, shared := range sharedStorages {
+			if shared.namespace != in.Namespace {
+				continue
+			}
+			dirs = append(dirs, backupv1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, shared.name))
+			if in.Status.Backup == nil {
+				continue
+			}
+			for _, s := range in.Status.Backup.Storages {
+				if s.Name == shared.name && s.Location != "" {
+					dirs = append(dirs, style.Apply(s.Location))
+				}
 			}
 		}
 	}
