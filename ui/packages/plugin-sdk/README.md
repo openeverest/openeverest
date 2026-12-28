@@ -70,8 +70,10 @@ registers only the types it lists.
 ## Contract names
 
 Every name a plugin builds against, in one place. They follow the OpenEverest 2
-naming rule and freeze at GA. `everest` names are OpenEverest 1.x: nothing in
-OpenEverest 2 sets or reads them.
+naming rule and freeze at GA. They replace the `everest` names, such as
+`--everest-*`, `data-everest-color-scheme` and `everestToken`, that hosts up to
+v2.0.0-alpha.2 use: a plugin for those hosts keeps the old names, and
+`@openeverest/plugin-theme` 0.1.x.
 
 | What | Name | Where |
 |---|---|---|
