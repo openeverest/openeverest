@@ -218,19 +218,16 @@ export type ToggleValidation = Omit<CommonValidation, 'required'> & {
   required?: never;
 };
 
-// Literal keys (not `typeof FieldType.X`): the const and type share the name
-// `FieldType`, so a type-position `typeof FieldType.X` resolves the type alias
-// and is not a usable computed key.
 export type FieldParamsMap = {
-  number: NumberFieldParams;
-  quantity: QuantityFieldParams;
-  select: SelectFieldParams;
-  text: TextFieldParams;
-  toggle: ToggleFieldParams;
-  hidden: CommonFieldParams;
-  secret: SecretFieldParams;
-  map: MapFieldParams;
-  list: ListFieldParams;
+  [FieldType.Number]: NumberFieldParams;
+  [FieldType.Quantity]: QuantityFieldParams;
+  [FieldType.Select]: SelectFieldParams;
+  [FieldType.Text]: TextFieldParams;
+  [FieldType.Toggle]: ToggleFieldParams;
+  [FieldType.Hidden]: CommonFieldParams;
+  [FieldType.Secret]: SecretFieldParams;
+  [FieldType.Map]: MapFieldParams;
+  [FieldType.List]: ListFieldParams;
 };
 
 type PathOrId =
@@ -298,15 +295,15 @@ export type MapValidation = RowsValidation & {
 export type ListValidation = RowsValidation;
 
 export type ValidationMap = {
-  number: NumberValidation;
-  quantity: NumberValidation;
-  text: TextValidation;
-  select: CommonValidation;
-  toggle: ToggleValidation;
-  hidden: CommonValidation;
-  secret: CommonValidation;
-  map: MapValidation;
-  list: ListValidation;
+  [FieldType.Number]: NumberValidation;
+  [FieldType.Quantity]: NumberValidation;
+  [FieldType.Text]: TextValidation;
+  [FieldType.Select]: CommonValidation;
+  [FieldType.Toggle]: ToggleValidation;
+  [FieldType.Hidden]: CommonValidation;
+  [FieldType.Secret]: CommonValidation;
+  [FieldType.Map]: MapValidation;
+  [FieldType.List]: ListValidation;
 };
 
 type ComponentCommonFields = {
