@@ -19,6 +19,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
+import {
+  getByPath,
+  isEmptyFieldValue,
+} from 'components/ui-generator/utils/object-path';
 import { getDbInstanceFn, updateDbInstanceFn } from 'api/instanceApi';
 import { Instance } from 'shared-types/api.types';
 import { getUnsizedStorages, withSizes } from 'utils/provisioned-storage';
@@ -115,7 +119,8 @@ const saveInstanceEdit = async (
 // over a newer version. A form that stays open must pass the Instance it was
 // opened with, not the polled one its fields no longer match.
 // A storage without a size is saved with the size its volumes have, whatever
-// the edit is about: the provider would apply none of it otherwise.
+// the edit is about: the provider would apply none of it otherwise. A size the
+// edit removed isn't put back: the API answers for that.
 export const useUpdateDbInstanceWithConflictRetry = (
   instance: Instance,
   mutationOptions?: UpdateMutationOptions
@@ -145,7 +150,9 @@ export const useUpdateDbInstanceWithConflictRetry = (
       saveInstanceEdit(
         edit,
         async (toSave) => {
-          const unsizedStorages = getUnsizedStorages(toSave);
+          const unsizedStorages = getUnsizedStorages(toSave).filter(
+            ({ path }) => isEmptyFieldValue(getByPath(edit.base, path))
+          );
           const saved = await updateDbInstance(
             namespace,
             instanceName,

@@ -443,7 +443,8 @@ accepts any size instead of failing on the missing one.
 
 Edits made outside the modal (monitoring, backups) need the size as much, so
 `useUpdateDbInstanceWithConflictRetry`, which saves every edit of an instance, adds it to a storage
-that has none and says so once saved. It has no schema to look at, so a component with no storage
+that has none and says so once saved. A size the edit itself removed, such as with a switched-off
+toggle, isn't put back. The hook has no schema to look at, so a component with no storage
 at all is filled by the modal only, when its field is `required`.
 
 The form shows the instance and no defaults, so `withEmptyFormValues` gives a map or a list the
