@@ -30,8 +30,9 @@ const keyServer = "server"
 
 // CarriedValues are the values of the v1 chart that the v2 chart has under
 // the same keys and meaning, and that switch carries over: how the server
-// is exposed and run. The platform objects carry the accounts, the JWT
-// key, the RBAC policy and OIDC over, rather than values.
+// is exposed and run, but for those of leftValues. The platform objects
+// carry the accounts, the JWT key, the RBAC policy and OIDC over, rather
+// than values.
 func CarriedValues() [][]string {
 	return [][]string{
 		{keyServer, "tls"},
@@ -46,6 +47,36 @@ func CarriedValues() [][]string {
 		{"ingress"},
 		{"compatibility"},
 	}
+}
+
+// tlsCertsPath is the certificate v1's chart rendered into the server's TLS
+// Secret, which switch hands over with the platform objects, by name
+// (keptNames), certificate and type as they are. v2's chart has no such
+// value: it never renders that Secret, and its schema refuses the value.
+func tlsCertsPath() []string { return []string{keyServer, "tls", "secret", "certs"} }
+
+// servicePortPath is the port of v1's server, on which its Service exposed
+// it without TLS; with TLS, the Service exposed it on 443. v2's
+// server.service.port is the Service's port, which defaults to 443 with TLS.
+func servicePortPath() []string { return []string{keyServer, "service", "port"} }
+
+func tlsEnabledPath() []string { return []string{keyServer, "tls", "enabled"} }
+
+// leftValues returns the paths, under CarriedValues, that CoreValues
+// leaves out of the v1 values v1.
+func leftValues(v1 map[string]any) [][]string {
+	left := [][]string{tlsCertsPath()}
+	if tlsOn(v1) {
+		left = append(left, servicePortPath())
+	}
+	return left
+}
+
+// tlsOn reports whether values turn the server's TLS on.
+func tlsOn(values map[string]any) bool {
+	on, _ := lookupValue(values, tlsEnabledPath())
+	b, _ := on.(bool)
+	return b
 }
 
 // keptNames are the values that name what a migrated install keeps from
@@ -67,20 +98,26 @@ func keptNames() []struct {
 	}
 }
 
-// defaultServerPort is the port of the server's Service in v1's chart and
-// v2's alike.
-const defaultServerPort = 8080
+// The ports of the server's Service in v1's chart and v2's alike, without
+// TLS and with it.
+const (
+	defaultServerPort    = 8080
+	defaultServerTLSPort = 443
+)
 
-// serverURL returns the in-cluster URL of the server's Service that values
-// name: the chart's default URL for the Plugin Hub names v2's Service, which
-// a migrated install doesn't have.
+// serverURL returns the in-cluster URL of the server's Service that the v2
+// values name: the chart's default URL for the Plugin Hub names v2's
+// Service, which a migrated install doesn't have.
 func serverURL(values map[string]any) string {
 	name, _ := lookupValue(values, []string{keyServer, "service", "name"})
-	port, ok := lookupValue(values, []string{keyServer, "service", "port"})
-	if !ok {
-		port = defaultServerPort
+	scheme, port := "http", any(defaultServerPort)
+	if tlsOn(values) {
+		scheme, port = "https", defaultServerTLSPort
 	}
-	return fmt.Sprintf("http://%v.%s.svc.cluster.local:%v", name, SystemNamespace, port)
+	if p, ok := lookupValue(values, servicePortPath()); ok {
+		port = p
+	}
+	return fmt.Sprintf("%s://%v.%s.svc.cluster.local:%v", scheme, name, SystemNamespace, port)
 }
 
 // CoreValues returns the values to install the v2 core chart with, from
@@ -96,6 +133,10 @@ func CoreValues(v1 map[string]any) (map[string]any, []string) {
 		}
 		setValue(out, path, v)
 	}
+	left := leftValues(v1)
+	for _, path := range left {
+		deleteOwnValue(out, path)
+	}
 	for _, k := range keptNames() {
 		if _, ok := lookupValue(v1, k.path); !ok {
 			setOwnValue(out, k.path, k.v1)
@@ -108,8 +149,14 @@ func CoreValues(v1 map[string]any) (map[string]any, []string) {
 	}
 	var dropped []string
 	walkValues(v1, nil, func(path []string) {
+		for _, l := range left {
+			if hasPrefix(path, l) {
+				dropped = append(dropped, strings.Join(path, "."))
+				return
+			}
+		}
 		for _, c := range CarriedValues() {
-			if len(path) >= len(c) && slices.Equal(path[:len(c)], c) {
+			if hasPrefix(path, c) {
 				return
 			}
 		}
@@ -137,6 +184,14 @@ func DroppedValues(release string, v1 map[string]any) []Note {
 // droppedValueReason says why switch doesn't carry the v1 value at path
 // over.
 func droppedValueReason(path string) string {
+	switch {
+	case strings.HasPrefix(path, strings.Join(tlsCertsPath(), ".")+"."):
+		return "v2's chart takes no certificate in its values: the certificate stays in v1's TLS Secret, which switch hands " +
+			"over as it is and v2's server.tls.secret.name names; to change it later, update that Secret, or use cert-manager " +
+			"with server.tls.certificate.create"
+	case path == strings.Join(servicePortPath(), "."):
+		return "with TLS on, v1's Service exposed the server on 443 whatever its port, and v2's does too"
+	}
 	top, _, _ := strings.Cut(path, ".")
 	switch top {
 	case "operator":
@@ -148,6 +203,8 @@ func droppedValueReason(path string) string {
 	case "versionMetadataURL":
 		return "v2 has no version service: each provider publishes the engine versions it supports, " +
 			"so nothing replaces it"
+	case "pmm", "pmm3":
+		return "v2's chart doesn't install PMM: install it with Percona's chart, percona/pmm, if you need one"
 	default:
 		return "v2's chart has no such value, so switch doesn't carry it over"
 	}
@@ -203,6 +260,30 @@ func setOwnValue(m map[string]any, path []string, v any) {
 		m = next
 	}
 	m[path[len(path)-1]] = v
+}
+
+// deleteOwnValue removes path from m, copying the objects on the way like
+// setOwnValue, and the objects it leaves empty.
+func deleteOwnValue(m map[string]any, path []string) {
+	if len(path) == 1 {
+		delete(m, path[0])
+		return
+	}
+	cur, ok := asValues(m[path[0]])
+	if !ok {
+		return
+	}
+	next := maps.Clone(cur)
+	deleteOwnValue(next, path[1:])
+	if len(next) == 0 {
+		delete(m, path[0])
+		return
+	}
+	m[path[0]] = next
+}
+
+func hasPrefix(path, prefix []string) bool {
+	return len(path) >= len(prefix) && slices.Equal(path[:len(prefix)], prefix)
 }
 
 // walkValues calls f with the path of each leaf of m; an object is a leaf

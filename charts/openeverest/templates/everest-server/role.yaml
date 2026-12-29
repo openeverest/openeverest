@@ -3,7 +3,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: openeverest-server
-  namespace: {{ include  "everest.namespace" . }}
+  namespace: {{ .Release.Namespace }}
 rules:
   # The accounts Secret (password changes), the token blocklist, and the
   # JWT signing key (openeverest accounts reset-jwt-keys) are updated in

@@ -56,7 +56,6 @@ func TestRunning(t *testing.T) {
 			name: "a release's build", build: "v2.0.1", release: "2.0.1",
 			want: Target{
 				Release: "2.0.1", UpgradableFrom: rcs, AcknowledgedFrom: "2.0.0-alpha.2",
-				AcknowledgeValue: DefaultAcknowledgeValue,
 			},
 			wantRelease: true,
 		},
@@ -64,7 +63,6 @@ func TestRunning(t *testing.T) {
 			name: "a release's build without the v prefix", build: "2.0.1", release: "2.0.1",
 			want: Target{
 				Release: "2.0.1", UpgradableFrom: rcs, AcknowledgedFrom: "2.0.0-alpha.2",
-				AcknowledgeValue: DefaultAcknowledgeValue,
 			},
 			wantRelease: true,
 		},
@@ -118,7 +116,7 @@ func TestCheckRecorded(t *testing.T) {
 		},
 		{
 			name:   "refuses a fresh-install release over a release candidate",
-			target: Target{Release: "2.0.0", AcknowledgeValue: DefaultAcknowledgeValue},
+			target: Target{Release: "2.0.0"},
 			record: recordOf("2.0.0-rc.2"), wantRecorded: "2.0.0-rc.2",
 			wantErr: "OpenEverest 2.0.0 needs a fresh install: it can't upgrade OpenEverest 2.0.0-rc.2 in place. " +
 				"Back up your databases, uninstall OpenEverest and its CRDs, then install 2.0.0. " +

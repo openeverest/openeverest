@@ -123,11 +123,23 @@ Some settings live in objects that the server and the controller read at runtime
 | ConfigMap `openeverest-rbac` | `server.rbac.enabled`, `server.rbac.policy` | created with RBAC off; edit it to change the policy |
 | ConfigMap `openeverest-settings` | `server.oidc` | created empty; `openeverest settings oidc configure` writes it |
 | Secret `openeverest-jwt` | `server.jwtKey` | created with a random key; `openeverest accounts reset-jwt-keys` rotates it |
-| Secret `server.tls.secret.name` (`openeverest-server-tls`) | `server.tls.secret.certs` | created with a self-signed certificate when `server.tls.enabled=true` |
 
 Manage each object from values or in the cluster, not both: an upgrade puts the values back over an edit. An object the server or the controller created carries the release's Helm ownership metadata, so setting its values later adopts it on the next `helm upgrade`. When the values are removed again, the release keeps the object as it is (`helm.sh/resource-policy: keep`).
 
 **Upgrading from an earlier 2.0 pre-release.** Earlier charts rendered `openeverest-rbac` and `openeverest-settings` only on install, so you may have edited them in the cluster while their values were still set. Now the values render on every upgrade and win: an upgrade that sets them, again with `--set`, with `--values` or through `--reset-then-reuse-values`, replaces your edits. Before you upgrade, copy a hand-edited policy into `server.rbac.policy` (and `server.rbac.enabled`), and hand-edited settings into the matching `server.oidc` values, or stop setting those values so that the chart leaves the objects alone. If your values file is a copy of an older chart's `values.yaml`, remove its `server.rbac` block, or set your real policy and `enabled: true` there, before upgrading; the same goes for any other block you didn't change on purpose.
+
+## Server TLS
+
+With `server.tls.enabled=true`, the server serves HTTPS with the certificate (`tls.crt`) and key (`tls.key`) in the Secret `server.tls.secret.name` (`openeverest-server-tls`). The chart takes no certificate or key in its values, and never renders that Secret. The certificate comes from one of three sources:
+
+* **cert-manager:** set `server.tls.certificate.create=true` and the `server.tls.certificate.*` values. The chart renders a cert-manager Certificate that writes the Secret, and the server waits for it.
+* **Your own certificate:** create the Secret yourself, before you install or at any time later, and set `server.tls.secret.name` to its name. The server uses it as it is, and reloads it when it changes. Create it by hand, or with External Secrets, Sealed Secrets or SOPS, so that the key stays out of Helm's release records:
+  ```sh
+  kubectl create secret tls openeverest-server-tls --namespace openeverest-system --cert=tls.crt --key=tls.key
+  ```
+* **Self-signed:** when the Secret is missing, the server creates it at startup with a self-signed certificate for its Service's names. It is meant for trying OpenEverest out, not for production. Replace the Secret's content to serve your own certificate.
+
+An install migrated from v1 keeps v1's Secret (`everest-server-tls`, or v1's `server.tls.secret.name`) and its certificate, whatever v1's values set.
 
 ## Configuration
 
@@ -140,7 +152,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 {{- end }}
 
 ## Notice for developers
-The chart lives in `charts/openeverest` of the [openeverest/openeverest](https://github.com/openeverest/openeverest) repository. Its CRDs, the controller RBAC and the built-in BackupStorageClasses are generated from `config/` in the same repository: after changing them, run at the root of the repository:
+The chart lives in `charts/openeverest` of the [openeverest/openeverest](https://github.com/openeverest/openeverest) repository, next to the `openeverest-crds` chart in `charts/openeverest-crds`. The CRDs are that chart's templates, which this chart's `crds/` links to, so that its first install installs them; this chart doesn't depend on `openeverest-crds`. The CRDs, the controller RBAC and the built-in BackupStorageClasses are generated from `config/` in the same repository: after changing them, run at the root of the repository:
 ```bash
 make generate-chart
 ```

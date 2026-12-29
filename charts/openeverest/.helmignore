@@ -23,6 +23,7 @@
 .vscode/
 
 Makefile
-helm.go
+*.go
 docs/
 tests/
+scripts/

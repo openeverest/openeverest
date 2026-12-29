@@ -1,6 +1,6 @@
 {{- if .Values.controller.enabled }}
 {{- $hookName := "openeverest-controller-uninstall-check" }}
-{{- $namespace := include "everest.namespace" . }}
+{{- $namespace := .Release.Namespace }}
 # Refuses deleting the release while OpenEverest still protects objects in
 # use (MonitoringDestinations, BackupStorages, Secrets) with a finalizer
 # that only its controller removes: uninstalled, it would leave them, and
@@ -96,7 +96,7 @@ spec:
         image: {{ $repo }}:{{ $tag }}
         imagePullPolicy: {{ $pullPolicy }}
         command:
-        - {{ .Values.controller.command }}
+        - /openeverest-controller
         args:
         - uninstall-check
         resources: {{ toYaml .Values.controller.resources | nindent 10 }}

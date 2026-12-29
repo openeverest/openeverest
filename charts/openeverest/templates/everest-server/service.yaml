@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ .Values.server.service.name }}
-  namespace: {{ include  "everest.namespace" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "server" | nindent 4 }}
 spec:
@@ -14,11 +14,7 @@ spec:
   {{- end }}
   ports:
     - protocol: TCP
-      {{- if .Values.server.tls.enabled }}
-      name: https
-      port: 443
-      {{- else }}
-      name: http
-      port: {{ .Values.server.service.port }}
-      {{- end }}
-      targetPort: {{ .Values.server.service.port }}
+      {{- $scheme := ternary "https" "http" .Values.server.tls.enabled }}
+      name: {{ $scheme }}
+      port: {{ include "everest.serverServicePort" . }}
+      targetPort: {{ $scheme }}

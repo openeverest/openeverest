@@ -3,7 +3,7 @@ templates:
   - templates/hook.yaml
 # The openeverest-crds chart's values, so the suite checks their defaults.
 values:
-  - ../../../../charts/openeverest/charts/openeverest-crds/values.yaml
+  - ../../../../charts/openeverest-crds/values.yaml
 release:
   name: openeverest-crds
   namespace: oe-render-test
@@ -159,7 +159,6 @@ tests:
             - --release=2.0.0
             - --upgradable-from=2.0.0-rc.1, 2.0.0-rc.2
             - --acknowledge-unsupported-from=2.0.0-alpha.2
-            - --acknowledge-value=upgrade.acknowledgeUnsupportedFrom
 
   - it: runs the OpenEverest image of the chart's release by default
     set:

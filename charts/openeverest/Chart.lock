@@ -1,15 +1,6 @@
 dependencies:
-- name: pmm
-  repository: https://percona.github.io/percona-helm-charts
-  version: 1.3.21
-- name: pmm3
-  repository: file://charts/pmm3
-  version: 0.0.1
-- name: openeverest-crds
-  repository: file://charts/openeverest-crds
-  version: 2.0.0-dev.2
 - name: plugin-hub
   repository: oci://ghcr.io/openeverest/charts
   version: 0.3.2
-digest: sha256:b0a983434463fb393aef84f6fd792ea7887e394e6066d793a5619b75ef746b5b
-generated: "2026-12-28T19:01:08.31336Z"
+digest: sha256:404a5bc745c96c590a92f4cd159eddee03f8c91a3e0fedc1d53344900317e0d1
+generated: "2026-12-29T12:51:50.230031Z"

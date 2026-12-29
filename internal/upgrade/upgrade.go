@@ -44,9 +44,10 @@ import (
 	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
-// DefaultAcknowledgeValue is the openeverest-crds chart's value that names an
-// installed release to replace anyway.
-const DefaultAcknowledgeValue = "upgrade.acknowledgeUnsupportedFrom"
+// AcknowledgeValue is the Helm value that names an installed release to
+// replace anyway, in the openeverest chart and the openeverest-crds chart
+// alike.
+const AcknowledgeValue = "upgrade.acknowledgeUnsupportedFrom"
 
 // coreGroupSuffix ends the name of every core CRD, <plural>.<group>: each
 // core group is a subdomain of openeverest.io.
@@ -63,11 +64,9 @@ type Target struct {
 	// UpgradableFrom lists the releases Release upgrades in place from.
 	// Empty, Release needs a fresh install.
 	UpgradableFrom []string
-	// AcknowledgedFrom is an installed release to replace anyway.
+	// AcknowledgedFrom is an installed release to replace anyway, which
+	// AcknowledgeValue sets.
 	AcknowledgedFrom string
-	// AcknowledgeValue is the Helm value that sets AcknowledgedFrom, which
-	// the error names. Empty, it is DefaultAcknowledgeValue.
-	AcknowledgeValue string
 }
 
 // RefusedError is the error Check returns when the cluster runs a release
@@ -176,10 +175,7 @@ func refuse(t Target, installed []string) error {
 		Release:        t.Release,
 		UpgradableFrom: t.UpgradableFrom,
 		Installed:      refused,
-		Value:          t.AcknowledgeValue,
-	}
-	if refusal.Value == "" {
-		refusal.Value = DefaultAcknowledgeValue
+		Value:          AcknowledgeValue,
 	}
 	if len(newer) > 0 {
 		refusal.Installed, refusal.Downgrade = newer, true

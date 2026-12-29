@@ -4,7 +4,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: openeverest-controller
-  namespace: {{ include "everest.namespace" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "controller" | nindent 4 }}
 spec:

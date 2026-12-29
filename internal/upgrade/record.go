@@ -54,7 +54,6 @@ func running(buildVersion, acknowledged, release string, upgradableFrom []string
 		Release:          release,
 		UpgradableFrom:   slices.Clone(upgradableFrom),
 		AcknowledgedFrom: acknowledged,
-		AcknowledgeValue: DefaultAcknowledgeValue,
 	}, true
 }
 

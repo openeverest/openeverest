@@ -7,16 +7,6 @@ Expand the name of the chart.
 
 
 {{/*
-Mutual exclusion validation
-*/}}
-{{- define "everest.validateInputs" -}}
-{{- if and .Values.pmm.enabled .Values.pmm3.enabled -}}
-{{ fail "Only one of pmm.enabled or pmm3.enabled may be true. They are mutually exclusive." }}
-{{- end }}
-{{- end }}
-
-
-{{/*
 Whether the target cluster is OpenShift: forced by compatibility.openshift,
 otherwise detected from the SecurityContextConstraints API.
 */}}
@@ -35,13 +25,6 @@ range and rejects any other.
 {{- if not (include "everest.isOpenShift" .) }}
 runAsUser: 65532
 {{- end }}
-{{- end }}
-
-{{/*
-Allows overriding the install namespace in combined charts.
-*/}}
-{{- define "everest.namespace" -}}
-{{- default .Release.Namespace .Values.namespaceOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
@@ -129,13 +112,10 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-The port of the controller's metrics endpoint, or "" when it is off.
+The port of the server's Service: server.service.port, or 8080, 443 with TLS.
 */}}
-{{- define "everest.controllerMetricsPort" -}}
-{{- $addr := toString .Values.controller.metricsBindAddress -}}
-{{- if and $addr (ne $addr "0") -}}
-{{- regexReplaceAll "^.*:" $addr "" -}}
-{{- end -}}
+{{- define "everest.serverServicePort" -}}
+{{- .Values.server.service.port | default (ternary 443 8080 .Values.server.tls.enabled) -}}
 {{- end }}
 
 {{/*
@@ -155,13 +135,13 @@ TLS certs for the controller's webhooks
 */}}
 
 {{- define "everestController.tlsCerts" -}}
-{{- $currentSecret := lookup "v1" "Secret" (include "everest.namespace" .) "openeverest-controller-webhook-tls" -}}
+{{- $currentSecret := lookup "v1" "Secret" .Release.Namespace "openeverest-controller-webhook-tls" -}}
 {{- $tlsCerts := .Values.controller.webhook.certs }}
 
 {{- if (and (get $tlsCerts "tls.key" ) (get $tlsCerts "tls.crt") (get $tlsCerts "ca.crt") )}}
-tls.key: {{ index $tlsCerts "tls.key" }}
-tls.crt: {{ index $tlsCerts "tls.crt" }}
-ca.crt: {{ index $tlsCerts "ca.crt" }}
+tls.key: {{ index $tlsCerts "tls.key" | b64enc }}
+tls.crt: {{ index $tlsCerts "tls.crt" | b64enc }}
+ca.crt: {{ index $tlsCerts "ca.crt" | b64enc }}
 
 {{- else if (and .Release.IsUpgrade .Values.controller.webhook.preserveTLSCerts $currentSecret ) }}
 tls.key: {{ index $currentSecret.data "tls.key" }}
@@ -170,7 +150,7 @@ ca.crt: {{ index $currentSecret.data "ca.crt" }}
 
 {{- else }}
 {{- $svcName := printf "openeverest-controller-webhook" }}
-{{- $svcNameWithNS := ( printf "%s.%s" $svcName (include "everest.namespace" .) ) }}
+{{- $svcNameWithNS := ( printf "%s.%s" $svcName .Release.Namespace ) }}
 {{- $fullName := ( printf "%s.svc" $svcNameWithNS ) }}
 {{- $altNames := list $svcName $svcNameWithNS $fullName }}
 {{- $ca := genCA $svcName 3650 }}

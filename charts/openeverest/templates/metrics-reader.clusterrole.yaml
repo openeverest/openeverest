@@ -1,4 +1,4 @@
-{{- $controller := and .Values.controller.enabled (include "everest.controllerMetricsPort" .) }}
+{{- $controller := and .Values.controller.enabled .Values.controller.metrics.enabled }}
 {{- $server := and .Values.server.metrics.enabled .Values.server.metrics.secure }}
 {{- if or $controller $server }}
 # Bind it to whatever scrapes the controller's or the API server's metrics

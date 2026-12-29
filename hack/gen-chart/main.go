@@ -18,8 +18,8 @@
 // kustomizations into a directory, one file per object, and hands the
 // directories to this command, which turns them into chart templates:
 //
-//   - each CRD goes to charts/openeverest-crds/templates, under the name
-//     kustomize gave it, with the labels the chart's upgrade checks look for
+//   - each CRD goes to the templates of the openeverest-crds chart, next to
+//     the openeverest chart, under the name kustomize gave it, with the labels the chart's upgrade checks look for
 //     (openeverest.io/crd and openeverest.io/version, set to the
 //     openeverest-crds chart's appVersion) and helm.sh/resource-policy: keep,
 //     so that neither helm uninstall nor a release that stops rendering a CRD
@@ -87,8 +87,10 @@ func run(chart, crds, rbac, classes string) error {
 	return nil
 }
 
-// crdsChart is the openeverest-crds chart, relative to the openeverest chart.
-const crdsChart = "charts/openeverest-crds"
+// crdsChart is the openeverest-crds chart, relative to the openeverest chart:
+// its sibling, which the openeverest chart doesn't list as a dependency. Helm
+// loads every chart in a chart's charts/ directory, listed or not.
+const crdsChart = "../openeverest-crds"
 
 // writeCRDs replaces the CRD templates of the openeverest-crds chart with the
 // CRDs in src, and the links in crds/ with links to them.
@@ -286,7 +288,7 @@ func renames() []struct{ old, new string } {
 		{"name: metrics-auth-role$", "name: openeverest-controller-metrics-auth"},
 		{"name: metrics-auth-rolebinding$", "name: openeverest-controller-metrics-auth"},
 		{"name: metrics-reader$", "name: openeverest-metrics-reader"},
-		{"namespace: system", `namespace: {{ include "everest.namespace" . }}`},
+		{"namespace: system", "namespace: {{ .Release.Namespace }}"},
 	}
 }
 
@@ -322,7 +324,7 @@ func writeControllerRBAC(chart, src string) error {
 		var out strings.Builder
 		out.WriteString("{{- if .Values.controller.enabled }}\n")
 		out.WriteString(generatedHeader("config/rbac/"))
-		for line := range strings.Lines(string(data)) {
+		for line := range strings.Lines(inReleaseNamespace(string(data))) {
 			out.WriteString(renameLine(line))
 		}
 		out.WriteString("{{- end }}\n")
@@ -331,6 +333,35 @@ func writeControllerRBAC(chart, src string) error {
 		}
 	}
 	return nil
+}
+
+// inReleaseNamespace returns the manifest of one object, data, with
+// metadata.namespace set to the "system" that renames puts the release
+// namespace in, when it is a namespaced object without one: config/
+// default's kustomization sets it, config/rbac's doesn't, and an object
+// without one lands in the namespace of whoever applies the chart's output.
+func inReleaseNamespace(data string) string {
+	var kind string
+	for line := range strings.Lines(data) {
+		if k, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "kind: "); ok {
+			kind = k
+			break
+		}
+	}
+	// The kinds of config/rbac's objects that live in a namespace.
+	if !slices.Contains([]string{"Role", "RoleBinding", "ServiceAccount"}, kind) {
+		return data
+	}
+	for line := range strings.Lines(data) {
+		if strings.HasPrefix(line, "  namespace: ") {
+			return data
+		}
+	}
+	before, after, ok := strings.Cut(data, "\nmetadata:\n")
+	if !ok {
+		return data
+	}
+	return before + "\nmetadata:\n  namespace: system\n" + after
 }
 
 // renameLine applies rename to line, which may end in a newline.

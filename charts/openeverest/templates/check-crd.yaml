@@ -8,7 +8,7 @@ controller and the server apply the same rule at startup
 (internal/upgrade.CheckCRDs), which also covers what renders without the
 cluster: helm template, Argo CD, --dry-run.
 */ -}}
-{{- if and .Release.IsUpgrade .Values.upgrade.crdChecks (not (dig "openeverest-crds" "enabled" false .Values.AsMap)) }}
+{{- if and .Release.IsUpgrade .Values.upgrade.crdChecks }}
 {{- $problems := list }}
 {{- $required := "" }}
 {{- range $path, $_ := .Files.Glob "crds/*.yaml" }}

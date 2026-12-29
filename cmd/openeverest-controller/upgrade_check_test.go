@@ -55,7 +55,7 @@ func TestParseUpgradeCheckFlags(t *testing.T) {
 		{
 			name:        "a release that needs a fresh install",
 			args:        []string{"--release=2.0.0-alpha.2", "--upgradable-from="},
-			wantTarget:  upgrade.Target{Release: "2.0.0-alpha.2", AcknowledgeValue: upgrade.DefaultAcknowledgeValue},
+			wantTarget:  upgrade.Target{Release: "2.0.0-alpha.2"},
 			wantTimeout: time.Minute,
 		},
 		{
@@ -64,7 +64,6 @@ func TestParseUpgradeCheckFlags(t *testing.T) {
 				"--release=2.0.0",
 				"--upgradable-from=2.0.0-rc.1, 2.0.0-rc.2,,",
 				"--acknowledge-unsupported-from=2.0.0-alpha.2",
-				"--acknowledge-value=openeverest-crds.upgrade.acknowledgeUnsupportedFrom",
 				"--timeout=30s",
 				"--zap-log-level=debug",
 			},
@@ -72,7 +71,6 @@ func TestParseUpgradeCheckFlags(t *testing.T) {
 				Release:          "2.0.0",
 				UpgradableFrom:   []string{"2.0.0-rc.1", "2.0.0-rc.2"},
 				AcknowledgedFrom: "2.0.0-alpha.2",
-				AcknowledgeValue: "openeverest-crds.upgrade.acknowledgeUnsupportedFrom",
 			},
 			wantTimeout: 30 * time.Second,
 		},
@@ -136,7 +134,7 @@ func TestUpgradeCheck(t *testing.T) {
 	switchedNamespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 		Name: "everest-system", Annotations: map[string]string{contract.SwitchedAnnotation: "a0b1c2"},
 	}}
-	freshInstall := upgrade.Target{Release: "2.0.0-alpha.2", AcknowledgeValue: upgrade.DefaultAcknowledgeValue}
+	freshInstall := upgrade.Target{Release: "2.0.0-alpha.2"}
 	testCases := []struct {
 		name       string
 		objs       []client.Object

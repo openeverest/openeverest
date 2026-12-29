@@ -46,12 +46,12 @@ func TestEnsureServerTLSSecret(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).Build()
 	kube := kubernetes.NewEmpty(zap.NewNop().Sugar(), "oe").WithKubernetesClient(c)
 	now := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
-	s := serverTLSSecret{namespace: "oe", name: "openeverest-server-tls", service: "oe-api", release: "openeverest"}
+	s := serverTLSSecret{namespace: "oe", name: "openeverest-server-tls", service: "oe-api"}
 
 	secret, err := ensureServerTLSSecret(ctx, kube, s, now)
 	require.NoError(t, err)
 	assert.Equal(t, corev1.SecretTypeTLS, secret.Type)
-	assert.Equal(t, "openeverest", secret.Annotations["meta.helm.sh/release-name"], "the release can adopt it once values set the certificate")
+	assert.Empty(t, secret.Annotations, "no Helm ownership metadata: the chart never renders it")
 	_, err = tls.X509KeyPair(secret.Data[corev1.TLSCertKey], secret.Data[corev1.TLSPrivateKeyKey])
 	require.NoError(t, err)
 	block, _ := pem.Decode(secret.Data[corev1.TLSCertKey])

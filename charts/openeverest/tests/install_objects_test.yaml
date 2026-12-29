@@ -5,7 +5,6 @@ templates:
   - templates/everest-server/rbac.configmap.yaml
   - templates/everest-server/settings.configmap.yaml
   - templates/everest-server/jwt.secret.yaml
-  - templates/everest-server/tls.secret.yaml
   - templates/everest-server/deployment.yaml
 release:
   name: oe
@@ -16,7 +15,6 @@ tests:
       - templates/everest-server/rbac.configmap.yaml
       - templates/everest-server/settings.configmap.yaml
       - templates/everest-server/jwt.secret.yaml
-      - templates/everest-server/tls.secret.yaml
     asserts:
       - hasDocuments:
           count: 0
@@ -88,40 +86,6 @@ tests:
       - equal:
           path: data.id_rsa
           value: S0VZ
-
-  - it: leaves the TLS Secret to the server when no certificate is set
-    template: templates/everest-server/tls.secret.yaml
-    set:
-      server.tls.enabled: true
-    asserts:
-      - hasDocuments:
-          count: 0
-
-  - it: renders the TLS Secret from tls.secret.certs, untyped like the one v1 rendered
-    release:
-      upgrade: true
-    template: templates/everest-server/tls.secret.yaml
-    set:
-      server.tls.enabled: true
-      server.tls.secret.certs:
-        tls.crt: CRT
-        tls.key: KEY
-    asserts:
-      - notExists:
-          path: type
-      - equal:
-          path: data["tls.crt"]
-          value: Q1JU
-
-  - it: refuses a certificate without its key
-    template: templates/everest-server/tls.secret.yaml
-    set:
-      server.tls.enabled: true
-      server.tls.secret.certs:
-        tls.crt: CRT
-    asserts:
-      - failedTemplate:
-          errorMessage: server.tls.secret.certs needs both tls.crt and tls.key
 
   - it: mounts the TLS Secret optionally, and names it, when the server may create it
     template: templates/everest-server/deployment.yaml

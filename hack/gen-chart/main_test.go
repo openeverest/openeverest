@@ -73,7 +73,7 @@ func TestRenameLine(t *testing.T) {
 		"  name: controller-manager-extra\n":    "  name: controller-manager-extra\n",
 		"  name: leader-election-role\n":        "  name: openeverest-controller-leader-election\n",
 		"  name: leader-election-role-extra\n":  "  name: leader-election-role-extra\n",
-		"  namespace: system\n":                 "  namespace: {{ include \"everest.namespace\" . }}\n",
+		"  namespace: system\n":                 "  namespace: {{ .Release.Namespace }}\n",
 		"  name: builtin-manifests-rolebinding": "  name: openeverest-controller-builtin-manifests",
 		"  name: metrics-reader\n":              "  name: openeverest-metrics-reader\n",
 	} {
@@ -119,7 +119,7 @@ func TestRun(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 
 	assert.Equal(t, "{{- if .Values.controller.enabled }}\n"+generatedHeader("config/rbac/")+
-		"metadata:\n  name: openeverest-controller\n  namespace: {{ include \"everest.namespace\" . }}\n{{- end }}\n",
+		"metadata:\n  name: openeverest-controller\n  namespace: {{ .Release.Namespace }}\n{{- end }}\n",
 		read(t, filepath.Join(chart, "templates", "everest-controller", "serviceaccount.yaml")))
 
 	assert.Equal(t, generatedHeader("config/backupstorageclasses/")+"kind: BackupStorageClass\n",
@@ -129,6 +129,18 @@ func TestRun(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(rbac, "x"+controllerTemplates()[0].suffix)))
 	require.ErrorContains(t, run(chart, crds, rbac, classes), controllerTemplates()[0].template,
 		"a template whose source is gone fails the run")
+}
+
+func TestInReleaseNamespace(t *testing.T) {
+	t.Parallel()
+	role := "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: leader-election-role\nrules: []\n"
+	assert.Equal(t,
+		"apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  namespace: system\n  name: leader-election-role\nrules: []\n",
+		inReleaseNamespace(role), "a Role without a namespace")
+	inSystem := "kind: RoleBinding\nmetadata:\n  name: x\n  namespace: system\n"
+	assert.Equal(t, inSystem, inReleaseNamespace(inSystem), "an object with a namespace")
+	clusterRole := "kind: ClusterRole\nmetadata:\n  name: x\n"
+	assert.Equal(t, clusterRole, inReleaseNamespace(clusterRole), "a cluster-scoped object")
 }
 
 func read(t *testing.T, path string) string {
