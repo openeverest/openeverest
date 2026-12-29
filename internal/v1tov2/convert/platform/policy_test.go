@@ -421,3 +421,35 @@ func TestV1ResourcesAreV2Resources(t *testing.T) {
 		assert.NotContains(t, rbac.AllResources, resource, "v2 serves %s now: translate it", resource)
 	}
 }
+
+func TestIsV1Policy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		policy string
+		want   bool
+	}{
+		{name: "v1 resources", policy: "p, role:dba, database-clusters, *, */*\ng, alice, role:dba", want: true},
+		{name: "v1 resources, with CRLF", policy: "# dba\r\np, role:dba, database-clusters, *, */*\r\n\r\ng, alice, role:dba\r\n", want: true},
+		{name: "v1 resources and the ones both versions have", policy: "p, alice, namespaces, read, *\np, alice, database-engines, read, */*\np, alice, backup-storages, read, */*", want: true},
+		{name: "v1 resources and every resource", policy: "p, alice, *, read, *\np, alice, monitoring-instances, read, */*", want: true},
+		{name: "only the resources both versions have", policy: "p, alice, namespaces, read, *\np, alice, backup-storages, read, */*"},
+		{name: "a v2 policy", policy: "p, alice, namespaces, read, prod/*\np, alice, instances, read, prod/*/*"},
+		{name: "v1 and v2 resources", policy: "p, alice, database-clusters, read, */*\np, alice, instances, read, */*/*"},
+		{name: "a policy v1 would not load", policy: "p, role:dba, database-clusters, *, */*"},
+		{name: "not a policy", policy: "x, y"},
+		{name: "empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, IsV1Policy(tt.policy))
+		})
+	}
+
+	// v1's default policy names no resource, and v2 accepts it as it is.
+	for name, policy := range testPolicies(t) {
+		assert.Equal(t, name != "default", IsV1Policy(policy), name)
+	}
+}

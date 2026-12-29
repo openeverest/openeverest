@@ -18,6 +18,8 @@
 package rbac
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -32,6 +34,8 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/logger"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
+	"github.com/openeverest/openeverest/v2/internal/upgrade"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 )
 
 var (
@@ -81,10 +85,30 @@ func settingsRBACValidateRun(cmd *cobra.Command, _ []string) {
 		k = client
 	}
 
-	validation, err := rbac.ValidatePolicy(cmd.Context(), k, rbacValidatePolicyFilePath)
+	validation, err := validatePolicy(cmd.Context(), k, rbacValidatePolicyFilePath)
 	if !printValidation(os.Stdout, validation, err) {
 		os.Exit(1)
 	}
+}
+
+// errV1Policy replaces the errors of validating a policy of OpenEverest
+// 1.x, which name every resource of 1.x that 2 doesn't have.
+var errV1Policy = errors.New("this is a policy of OpenEverest 1.x: it names resources that OpenEverest 2 doesn't have, " +
+	"such as database-clusters. openeverest-v1-to-v2 converts it when it moves the installation to OpenEverest 2: " +
+	upgrade.MigrationDocsURL)
+
+// validatePolicy validates the policy in the file at path, or else the one
+// of k's namespace, as rbac.ValidatePolicy does, but returns errV1Policy
+// for an invalid policy of OpenEverest 1.x.
+func validatePolicy(ctx context.Context, k kubernetes.KubernetesConnector, path string) (rbac.Validation, error) {
+	validation, err := rbac.ValidatePolicy(ctx, k, path)
+	if err == nil {
+		return validation, nil
+	}
+	if text, textErr := rbac.PolicyText(ctx, k, path); textErr == nil && platform.IsV1Policy(text) {
+		return validation, errV1Policy
+	}
+	return validation, err
 }
 
 // printValidation prints the outcome of validating a policy and reports

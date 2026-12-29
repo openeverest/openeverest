@@ -178,3 +178,34 @@ func TestResolveSession(t *testing.T) {
 		})
 	}
 }
+
+func TestHasSession(t *testing.T) {
+	withContext := writeSessionConfig(t)
+	withoutContext := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, (&config.Config{APIVersion: config.APIVersion, Kind: config.Kind}).Save(withoutContext))
+	missing := filepath.Join(t.TempDir(), "config.yaml")
+
+	tests := []struct {
+		name    string
+		cfgPath string
+		env     map[string]string
+		want    bool
+	}{
+		{name: "a current context", cfgPath: withContext, want: true},
+		{name: "no current context", cfgPath: withoutContext},
+		{name: "no config file", cfgPath: missing},
+		{name: "a token", cfgPath: missing, env: map[string]string{"OPENEVEREST_TOKEN": "t"}, want: true},
+		{name: "a token file", cfgPath: missing, env: map[string]string{"OPENEVEREST_TOKEN_FILE": "/t"}, want: true},
+		{name: "a context named", cfgPath: withoutContext, env: map[string]string{"OPENEVEREST_CONTEXT": "prod"}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, k := range []string{"OPENEVEREST_TOKEN", "OPENEVEREST_TOKEN_FILE", "OPENEVEREST_CONTEXT"} {
+				t.Setenv(k, tt.env[k])
+			}
+			got, err := HasSession(tt.cfgPath)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

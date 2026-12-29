@@ -140,6 +140,13 @@ func BuiltInNotice(serverVersion string) string {
 	return r.Notice(version.Version, serverVersion)
 }
 
+// IsV1 reports whether serverVersion is an OpenEverest 1.x version, which
+// no openeverest supports: everestctl is the CLI of 1.x.
+func IsV1(serverVersion string) bool {
+	r, ok := releaseOf(serverVersion)
+	return ok && r.Major == 1
+}
+
 // releaseOf returns the major.minor of v, ignoring any pre-release or build
 // suffix. It returns false when v is empty, unparsable or a development
 // version.

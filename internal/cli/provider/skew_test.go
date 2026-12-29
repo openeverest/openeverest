@@ -17,6 +17,7 @@ package provider
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/cli"
 	"github.com/openeverest/openeverest/v2/internal/cli/skew"
 	"github.com/openeverest/openeverest/v2/internal/version"
 )
@@ -56,6 +58,19 @@ func TestProviderList_ServerOutsideRange(t *testing.T) {
 		outsideErr)
 }
 
+// TestProviderList_V1Server runs an API command against an OpenEverest 1.x
+// server: it stops before its own request, with a *cli.V1Error.
+//
+//nolint:paralleltest // it sets os.Stdout and os.Stderr.
+func TestProviderList_V1Server(t *testing.T) {
+	stdout, stderr, err := runProviderList(t, "v1.17.1")
+	v1, ok := errors.AsType[*cli.V1Error](err)
+	require.True(t, ok, "a *cli.V1Error, got %v", err)
+	assert.Equal(t, "v1.17.1", v1.Version)
+	assert.Empty(t, stdout)
+	assert.Empty(t, stderr)
+}
+
 // runProviderList runs provider list -o json against a server that runs
 // serverVersion, and returns what it printed on standard output and
 // standard error.
@@ -68,6 +83,7 @@ func runProviderList(t *testing.T, serverVersion string) (string, string, error)
 			fmt.Fprintf(w, `{"projectName":"Everest API Server","version":%q,"fullCommit":"abc"}`, serverVersion)
 			return
 		}
+		assert.False(t, skew.IsV1(serverVersion), "no request after a 1.x version")
 		// A fixed creation time, so that both runs print the same.
 		fmt.Fprint(w, `{"items":[{"metadata":{"name":"postgresql","creationTimestamp":"2026-01-01T00:00:00Z"},"spec":{}}]}`)
 	}))

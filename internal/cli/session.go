@@ -89,6 +89,21 @@ func LoadSession(cfgPath, contextName string) (*Session, error) {
 	return &Session{Cfg: cfg, CtxName: contextName, Ctx: ctx, User: usr, Server: srv}, nil
 }
 
+// HasSession reports whether an API command would find a session to use,
+// without checking it: a token in the environment, a context
+// OPENEVEREST_CONTEXT names, or a current context in the config file at
+// cfgPath.
+func HasSession(cfgPath string) (bool, error) {
+	if os.Getenv(contract.TokenEnv) != "" || os.Getenv(contract.TokenFileEnv) != "" || os.Getenv(contract.ContextEnv) != "" {
+		return true, nil
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return false, err
+	}
+	return cfg.CurrentContext != "", nil
+}
+
 // ResolveSession resolves the session an API command uses. A context named
 // by a flag, contextName, takes precedence over the environment, and the
 // environment over the config file:
