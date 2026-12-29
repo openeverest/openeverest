@@ -90,15 +90,22 @@ func render(t *testing.T, namespace string, set map[string]any) manifests {
 // renderWithNotes renders like render, and returns NOTES.txt too.
 func renderWithNotes(t *testing.T, namespace string, set map[string]any) (manifests, string) {
 	t.Helper()
-	chrt, err := loader.Load(chartDir)
-	require.NoError(t, err)
 	values := map[string]any{}
 	for path, value := range set {
 		setPath(values, strings.Split(path, "."), value)
 	}
+	return renderRelease(t, "openeverest", namespace, values)
+}
+
+// renderRelease renders the chart as the release named release, in
+// namespace, with values, a tree of values as in a values file.
+func renderRelease(t *testing.T, release, namespace string, values map[string]any) (manifests, string) {
+	t.Helper()
+	chrt, err := loader.Load(chartDir)
+	require.NoError(t, err)
 	require.NoError(t, chartutil.ProcessDependenciesWithMerge(chrt, values))
 	renderValues, err := chartutil.ToRenderValues(chrt, values,
-		chartutil.ReleaseOptions{Name: "openeverest", Namespace: namespace, Revision: 1, IsInstall: true},
+		chartutil.ReleaseOptions{Name: release, Namespace: namespace, Revision: 1, IsInstall: true},
 		chartutil.DefaultCapabilities)
 	require.NoError(t, err)
 	files, err := engine.Render(chrt, renderValues)
