@@ -17,15 +17,18 @@ import {
   useActiveBackupClass,
   useBackupClassUiSchema,
 } from 'hooks/api/backup-classes/useBackupClasses';
+import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
+import { cleanUpStorages } from '../../backups.utils';
 import {
   buildPitrPayload,
   countPitrEnabledStorages,
   getPitrBlockReason,
+  setStoragePitr,
   withStoragePitr,
 } from '../../pitr.utils';
 import { Messages } from './storage-pitr-toggle.messages';
@@ -73,14 +76,32 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
   const { mutate: updateInstance, isPending } =
     useUpdateDbInstanceWithConflictRetry(instance);
 
-  const setEnabled = (next: boolean) =>
+  const { data: backups } = useBackupsList(
+    cluster,
+    instance.metadata?.namespace ?? '',
+    instance.metadata?.name ?? ''
+  );
+  const { updatedInstance: disabledInstance, removedStorageNames } =
+    cleanUpStorages(
+      instance,
+      setStoragePitr(
+        storages,
+        storage.storageRef.name,
+        buildPitrPayload(storage.pitr, { enabled: false })
+      ),
+      backups
+    );
+
+  const enable = () =>
     updateInstance(
       withStoragePitr(
         instance,
         storage.storageRef.name,
-        buildPitrPayload(storage.pitr, { enabled: next })
+        buildPitrPayload(storage.pitr, { enabled: true })
       )
     );
+
+  const disable = () => updateInstance(disabledInstance);
 
   return {
     visible: supported,
@@ -90,6 +111,8 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
     showConfig: hasSchema,
     configDisabled: !enabled || !canUpdate,
     activeClass,
-    setEnabled,
+    removedStorageNames,
+    enable,
+    disable,
   };
 };
