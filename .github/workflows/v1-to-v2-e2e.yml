@@ -8,7 +8,9 @@
 #                 `v1-to-v2-e2e`.
 #   * Tier 1    — full profile, over how v1 is installed (everestctl, helm),
 #                 the v1 versions the tool supports and the lanes of
-#                 framework.Lanes. Runs on pull requests labelled
+#                 framework.Lanes. The full-smoke lanes, which finalize,
+#                 then run the API integration suite (api-tests/) against
+#                 the migrated install. Runs on pull requests labelled
 #                 `v1-to-v2-e2e-full`, nightly, and on demand.
 #   * Drift     — daily: the newest v1 release against the provider releases
 #                 the tool would choose from the live Plugin Hub index.
@@ -275,6 +277,10 @@ jobs:
           # Eleven switches and rollbacks, and a v1 upgrade.
           - lane: rollback
             timeout: 180
+          # Finalizes, then runs the API suite on the migrated install.
+          - lane: full-smoke
+            timeout: 155
+            api-tests: true
           - {source: everestctl, v1-version: "1.17.1", lane: engines}
           - {source: everestctl, v1-version: "1.17.1", lane: adopt-faults}
           - {source: helm, v1-version: "1.18.0", lane: adopt-partial}
@@ -289,6 +295,8 @@ jobs:
       core-version: ${{ needs.prepare.outputs.core-version }}
       index-artifact: v1-to-v2-e2e-hub-index
       index-live: ${{ needs.prepare.outputs.index-live == 'true' }}
+      # Needs the checkout's core: the API suite checks the server's version.
+      api-tests: ${{ matrix.api-tests == true && needs.prepare.outputs.core == 'checkout' }}
       timeout-minutes: ${{ matrix.timeout || 120 }}
 
   drift:
@@ -354,7 +362,7 @@ jobs:
           TIER1: ${{ needs.tier1.result }}
           DRIFT: ${{ needs.drift.result }}
         run: |
-          body="The everest-v1-to-v2 nightly failed: tier 1 $TIER1, drift $DRIFT. $RUN_URL (job summaries per lane, artifacts with the diagnostics)."
+          body="The everest-v1-to-v2 nightly failed: tier 1 $TIER1 (with the API suite on the migrated installs of the full-smoke lanes), drift $DRIFT. $RUN_URL (job summaries per lane, artifacts with the diagnostics and the API suite's report)."
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$NIGHTLY_ISSUE\" in:title" \
             --json number,title --jq "map(select(.title == env.NIGHTLY_ISSUE)) | .[0].number // empty")
           if [ -n "$number" ]; then

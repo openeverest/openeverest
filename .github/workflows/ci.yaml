@@ -389,6 +389,13 @@ jobs:
     if: needs.prepare.outputs.backend == 'true'
     timeout-minutes: 90
     runs-on: cncf-ubuntu-16-64-x86
+    env:
+      # Core in a namespace of its own per run, under a Service name that
+      # isn't the default, so that a name hard-coded in core, the chart or the
+      # tests fails here (#4205). make deploy, the CLI that make ci-init runs
+      # and the tests read both.
+      OPENEVEREST_NAMESPACE: oe-${{ github.run_id }}-${{ github.run_attempt }}
+      OPENEVEREST_SERVER_SERVICE: oe-api
     steps:
       - name: Check out code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -568,8 +575,8 @@ jobs:
       - name: Run debug commands on failure
         if: ${{ failure() }}
         run: |
-          kubectl describe pod -n openeverest-system -l control-plane=controller-manager
-          kubectl get events -n openeverest-system --sort-by='.lastTimestamp'
+          kubectl describe pod --all-namespaces -l control-plane=controller-manager
+          kubectl get events --all-namespaces --sort-by='.lastTimestamp'
 
   compat_e2e:
     # Install, upgrade and rollback with Helm, and the provider startup gate,
@@ -614,6 +621,8 @@ jobs:
       - name: Run compat e2e tests
         timeout-minutes: 15
         env:
+          # A namespace of its own per run, as the API lane: test/compat/README.md.
+          OPENEVEREST_NAMESPACE: oe-${{ github.run_id }}-${{ github.run_attempt }}
           CLUSTER_PROVIDER: kind
           SKIP_IMAGE_BUILD: 1
           COMPAT_E2E_TIMEOUT: 10m

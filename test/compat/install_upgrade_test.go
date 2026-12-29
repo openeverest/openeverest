@@ -34,8 +34,8 @@ import (
 )
 
 const (
-	// coreNamespace and coreReleaseName are those of the install docs.
-	coreNamespace   = "openeverest-system"
+	// coreReleaseName is that of the install docs. The namespace is
+	// COMPAT_E2E_NAMESPACE (cfg.namespace).
 	coreReleaseName = "openeverest"
 	// crdsRelease is the release the upgrade docs install the openeverest-crds
 	// chart as, to upgrade the CRDs before the core.
@@ -124,7 +124,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 	}{
 		{"FreshInstallPublishesItsWindow", func(t *testing.T) {
 			mustHelm(t, append([]string{
-				"install", coreReleaseName, previousChart, "--namespace", coreNamespace, "--create-namespace",
+				"install", coreReleaseName, previousChart, "--namespace", cfg.namespace, "--create-namespace",
 				"--wait", "--timeout", "10m",
 			}, coreValues(cfg.previousImage)...)...)
 			requirePublishes(t, previous)
@@ -146,19 +146,19 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 		}},
 		{"UnsupportedUpgradeIsRefusedBeforeAnythingIsApplied", func(t *testing.T) {
 			out, err := helm(t, append([]string{
-				"upgrade", "--install", crdsRelease, crdsChart(freshInstallOnlyChart), "--namespace", coreNamespace,
+				"upgrade", "--install", crdsRelease, crdsChart(freshInstallOnlyChart), "--namespace", cfg.namespace,
 				"--take-ownership", "--wait",
 			}, crdsValues()...)...)
 			want := fmt.Sprintf("OpenEverest %s needs a fresh install: it can't upgrade OpenEverest %s in place",
 				freshInstallOnly.Version, previous.Version)
 			requireRefused(t, out, err, want)
-			if out, err := helm(t, "status", crdsRelease, "--namespace", coreNamespace); err == nil {
+			if out, err := helm(t, "status", crdsRelease, "--namespace", cfg.namespace); err == nil {
 				t.Fatalf("the refused install left release %s behind:\n%s", crdsRelease, out)
 			}
 			requirePublishes(t, previous)
 		}},
 		{"CoreRefusesToUpgradeBeforeItsCRDs", func(t *testing.T) {
-			out, err := helm(t, "upgrade", coreReleaseName, thisChart, "--namespace", coreNamespace, "--reuse-values")
+			out, err := helm(t, "upgrade", coreReleaseName, thisChart, "--namespace", cfg.namespace, "--reuse-values")
 			requireRefused(t, out, err, "Upgrade the CRDs first")
 			requirePublishes(t, previous)
 		}},
@@ -167,7 +167,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			// Flux would be, and past the hooks: only core is left to
 			// refuse the CRDs of previous.
 			mustHelm(t, append([]string{
-				"upgrade", coreReleaseName, thisChart, "--namespace", coreNamespace,
+				"upgrade", coreReleaseName, thisChart, "--namespace", cfg.namespace,
 				"--reuse-values", "--no-hooks", "--set", "upgrade.crdChecks=false",
 			}, imageValues(cfg.image)...)...)
 			want := fmt.Sprintf("OpenEverest needs its CRDs at contract version %s or newer", contract.Version)
@@ -181,7 +181,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			requirePublishes(t, previous)
 			// Go back to the release that runs, so the upgrade below starts
 			// from it.
-			mustHelm(t, "rollback", coreReleaseName, "1", "--namespace", coreNamespace, "--no-hooks", "--wait")
+			mustHelm(t, "rollback", coreReleaseName, "1", "--namespace", cfg.namespace, "--no-hooks", "--wait")
 		}},
 		{"CRDsUpgradeAsDocumented", func(t *testing.T) {
 			// First adopt the CRDs at the installed release, as a GitOps
@@ -189,19 +189,19 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			// helm rollback has a revision to go back to. Its pre-install
 			// hook runs the upgrade check against the live cluster.
 			mustHelm(t, append([]string{
-				"upgrade", "--install", crdsRelease, crdsChart(previousChart), "--namespace", coreNamespace,
+				"upgrade", "--install", crdsRelease, crdsChart(previousChart), "--namespace", cfg.namespace,
 				"--take-ownership", "--wait",
 			}, crdsValues()...)...)
 			requirePublishes(t, previous)
 			mustHelm(t, append([]string{
-				"upgrade", "--install", crdsRelease, crdsChart(thisChart), "--namespace", coreNamespace,
+				"upgrade", "--install", crdsRelease, crdsChart(thisChart), "--namespace", cfg.namespace,
 				"--take-ownership", "--wait",
 			}, crdsValues()...)...)
 			requirePublishes(t, this)
 		}},
 		{"CoreUpgradesOnceItsCRDsDo", func(t *testing.T) {
 			mustHelm(t, append([]string{
-				"upgrade", coreReleaseName, thisChart, "--namespace", coreNamespace,
+				"upgrade", coreReleaseName, thisChart, "--namespace", cfg.namespace,
 				"--reuse-values", "--wait", "--timeout", "10m",
 			}, imageValues(cfg.image)...)...)
 		}},
@@ -211,7 +211,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			})
 		}},
 		{"RollbackToOlderCoreIsRefused", func(t *testing.T) {
-			out, err := helm(t, "rollback", crdsRelease, crdsRevisionPrevious, "--namespace", coreNamespace, "--wait")
+			out, err := helm(t, "rollback", crdsRelease, crdsRevisionPrevious, "--namespace", cfg.namespace, "--wait")
 			if err == nil {
 				t.Fatalf("helm rollback to %s succeeded over %s:\n%s", previous, this, out)
 			}
@@ -225,14 +225,14 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			// The refused rollback leaves its revision pending-rollback, so
 			// every helm upgrade fails until a rollback to the revision still
 			// deployed clears it, as charts/openeverest/docs/upgrade-check.md says.
-			mustHelm(t, "rollback", crdsRelease, crdsRevisionThis, "--namespace", coreNamespace, "--wait")
+			mustHelm(t, "rollback", crdsRelease, crdsRevisionThis, "--namespace", cfg.namespace, "--wait")
 			requirePublishes(t, this)
 		}},
 		{"RunningProviderSurvivesCoreRollbackAndRestart", func(t *testing.T) {
 			// Downgrade the CRDs anyway, acknowledged, which is all the
 			// startup gate reads: previous no longer serves the providers.
 			mustHelm(t, append([]string{
-				"upgrade", crdsRelease, crdsChart(previousChart), "--namespace", coreNamespace, "--wait",
+				"upgrade", crdsRelease, crdsChart(previousChart), "--namespace", cfg.namespace, "--wait",
 				"--set", "upgrade.acknowledgeUnsupportedFrom=" + this.Version,
 			}, crdsValues()...)...)
 			requirePublishes(t, previous)
@@ -250,7 +250,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			// chart of previous expects. Only the controller is left to
 			// refuse a release that needs a fresh install.
 			mustHelm(t, append([]string{
-				"upgrade", coreReleaseName, previousChart, "--namespace", coreNamespace,
+				"upgrade", coreReleaseName, previousChart, "--namespace", cfg.namespace,
 				"--reuse-values", "--no-hooks",
 			}, controllerImageValues()...)...)
 			want := fmt.Sprintf("OpenEverest %s needs a fresh install: it can't upgrade OpenEverest %s in place",
@@ -265,7 +265,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 		}},
 		{"AcknowledgedUpgradeMovesTheRecord", func(t *testing.T) {
 			mustHelm(t, append([]string{
-				"upgrade", coreReleaseName, previousChart, "--namespace", coreNamespace,
+				"upgrade", coreReleaseName, previousChart, "--namespace", cfg.namespace,
 				"--reuse-values", "--no-hooks", "--wait", "--timeout", "10m",
 				"--set", "upgrade.acknowledgeUnsupportedFrom=" + this.Version,
 			}, controllerImageValues()...)...)
@@ -401,14 +401,14 @@ func restartProvider(t *testing.T, name string) {
 func upgradeCheckLogs(t *testing.T) string {
 	t.Helper()
 	pods := &corev1.PodList{}
-	if err := k8s.List(t.Context(), pods, client.InNamespace(coreNamespace),
+	if err := k8s.List(t.Context(), pods, client.InNamespace(cfg.namespace),
 		client.MatchingLabels{"job-name": crdsRelease + "-upgrade-check"},
 	); err != nil {
 		t.Fatalf("list the upgrade check's pods: %v", err)
 	}
 	var logs strings.Builder
 	for _, p := range pods.Items {
-		b, err := clientset.CoreV1().Pods(coreNamespace).GetLogs(p.Name, &corev1.PodLogOptions{}).DoRaw(t.Context())
+		b, err := clientset.CoreV1().Pods(cfg.namespace).GetLogs(p.Name, &corev1.PodLogOptions{}).DoRaw(t.Context())
 		if err != nil {
 			t.Fatalf("read the logs of %s: %v", p.Name, err)
 		}
@@ -422,7 +422,7 @@ func upgradeCheckLogs(t *testing.T) string {
 // which the chart takes from the end of its log.
 func refusedToStart(ctx context.Context, component, image string, want ...string) error {
 	pods := &corev1.PodList{}
-	if err := k8s.List(ctx, pods, client.InNamespace(coreNamespace), client.MatchingLabels{
+	if err := k8s.List(ctx, pods, client.InNamespace(cfg.namespace), client.MatchingLabels{
 		"app.kubernetes.io/name": "openeverest", "app.kubernetes.io/component": component,
 	}); err != nil {
 		return fmt.Errorf("list the %s's pods: %w", component, err)
@@ -462,7 +462,7 @@ func requireAvailable(t *testing.T, names ...string) {
 	t.Helper()
 	for _, name := range names {
 		d := &appsv1.Deployment{}
-		if err := k8s.Get(t.Context(), client.ObjectKey{Namespace: coreNamespace, Name: name}, d); err != nil {
+		if err := k8s.Get(t.Context(), client.ObjectKey{Namespace: cfg.namespace, Name: name}, d); err != nil {
 			t.Fatalf("read the Deployment %s: %v", name, err)
 		}
 		if d.Status.AvailableReplicas < 1 {
@@ -485,7 +485,7 @@ func controllerImageValues() []string {
 func recordRelease(t *testing.T, release string) {
 	t.Helper()
 	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Namespace: coreNamespace, Name: contract.ReleaseConfigMap},
+		ObjectMeta: metav1.ObjectMeta{Namespace: cfg.namespace, Name: contract.ReleaseConfigMap},
 		Data:       map[string]string{contract.ReleaseKey: release},
 	}
 	if err := k8s.Create(t.Context(), cm); err != nil {
@@ -498,7 +498,7 @@ func recordRelease(t *testing.T, release string) {
 func requireRecorded(t *testing.T, release string) {
 	t.Helper()
 	cm := &corev1.ConfigMap{}
-	if err := k8s.Get(t.Context(), client.ObjectKey{Namespace: coreNamespace, Name: contract.ReleaseConfigMap}, cm); err != nil {
+	if err := k8s.Get(t.Context(), client.ObjectKey{Namespace: cfg.namespace, Name: contract.ReleaseConfigMap}, cm); err != nil {
 		t.Fatalf("read the release record: %v", err)
 	}
 	if got := cm.Data[contract.ReleaseKey]; got != release {

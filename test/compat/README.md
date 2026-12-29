@@ -53,10 +53,13 @@ make k3d-cluster-reset test-compat-e2e                          # k3d, as for lo
 make kind-cluster-up test-compat-e2e CLUSTER_PROVIDER=kind      # kind, as CI runs it
 ```
 
+Tests never hard-code the core namespace or Service names: the suite installs core into `COMPAT_E2E_NAMESPACE`, which CI sets to a namespace of its own per run.
+
 `make test-compat-e2e` builds the OpenEverest image (`SKIP_IMAGE_BUILD=1` reuses the one you have), builds the test provider, previous core and controller images, builds the dev chart, loads the images into the cluster and runs `go test -tags e2e ./test/compat`. Running the test directly needs these variables, which the make target sets:
 
 | Variable | Meaning |
 |---|---|
+| `COMPAT_E2E_NAMESPACE` | The namespace to install core into (make variable `OPENEVEREST_NAMESPACE`); the suite never names one itself |
 | `COMPAT_E2E_CHART` | The dev chart directory (`make dev-chart`) |
 | `COMPAT_E2E_IMAGE` | The OpenEverest image, `repository:tag`, loaded into the cluster |
 | `COMPAT_E2E_PROVIDER_IMAGE` | The test provider image, loaded into the cluster |

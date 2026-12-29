@@ -77,7 +77,7 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 | Lane | Where | When |
 |---|---|---|
 | PR smoke | `v1-to-v2-e2e.yml`: smoke profile, v1 1.17.1 with everestctl, pinned Hub index, the checkout's core, a job per lane of `framework.Lanes` | Pull requests that touch the tool, the suite, or what they build on (`contract/`, `pkg/`, `dev/`, `go.mod`, `go.sum`, `Makefile`), or the core they migrate into (`charts/openeverest/`, `build/package/server/`), or that carry `v1-to-v2-e2e` |
-| Tier 1 | `v1-to-v2-e2e.yml`: full profile over {everestctl, helm} × {1.17.1, 1.18.0} × `framework.Lanes`, the checkout's core | Pull requests labelled `v1-to-v2-e2e-full` (pinned index), nightly (live index), on demand (`core=release` migrates into a published chart, `core-version`) |
+| Tier 1 | `v1-to-v2-e2e.yml`: full profile over {everestctl, helm} × {1.17.1, 1.18.0} × `framework.Lanes`, the checkout's core; the `full-smoke` lanes then run the API integration suite (`api-tests/`) against the migrated install | Pull requests labelled `v1-to-v2-e2e-full` (pinned index), nightly (live index), on demand (`core=release` migrates into a published chart, `core-version`) |
 | Drift | `v1-to-v2-e2e.yml`: `make test-v1-to-v2-drift` | Daily, on demand |
 | Release gate | `release-e2e.yml`, dispatched from the release tag with `v1_to_v2_release=<tag>` | Before announcing a release: the suite of the tag, against the published binary |
 
@@ -90,7 +90,9 @@ Every lane runs `.github/workflows/v1-to-v2-e2e-run.yml` on `ubuntu-latest`. The
 - writes a job summary with a row per test and subtest (`cmd/e2e-summary` renders `go test -json`), and the peak memory and disk use;
 - uploads the artifacts, with the cluster diagnostics when the lane fails or is cancelled.
 
-A failed nightly opens or comments on the issue "everest-v1-to-v2 nightly e2e is failing".
+With `api-tests`, the run workflow then runs the API integration suite against the install the lane migrated, as ci.yaml runs it on a fresh install: `make ci-init` and `make test` in `api-tests/`, with `OPENEVEREST_NAMESPACE=everest-system`, through a port-forward to the kept `everest` Service, with the server's rate limit raised to the 500 `make deploy` sets. Only `full-smoke` finalizes, and only into the checkout's core, whose version the suite checks. Its result is a line of the job summary, and its Playwright report is in the lane's artifact, under `api-tests/`.
+
+A failed nightly opens or comments on the issue "everest-v1-to-v2 nightly e2e is failing", the API suite's failures included.
 
 The drift check (`drift/`) needs no cluster. It fails in two cases:
 

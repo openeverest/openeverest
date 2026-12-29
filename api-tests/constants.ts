@@ -15,9 +15,18 @@
 import {fileURLToPath} from 'url';
 import path from 'path';
 
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is not set; run the tests with make, which sets it`);
+  }
+  return value;
+}
+
 export const EVEREST_CI_NAMESPACE = 'everest',
-  // The namespace core is installed into: `make deploy` uses the same variable.
-  OPENEVEREST_NAMESPACE = process.env.OPENEVEREST_NAMESPACE || 'openeverest-system',
+  // The namespace core is installed into, which the Makefile sets: tests
+  // never name a namespace of core's themselves.
+  OPENEVEREST_NAMESPACE = requiredEnv('OPENEVEREST_NAMESPACE'),
   {
     CI_USER,
     CI_PASSWORD,
@@ -29,6 +38,10 @@ export const EVEREST_CI_NAMESPACE = 'everest',
     '.auth',
     'ci_user.json'
   ),
+  // A MonitoringClass no install has, for the tests whose destinations need
+  // no class: an install migrated from v1 with PMM has a real 'pmm' class,
+  // whose controller would reconcile them.
+  ABSENT_MONITORING_CLASS = 'api-tests-absent',
   API_CI_TOKEN = 'API_CI_TOKEN',
   API_TEST_TOKEN = 'API_TEST_TOKEN';
 

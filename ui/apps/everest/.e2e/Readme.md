@@ -14,6 +14,8 @@
 
 - `make test` - run UI e2e tests
 
+Tests never hard-code the core namespace or Service names: they read the namespace from `OPENEVEREST_NAMESPACE`. CI installs core into a namespace of its own per run, under a Service name that isn't the default (`OPENEVEREST_SERVER_SERVICE`).
+
 ---
 
 ## Visual Baseline Tests (`pr:visual` project)
