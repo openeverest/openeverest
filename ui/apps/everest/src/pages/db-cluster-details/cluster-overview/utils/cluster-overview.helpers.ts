@@ -50,6 +50,7 @@ import {
   getWidgetTargets,
   readWidgetTargetValues,
 } from 'components/ui-generator/utils/widget-targets';
+import { orderComponents } from 'components/ui-generator/utils/component-renderer/order-components';
 import { Messages } from '../cluster-overview.messages';
 
 export type SectionField = {
@@ -109,12 +110,7 @@ export const collectSectionFields = (
   summaryRegistry?: WidgetSummaryRegistry
 ): SectionField[] => {
   const fields: SectionField[] = [];
-  const keys = componentsOrder ?? Object.keys(components);
-
-  for (const key of keys) {
-    const comp = components[key];
-    if (!comp) continue;
-
+  for (const [key, comp] of orderComponents(components, componentsOrder)) {
     if (comp.uiType === 'group' || comp.uiType === 'hidden') {
       const group = comp as ComponentGroup;
       const toggleable = getToggleableMeta(group);

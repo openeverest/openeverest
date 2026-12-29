@@ -1,6 +1,6 @@
 # UI Generator
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 ## Table of Contents
 
@@ -116,7 +116,10 @@ replica:
 - **`label`** (optional): Display name for the section
 - **`description`** (optional): Description text for the section
 - **`components`**: An object containing Component or ComponentGroup definitions
-- **`componentsOrder`** (optional): An array specifying the order of components
+- **`componentsOrder`** (optional): An array specifying the order of components.
+  Listed fields appear first and unlisted fields follow in declaration order,
+  including in the overview and inside groups. An omitted or empty list keeps
+  all fields in declaration order; unknown keys are skipped.
 
 Example:
 
