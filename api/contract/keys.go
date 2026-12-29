@@ -87,6 +87,22 @@ const (
 	IncompatiblePluginsAnnotation = "openeverest.io/incompatible-plugins"
 )
 
+// The record of the core release an installation runs, which the
+// controller compares with its own release at startup, before it starts
+// anything, and moves to its release once the upgrade is allowed. Only the
+// controller writes it; Helm doesn't render it, so an upgrade doesn't
+// overwrite it.
+const (
+	// ReleaseConfigMap is the name of the ConfigMap, in core's namespace,
+	// that holds the record.
+	ReleaseConfigMap = "openeverest-release"
+
+	// ReleaseKey is the key of ReleaseConfigMap's data that holds the
+	// release, a SemVer version without a "v" prefix, as CoreVersionKey
+	// carries it.
+	ReleaseKey = "release"
+)
+
 // Values of IncompatiblePluginsAnnotation. Only IncompatiblePluginsContinue
 // changes what readers do: any other value, or none, leaves a Plugin that is
 // ExtensionTooOld refused like every other extension object.

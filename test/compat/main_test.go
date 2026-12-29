@@ -58,29 +58,39 @@ type suiteConfig struct {
 	// of the previous release, which starts on its CRDs.
 	previousImage    string
 	previousContract string
+	// controllerImage is this checkout's controller built as release
+	// controllerRelease, which needs a fresh install, already loaded into
+	// the cluster: only a release's build checks its upgrade path at
+	// startup.
+	controllerImage   string
+	controllerRelease string
 	// helm is the Helm binary.
 	helm string
 }
 
 func configFromEnv() (suiteConfig, error) {
 	c := suiteConfig{
-		chart:            os.Getenv("COMPAT_E2E_CHART"),
-		image:            os.Getenv("COMPAT_E2E_IMAGE"),
-		providerImage:    os.Getenv("COMPAT_E2E_PROVIDER_IMAGE"),
-		previousImage:    os.Getenv("COMPAT_E2E_PREVIOUS_IMAGE"),
-		previousContract: os.Getenv("COMPAT_E2E_PREVIOUS_CONTRACT"),
-		helm:             os.Getenv("COMPAT_E2E_HELM"),
+		chart:             os.Getenv("COMPAT_E2E_CHART"),
+		image:             os.Getenv("COMPAT_E2E_IMAGE"),
+		providerImage:     os.Getenv("COMPAT_E2E_PROVIDER_IMAGE"),
+		previousImage:     os.Getenv("COMPAT_E2E_PREVIOUS_IMAGE"),
+		previousContract:  os.Getenv("COMPAT_E2E_PREVIOUS_CONTRACT"),
+		controllerImage:   os.Getenv("COMPAT_E2E_CONTROLLER_IMAGE"),
+		controllerRelease: os.Getenv("COMPAT_E2E_CONTROLLER_RELEASE"),
+		helm:              os.Getenv("COMPAT_E2E_HELM"),
 	}
 	if c.helm == "" {
 		c.helm = "helm"
 	}
 	var missing []string
 	for name, v := range map[string]string{
-		"COMPAT_E2E_CHART":             c.chart,
-		"COMPAT_E2E_IMAGE":             c.image,
-		"COMPAT_E2E_PROVIDER_IMAGE":    c.providerImage,
-		"COMPAT_E2E_PREVIOUS_IMAGE":    c.previousImage,
-		"COMPAT_E2E_PREVIOUS_CONTRACT": c.previousContract,
+		"COMPAT_E2E_CHART":              c.chart,
+		"COMPAT_E2E_IMAGE":              c.image,
+		"COMPAT_E2E_PROVIDER_IMAGE":     c.providerImage,
+		"COMPAT_E2E_PREVIOUS_IMAGE":     c.previousImage,
+		"COMPAT_E2E_PREVIOUS_CONTRACT":  c.previousContract,
+		"COMPAT_E2E_CONTROLLER_IMAGE":   c.controllerImage,
+		"COMPAT_E2E_CONTROLLER_RELEASE": c.controllerRelease,
 	} {
 		if v == "" {
 			missing = append(missing, name)
@@ -89,7 +99,10 @@ func configFromEnv() (suiteConfig, error) {
 	if len(missing) > 0 {
 		return c, fmt.Errorf("set %s; make test-compat-e2e sets them all", strings.Join(missing, ", "))
 	}
-	for name, image := range map[string]string{"COMPAT_E2E_IMAGE": c.image, "COMPAT_E2E_PREVIOUS_IMAGE": c.previousImage} {
+	for name, image := range map[string]string{
+		"COMPAT_E2E_IMAGE": c.image, "COMPAT_E2E_PREVIOUS_IMAGE": c.previousImage,
+		"COMPAT_E2E_CONTROLLER_IMAGE": c.controllerImage,
+	} {
 		if !strings.Contains(image, ":") {
 			return c, fmt.Errorf("%s %q is not repository:tag", name, image)
 		}

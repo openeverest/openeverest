@@ -163,7 +163,7 @@ const (
 // v2 names that core has no constant for: the core chart's, which the
 // tests check.
 const (
-	v2ControllerDeployment = "openeverest-controller"
+	v2ControllerDeployment = common.ControllerDeploymentName
 )
 
 // Engine names, as the inventory has them.

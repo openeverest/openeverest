@@ -52,6 +52,9 @@ const (
 	// It is also v1's operator Deployment, in V1SystemNamespace, which
 	// internal/upgrade looks for to refuse running next to v1.
 	PerconaEverestOperatorDeploymentName = "everest-operator"
+	// ControllerDeploymentName is the name of the controller's Deployment,
+	// which owns its release record.
+	ControllerDeploymentName = "openeverest-controller"
 	// V1SystemNamespace is the namespace OpenEverest v1 runs in: its chart
 	// always installs there. A v2 install migrated from v1 keeps it.
 	V1SystemNamespace = "everest-system"

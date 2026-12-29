@@ -27,6 +27,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
@@ -59,7 +60,10 @@ const (
 //   - the upgrade check's hook Job refuses a helm rollback to an older core,
 //     and the documented recovery clears the release it leaves pending;
 //   - a provider that runs keeps running, across a restart, on a core
-//     rolled back underneath it.
+//     rolled back underneath it;
+//   - a controller of a release that can't upgrade the recorded one, which
+//     helm upgrade --no-hooks installs, refuses to start and leaves the
+//     record alone, unless acknowledged.
 func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one installation, in turn.
 	// The core releases the suite installs, all built from the dev chart
 	// with this checkout's image. Only what they publish differs.
@@ -235,6 +239,37 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 			for _, p := range []testProvider{waiting, acknowledged} {
 				restartProvider(t, p.name)
 			}
+		}},
+		{"NoHooksUpgradeOutsideUpgradableFromIsRefusedAtStartup", func(t *testing.T) {
+			// The controller of a release records its release at startup;
+			// this checkout's, a development build, records none. So record
+			// the release that runs as a release's controller would have.
+			recordRelease(t, this.Version)
+			// helm upgrade --no-hooks runs no upgrade check Job, and the
+			// render checks pass: the CRDs carry previous, which the core
+			// chart of previous expects. Only the controller is left to
+			// refuse a release that needs a fresh install.
+			mustHelm(t, append([]string{
+				"upgrade", coreReleaseName, previousChart, "--namespace", coreNamespace,
+				"--reuse-values", "--no-hooks",
+			}, controllerImageValues()...)...)
+			want := fmt.Sprintf("OpenEverest %s needs a fresh install: it can't upgrade OpenEverest %s in place",
+				cfg.controllerRelease, this.Version)
+			eventually(t, "the new controller refuses to start", func(ctx context.Context) error {
+				return refusedToStart(ctx, "controller", cfg.controllerImage, want)
+			})
+			// The rollout is stuck: the controller that runs keeps running,
+			// and the record keeps its release.
+			requireAvailable(t, "openeverest-controller")
+			requireRecorded(t, this.Version)
+		}},
+		{"AcknowledgedUpgradeMovesTheRecord", func(t *testing.T) {
+			mustHelm(t, append([]string{
+				"upgrade", coreReleaseName, previousChart, "--namespace", coreNamespace,
+				"--reuse-values", "--no-hooks", "--wait", "--timeout", "10m",
+				"--set", "upgrade.acknowledgeUnsupportedFrom=" + this.Version,
+			}, controllerImageValues()...)...)
+			requireRecorded(t, cfg.controllerRelease)
 		}},
 	}
 	for _, s := range steps {
@@ -435,5 +470,40 @@ func requireAvailable(t *testing.T, names ...string) {
 		if d.Status.AvailableReplicas < 1 {
 			t.Fatalf("the Deployment %s has no available replica: a refused rollout replaced the pods that ran", name)
 		}
+	}
+}
+
+// controllerImageValues point the core chart at the suite's previous core
+// image, and its controller at the suite's controller, this checkout's
+// built as cfg.controllerRelease: both start on the CRDs of previous.
+func controllerImageValues() []string {
+	return append(imageValues(cfg.previousImage),
+		"--set", "controller.image.repository="+repository(cfg.controllerImage),
+		"--set", "controller.image.tag="+tag(cfg.controllerImage),
+	)
+}
+
+// recordRelease writes release into the controller's release record.
+func recordRelease(t *testing.T, release string) {
+	t.Helper()
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: coreNamespace, Name: contract.ReleaseConfigMap},
+		Data:       map[string]string{contract.ReleaseKey: release},
+	}
+	if err := k8s.Create(t.Context(), cm); err != nil {
+		t.Fatalf("record the release %s: %v", release, err)
+	}
+}
+
+// requireRecorded fails unless the controller's release record holds
+// release.
+func requireRecorded(t *testing.T, release string) {
+	t.Helper()
+	cm := &corev1.ConfigMap{}
+	if err := k8s.Get(t.Context(), client.ObjectKey{Namespace: coreNamespace, Name: contract.ReleaseConfigMap}, cm); err != nil {
+		t.Fatalf("read the release record: %v", err)
+	}
+	if got := cm.Data[contract.ReleaseKey]; got != release {
+		t.Fatalf("the release record holds %q, want %q", got, release)
 	}
 }
