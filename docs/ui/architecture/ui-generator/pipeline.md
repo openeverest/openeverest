@@ -418,10 +418,15 @@ user can then go back to the size the volumes kept, and a provider's no-shrink r
 change for it. A volume larger than requested keeps the requested size as `original`, so an
 untouched field stays valid.
 
+When a component's storage class doesn't expand volumes, `applyRuntimeOverrides` locks its size
+field: always for the engine, and for another component once the provider reports its size, since
+until then it may have no volumes.
+
 While the volumes are smaller than requested, the modal shows both sizes above the fields. When the
-storage class doesn't expand volumes, `withStorageSizeCheck` accepts only the size the volumes have,
-or the requested one left as it is, so that the user can still save the other fields. It checks what
-the form would write rather than the schema, so a provider has nothing to declare.
+storage class doesn't expand volumes, the field stays editable and `withStorageSizeCheck` accepts
+only the size the volumes have, or the requested one left as it is, so that the user can still save
+the other fields. It checks what the form would write rather than the schema, so a provider has
+nothing to declare.
 
 An instance stored before `storage.size` was required may have none, and the provider applies no
 change to it until the size is set. So the modal fills it with the size the volumes have

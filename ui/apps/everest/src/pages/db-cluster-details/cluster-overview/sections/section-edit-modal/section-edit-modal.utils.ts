@@ -43,13 +43,15 @@ import {
 import { Messages } from './section-edit-modal.messages';
 import type { PendingResize } from './section-edit-modal.types';
 
-const ENGINE = 'engine';
-const STORAGE_SIZE_PATH = `spec.components.${ENGINE}.storage.size`;
+const ENGINE = {
+  componentName: 'engine',
+  path: 'spec.components.engine.storage.size',
+};
 
 /**
  * Enriches sections with runtime field overrides based on the cluster's storage classes.
- * Currently checks whether the instance's storage class supports volume expansion
- * and disables the storage size field with a tooltip if it does not. The field stays
+ * Currently checks whether a component's storage class supports volume expansion
+ * and disables its storage size field with a tooltip if it does not. The field stays
  * editable while the instance asks for more than its volumes have, so that the user
  * can go back to the size they do have.
  */
@@ -66,16 +68,23 @@ export const applyRuntimeOverrides = (
 const buildStorageSizeOverrides = (
   instance: Instance,
   storageClasses: StorageClass[]
-): FieldOverrides =>
-  canExpandVolumes(instance, ENGINE, storageClasses) ||
-  findPendingResize(instance, STORAGE_SIZE_PATH)
-    ? {}
-    : {
-        [STORAGE_SIZE_PATH]: {
-          disabled: true,
-          tooltip: Messages.volumeExpansionUnsupported,
-        },
-      };
+): FieldOverrides => {
+  const resizedPaths = getPendingResizes(instance).map(({ path }) => path);
+  // The engine always has volumes. Another component may have none yet, such as
+  // one with no replicas, and then its size can still be anything.
+  return Object.fromEntries(
+    [ENGINE, ...getProvisionedSizes(instance)]
+      .filter(
+        ({ componentName, path }) =>
+          !resizedPaths.includes(path) &&
+          !canExpandVolumes(instance, componentName, storageClasses)
+      )
+      .map(({ path }) => [
+        path,
+        { disabled: true, tooltip: Messages.volumeExpansionUnsupported },
+      ])
+  );
+};
 
 // A storage class that isn't known is left to the server to check.
 export const canExpandVolumes = (
@@ -100,9 +109,6 @@ export const getPendingResizes = (instance: Instance): PendingResize[] =>
       : [];
   });
 
-const findPendingResize = (instance: Instance, path: string) =>
-  getPendingResizes(instance).find((resize) => resize.path === path);
-
 /**
  * On a storage class that can't expand volumes the size field is editable only to go
  * back to the size they have. The size already requested is accepted as well, so that
@@ -115,29 +121,36 @@ export const withStorageSizeCheck = (
   storageClasses: StorageClass[] | undefined,
   toInstance: (formData: Record<string, unknown>) => Instance
 ): z.ZodTypeAny => {
-  const resize = findPendingResize(instance, STORAGE_SIZE_PATH);
-  const fieldName = getFieldName(section, STORAGE_SIZE_PATH);
-  if (
-    !resize ||
-    !fieldName ||
-    canExpandVolumes(instance, ENGINE, storageClasses)
-  ) {
+  const checks = getPendingResizes(instance).flatMap((resize) => {
+    const fieldName = getFieldName(section, resize.path);
+    return fieldName &&
+      !canExpandVolumes(instance, resize.componentName, storageClasses)
+      ? [
+          {
+            ...resize,
+            fieldName,
+            accepted: [resize.size, resize.requested].map((size) =>
+              readQuantity(size)
+            ),
+          },
+        ]
+      : [];
+  });
+  if (checks.length === 0) {
     return schema;
   }
-  const accepted = [resize.size, resize.requested].map((size) =>
-    readQuantity(size)
-  );
   return schema.superRefine((formData, ctx) => {
-    const size = readQuantity(
-      getByPath(toInstance(formData), STORAGE_SIZE_PATH)
-    );
-    if (size !== undefined && !accepted.includes(size)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: fieldName.split('.'),
-        message: Messages.onlyCurrentSize(resize.size),
-      });
-    }
+    const edited = toInstance(formData);
+    checks.forEach(({ path, fieldName, accepted, size: currentSize }) => {
+      const size = readQuantity(getByPath(edited, path));
+      if (size !== undefined && !accepted.includes(size)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: fieldName.split('.'),
+          message: Messages.onlyCurrentSize(currentSize),
+        });
+      }
+    });
   });
 };
 
