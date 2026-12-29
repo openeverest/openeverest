@@ -30,11 +30,11 @@ import (
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 )
 
-// backupClassCRD is the file of the BackupClass CRD in bases.CRDs.
+// backupClassCRD is the file of the BackupClass CRD in crds.CRDs.
 const backupClassCRD = "backup.openeverest.io_backupclasses.yaml"
 
 // Claim returns the Accepted condition provider sets on class, a class that
@@ -48,26 +48,26 @@ const backupClassCRD = "backup.openeverest.io_backupclasses.yaml"
 //
 // The capabilities are the whole spec except displayName, description and
 // uiSchema, compared in a canonical form (see Capabilities).
-func Claim(class *backupv1alpha1.BackupClass, shipped []backupv1alpha1.BackupClass, provider string) (metav1.Condition, error) {
+func Claim(class *backupv1.BackupClass, shipped []backupv1.BackupClass, provider string) (metav1.Condition, error) {
 	cond := metav1.Condition{
-		Type:               backupv1alpha1.BackupClassConditionAccepted,
+		Type:               backupv1.BackupClassConditionAccepted,
 		ObservedGeneration: class.Generation,
 	}
-	i := slices.IndexFunc(shipped, func(s backupv1alpha1.BackupClass) bool { return s.Name == class.Name })
+	i := slices.IndexFunc(shipped, func(s backupv1.BackupClass) bool { return s.Name == class.Name })
 	if i < 0 {
 		cond.Status = metav1.ConditionFalse
-		cond.Reason = backupv1alpha1.ReasonUnknownClass
+		cond.Reason = backupv1.ReasonUnknownClass
 		cond.Message = fmt.Sprintf("provider %s does not ship a BackupClass named %s", provider, class.Name)
 		return cond, nil
 	}
 	own := &shipped[i]
 
-	stamp, release := class.Annotations[backupv1alpha1.ProviderVersionAnnotation], own.Annotations[backupv1alpha1.ProviderVersionAnnotation]
+	stamp, release := class.Annotations[backupv1.ProviderVersionAnnotation], own.Annotations[backupv1.ProviderVersionAnnotation]
 	if stamp != "" {
 		switch compareReleases(stamp, release) {
 		case 1:
 			cond.Status = metav1.ConditionUnknown
-			cond.Reason = backupv1alpha1.ReasonNewerDefinition
+			cond.Reason = backupv1.ReasonNewerDefinition
 			cond.Message = fmt.Sprintf(
 				"BackupClass %s is the definition of provider %s release %s, newer than %s, which this provider runs: "+
 					"waiting for the provider to be upgraded", class.Name, provider, stamp, releaseName(release),
@@ -75,7 +75,7 @@ func Claim(class *backupv1alpha1.BackupClass, shipped []backupv1alpha1.BackupCla
 			return cond, nil
 		case -1:
 			cond.Status = metav1.ConditionUnknown
-			cond.Reason = backupv1alpha1.ReasonOlderDefinition
+			cond.Reason = backupv1.ReasonOlderDefinition
 			cond.Message = fmt.Sprintf(
 				"BackupClass %s is the definition of provider %s release %s, older than %s, which this provider runs: "+
 					"waiting for the class to be upgraded", class.Name, provider, stamp, releaseName(release),
@@ -90,14 +90,14 @@ func Claim(class *backupv1alpha1.BackupClass, shipped []backupv1alpha1.BackupCla
 	}
 	if len(drift) > 0 {
 		cond.Status = metav1.ConditionFalse
-		cond.Reason = backupv1alpha1.ReasonSpecDrift
+		cond.Reason = backupv1.ReasonSpecDrift
 		cond.Message = fmt.Sprintf("the capabilities of BackupClass %s differ from those of the class provider %s ships: %s",
 			class.Name, provider, strings.Join(drift, ", "),
 		)
 		return cond, nil
 	}
 	cond.Status = metav1.ConditionTrue
-	cond.Reason = backupv1alpha1.ReasonAccepted
+	cond.Reason = backupv1.ReasonAccepted
 	cond.Message = fmt.Sprintf("provider %s executes BackupClass %s", provider, class.Name)
 	return cond, nil
 }
@@ -136,7 +136,7 @@ func releaseName(release string) string {
 // CapabilityDiff returns the paths of the capability fields where a and b
 // differ, such as spec.backupStorageClasses[s3].tls, in order. Parameter
 // schemas are reported as a whole.
-func CapabilityDiff(a, b *backupv1alpha1.BackupClassSpec) ([]string, error) {
+func CapabilityDiff(a, b *backupv1.BackupClassSpec) ([]string, error) {
 	ca, err := Capabilities(a)
 	if err != nil {
 		return nil, err
@@ -158,7 +158,7 @@ func CapabilityDiff(a, b *backupv1alpha1.BackupClassSpec) ([]string, error) {
 // presence is a capability. A spec as written in a
 // manifest and the same spec read back from the API server, which applied
 // the CRD's defaults and reordered schema keys, have the same capabilities.
-func Capabilities(spec *backupv1alpha1.BackupClassSpec) (map[string]any, error) {
+func Capabilities(spec *backupv1.BackupClassSpec) (map[string]any, error) {
 	s := spec.DeepCopy()
 	s.DisplayName, s.Description, s.UISchema = "", "", nil
 	raw, err := json.Marshal(s)
@@ -187,7 +187,7 @@ func Capabilities(spec *backupv1alpha1.BackupClassSpec) (map[string]any, error) 
 // specSchema returns the schema of BackupClass.spec in the CRD this binary
 // was built with.
 var specSchema = sync.OnceValues(func() (*apiextensionsv1.JSONSchemaProps, error) { //nolint:gochecknoglobals // parsed once, read-only
-	data, err := bases.CRDs.ReadFile(backupClassCRD)
+	data, err := crds.CRDs.ReadFile(backupClassCRD)
 	if err != nil {
 		return nil, err
 	}
@@ -196,14 +196,14 @@ var specSchema = sync.OnceValues(func() (*apiextensionsv1.JSONSchemaProps, error
 		return nil, fmt.Errorf("%s: %w", backupClassCRD, err)
 	}
 	for _, v := range crd.Spec.Versions {
-		if v.Name != backupv1alpha1.GroupVersion.Version || v.Schema == nil || v.Schema.OpenAPIV3Schema == nil {
+		if v.Name != backupv1.GroupVersion.Version || v.Schema == nil || v.Schema.OpenAPIV3Schema == nil {
 			continue
 		}
 		if spec, ok := v.Schema.OpenAPIV3Schema.Properties["spec"]; ok {
 			return &spec, nil
 		}
 	}
-	return nil, errors.New(backupClassCRD + ": no spec schema for " + backupv1alpha1.GroupVersion.Version)
+	return nil, errors.New(backupClassCRD + ": no spec schema for " + backupv1.GroupVersion.Version)
 })
 
 // normalize removes from v, a value of schema, every field that holds the

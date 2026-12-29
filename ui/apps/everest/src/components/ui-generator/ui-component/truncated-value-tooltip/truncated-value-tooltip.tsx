@@ -15,7 +15,7 @@
 import { useRef, useState } from 'react';
 import { useWatch } from 'react-hook-form';
 import { Box } from '@mui/material';
-import { OverflowTooltip } from '@percona/ui-lib';
+import { OverflowTooltip } from '@openeverest/ui-lib';
 import type { TruncatedValueTooltipProps } from './truncated-value-tooltip.types';
 
 // Shows the whole value of a text input on hover while the input cuts it off.

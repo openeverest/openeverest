@@ -39,8 +39,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -52,7 +52,7 @@ const otherFieldOwner = "openeverest-test-compatibility"
 // type, so each field manager owns its own conditions.
 func pluginTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ireturn // the fake client takes the interface
 	t.Helper()
-	raw, err := fs.ReadFile(bases.CRDs, "extensions.openeverest.io_plugins.yaml")
+	raw, err := fs.ReadFile(crds.CRDs, "extensions.openeverest.io_plugins.yaml")
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(raw, crd))
@@ -75,31 +75,31 @@ func pluginTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ir
 func newPluginTestClient(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) client.Client { //nolint:ireturn // the fake is used through the client interface
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, pluginv1alpha1.AddToScheme(scheme))
+	require.NoError(t, pluginv1.AddToScheme(scheme))
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithTypeConverters(pluginTypeConverter(t), managedfields.NewDeducedTypeConverter()).
 		WithObjects(objs...).
-		WithStatusSubresource(&pluginv1alpha1.Plugin{}).
+		WithStatusSubresource(&pluginv1.Plugin{}).
 		WithInterceptorFuncs(funcs).
 		WithReturnManagedFields().
 		Build()
 }
 
-func testPlugin() *pluginv1alpha1.Plugin {
-	return &pluginv1alpha1.Plugin{
+func testPlugin() *pluginv1.Plugin {
+	return &pluginv1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: "metrics"},
-		Spec: pluginv1alpha1.PluginSpec{
+		Spec: pluginv1.PluginSpec{
 			DisplayName: "Metrics",
-			Enabled:     true,
-			Frontend:    &pluginv1alpha1.PluginFrontend{BundlePath: "/bundle.js"},
+			State:       pluginv1.PluginStateEnabled,
+			Frontend:    &pluginv1.PluginFrontend{BundlePath: "/bundle.js"},
 		},
 	}
 }
 
 // applyOtherCondition writes a condition on the Plugin as another writer
 // would, under its own field manager.
-func applyOtherCondition(ctx context.Context, c client.Client, plugin *pluginv1alpha1.Plugin) error {
+func applyOtherCondition(ctx context.Context, c client.Client, plugin *pluginv1.Plugin) error {
 	cond := ssa.NewCondition(plugin, "Compatible", metav1.ConditionFalse, "CoreTooOld", "needs a newer core")
 	return ssa.ApplyCondition(ctx, c, plugin, nil, otherFieldOwner, cond)
 }
@@ -121,7 +121,7 @@ func TestPluginReconcile_Conditions(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		mutate          func(*pluginv1alpha1.Plugin)
+		mutate          func(*pluginv1.Plugin)
 		wantAvailable   metav1.ConditionStatus
 		wantAvailReason string
 		wantReady       metav1.ConditionStatus
@@ -129,7 +129,7 @@ func TestPluginReconcile_Conditions(t *testing.T) {
 	}{
 		{
 			name:            "enabled and configured",
-			mutate:          func(*pluginv1alpha1.Plugin) {},
+			mutate:          func(*pluginv1.Plugin) {},
 			wantAvailable:   metav1.ConditionTrue,
 			wantAvailReason: reasonReconciling,
 			wantReady:       metav1.ConditionTrue,
@@ -137,7 +137,7 @@ func TestPluginReconcile_Conditions(t *testing.T) {
 		},
 		{
 			name:            "no display name",
-			mutate:          func(p *pluginv1alpha1.Plugin) { p.Spec.DisplayName = "" },
+			mutate:          func(p *pluginv1.Plugin) { p.Spec.DisplayName = "" },
 			wantAvailable:   metav1.ConditionFalse,
 			wantAvailReason: reasonInvalidSpec,
 			wantReady:       metav1.ConditionTrue,
@@ -145,7 +145,7 @@ func TestPluginReconcile_Conditions(t *testing.T) {
 		},
 		{
 			name:            "disabled",
-			mutate:          func(p *pluginv1alpha1.Plugin) { p.Spec.Enabled = false },
+			mutate:          func(p *pluginv1.Plugin) { p.Spec.State = pluginv1.PluginStateDisabled },
 			wantAvailable:   metav1.ConditionTrue,
 			wantAvailReason: reasonReconciling,
 			wantReady:       metav1.ConditionFalse,
@@ -153,7 +153,7 @@ func TestPluginReconcile_Conditions(t *testing.T) {
 		},
 		{
 			name:            "neither frontend nor backend",
-			mutate:          func(p *pluginv1alpha1.Plugin) { p.Spec.Frontend = nil },
+			mutate:          func(p *pluginv1.Plugin) { p.Spec.Frontend = nil },
 			wantAvailable:   metav1.ConditionTrue,
 			wantAvailReason: reasonReconciling,
 			wantReady:       metav1.ConditionFalse,
@@ -172,7 +172,7 @@ func TestPluginReconcile_Conditions(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), req)
 			require.NoError(t, err)
 
-			got := &pluginv1alpha1.Plugin{}
+			got := &pluginv1.Plugin{}
 			require.NoError(t, c.Get(t.Context(), req.NamespacedName, got))
 			assert.Empty(t, got.Finalizers)
 			avail := meta.FindStatusCondition(got.Status.Conditions, ConditionTypeAvailable)
@@ -215,7 +215,7 @@ func TestPluginReconcile_KeepsOtherWritersConditions(t *testing.T) {
 					if err := c.Get(ctx, key, obj, opts...); err != nil {
 						return err
 					}
-					if p, ok := obj.(*pluginv1alpha1.Plugin); ok && !written {
+					if p, ok := obj.(*pluginv1.Plugin); ok && !written {
 						written = true
 						return applyOtherCondition(ctx, c, p)
 					}
@@ -232,7 +232,7 @@ func TestPluginReconcile_KeepsOtherWritersConditions(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), req)
 			require.NoError(t, err)
 
-			got := &pluginv1alpha1.Plugin{}
+			got := &pluginv1.Plugin{}
 			require.NoError(t, c.Get(t.Context(), req.NamespacedName, got))
 			other := meta.FindStatusCondition(got.Status.Conditions, "Compatible")
 			require.NotNil(t, other, "the other writer's condition is kept")
@@ -261,7 +261,7 @@ func TestPluginReconcile_KeepsLastTransitionTime(t *testing.T) {
 	_, err := r.Reconcile(t.Context(), req)
 	require.NoError(t, err)
 
-	got := &pluginv1alpha1.Plugin{}
+	got := &pluginv1.Plugin{}
 	require.NoError(t, c.Get(t.Context(), req.NamespacedName, got))
 	avail := meta.FindStatusCondition(got.Status.Conditions, ConditionTypeAvailable)
 	require.NotNil(t, avail)
@@ -274,7 +274,7 @@ func TestPluginReconcile_KeepsLastTransitionTime(t *testing.T) {
 
 func TestPluginReconcile_StatusWriteError(t *testing.T) {
 	t.Parallel()
-	gr := schema.GroupResource{Group: pluginv1alpha1.GroupVersion.Group, Resource: "plugins"}
+	gr := schema.GroupResource{Group: pluginv1.GroupVersion.Group, Resource: "plugins"}
 
 	tests := []struct {
 		name    string
@@ -309,26 +309,26 @@ func TestPluginReconcile_StatusWriteError(t *testing.T) {
 func TestPluginReconcileDoesNotAddFinalizer(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
-	require.NoError(t, pluginv1alpha1.AddToScheme(scheme))
+	require.NoError(t, pluginv1.AddToScheme(scheme))
 	key := client.ObjectKey{Name: "plugin-hub"}
 	c := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithObjects(&pluginv1alpha1.Plugin{
+		WithObjects(&pluginv1.Plugin{
 			ObjectMeta: metav1.ObjectMeta{Name: key.Name},
-			Spec: pluginv1alpha1.PluginSpec{
+			Spec: pluginv1.PluginSpec{
 				DisplayName: "Plugin Hub",
-				Enabled:     true,
-				Frontend:    &pluginv1alpha1.PluginFrontend{},
+				State:       pluginv1.PluginStateEnabled,
+				Frontend:    &pluginv1.PluginFrontend{},
 			},
 		}).
-		WithStatusSubresource(&pluginv1alpha1.Plugin{}).
+		WithStatusSubresource(&pluginv1.Plugin{}).
 		Build()
 
 	r := &PluginReconciler{Client: c, Scheme: scheme}
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	got := &pluginv1alpha1.Plugin{}
+	got := &pluginv1.Plugin{}
 	require.NoError(t, c.Get(context.Background(), key, got))
 	require.Empty(t, got.Finalizers)
 	require.True(t, isConditionTrue(got.Status.Conditions, ConditionTypeReady))

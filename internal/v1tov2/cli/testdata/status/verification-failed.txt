@@ -1,0 +1,9 @@
+Migration 7c1d…  state: adopting  (switch done 14:05 UTC, 2m0s)
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 1: 1 verification failed (db-a/orders)
+          db-a/orders: its Instance doesn't control its Percona cluster
+Rollback to v1: NOT available (adoption started for db-a/orders)
+Failed          adopt/verify: the PVC db-a/datadir-orders-pxc-0 was replaced
+Databases       db-a/orders
+Safe to re-run  NO: a person must look first
+Next:     keep the cluster as it is and look at the failure of db-a/orders first; everest-v1-to-v2 adopt db-a/orders checks it again

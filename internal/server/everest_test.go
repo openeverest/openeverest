@@ -38,11 +38,11 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/internal/oidc"
 	"github.com/openeverest/openeverest/v2/internal/secretdefinition"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/oidc"
 )
 
 func TestEverestErrorHandler_Conflict(t *testing.T) {
@@ -284,7 +284,7 @@ func TestEverestErrorHandler_AdmissionDenial(t *testing.T) {
 	t.Parallel()
 
 	destinations := schema.GroupResource{Group: "monitoring.openeverest.io", Resource: "monitoringdestinations"}
-	inUse := "in use by 1 database; remove the destination from them first " +
+	inUse := "in use by 1 instance; remove the destination from them first " +
 		"(kubectl get monitoringbindings -n team-a -l monitoring.openeverest.io/destination=pmm-prod)"
 	secrets := schema.GroupResource{Resource: "secrets"}
 	secretInUse := "in use by 2 monitoring destination(s) and 0 backup storage(s); replace its values instead, " +
@@ -531,7 +531,7 @@ func TestRequestValidator_SystemMetadata(t *testing.T) {
 	})
 
 	body := `{
-		"apiVersion": "core.openeverest.io/v1alpha1",
+		"apiVersion": "core.openeverest.io/v1",
 		"kind": "Instance",
 		"metadata": {
 			"name": "orders",

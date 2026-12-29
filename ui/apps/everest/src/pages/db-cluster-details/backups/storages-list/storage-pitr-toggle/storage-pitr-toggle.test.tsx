@@ -83,7 +83,7 @@ describe('StoragePitrToggle', () => {
   it('renders nothing when the provider does not support PITR', () => {
     mockUseActiveBackupClass.mockReturnValue(
       buildProviderClass(BACKUP_CLASS_NAME, {
-        supportsPITR: false,
+        pitr: 'None',
         limits: { maxPITREnabledStorages: 1 },
       })
     );

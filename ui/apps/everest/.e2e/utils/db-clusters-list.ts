@@ -21,7 +21,7 @@ import { TIMEOUTS } from '@e2e/constants';
 import { dismissOnboarding, loginCIUser } from './user';
 
 const ensureLoggedInOnDatabasesPage = async (page: Page) => {
-  await page.goto('/databases');
+  await page.goto('/instances');
   await page.waitForLoadState('domcontentloaded');
 
   const isAuthenticated = async () =>
@@ -62,7 +62,7 @@ const ensureLoggedInOnDatabasesPage = async (page: Page) => {
   if (isOnLoginPage) {
     await loginCIUser(page);
     await dismissOnboarding(page);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await page.waitForLoadState('domcontentloaded');
   }
 };

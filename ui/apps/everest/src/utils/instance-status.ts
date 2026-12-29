@@ -193,7 +193,7 @@ const getStatusText = (
 // Turns an Instance's status into what a person is shown: a tone that says
 // whether to wait or act, one status word, and whether the Instance is up.
 //
-// everestctl has the same function in Go (pkg/instancestatus), and both are
+// everestctl has the same function in Go (internal/instancestatus), and both are
 // held to the same fixtures. Nothing is inferred from how long the status
 // has not changed: when nobody attends to an Instance, core says so.
 export const getInstanceStatusDisplay = (

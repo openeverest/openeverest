@@ -1,0 +1,8 @@
+Migration 7c1d…  state: adopting  (switch done 14:05 UTC, 2m0s)
+Note      switch deleted the object of pod everest/percona-xtradb-cluster-operator-7d9-x (pxc), which still ran on node-1 after its deletion at 2026-12-14T14:04:00Z: its bound token is now rejected, so the operator can't act even if its process lingers
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 3: 1 v1, 1 adopting (db-a/users: wait-ready), 1 adopted+verified
+          db-a/users: its Instance isn't ready
+          db-a/users: handed over at 2026-12-14T14:10:00Z, and no point in time to recover to until v2's first full backup
+Rollback to v1: NOT available (adoption started for db-a/orders, db-a/users)
+Next:     everest-v1-to-v2 adopt --all, or everest-v1-to-v2 adopt <namespace>/<name>

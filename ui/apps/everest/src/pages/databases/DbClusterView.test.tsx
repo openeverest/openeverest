@@ -56,7 +56,7 @@ function renderWithRouter() {
   const router = createMemoryRouter(
     [
       {
-        path: '/databases',
+        path: '/instances',
         element: (
           <QueryClientProvider client={queryClient}>
             <DbClusterView />
@@ -64,11 +64,11 @@ function renderWithRouter() {
         ),
       },
       {
-        path: '/databases/:namespace/:instanceName/overview',
+        path: '/instances/:namespace/:instanceName/overview',
         element: <div data-testid="overview-page">Instance Overview</div>,
       },
     ],
-    { initialEntries: ['/databases'] }
+    { initialEntries: ['/instances'] }
   );
 
   render(<RouterProvider router={router} />);
@@ -94,7 +94,7 @@ describe('DbClusterView navigation', () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(
-        '/databases/default/psmdb-primary/overview'
+        '/instances/default/psmdb-primary/overview'
       );
     });
   });

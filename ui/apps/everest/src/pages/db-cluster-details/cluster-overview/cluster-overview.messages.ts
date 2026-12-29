@@ -14,7 +14,7 @@
 
 export const Messages = {
   titles: {
-    dbDetails: 'DB Details',
+    dbDetails: 'Instance details',
     basicInformation: 'Basic Information',
     connectionDetails: 'Connection Details',
     monitoring: 'Monitoring',
@@ -66,6 +66,8 @@ export const Messages = {
     configServers: 'Config servers',
     cpu: 'CPU',
     disk: 'Disk',
+    requestedSize: (current: string, requested: string) =>
+      `${current}, ${requested} requested`,
     memory: 'Memory',
     backupStorages: 'Backup\u00A0storage',
     backupStoragesPlural: 'Backup\u00A0storages',

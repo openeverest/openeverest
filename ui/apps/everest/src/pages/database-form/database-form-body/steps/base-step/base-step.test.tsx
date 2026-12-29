@@ -66,11 +66,14 @@ const makeDefaultValues = (topologyType = 'replica') => ({
   topology: { type: topologyType },
 });
 
-const makeContextValue = (topologies: string[] = ['replica']) => ({
+const makeContextValue = (
+  topologies: string[] = ['replica'],
+  defaultTopology = topologies[0] ?? ''
+) => ({
   uiSchema: {},
   topologies,
   hasMultipleTopologies: topologies.length > 1,
-  defaultTopology: topologies[0] ?? '',
+  defaultTopology,
   sections: {},
   sectionsOrder: [],
   providerObject: undefined,
@@ -82,6 +85,7 @@ interface WrapperProps {
   children: React.ReactNode;
   defaultValues?: ReturnType<typeof makeDefaultValues>;
   topologies?: string[];
+  defaultTopology?: string;
   schema?: z.ZodTypeAny;
 }
 
@@ -89,6 +93,7 @@ const Wrapper = ({
   children,
   defaultValues = makeDefaultValues(),
   topologies = ['replica'],
+  defaultTopology,
   schema,
 }: WrapperProps) => {
   const methods = useForm({
@@ -99,7 +104,9 @@ const Wrapper = ({
 
   return (
     <TestWrapper>
-      <DatabaseFormProvider value={makeContextValue(topologies)}>
+      <DatabaseFormProvider
+        value={makeContextValue(topologies, defaultTopology)}
+      >
         <PresetSelectionContext.Provider value={noPresetsContext}>
           <FormProvider {...methods}>
             <form>{children}</form>
@@ -164,6 +171,24 @@ describe('BaseInfoStep', () => {
     await waitFor(() =>
       expect(screen.getByTestId('select-input-topology.type')).toHaveValue(
         'replica'
+      )
+    );
+  });
+
+  it('fills an empty topology with the default one, not the first', async () => {
+    render(
+      <Wrapper
+        topologies={['replica', 'sharded']}
+        defaultTopology="sharded"
+        defaultValues={makeDefaultValues('')}
+      >
+        <BaseInfoStep loadingDefaultsForEdition={false} />
+      </Wrapper>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('select-input-topology.type')).toHaveValue(
+        'sharded'
       )
     );
   });

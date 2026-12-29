@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Button, Stack, Typography } from '@mui/material';
-import { CodeCopyBlock } from '@percona/ui-lib';
+import { CodeCopyBlock } from '@openeverest/ui-lib';
 import { ArrowOutward } from '@mui/icons-material';
 import EmptyState from 'components/empty-state';
 import { Messages } from './messages';

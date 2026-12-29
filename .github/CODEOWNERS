@@ -4,17 +4,22 @@
 # Paths where a change can alter what core and its extensions rely on. While
 # the contract is unchanged since the last release, a pull request touching
 # any of them needs the label contract-change or no-contract-change: see
-# contract/MAINTAINING.md. .github/workflows/contract-decision.yaml reads this
+# api/contract/MAINTAINING.md. .github/workflows/contract-decision.yaml reads this
 # block; list one path per line, anchored at the root.
 #
-# The contract, and the artifacts its fingerprint covers.
-/contract/                                 @openeverest/maintainers
+# The contract, its Go types and CRDs, and the artifacts its fingerprint covers.
 /hack/gen-contract/                        @openeverest/maintainers
 /api/                                      @openeverest/maintainers
 /config/crd/                               @openeverest/maintainers
-# The SDK extensions link, and the schema generator they run.
+# The SDK extensions link, and what of provider-sdk and classgen writes
+# or checks an extension's stamp and compatibility templates. The scaffold
+# is a starting point for a new provider, not a contract.
 /provider-runtime/                         @openeverest/maintainers
-/pkg/classgen/                             @openeverest/maintainers
+/provider-sdk/internal/generate/           @openeverest/maintainers
+/provider-sdk/internal/compat/             @openeverest/maintainers
+/provider-sdk/internal/verify/             @openeverest/maintainers
+/provider-sdk/internal/classgen/           @openeverest/maintainers
+/provider-sdk/cmd/classgen/                @openeverest/maintainers
 # Middleware every API request goes through: it decides, for example,
 # which writes reach the webhooks of extensions as a dry run.
 /internal/server/middlewares.go            @openeverest/maintainers
@@ -38,10 +43,17 @@
 /internal/controller/monitoring/           @openeverest/maintainers
 /internal/controller/instance/             @openeverest/maintainers
 /internal/controller/lifecycleevents/      @openeverest/maintainers
-/pkg/instancestatus/                       @openeverest/maintainers
+/internal/instancestatus/                  @openeverest/maintainers
 # The connection details Secret the provider runtime writes.
 /internal/server/handlers/k8s/instance.go  @openeverest/maintainers
 # The in-use finalizers core holds on the objects extensions install.
 /internal/controller/inuse/                @openeverest/maintainers
-/pkg/inuse/                                @openeverest/maintainers
+/internal/inuse/                           @openeverest/maintainers
 # END contract-adjacent
+
+# provider-sdk: the scaffold, the CLI and their docs.
+/provider-sdk/                             @openeverest/maintainers
+
+# The v1 to v2 migration tool, removed when v1 reaches end of life (#3923).
+/cmd/openeverest-v1-to-v2/                 @recharte @openeverest/maintainers
+/internal/v1tov2/                          @recharte @openeverest/maintainers

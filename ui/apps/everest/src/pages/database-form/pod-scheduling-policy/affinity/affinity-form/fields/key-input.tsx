@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { TextInput } from '@percona/ui-lib';
+import { TextInput } from '@openeverest/ui-lib';
 import { SxProps, Theme } from '@mui/material';
 import { AffinityFormFields } from '../affinity-form.types';
 import { AffinityType } from 'shared-types/affinity.types';

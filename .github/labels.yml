@@ -35,12 +35,8 @@
   color: b60205
   description: Waiting on something we owe — a design review, a decision, an upstream fix
 
-- name: chart/pending
-  color: fbca04
-  description: Pins an unmerged helm-charts commit; that PR must land before this one
-
 # Contract decision (.github/workflows/contract-decision.yaml, see
-# contract/MAINTAINING.md): required on a pull request touching a contract-adjacent
+# api/contract/MAINTAINING.md): required on a pull request touching a contract-adjacent
 # path while the contract is unchanged since the last release.
 - name: contract-change
   color: d93f0b
@@ -49,3 +45,13 @@
 - name: no-contract-change
   color: c2e0c6
   description: Touches contract-adjacent code without changing what extensions rely on
+
+# everest-v1-to-v2 e2e lanes (.github/workflows/v1-to-v2-e2e.yml). The labeler
+# applies v1-to-v2-e2e to pull requests touching the tool or its suite.
+- name: v1-to-v2-e2e
+  color: 1d76db
+  description: Runs the everest-v1-to-v2 e2e smoke lane on this pull request
+
+- name: v1-to-v2-e2e-full
+  color: 0052cc
+  description: Runs the everest-v1-to-v2 e2e tier-1 matrix on this pull request

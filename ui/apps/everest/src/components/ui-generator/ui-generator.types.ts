@@ -307,7 +307,6 @@ export type ValidationMap = {
 };
 
 type ComponentCommonFields = {
-  techPreview?: boolean;
   modes?: ComponentModeOverrides;
   _normalized?: NormalizedPathMeta;
   // Set by the engine on a field it renders itself, e.g. a map row's key or a
@@ -559,8 +558,6 @@ export type ComponentGroup = {
   label?: string;
   description?: string;
   groupType?: GroupType;
-  //TODO check groupParams is work
-  groupParams?: Record<string, unknown>;
   components: { [key: string]: Component | ComponentGroup };
   componentsOrder?: string[];
   _toggleable?: ToggleableMeta;

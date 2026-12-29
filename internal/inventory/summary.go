@@ -22,8 +22,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const (
@@ -139,17 +139,17 @@ func Summarize(s *Snapshot, clusterID string, now time.Time) Summary {
 
 	for i := range s.Backups {
 		switch s.Backups[i].Status.State {
-		case backupv1alpha1.BackupStateSucceeded:
+		case backupv1.BackupStateSucceeded:
 			sum.BackupsSucceeded++
-		case backupv1alpha1.BackupStateFailed, backupv1alpha1.BackupStateError:
+		case backupv1.BackupStateFailed, backupv1.BackupStateError:
 			sum.BackupsFailed++
-		case backupv1alpha1.BackupStatePending, backupv1alpha1.BackupStateRunning, backupv1alpha1.BackupStateDeleting:
+		case backupv1.BackupStatePending, backupv1.BackupStateRunning, backupv1.BackupStateDeleting:
 		}
 	}
 	return sum
 }
 
-func summarizeInstances(sum *Summary, instances []corev1alpha1.Instance) {
+func summarizeInstances(sum *Summary, instances []oecorev1.Instance) {
 	namespaces := sets.New[string]()
 	for i := range instances {
 		inst := &instances[i]
@@ -164,10 +164,10 @@ func summarizeInstances(sum *Summary, instances []corev1alpha1.Instance) {
 		}
 		sum.InstancesByProvider[provider]++
 
-		if ConditionIs(inst.Status.Conditions, corev1alpha1.ConditionReady, metav1.ConditionTrue) {
+		if ConditionIs(inst.Status.Conditions, oecorev1.ConditionReady, metav1.ConditionTrue) {
 			sum.InstancesReady++
 		}
-		if ConditionIs(inst.Status.Conditions, corev1alpha1.ConditionStalled, metav1.ConditionTrue) {
+		if ConditionIs(inst.Status.Conditions, oecorev1.ConditionStalled, metav1.ConditionTrue) {
 			sum.InstancesStalled++
 		}
 		if inst.Spec.Backup != nil && len(inst.Spec.Backup.Storages) > 0 {
@@ -187,7 +187,7 @@ func summarizeInstances(sum *Summary, instances []corev1alpha1.Instance) {
 
 // hasPITR reports whether point-in-time recovery is enabled on any of the
 // Instance's backup storages: the provider reports a PITR status only then.
-func hasPITR(inst *corev1alpha1.Instance) bool {
+func hasPITR(inst *oecorev1.Instance) bool {
 	if inst.Status.Backup == nil {
 		return false
 	}

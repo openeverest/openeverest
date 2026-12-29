@@ -30,6 +30,7 @@ import {
   KeyboardReturn as KeyboardReturnIcon,
 } from '@mui/icons-material';
 import ExtensionIcon from '@mui/icons-material/Extension';
+import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { DbActionsProps } from './db-actions.types';
 import { Messages } from './db-actions.messages';
@@ -47,6 +48,8 @@ import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateCl
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStatus } from 'shared-types/backups.types';
 import { isInstanceDeleting } from 'utils/instance-status';
+import { useMaintenanceReview } from 'components/instance-maintenance/useMaintenanceReview';
+import { MaintenanceReviewDialog } from 'components/instance-maintenance/maintenance-review-dialog/maintenance-review-dialog';
 import { getInstanceMonitoringDestinationNames } from 'utils/monitoring-destinations';
 
 export const DbActions = ({
@@ -79,6 +82,7 @@ export const DbActions = ({
   const open = Boolean(anchorEl);
   const dbInstanceName = dbInstance.metadata?.name;
   const namespace = dbInstance.metadata?.namespace ?? '';
+  const providerName = dbInstance.spec?.providerRef?.name;
   const clusterName = useClusterName();
 
   const { data: backups = [], isLoading: areBackupsLoading } = useBackupsList(
@@ -90,7 +94,7 @@ export const DbActions = ({
   const hasReadyBackup = backups.some(
     (b) => b.status?.state === BackupStatus.SUCCEEDED
   );
-  // const redirectURL = `/databases/${namespace}/${dbInstanceName}/overview`;
+  // const redirectURL = `/instances/${namespace}/${dbInstanceName}/overview`;
 
   // const navigate = useNavigate();
   const actionsBlocked = isInstanceDeleting(dbInstance);
@@ -120,6 +124,8 @@ export const DbActions = ({
       { enabled: Boolean(dbInstanceName) }
     );
 
+  const maintenanceReview = useMaintenanceReview(dbInstance);
+
   const canRestore = useCanRestore(namespace, dbInstanceName ?? '');
   const canCreateClusterFromBackup = useCanCreateClusterFromBackup(
     namespace,
@@ -134,11 +140,14 @@ export const DbActions = ({
       plugins.flatMap((p) =>
         p.extensions
           .filter(
-            (ext): ext is ClusterActionExtension => ext.type === 'clusterAction'
+            (ext): ext is ClusterActionExtension =>
+              ext.type === 'clusterAction' &&
+              (!ext.providers?.length ||
+                Boolean(providerName && ext.providers.includes(providerName)))
           )
           .map((ext) => ({ pluginName: p.name, ext }))
       ),
-    [plugins]
+    [plugins, providerName]
   );
   const canCloneFromBackup = hasBackups && canCreateClusterFromBackup;
   const canRestoreFromBackup = hasBackups && canRestore;
@@ -146,6 +155,7 @@ export const DbActions = ({
     canCloneFromBackup,
     canRestoreFromBackup,
     canDelete,
+    canReviewMaintenance: maintenanceReview.canReview,
     pluginActionCount: pluginActions.length,
   });
   // The trigger holds its place, disabled, until the reviews answer; with
@@ -284,6 +294,16 @@ export const DbActions = ({
                 : Messages.menuItems.suspend}
             </MenuItem>
           )} */}
+            {maintenanceReview.canReview && (
+              <MenuItem
+                disabled={actionsBlocked}
+                data-testid={`${dbInstanceName}-review-maintenance`}
+                onClick={maintenanceReview.open}
+                sx={sx}
+              >
+                <BuildOutlinedIcon /> {Messages.menuItems.reviewMaintenance}
+              </MenuItem>
+            )}
             {canDelete && (
               <MenuItem
                 disabled={actionsBlocked}
@@ -322,6 +342,12 @@ export const DbActions = ({
         handleCloseDetailsDialog={handleCloseDetailsDialog}
         deleteMutation={deleteMutation}
       />
+      {maintenanceReview.isOpen && (
+        <MaintenanceReviewDialog
+          instance={dbInstance}
+          closeModal={maintenanceReview.close}
+        />
+      )}
       {activePluginAction &&
         (() => {
           const ActionComponent = activePluginAction.ext.component;

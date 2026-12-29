@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useMemo } from 'react';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import { Typography } from '@mui/material';
 import { MRT_ColumnDef } from 'material-react-table';
 import { useNamespaces } from 'hooks/api/namespaces/useNamespaces';

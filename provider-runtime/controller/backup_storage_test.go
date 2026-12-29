@@ -28,27 +28,25 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 func newBackupStorageTestContext(t *testing.T, objs ...client.Object) *Context {
 	t.Helper()
 
 	s := runtime.NewScheme()
-	require.NoError(t, v1alpha1.AddToScheme(s))
-	require.NoError(t, backupv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, backupv1.AddToScheme(s))
 	require.NoError(t, corev1.AddToScheme(s))
-	in := &v1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "ns", UID: "orders-uid"},
-		Spec: v1alpha1.InstanceSpec{
-			Backup: &v1alpha1.InstanceBackupSpec{
+		Spec: oecorev1.InstanceSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: common.ObjectRef{Name: "pbm"},
-				Storages: []v1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{StorageRef: common.ObjectRef{Name: "s3-prod"}},
 				},
 			},
@@ -66,19 +64,19 @@ func newBackupStorageTestContext(t *testing.T, objs ...client.Object) *Context {
 	return NewContext(context.Background(), cl, in, "test-provider")
 }
 
-func acceptedBackupStorage(tls *common.TLSConfig) *backupv1alpha1.BackupStorage {
-	return &backupv1alpha1.BackupStorage{
+func acceptedBackupStorage(tls *common.TLSConfig) *backupv1.BackupStorage {
+	return &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: "s3-prod", Namespace: "ns"},
-		Spec: backupv1alpha1.BackupStorageSpec{
-			BackupStorageClassRef: common.ObjectRef{Name: s3.ClassName},
-			Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "backups"}},
+		Spec: backupv1.BackupStorageSpec{
+			BackupStorageClassRef: common.ObjectRef{Name: "s3"},
+			Location:              backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: "backups"}},
 			TLS:                   tls,
 		},
-		Status: backupv1alpha1.BackupStorageStatus{
+		Status: backupv1.BackupStorageStatus{
 			Conditions: []metav1.Condition{{
-				Type:   backupv1alpha1.BackupStorageConditionAccepted,
+				Type:   backupv1.BackupStorageConditionAccepted,
 				Status: metav1.ConditionTrue,
-				Reason: backupv1alpha1.ReasonAccepted,
+				Reason: backupv1.ReasonAccepted,
 			}},
 		},
 	}
@@ -96,11 +94,11 @@ func TestBackupStorages_PathAndRejection(t *testing.T) {
 	assert.Equal(t, "s3-prod", storages[0].Name())
 	assert.Equal(t, "backups/ns/orders/orders-uid/s3-prod", storages[0].Path)
 
-	c.RejectBackupStorage("s3-prod", fmt.Errorf("decode: %w", backupstorageclasses.ErrUnsupportedParameter))
+	c.RejectBackupStorage("s3-prod", fmt.Errorf("decode: %w", errUnsupportedParameter))
 	storages, err = c.BackupStorages()
 	require.NoError(t, err)
 	assert.False(t, storages[0].Apply())
-	assert.Equal(t, v1alpha1.ReasonUnsupportedParameter, storages[0].Reason)
+	assert.Equal(t, oecorev1.ReasonUnsupportedParameter, storages[0].Reason)
 	assert.Equal(t, "backup storage s3-prod: decode: unsupported parameter", storages[0].Message)
 }
 
@@ -110,19 +108,19 @@ func TestBackupStorages_PathAndRejection(t *testing.T) {
 func TestBackupStorages_Verdicts(t *testing.T) {
 	t.Parallel()
 
-	class := &backupv1alpha1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "pbm", UID: "pbm-uid", Generation: 3}}
-	storageClass := &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: s3.ClassName, UID: "s3-uid", Generation: 2}}
-	current := backupv1alpha1.BackupClassVerdictInputs{
+	class := &backupv1.BackupClass{ObjectMeta: metav1.ObjectMeta{Name: "pbm", UID: "pbm-uid", Generation: 3}}
+	storageClass := &backupv1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-uid", Generation: 2}}
+	current := backupv1.BackupClassVerdictInputs{
 		ClassUID: "pbm-uid", ClassGeneration: 3, StorageClassUID: "s3-uid", StorageClassGeneration: 2,
 	}
-	verdict := func(c backupv1alpha1.Compatibility, reason, message string, mutate ...func(*backupv1alpha1.BackupClassVerdictInputs)) backupv1alpha1.BackupClassVerdict {
-		v := backupv1alpha1.BackupClassVerdict{Name: "pbm", Compatibility: c, Reason: reason, Message: message, Observed: current}
+	verdict := func(c common.Compatibility, reason, message string, mutate ...func(*backupv1.BackupClassVerdictInputs)) backupv1.BackupClassVerdict {
+		v := backupv1.BackupClassVerdict{Name: "pbm", Compatibility: c, Reason: reason, Message: message, Observed: current}
 		for _, m := range mutate {
 			m(&v.Observed)
 		}
 		return v
 	}
-	storage := func(verdicts ...backupv1alpha1.BackupClassVerdict) *backupv1alpha1.BackupStorage {
+	storage := func(verdicts ...backupv1.BackupClassVerdict) *backupv1.BackupStorage {
 		bs := acceptedBackupStorage(nil)
 		bs.Status.BackupClasses = verdicts
 		return bs
@@ -136,54 +134,54 @@ func TestBackupStorages_Verdicts(t *testing.T) {
 	}{
 		{
 			name: "compatible",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", ""))},
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", ""))},
 		},
 		{
 			name: "incompatible",
 			objs: []client.Object{class, storageClass, storage(verdict(
-				backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonParameterUnsupported, "implementation: gcs is not allowed",
+				common.CompatibilityIncompatible, backupv1.ReasonParameterUnsupported, "implementation: gcs is not allowed",
 			))},
-			wantReason:  v1alpha1.ReasonBackupStorageIncompatible,
+			wantReason:  oecorev1.ReasonBackupStorageIncompatible,
 			wantMessage: "backup class pbm cannot write to backup storage s3-prod: ParameterUnsupported: implementation: gcs is not allowed",
 		},
 		{
 			name: "pending",
 			objs: []client.Object{class, storageClass, storage(verdict(
-				backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonStorageNotAccepted, "not accepted yet",
+				common.CompatibilityPending, backupv1.ReasonStorageNotAccepted, "not accepted yet",
 			))},
-			wantReason:  v1alpha1.ReasonBackupStorageVerdictPending,
+			wantReason:  oecorev1.ReasonBackupStorageVerdictPending,
 			wantMessage: "backup storage s3-prod is Pending for backup class pbm: StorageNotAccepted: not accepted yet",
 		},
 		{
 			name:       "no verdict for the class yet",
 			objs:       []client.Object{class, storageClass, storage()},
-			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
+			wantReason: oecorev1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name: "verdict for an older generation of the class",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", "",
-				func(o *backupv1alpha1.BackupClassVerdictInputs) { o.ClassGeneration = 2 },
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", "",
+				func(o *backupv1.BackupClassVerdictInputs) { o.ClassGeneration = 2 },
 			))},
-			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
+			wantReason: oecorev1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name: "verdict for a class recreated under the same name",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", "",
-				func(o *backupv1alpha1.BackupClassVerdictInputs) { o.ClassUID = "old-uid" },
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", "",
+				func(o *backupv1.BackupClassVerdictInputs) { o.ClassUID = "old-uid" },
 			))},
-			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
+			wantReason: oecorev1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name: "verdict for an older generation of the storage class",
-			objs: []client.Object{class, storageClass, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", "",
-				func(o *backupv1alpha1.BackupClassVerdictInputs) { o.StorageClassGeneration = 1 },
+			objs: []client.Object{class, storageClass, storage(verdict(common.CompatibilityCompatible, "", "",
+				func(o *backupv1.BackupClassVerdictInputs) { o.StorageClassGeneration = 1 },
 			))},
-			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
+			wantReason: oecorev1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name:       "missing storage class",
-			objs:       []client.Object{class, storage(verdict(backupv1alpha1.CompatibilityCompatible, "", ""))},
-			wantReason: v1alpha1.ReasonBackupStorageVerdictPending,
+			objs:       []client.Object{class, storage(verdict(common.CompatibilityCompatible, "", ""))},
+			wantReason: oecorev1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name: "no class: nothing to judge against",
@@ -214,10 +212,10 @@ func TestRejectBackupStorage_Reasons(t *testing.T) {
 		err  error
 		want string
 	}{
-		{err: backupstorageclasses.ErrUnsupportedParameter, want: v1alpha1.ReasonUnsupportedParameter},
-		{err: fmt.Errorf("gcs: %w", ErrImplementationUnsupported), want: v1alpha1.ReasonImplementationUnsupported},
-		{err: fmt.Errorf("ca: %w", ErrTLSOptionUnsupported), want: v1alpha1.ReasonTLSOptionUnsupported},
-		{err: errors.New("anything else"), want: v1alpha1.ReasonBackupStorageNotAccepted},
+		{err: errUnsupportedParameter, want: oecorev1.ReasonUnsupportedParameter},
+		{err: fmt.Errorf("gcs: %w", ErrImplementationUnsupported), want: oecorev1.ReasonImplementationUnsupported},
+		{err: fmt.Errorf("ca: %w", ErrTLSOptionUnsupported), want: oecorev1.ReasonTLSOptionUnsupported},
+		{err: errors.New("anything else"), want: oecorev1.ReasonBackupStorageNotAccepted},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
@@ -299,11 +297,11 @@ func TestBackupLocation(t *testing.T) {
 	bs := acceptedBackupStorage(nil)
 	bs.Spec.Location.ObjectStore.Prefix = "team-a"
 
-	taken := &backupv1alpha1.Backup{Status: backupv1alpha1.BackupStatus{Path: "team-a/backups/ns/orders/uid/s3-prod"}}
+	taken := &backupv1.Backup{Status: backupv1.BackupStatus{Path: "team-a/backups/ns/orders/uid/s3-prod"}}
 	assert.Equal(t, "team-a/backups/ns/orders/uid/s3-prod", BackupLocation(taken, bs))
 
-	imported := &backupv1alpha1.Backup{Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
-		External: &backupv1alpha1.BackupOriginExternal{Path: "legacy/2026-01-01"},
+	imported := &backupv1.Backup{Spec: backupv1.BackupSpec{Origin: backupv1.BackupOrigin{
+		External: &backupv1.BackupOriginExternal{Path: "legacy/2026-01-01"},
 	}}}
 	assert.Equal(t, "team-a/legacy/2026-01-01", BackupLocation(imported, bs))
 }
@@ -311,20 +309,20 @@ func TestBackupLocation(t *testing.T) {
 // flatStyleProvider declares the flat backup path style.
 type flatStyleProvider struct{}
 
-func (flatStyleProvider) BackupPathStyle() backupv1alpha1.BackupPathStyle {
-	return backupv1alpha1.BackupPathFlat
+func (flatStyleProvider) BackupPathStyle() backupv1.BackupPathStyle {
+	return backupv1.BackupPathFlat
 }
 
 // emptyStyleProvider declares no style.
 type emptyStyleProvider struct{}
 
-func (emptyStyleProvider) BackupPathStyle() backupv1alpha1.BackupPathStyle { return "" }
+func (emptyStyleProvider) BackupPathStyle() backupv1.BackupPathStyle { return "" }
 
 func TestBackupPathStyleOf(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, backupv1alpha1.BackupPathFlat, BackupPathStyleOf(flatStyleProvider{}))
-	assert.Equal(t, backupv1alpha1.BackupPathNested, BackupPathStyleOf(emptyStyleProvider{}))
-	assert.Equal(t, backupv1alpha1.BackupPathNested, BackupPathStyleOf(&BaseProvider{}))
+	assert.Equal(t, backupv1.BackupPathFlat, BackupPathStyleOf(flatStyleProvider{}))
+	assert.Equal(t, backupv1.BackupPathNested, BackupPathStyleOf(emptyStyleProvider{}))
+	assert.Equal(t, backupv1.BackupPathNested, BackupPathStyleOf(&BaseProvider{}))
 }
 
 // TestContextBackupLocation checks where a provider of each style finds a
@@ -335,36 +333,36 @@ func TestContextBackupLocation(t *testing.T) {
 
 	bs := acceptedBackupStorage(nil)
 	bs.Spec.Location.ObjectStore.Prefix = "team-a"
-	taken := func(path string) *backupv1alpha1.Backup {
-		return &backupv1alpha1.Backup{Status: backupv1alpha1.BackupStatus{Path: path}}
+	taken := func(path string) *backupv1.Backup {
+		return &backupv1.Backup{Status: backupv1.BackupStatus{Path: path}}
 	}
-	imported := func(path string) *backupv1alpha1.Backup {
-		return &backupv1alpha1.Backup{Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
-			External: &backupv1alpha1.BackupOriginExternal{Path: path},
+	imported := func(path string) *backupv1.Backup {
+		return &backupv1.Backup{Spec: backupv1.BackupSpec{Origin: backupv1.BackupOrigin{
+			External: &backupv1.BackupOriginExternal{Path: path},
 		}}}
 	}
 
 	tests := []struct {
 		name   string
-		style  backupv1alpha1.BackupPathStyle
-		backup *backupv1alpha1.Backup
+		style  backupv1.BackupPathStyle
+		backup *backupv1.Backup
 		want   string
 	}{
 		{name: "nested, taken", backup: taken("team-a/backups/ns/orders/uid/s3-prod"), want: "team-a/backups/ns/orders/uid/s3-prod"},
 		{name: "nested, imported", backup: imported("legacy/2026-01-01"), want: "team-a/legacy/2026-01-01"},
 		{
-			name: "flat, taken", style: backupv1alpha1.BackupPathFlat,
+			name: "flat, taken", style: backupv1.BackupPathFlat,
 			backup: taken("team-a_backups_ns_orders_uid_s3-prod"), want: "team-a_backups_ns_orders_uid_s3-prod",
 		},
 		{
-			name: "flat, taken before the provider declared the style", style: backupv1alpha1.BackupPathFlat,
+			name: "flat, taken before the provider declared the style", style: backupv1.BackupPathFlat,
 			backup: taken("team-a/backups/ns/orders/uid/s3-prod"), want: "team-a_backups_ns_orders_uid_s3-prod",
 		},
 		{
-			name: "flat, imported", style: backupv1alpha1.BackupPathFlat,
+			name: "flat, imported", style: backupv1.BackupPathFlat,
 			backup: imported("backups_ns_orders_uid_s3-prod/node-1/2026-01-01"), want: "team-a_backups_ns_orders_uid_s3-prod/node-1/2026-01-01",
 		},
-		{name: "not recorded", style: backupv1alpha1.BackupPathFlat, backup: taken("")},
+		{name: "not recorded", style: backupv1.BackupPathFlat, backup: taken("")},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -387,20 +385,20 @@ func TestBackupStorages_PathStyle(t *testing.T) {
 	const nested = "backups/ns/orders/orders-uid/s3-prod"
 	tests := []struct {
 		name       string
-		style      backupv1alpha1.BackupPathStyle
+		style      backupv1.BackupPathStyle
 		recorded   string
 		wantPath   string
 		wantReason string
 	}{
 		{name: "nested by default", wantPath: nested},
-		{name: "flat", style: backupv1alpha1.BackupPathFlat, wantPath: "backups_ns_orders_orders-uid_s3-prod"},
+		{name: "flat", style: backupv1.BackupPathFlat, wantPath: "backups_ns_orders_orders-uid_s3-prod"},
 		{
-			name: "flat, recorded nested", style: backupv1alpha1.BackupPathFlat, recorded: nested,
+			name: "flat, recorded nested", style: backupv1.BackupPathFlat, recorded: nested,
 			wantPath: "backups_ns_orders_orders-uid_s3-prod",
 		},
 		{
-			name: "flat, recorded under another prefix", style: backupv1alpha1.BackupPathFlat, recorded: "old/" + nested,
-			wantPath: "backups_ns_orders_orders-uid_s3-prod", wantReason: v1alpha1.ReasonBackupStorageLocationChanged,
+			name: "flat, recorded under another prefix", style: backupv1.BackupPathFlat, recorded: "old/" + nested,
+			wantPath: "backups_ns_orders_orders-uid_s3-prod", wantReason: oecorev1.ReasonBackupStorageLocationChanged,
 		},
 	}
 	for _, tc := range tests {
@@ -409,7 +407,7 @@ func TestBackupStorages_PathStyle(t *testing.T) {
 			c := newBackupStorageTestContext(t, acceptedBackupStorage(nil))
 			c.SetBackupPathStyle(tc.style)
 			if tc.recorded != "" {
-				c.in.Status.Backup = &v1alpha1.InstanceBackupStatus{Storages: []v1alpha1.InstanceBackupStorageStatus{{Name: "s3-prod", Location: tc.recorded}}}
+				c.in.Status.Backup = &oecorev1.InstanceBackupStatus{Storages: []oecorev1.InstanceBackupStorageStatus{{Name: "s3-prod", Location: tc.recorded}}}
 			}
 
 			storages, err := c.BackupStorages()
@@ -420,3 +418,12 @@ func TestBackupStorages_PathStyle(t *testing.T) {
 		})
 	}
 }
+
+// errUnsupportedParameter stands for the error a class decoder returns for
+// a parameter it does not know: the runtime reads only its Reason.
+var errUnsupportedParameter error = reasonError("UnsupportedParameter")
+
+type reasonError string
+
+func (e reasonError) Error() string  { return "unsupported parameter" }
+func (e reasonError) Reason() string { return string(e) }

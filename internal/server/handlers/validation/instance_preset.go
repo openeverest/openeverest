@@ -18,26 +18,26 @@ package validation
 import (
 	"context"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListInstancePresets proxies the request to the next handler.
-func (h *validateHandler) ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error) {
+func (h *validateHandler) ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*oecorev1.InstancePresetList, error) {
 	return h.next.ListInstancePresets(ctx, cluster, namespace, provider)
 }
 
 // GetInstancePreset proxies the request to the next handler.
-func (h *validateHandler) GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.InstancePreset, error) {
+func (h *validateHandler) GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*oecorev1.InstancePreset, error) {
 	return h.next.GetInstancePreset(ctx, cluster, namespace, name)
 }
 
 // CreateInstancePreset proxies the request to the next handler.
-func (h *validateHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *validateHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	return h.next.CreateInstancePreset(ctx, cluster, preset)
 }
 
 // UpdateInstancePreset proxies the request to the next handler.
-func (h *validateHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *validateHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	return h.next.UpdateInstancePreset(ctx, cluster, preset)
 }
 

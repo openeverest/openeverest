@@ -14,7 +14,7 @@
 
 import { useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { ActionableLabeledContent } from '@percona/ui-lib';
+import { ActionableLabeledContent } from '@openeverest/ui-lib';
 import { useSecrets } from 'hooks/api/secrets';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {

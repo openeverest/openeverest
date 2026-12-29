@@ -1,0 +1,83 @@
+Thank you for installing OpenEverest (v{{ .Chart.AppVersion }})!
+
+
+  ▄▄▄▄▄                      ▄▄▄▄▄▄▄                                     
+▄███████▄                   ███▀▀▀▀▀                                ██   
+███   ███ ████▄ ▄█▀█▄ ████▄ ███▄▄    ██ ██ ▄█▀█▄ ████▄ ▄█▀█▄ ▄█▀▀▀ ▀██▀▀ 
+███▄▄▄███ ██ ██ ██▄█▀ ██ ██ ███      ██▄██ ██▄█▀ ██ ▀▀ ██▄█▀ ▀███▄  ██   
+ ▀█████▀  ████▀ ▀█▄▄▄ ██ ██ ▀███████  ▀█▀  ▀█▄▄▄ ██    ▀█▄▄▄ ▄▄▄█▀  ██   
+          ██                                                                                                      
+          ▀▀                                             openeverest.io                                                     
+
+{{- if (semver .Chart.AppVersion).Prerelease }}
+
+╔═══════════════════════════════════════════════════════════════════════════╗
+║                       🚧 OPENEVEREST PRE-RELEASE 🚧                       ║
+║                                                                           ║
+║  This is a pre-release intended for development and testing purposes.    ║
+║  NOT SUITABLE FOR PRODUCTION USE.                                         ║
+╚═══════════════════════════════════════════════════════════════════════════╝
+{{- end }}
+
+{{- if .Release.IsInstall }}
+{{- $pfSrcPort := "8080" }}
+{{- $pfDstPort := include "everest.serverServicePort" . }}
+{{- $pfUrlProto := "http" }}
+{{- if .Values.server.tls.enabled }}
+{{- $pfSrcPort = "8443" }}
+{{- $pfUrlProto = "https" }}
+{{- end }}
+{{- $pfCmd := printf "kubectl port-forward svc/%s %s:%s -n %s" (include "openeverest.serverServiceName" .) $pfSrcPort $pfDstPort .Release.Namespace }}
+{{- $pfUrl := printf "%s://localhost:%s" $pfUrlProto $pfSrcPort }}
+
+Follow the steps below to get started:
+
+RETRIEVE THE INITIAL ADMIN PASSWORD
+====================================
+
+The server generates the initial password of the admin user when it first
+starts, unless server.initialAdminPassword sets it, and keeps it in its own
+Secret. Run the following command to fetch it:
+
+    kubectl get secret openeverest-initial-admin-password -n {{ .Release.Namespace }} -o jsonpath='{.data.password}' | base64 -d
+
+Change it after you log in for the first time, which deletes the Secret:
+
+    openeverest accounts set-password --username admin
+
+ACCESS THE OPENEVEREST UI
+==========================
+
+To access the web UI, set up port-forwarding and visit {{ $pfUrl }} in your browser:
+
+    {{ $pfCmd }}
+
+INSTALL A PROVIDER TO MANAGE DATABASES
+=======================================
+
+OpenEverest v2 uses a modular architecture and does not bundle a provider by default.
+Browse the Hub to pick a provider and find its installation instructions:
+
+    https://openeverest.io/extensions/
+
+{{- end }}
+
+{{- if and .Values.plugins.hub.enabled (dig "plugin-hub" "installer" "enabled" false .Values.AsMap) }}
+
+PLUGIN HUB PERMISSIONS
+======================
+
+The Plugin Hub installs providers and plugins from its UI, so its
+ServiceAccount is bound to cluster-admin. Only OpenEverest admins can start
+an install, but anyone who can change the Plugin Hub's image or index URL
+gets cluster-admin. To keep the Plugin Hub without these rights, showing the
+Helm commands to run instead, turn its installer off:
+
+    helm upgrade {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} --reset-then-reuse-values --set plugin-hub.installer.enabled=false
+
+{{- end }}
+
+{{- if .Release.IsUpgrade }}
+OpenEverest has been successfully upgraded to version {{ .Chart.AppVersion }}!
+{{- end }}
+
