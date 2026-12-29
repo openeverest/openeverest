@@ -752,8 +752,12 @@ describe('SectionEditModal storage size', () => {
     uiType: FieldType.Number,
     path: SIZE_PATH,
     fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
-    validation: { required: true },
+    validation: quantityDisk.validation,
   };
+  const diskKinds: [string, Component][] = [
+    ['quantity', quantityDisk],
+    ['badged number', badgedDisk],
+  ];
 
   const renderModal = ({
     disk = quantityDisk,
@@ -825,10 +829,7 @@ describe('SectionEditModal storage size', () => {
     return mutate.mock.calls[0][0].spec;
   };
 
-  it.each([
-    ['quantity', quantityDisk],
-    ['badged number', badgedDisk],
-  ])(
+  it.each(diskKinds)(
     'fills an unset %s size from the status and saves it with another field',
     async (_kind, disk) => {
       renderModal({ disk, provisioned: '10Gi' });
@@ -861,28 +862,37 @@ describe('SectionEditModal storage size', () => {
   });
 
   it('still asks for the size when the provider does not report it', async () => {
-    renderModal({});
+    renderModal({ disk: { ...badgedDisk, validation: { required: true } } });
 
-    type('Replicas', '5');
-
-    await waitFor(() =>
-      expect(screen.getByTestId('form-dialog-save')).toBeDisabled()
-    );
+    expect(screen.getByLabelText('Disk')).toHaveValue(null);
     expect(screen.queryByText(/no disk size set/)).not.toBeInTheDocument();
-  });
-
-  it('goes back to the size the volumes kept after a failed resize, but not below', async () => {
-    renderModal({ requested: '25Gi', provisioned: '10Gi' });
-
-    type('Disk', '9');
-    expect(await screen.findByText(ERROR)).toBeInTheDocument();
-    expect(screen.getByText(/10 Gi, 25 Gi requested/)).toBeInTheDocument();
+    type('Replicas', '5');
     expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
 
     type('Disk', '10');
-    expect((await save()).components.engine.storage).toEqual({ size: '10Gi' });
-    expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+    expect((await save()).components.engine).toEqual({
+      replicas: 5,
+      storage: { size: '10Gi' },
+    });
   });
+
+  it.each(diskKinds)(
+    'goes back to the %s size the volumes kept after a failed resize, but not below',
+    async (_kind, disk) => {
+      renderModal({ disk, requested: '25Gi', provisioned: '10Gi' });
+
+      type('Disk', '9');
+      expect(await screen.findByText(ERROR)).toBeInTheDocument();
+      expect(screen.getByText(/10 Gi, 25 Gi requested/)).toBeInTheDocument();
+      expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
+
+      type('Disk', '10');
+      expect((await save()).components.engine.storage).toEqual({
+        size: '10Gi',
+      });
+      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+    }
+  );
 
   describe('on a storage class without volume expansion', () => {
     beforeEach(() => {
@@ -898,10 +908,7 @@ describe('SectionEditModal storage size', () => {
       delete storageClasses.data;
     });
 
-    it.each([
-      ['quantity', quantityDisk],
-      ['badged number', badgedDisk],
-    ])(
+    it.each(diskKinds)(
       'takes no new %s size but the one the volumes kept',
       async (_kind, disk) => {
         renderModal({
@@ -922,6 +929,21 @@ describe('SectionEditModal storage size', () => {
       }
     );
 
+    it('fills an unset size the user cannot change', async () => {
+      renderModal({ provisioned: '10Gi', storageClass: 'fixed' });
+
+      expect(screen.getByLabelText('Disk')).toBeDisabled();
+      expect(screen.getByText(/no disk size set.*10 Gi/)).not.toHaveTextContent(
+        'enter another'
+      );
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10Gi', storageClass: 'fixed' },
+      });
+    });
+
     it('saves another field with the requested size left as it is', async () => {
       renderModal({
         requested: '25Gi',
@@ -938,14 +960,17 @@ describe('SectionEditModal storage size', () => {
     });
   });
 
-  it('keeps the requested size valid and as it is when the volumes are larger', async () => {
-    renderModal({ requested: '10Gi', provisioned: '12Gi' });
+  it.each(diskKinds)(
+    'keeps the requested %s size valid and as it is when the volumes are larger',
+    async (_kind, disk) => {
+      renderModal({ disk, requested: '10240Mi', provisioned: '12Gi' });
 
-    type('Replicas', '5');
+      type('Replicas', '5');
 
-    expect((await save()).components.engine).toEqual({
-      replicas: 5,
-      storage: { size: '10Gi' },
-    });
-  });
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10240Mi' },
+      });
+    }
+  );
 });

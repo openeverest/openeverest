@@ -18,7 +18,7 @@ import {
   type Section,
 } from 'components/ui-generator/ui-generator.types';
 import type { Instance } from 'shared-types/api.types';
-import { getMissingSizes } from './provisioned-storage';
+import { formatSizes, getMissingSizes } from './provisioned-storage';
 
 type Components = NonNullable<Instance['spec']['components']>;
 type ComponentStatuses = NonNullable<
@@ -100,5 +100,15 @@ describe('getMissingSizes', () => {
         { name: 'engine', storage: { size: String(10 * 1024 ** 3) } },
       ])
     ).toEqual([['engine', '10Gi']]);
+  });
+});
+
+describe('formatSizes', () => {
+  const engine = { componentName: 'engine', path: 'engine', size: '10240Mi' };
+  const proxy = { componentName: 'proxy', path: 'proxy', size: '2Gi' };
+
+  it('names the components only when there are several', () => {
+    expect(formatSizes([engine])).toBe('10 Gi');
+    expect(formatSizes([engine, proxy])).toBe('engine 10 Gi, proxy 2 Gi');
   });
 });
