@@ -39,7 +39,11 @@ import SectionEditModal from './section-edit-modal';
 
 const { mutate, mutationOptions, storageClasses } = vi.hoisted(() => {
   const storageClassesResult: {
-    data?: { metadata: { name: string }; provisioner: string }[];
+    data?: {
+      metadata: { name: string };
+      provisioner: string;
+      allowVolumeExpansion?: boolean;
+    }[];
   } = {};
   return {
     mutate: vi.fn(),
@@ -720,4 +724,333 @@ describe('SectionEditModal dataSource field disabled on edit', () => {
       screen.getByText(ProvidersMessages.storageClassesUnsetValueHint)
     ).toBeInTheDocument();
   });
+});
+
+describe('SectionEditModal storage size', () => {
+  const sizePathOf = (component: string) =>
+    `spec.components.${component}.storage.size`;
+  const ERROR = 'Disk size cannot be decreased';
+
+  const makeQuantityDisk = (component: string): Component => ({
+    uiType: FieldType.Quantity,
+    path: sizePathOf(component),
+    fieldParams: { label: 'Disk', unit: 'Gi' },
+    validation: {
+      required: true,
+      modes: {
+        [FormMode.Edit]: {
+          celExpressions: [
+            {
+              celExpr: `${sizePathOf(component)} >= original.${sizePathOf(component)}`,
+              message: ERROR,
+            },
+          ],
+        },
+      },
+    },
+  });
+  const quantityDisk = makeQuantityDisk('engine');
+  const badgedDisk: Component = {
+    uiType: FieldType.Number,
+    path: sizePathOf('engine'),
+    fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
+    validation: quantityDisk.validation,
+  };
+  const diskKinds: [string, Component][] = [
+    ['quantity', quantityDisk],
+    ['badged number', badgedDisk],
+  ];
+
+  const renderModal = ({
+    component = 'engine',
+    disk = makeQuantityDisk(component),
+    requested,
+    provisioned,
+    storageClass,
+    sectionKey = 'resources',
+  }: {
+    component?: string;
+    disk?: Component;
+    requested?: string;
+    provisioned?: string;
+    storageClass?: string;
+    sectionKey?: string;
+  }) => {
+    mutate.mockClear();
+    const sections: Record<string, Section> = {
+      resources: {
+        label: 'Resources',
+        components: {
+          replicas: makeNumber('spec.components.engine.replicas', 'Replicas'),
+          disk,
+        },
+      },
+      advanced: {
+        label: 'Advanced',
+        components: {
+          connections: makeNumber(
+            'spec.parameters.maxConnections',
+            'Max connections'
+          ),
+        },
+      },
+    };
+    const instance: Instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        providerRef: { name: 'test' },
+        components: {
+          engine: { replicas: 3 },
+          [component]: {
+            replicas: 3,
+            storage: { size: requested, storageClass },
+          },
+        },
+      },
+      status: {
+        components: [{ name: component, storage: { size: provisioned } }],
+      },
+    };
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey={sectionKey}
+          sections={sections}
+          instance={instance}
+          provider={{ metadata: { name: 'test' }, spec: {} }}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+  };
+
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  const save = async () => {
+    const button = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    return mutate.mock.calls[0][0].spec;
+  };
+
+  it.each(diskKinds)(
+    'fills an unset %s size from the status and saves it with another field',
+    async (_kind, disk) => {
+      renderModal({ disk, provisioned: '10Gi' });
+
+      expect(screen.getByLabelText('Disk')).toHaveValue(10);
+      expect(
+        screen.getByText(/no disk size set.*10 Gi.*enter another/)
+      ).toBeInTheDocument();
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10Gi' },
+      });
+    }
+  );
+
+  it('saves an unset size with an edit of a section that has no disk field', async () => {
+    renderModal({ provisioned: '10Gi', sectionKey: 'advanced' });
+    expect(screen.getByText(/no disk size set.*10 Gi/)).not.toHaveTextContent(
+      'enter another'
+    );
+
+    type('Max connections', '200');
+
+    expect(await save()).toMatchObject({
+      parameters: { maxConnections: 200 },
+      components: { engine: { replicas: 3, storage: { size: '10Gi' } } },
+    });
+  });
+
+  it('lets the user enter another size than the one filled in, but no smaller', async () => {
+    renderModal({ provisioned: '10Gi' });
+
+    type('Disk', '9');
+    expect(await screen.findByText(ERROR)).toBeInTheDocument();
+
+    type('Disk', '15');
+    expect((await save()).components.engine.storage.size).toBe('15Gi');
+  });
+
+  // The rule has no size to compare with: neither saved nor reported.
+  it.each(diskKinds)(
+    'still asks for the %s size when the provider does not report it',
+    async (_kind, disk) => {
+      renderModal({ disk });
+
+      expect(screen.getByLabelText('Disk')).toHaveValue(null);
+      expect(screen.queryByText(/no disk size set/)).not.toBeInTheDocument();
+      type('Replicas', '5');
+      expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
+
+      type('Disk', '10');
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10Gi' },
+      });
+    }
+  );
+
+  it.each([
+    ['the provider does not report it', undefined],
+    ['the volumes have it', '10Gi'],
+  ])(
+    'takes a larger size but no smaller one when %s',
+    async (_case, provisioned) => {
+      renderModal({ requested: '10Gi', provisioned });
+
+      type('Disk', '9');
+      expect(await screen.findByText(ERROR)).toBeInTheDocument();
+
+      type('Disk', '20');
+      expect((await save()).components.engine.storage.size).toBe('20Gi');
+    }
+  );
+
+  it('takes an even larger size after a failed resize', async () => {
+    renderModal({ requested: '25Gi', provisioned: '10Gi' });
+
+    type('Disk', '30');
+
+    expect((await save()).components.engine.storage.size).toBe('30Gi');
+  });
+
+  it.each([
+    ['saved', { requested: '10G', provisioned: '10G' }],
+    ['filled in', { provisioned: '10G' }],
+  ])(
+    'keeps a %s decimal size as it is with an edit of another field',
+    async (_case, sizes) => {
+      renderModal(sizes);
+
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10G' },
+      });
+    }
+  );
+
+  it.each(diskKinds)(
+    'goes back to the %s size the volumes kept after a failed resize, but not below',
+    async (_kind, disk) => {
+      renderModal({ disk, requested: '25Gi', provisioned: '10Gi' });
+
+      type('Disk', '9');
+      expect(await screen.findByText(ERROR)).toBeInTheDocument();
+      expect(screen.getByText(/10 Gi, 25 Gi requested/)).toBeInTheDocument();
+      expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
+
+      type('Disk', '10');
+      expect((await save()).components.engine.storage).toEqual({
+        size: '10Gi',
+      });
+      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+    }
+  );
+
+  describe('on a storage class without volume expansion', () => {
+    beforeEach(() => {
+      storageClasses.data = [
+        {
+          metadata: { name: 'fixed' },
+          provisioner: 'test',
+          allowVolumeExpansion: false,
+        },
+      ];
+    });
+    afterEach(() => {
+      delete storageClasses.data;
+    });
+
+    it.each(diskKinds)(
+      'takes no new %s size but the one the volumes kept',
+      async (_kind, disk) => {
+        renderModal({
+          disk,
+          requested: '25Gi',
+          provisioned: '10Gi',
+          storageClass: 'fixed',
+        });
+
+        type('Disk', '30');
+        expect(
+          await screen.findByText(/Enter the current size, 10 Gi/)
+        ).toBeInTheDocument();
+        expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
+
+        type('Disk', '10');
+        expect((await save()).components.engine.storage.size).toBe('10Gi');
+      }
+    );
+
+    it('limits the disk of another component the same way', async () => {
+      renderModal({
+        component: 'configServer',
+        requested: '25Gi',
+        provisioned: '10Gi',
+        storageClass: 'fixed',
+      });
+
+      type('Disk', '30');
+      expect(
+        await screen.findByText(/Enter the current size, 10 Gi/)
+      ).toBeInTheDocument();
+
+      type('Disk', '10');
+      expect((await save()).components.configServer.storage.size).toBe('10Gi');
+    });
+
+    it('fills an unset size the user cannot change', async () => {
+      renderModal({ provisioned: '10Gi', storageClass: 'fixed' });
+
+      expect(screen.getByLabelText('Disk')).toBeDisabled();
+      expect(screen.getByText(/no disk size set.*10 Gi/)).not.toHaveTextContent(
+        'enter another'
+      );
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10Gi', storageClass: 'fixed' },
+      });
+    });
+
+    it('saves another field with the requested size left as it is', async () => {
+      renderModal({
+        requested: '25Gi',
+        provisioned: '10Gi',
+        storageClass: 'fixed',
+      });
+
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '25Gi', storageClass: 'fixed' },
+      });
+    });
+  });
+
+  it.each(diskKinds)(
+    'keeps the requested %s size valid and as it is when the volumes are larger',
+    async (_kind, disk) => {
+      renderModal({ disk, requested: '10240Mi', provisioned: '12Gi' });
+
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10240Mi' },
+      });
+    }
+  );
 });
