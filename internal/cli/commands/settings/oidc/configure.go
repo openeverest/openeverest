@@ -55,6 +55,7 @@ func settingsOIDCConfigurePreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	settingsOIDCConfigureCfg.Pretty = cli.IsPretty(cmd)
 	settingsOIDCConfigureCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	settingsOIDCConfigureCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 
 	// Check if issuer URL is provided
 	if settingsOIDCConfigureCfg.IssuerURL == "" {
@@ -96,7 +97,7 @@ func settingsOIDCConfigurePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func settingsOIDCConfigureRun(cmd *cobra.Command, _ []string) {
-	op, err := oidc.NewOIDC(*settingsOIDCConfigureCfg, logger.GetLogger())
+	op, err := oidc.NewOIDC(cmd.Context(), *settingsOIDCConfigureCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), settingsOIDCConfigureCfg.Pretty)
 		os.Exit(1)

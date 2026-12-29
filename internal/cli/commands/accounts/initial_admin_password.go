@@ -46,10 +46,11 @@ func accountsInitAdminPasswdPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsInitAdminPasswdCfg.Pretty = cli.IsPretty(cmd)
 	accountsInitAdminPasswdCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsInitAdminPasswdCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 }
 
 func accountsInitAdminPasswdRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsInitAdminPasswdCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsInitAdminPasswdCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsInitAdminPasswdCfg.Pretty)
 		os.Exit(1)

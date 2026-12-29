@@ -22,6 +22,11 @@ const (
 
 	// FlagKubeconfig is the name of the kubeconfig flag.
 	FlagKubeconfig = "kubeconfig"
+	// FlagOpenEverestNamespace is the name of the flag that names the
+	// namespace OpenEverest runs in, for the commands that reach it through
+	// kubeconfig. It isn't --namespace, which the API commands use for the
+	// namespace of a database.
+	FlagOpenEverestNamespace = "openeverest-namespace"
 	// FlagVerbose is the name of the verbose flag.
 	FlagVerbose = "verbose"
 	// FlagOutput is the name of the -o/--output flag (json|yaml).

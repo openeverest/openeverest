@@ -17,6 +17,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -50,6 +51,7 @@ func init() {
 
 	// local command flags
 	versionCmd.Flags().BoolVar(&clientOnlyFlag, "client-only", false, "Print client version only")
+	cli.AddOpenEverestNamespaceFlag(versionCmd.Flags())
 }
 
 // versionInfo is what version prints: the CLI's version, the servers it
@@ -86,26 +88,15 @@ func versionRunE(cmd *cobra.Command, _ []string) error {
 	if ok {
 		v.SupportedServers = &supported
 	}
-	cmdLogger := logger.GetLogger().With("component", "version")
-
 	var notice string
 	if !clientOnlyFlag {
-		k, err := utils.NewKubeConnector(cmdLogger, rootCmdFlags.KubeconfigPath)
+		sv, n, err := serverVersion(cmd)
 		if err != nil {
 			return err
 		}
-
-		ev, err := version.EverestVersionFromDeployment(cmd.Context(), k, k.Namespace())
-		if client.IgnoreNotFound(err) != nil {
-			cmdLogger.Error(err)
-			return err
-		}
-		sv := "[NOT INSTALLED]"
-		if ev != nil {
-			sv = fmt.Sprintf("v%s", ev.String())
-			if ok {
-				notice = supported.Notice(version.Version, sv)
-			}
+		notice = n
+		if sv != notInstalled && ok {
+			notice = supported.Notice(version.Version, sv)
 		}
 		v.ServerVersion = &sv
 	}
@@ -123,4 +114,32 @@ func versionRunE(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(os.Stderr, notice)
 	}
 	return err
+}
+
+// notInstalled is the server version the version command prints when
+// OpenEverest isn't installed where it looked.
+const notInstalled = "[NOT INSTALLED]"
+
+// serverVersion returns the version of the API server in the namespace
+// OpenEverest runs in, or notInstalled with a notice that says where it
+// looked and how to look elsewhere.
+func serverVersion(cmd *cobra.Command) (string, string, error) {
+	cmdLogger := logger.GetLogger().With("component", "version")
+	k, err := utils.NewKubeConnector(cmd.Context(), cmdLogger, rootCmdFlags.KubeconfigPath, cmd.Flag(cli.FlagOpenEverestNamespace).Value.String())
+	if notFound, ok := errors.AsType[*utils.CoreNotFoundError](err); ok {
+		return notInstalled, notFound.Error(), nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+
+	ev, err := version.EverestVersionFromDeployment(cmd.Context(), k, k.Namespace())
+	if client.IgnoreNotFound(err) != nil {
+		cmdLogger.Error(err)
+		return "", "", err
+	}
+	if ev == nil {
+		return notInstalled, "", nil
+	}
+	return fmt.Sprintf("v%s", ev.String()), "", nil
 }

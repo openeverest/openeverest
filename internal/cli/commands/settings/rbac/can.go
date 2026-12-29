@@ -26,8 +26,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/internal/cli"
-	"github.com/openeverest/openeverest/v2/internal/cli/helm"
 	"github.com/openeverest/openeverest/v2/internal/cli/output"
+	"github.com/openeverest/openeverest/v2/internal/cli/utils"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/logger"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
@@ -75,6 +75,7 @@ var (
 	}
 	rbacCanPolicyFilePath string
 	rbacCanKubeconfigPath string
+	rbacCanNamespace      string
 	rbacCanPretty         bool
 )
 
@@ -95,6 +96,7 @@ func settingsRBACCanPreRunE(cmd *cobra.Command, args []string) error {
 	// Copy global flags to config
 	rbacCanPretty = cli.IsPretty(cmd)
 	rbacCanKubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	rbacCanNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 	return nil
 }
 
@@ -109,12 +111,7 @@ func settingsRBACCanRun(cmd *cobra.Command, args []string) {
 			l = logger.GetLogger().With("component", "rbac")
 		}
 
-		ns, err := helm.DiscoverOpenEverestNamespace(rbacCanKubeconfigPath)
-		if err != nil {
-			output.PrintError(err, logger.GetLogger(), rbacCanPretty)
-			os.Exit(1)
-		}
-		client, err := kubernetes.New(rbacCanKubeconfigPath, l, ns)
+		client, err := utils.NewKubeConnector(cmd.Context(), l, rbacCanKubeconfigPath, rbacCanNamespace)
 		if err != nil {
 			output.PrintError(err, logger.GetLogger(), rbacCanPretty)
 			os.Exit(1)

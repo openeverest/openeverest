@@ -39,6 +39,8 @@ type (
 	Config struct {
 		// KubeconfigPath is a path to a kubeconfig
 		KubeconfigPath string
+		// OpenEverestNamespace is the value of --openeverest-namespace.
+		OpenEverestNamespace string
 		// If set, we will print the pretty output.
 		Pretty bool
 	}
@@ -53,7 +55,7 @@ type (
 )
 
 // NewAccounts creates a new Accounts for running accounts commands.
-func NewAccounts(c Config, l *zap.SugaredLogger) (*Accounts, error) {
+func NewAccounts(ctx context.Context, c Config, l *zap.SugaredLogger) (*Accounts, error) {
 	cli := &Accounts{
 		l:      l.With("component", "accounts"),
 		config: c,
@@ -62,7 +64,7 @@ func NewAccounts(c Config, l *zap.SugaredLogger) (*Accounts, error) {
 		cli.l = zap.NewNop().Sugar()
 	}
 
-	k, err := cliutils.NewKubeConnector(cli.l, c.KubeconfigPath)
+	k, err := cliutils.NewKubeConnector(ctx, cli.l, c.KubeconfigPath, c.OpenEverestNamespace)
 	if err != nil {
 		return nil, err
 	}

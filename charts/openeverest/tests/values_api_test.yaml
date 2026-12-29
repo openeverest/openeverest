@@ -78,6 +78,24 @@ tests:
           value:
             - /openeverest-server
 
+  - it: gives the controller its namespace from the downward API, before controller.env
+    templates:
+      - templates/everest-controller/deployment.yaml
+    set:
+      controller.env:
+        - name: EXTRA
+          value: "1"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: EXTRA
+              value: "1"
+
   - it: serves the controller's metrics on controller.metrics.port
     templates:
       - templates/everest-controller/deployment.yaml

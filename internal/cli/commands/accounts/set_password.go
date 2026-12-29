@@ -54,6 +54,7 @@ func accountsSetPasswordPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsSetPasswordCfg.Pretty = cli.IsPretty(cmd)
 	accountsSetPasswordCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsSetPasswordCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 
 	// Check username
 	if accountsSetPasswordOpts.Username != "" {
@@ -91,7 +92,7 @@ func accountsSetPasswordPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func accountsSetPasswordRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsSetPasswordCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsSetPasswordCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsSetPasswordCfg.Pretty)
 		os.Exit(1)

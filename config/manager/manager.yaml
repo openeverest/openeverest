@@ -111,7 +111,13 @@ spec:
           requests:
             cpu: 10m
             memory: 64Mi
-        env: []
+        env:
+        # The namespace the controller runs in, where it bootstraps and
+        # checks the upgrade path, without reading the ServiceAccount file.
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         volumeMounts: []
       volumes: []
       dnsPolicy: ClusterFirst
