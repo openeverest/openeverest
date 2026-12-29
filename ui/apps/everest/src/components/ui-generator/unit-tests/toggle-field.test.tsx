@@ -14,7 +14,7 @@
 
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { useEffect } from 'react';
-import { SwitchInput } from '@percona/ui-lib';
+import { SwitchInput } from '@openeverest/ui-lib';
 import { FormProvider, useForm } from 'react-hook-form';
 import { TestWrapper } from 'utils/test';
 import { UIGenerator } from '../ui-generator';

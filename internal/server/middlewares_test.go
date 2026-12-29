@@ -47,9 +47,9 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 func TestShouldAllowRequestDuringEngineUpgrade(t *testing.T) {
@@ -223,9 +223,9 @@ func TestKubernetesWarnings(t *testing.T) {
 		{
 			name:        "read",
 			method:      http.MethodGet,
-			warnings:    []string{"core.openeverest.io/v1alpha1 Instance is deprecated"},
+			warnings:    []string{"core.openeverest.io/v1 Instance is deprecated"},
 			wantCode:    http.StatusCreated,
-			wantHeaders: []string{`299 - "core.openeverest.io/v1alpha1 Instance is deprecated"`},
+			wantHeaders: []string{`299 - "core.openeverest.io/v1 Instance is deprecated"`},
 		},
 	}
 

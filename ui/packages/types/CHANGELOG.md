@@ -1,4 +1,4 @@
-# @percona/types
+# @openeverest/types
 
 ## 1.1.0
 

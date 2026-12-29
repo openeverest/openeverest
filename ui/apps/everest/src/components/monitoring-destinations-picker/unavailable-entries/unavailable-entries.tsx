@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Box, Stack, Typography } from '@mui/material';
-import { SelectableCard } from '@percona/ui-lib';
+import { SelectableCard } from '@openeverest/ui-lib';
 import { DESTINATION_CARDS_GRID_SX } from '../monitoring-destinations-picker.constants';
 import { Messages } from '../monitoring-destinations-picker.messages';
 import { MonitoringSelection } from '../monitoring-destinations-picker.types';

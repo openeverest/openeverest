@@ -1,3 +1,17 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 import { getCITokenFromLocalStorage } from '@e2e/utils/localStorage';
 import { getNamespacesFn } from '@e2e/utils/namespaces';
 import { setRBACPermissionsK8S } from '@e2e/utils/rbac-cmd-line';
@@ -35,7 +49,7 @@ test.describe('Schedules RBAC', () => {
     await mockEngines(page, namespace);
     await mockStorages(page, namespace);
     await mockClusters(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await page.getByTestId('add-db-cluster-button').click();
     await expect(
       page.getByText('Basic information', { exact: true })
@@ -60,7 +74,7 @@ test.describe('Schedules RBAC', () => {
     await mockEngines(page, namespace);
     await mockStorages(page, namespace);
     await mockClusters(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await page.getByTestId('add-db-cluster-button').click();
     await expect(
       page.getByText('Basic information', { exact: true })
@@ -85,7 +99,7 @@ test.describe('Schedules RBAC', () => {
     await mockStorages(page, namespace);
     await mockClusters(page, namespace);
     await mockBackups(page, namespace);
-    await page.goto(`/databases/${namespace}/${MOCK_CLUSTER_NAME}/backups`);
+    await page.goto(`/instances/${namespace}/${MOCK_CLUSTER_NAME}/backups`);
     await page.getByText('Create backup').click();
     await expect(page.getByText('Schedule', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -109,7 +123,7 @@ test.describe('Schedules RBAC', () => {
     await mockStorages(page, namespace);
     await mockClusters(page, namespace);
     await mockBackups(page, namespace);
-    await page.goto(`/databases/${namespace}/${MOCK_CLUSTER_NAME}/backups`);
+    await page.goto(`/instances/${namespace}/${MOCK_CLUSTER_NAME}/backups`);
     await expect(page.getByText('Overview')).toBeVisible();
     await expect(page.getByText('Create backup')).not.toBeVisible();
     await page.getByTestId('scheduled-backups').click();
@@ -131,7 +145,7 @@ test.describe('Schedules RBAC', () => {
     await mockStorages(page, namespace);
     await mockClusters(page, namespace);
     await mockBackups(page, namespace);
-    await page.goto(`/databases/${namespace}/${MOCK_CLUSTER_NAME}/backups`);
+    await page.goto(`/instances/${namespace}/${MOCK_CLUSTER_NAME}/backups`);
     await page.getByText('Create backup').click();
     await expect(page.getByText('Now', { exact: true })).toBeVisible();
     await expect(page.getByText('Schedule', { exact: true })).not.toBeVisible();

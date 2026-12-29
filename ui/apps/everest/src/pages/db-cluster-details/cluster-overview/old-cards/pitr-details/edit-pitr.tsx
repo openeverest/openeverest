@@ -24,8 +24,8 @@ import {
   PitrEditModalFormType,
   PitrEditModalProps,
 } from './edit-pitr.types';
-import { SwitchInput } from '@percona/ui-lib';
-import { DbType } from '@percona/types';
+import { SwitchInput } from '@openeverest/ui-lib';
+import { DbType } from '@openeverest/types';
 import PitrStorage from './pitr-storage';
 import { Messages as PITRMessages } from 'pages/common/pitr.messages';
 import { Messages } from './edit-pitr.messages';

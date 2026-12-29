@@ -1,0 +1,328 @@
+A provider built against OpenEverest v2.0.0-alpha.2 and provider-sdk v0.5.0.
+The files under want/ are what provider-sdk migrate --version v2.1.0 leaves;
+any other file must be left as it is.
+
+-- go.mod --
+module example.com/provider-old
+
+go 1.27.1
+
+require (
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0
+	github.com/openeverest/openeverest/v2 v2.0.0-alpha.2
+	k8s.io/api v0.37.4
+)
+
+tool (
+	github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+	github.com/openeverest/openeverest/v2/pkg/classgen/cmd/classgen
+	github.com/openeverest/provider-sdk
+)
+
+require (
+	github.com/openeverest/provider-sdk v0.5.0 // indirect
+	sigs.k8s.io/yaml v1.6.0 // indirect
+)
+-- gen.go --
+// Package provider generates the chart.
+package provider
+
+//go:generate go tool provider-sdk generate
+//go:generate go run github.com/openeverest/provider-sdk@v0.5.0 verify
+//go:generate go run github.com/openeverest/openeverest/v2/pkg/classgen/cmd/classgen stamp
+-- Makefile --
+install-crds:
+	kubectl apply -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/v2)/config/crd/bases"
+-- README.md --
+Markdown is not searched: github.com/openeverest/openeverest/v2
+-- internal/provider/provider.go --
+package provider
+
+import (
+	"context"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+)
+
+var _ = bases.CRDs
+
+var labels = map[string]string{
+	common.OpenEverestDefinitionLabel: "user",
+	common.BackupImportNameLabel:      "import",
+	"version":                         contract.Version,
+}
+
+// Sync calls the helpers OpenEverest removed after v2.0.0-alpha.2.
+func Sync(ctx context.Context, c *controller.Context, cl client.Client, bs *backupv1alpha1.BackupStorage) error {
+	params, _, err := c.BackupStorageS3(bs)
+	if err != nil {
+		return err
+	}
+	_ = params
+	_, err = controller.NewS3Client(ctx, cl, bs)
+	return err
+}
+-- internal/provider/importer.go --
+package provider
+
+import (
+	"context"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	oebackup "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	runtime "github.com/openeverest/openeverest/v2/provider-runtime/controller"
+)
+
+// Import uses the runtime only for the client it removed.
+func Import(ctx context.Context, cl client.Client, bs *oebackup.BackupStorage) error {
+	_, err := runtime.NewS3Client(ctx, cl, bs)
+	return err
+}
+-- internal/provider/leftovers.go --
+package provider
+
+import (
+	oecommon "github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/provider-sdk/internal/generate"
+)
+
+var (
+	_ = oecommon.OpenEverestDefinitionLabel
+	_ = oecommon.SystemNamespace
+	_ = kubernetes.New
+	_ = generate.Run
+)
+
+func crds() string {
+	return "github.com/openeverest/openeverest/v2"
+}
+-- internal/provider/clean.go --
+package provider
+
+import "fmt"
+
+// BackupStorageS3 is a method of the provider's own: one argument too many
+// to be the removed one.
+func (p *provider) BackupStorageS3(a, b string) string { return fmt.Sprint(a, b) }
+
+type provider struct{}
+
+var _ = (&provider{}).BackupStorageS3("a", "b")
+-- testdata/old.go --
+package testdata
+
+import _ "github.com/openeverest/openeverest/v2/pkg/common"
+-- tools/go.mod --
+module example.com/provider-old/tools
+
+require github.com/openeverest/openeverest/v2 v2.0.0-alpha.2
+-- tools/tools.go --
+package tools
+
+import _ "github.com/openeverest/openeverest/v2/pkg/common"
+-- want/.provider-sdk.yaml --
+# provider-sdk records here the OpenEverest version this project was last
+# migrated to and the migrations applied to it. provider-sdk migrate reads it.
+version: v2.1.0
+migrations:
+  - openeverest-modules
+-- want/gen.go --
+// Package provider generates the chart.
+package provider
+
+//go:generate go tool provider-sdk generate
+//go:generate go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@v2.1.0 verify
+//go:generate go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/classgen stamp
+-- want/go.mod --
+module example.com/provider-old
+
+go 1.27.1
+
+require (
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0
+	github.com/openeverest/openeverest/api/v2 v2.1.0
+	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.1.0
+	github.com/openeverest/openeverest/provider-runtime/v2 v2.1.0
+	github.com/openeverest/openeverest/provider-sdk/v2 v2.1.0
+	k8s.io/api v0.37.4
+)
+
+tool (
+	github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+	github.com/openeverest/openeverest/provider-sdk/v2/cmd/classgen
+	github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk
+)
+
+require sigs.k8s.io/yaml v1.6.0 // indirect
+-- want/internal/openeverestcompat/s3client.go --
+// provider-sdk migrate wrote this file. It is yours now: change it, or
+// replace its calls by the APIs it uses and delete it.
+
+package openeverestcompat
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	s3client "github.com/openeverest/openeverest/backupstorageclasses/v2/s3/client"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+)
+
+// NewS3Client builds an S3 client for a BackupStorage of the s3 class. It
+// reads the credentials and CA bundle the storage references with c, and
+// verifies TLS unless the storage turns verification off. It was
+// controller.NewS3Client.
+func NewS3Client(ctx context.Context, c client.Client, storage *backupv1.BackupStorage) (*awss3.Client, error) {
+	if storage == nil {
+		return nil, errors.New("nil BackupStorage")
+	}
+	if err := checkS3Class(storage); err != nil {
+		return nil, err
+	}
+	settings, err := controller.ReadBackupStorage(ctx, c, storage)
+	if err != nil {
+		return nil, err
+	}
+	params, creds, err := decodeS3(settings)
+	if err != nil {
+		return nil, fmt.Errorf("BackupStorage %q: %w", storage.Name, err)
+	}
+	tlsConfig, err := controller.BackupStorageTLSConfig(ctx, c, storage)
+	if err != nil {
+		return nil, err
+	}
+	return s3client.New(params, creds, tlsConfig), nil
+}
+-- want/internal/openeverestcompat/storage.go --
+// provider-sdk migrate wrote this file. It is yours now: change it, or
+// replace its calls by the APIs it uses and delete it.
+
+// Package openeverestcompat keeps the BackupStorage helpers provider-runtime
+// had up to OpenEverest v2.0.0-alpha.2, on top of the APIs that replace them:
+// Context.BackupStorageSettings, controller.ReadBackupStorage and
+// controller.BackupStorageTLSConfig in provider-runtime, s3.DecodeStorage
+// and the s3/client package in backupstorageclasses.
+package openeverestcompat
+
+import (
+	"fmt"
+
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+)
+
+// BackupStorageS3 decodes a BackupStorage of the s3 class: its connection
+// parameters and the credentials of its authentication mode. It was
+// (*controller.Context).BackupStorageS3.
+func BackupStorageS3(c *controller.Context, bs *backupv1.BackupStorage) (s3class.Parameters, s3class.Credentials, error) {
+	if err := checkS3Class(bs); err != nil {
+		return s3class.Parameters{}, s3class.Credentials{}, err
+	}
+	settings, err := c.BackupStorageSettings(bs)
+	if err != nil {
+		return s3class.Parameters{}, s3class.Credentials{}, err
+	}
+	return decodeS3(settings)
+}
+
+// checkS3Class returns an error unless bs is of the s3 BackupStorageClass.
+func checkS3Class(bs *backupv1.BackupStorage) error {
+	if class := bs.Spec.BackupStorageClassRef.Name; class != s3class.ClassName {
+		return fmt.Errorf("BackupStorage %q is of BackupStorageClass %q, not %q", bs.Name, class, s3class.ClassName)
+	}
+	return nil
+}
+
+// decodeS3 decodes the settings of an s3 storage.
+func decodeS3(settings controller.StorageSettings) (s3class.Parameters, s3class.Credentials, error) {
+	return s3class.DecodeStorage(
+		s3class.Location{Bucket: settings.Bucket, Prefix: settings.Prefix},
+		settings.Parameters, settings.AuthMode, settings.Credentials,
+	)
+}
+-- want/internal/provider/importer.go --
+package provider
+
+import (
+	"context"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	oebackup "github.com/openeverest/openeverest/api/v2/backup/v1"
+
+	"example.com/provider-old/internal/openeverestcompat"
+)
+
+// Import uses the runtime only for the client it removed.
+func Import(ctx context.Context, cl client.Client, bs *oebackup.BackupStorage) error {
+	_, err := openeverestcompat.NewS3Client(ctx, cl, bs)
+	return err
+}
+-- want/internal/provider/leftovers.go --
+package provider
+
+import (
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecommon "github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/provider-sdk/internal/generate"
+)
+
+var (
+	_ = contract.DefinitionLabel
+	_ = oecommon.SystemNamespace
+	_ = kubernetes.New
+	_ = generate.Run
+)
+
+func crds() string {
+	return "github.com/openeverest/openeverest/v2"
+}
+-- want/internal/provider/provider.go --
+package provider
+
+import (
+	"context"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	bases "github.com/openeverest/openeverest/api/v2/crds"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+
+	"example.com/provider-old/internal/openeverestcompat"
+)
+
+var _ = bases.CRDs
+
+var labels = map[string]string{
+	contract.DefinitionLabel:       "user",
+	contract.BackupImportNameLabel: "import",
+	"version":                      contract.Version,
+}
+
+// Sync calls the helpers OpenEverest removed after v2.0.0-alpha.2.
+func Sync(ctx context.Context, c *controller.Context, cl client.Client, bs *backupv1alpha1.BackupStorage) error {
+	params, _, err := openeverestcompat.BackupStorageS3(c, bs)
+	if err != nil {
+		return err
+	}
+	_ = params
+	_, err = openeverestcompat.NewS3Client(ctx, cl, bs)
+	return err
+}

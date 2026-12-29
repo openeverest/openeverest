@@ -1,0 +1,59 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openeverest-server
+rules:
+  - apiGroups: ["everest.percona.com"]
+    resources: ["databaseengines"]
+    verbs: ["get", "list", "update"]
+  - apiGroups: [""]
+    resources: ["secrets", "configmaps", "namespaces"]
+    verbs: ["*"]
+  # Pods: get is also what POST /v1/auth/token uses to check that the pod a
+  # plugin workload token is bound to still exists and runs as that token's
+  # ServiceAccount.
+  - apiGroups: [""]
+    resources: ["nodes", "pods", "pods/log", "persistentvolumes"]
+    verbs: ["get", "list"]
+  # Plugin workload identity: POST /v1/auth/token checks that the
+  # ServiceAccount a plugin workload token belongs to still exists with the
+  # UID the TokenReview returned.
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get"]
+  # Plugin workload identity: POST /v1/auth/token verifies a plugin daemon's
+  # projected ServiceAccount token, and its audience, with a TokenReview.
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  # Storage classes: GET /v1/clusters/{cluster}/storage-classes lists them and
+  # GET /v1/clusters/{cluster}/storage-classes/{name} gets one.
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+  # Lifecycle events: GET /v1/clusters/{cluster}/events lists and watches them, and the
+  # server records logins and logouts.
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list", "watch", "create"]
+  - apiGroups: ["everest.percona.com"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["core.openeverest.io"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["backup.openeverest.io"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["monitoring.openeverest.io"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["extensions.openeverest.io"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["enginefeatures.everest.percona.com"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["operators.coreos.com"]
+    resources: ["installplans"]
+    verbs: ["get", "list", "update"]

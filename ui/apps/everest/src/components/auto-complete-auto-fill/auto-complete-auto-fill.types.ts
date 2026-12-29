@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { AutoCompleteInputProps } from '@percona/ui-lib';
+import { AutoCompleteInputProps } from '@openeverest/ui-lib';
 
 export type AutoCompleteAutoFillProps<T> = AutoCompleteInputProps<T> & {
   // automatically selects the first available option on mount if the field value is null/undefined

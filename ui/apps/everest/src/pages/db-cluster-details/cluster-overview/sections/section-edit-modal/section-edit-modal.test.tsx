@@ -179,7 +179,7 @@ describe('SectionEditModal CEL validation', () => {
                   celExpr:
                     '!(spec.components.engine.replicas > 1 && spec.components.configServer.replicas == 1)',
                   message:
-                    'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1',
+                    'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1',
                 },
               ],
             }
@@ -226,7 +226,7 @@ describe('SectionEditModal CEL validation', () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1'
+          'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1'
         )
       ).toBeInTheDocument();
     });
@@ -237,7 +237,7 @@ describe('SectionEditModal CEL validation', () => {
     await waitFor(() => {
       expect(
         screen.queryByText(
-          'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1'
+          'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1'
         )
       ).not.toBeInTheDocument();
     });
@@ -337,6 +337,72 @@ describe('SectionEditModal CEL validation', () => {
           storage: { size: '10240Mi' },
         },
       },
+    });
+  });
+});
+
+describe('SectionEditModal of an instance that names no topology', () => {
+  it('writes quantities and badges the way the API takes them', async () => {
+    mutate.mockClear();
+    const { sections } = preprocessSchema({
+      replicaSet: {
+        sections: {
+          resources: {
+            label: 'Resources',
+            components: {
+              memory: {
+                uiType: FieldType.Quantity,
+                path: 'spec.components.engine.resources.limits.memory',
+                fieldParams: { label: 'Memory', unit: 'Gi' },
+              },
+              disk: {
+                uiType: FieldType.Number,
+                path: 'spec.components.engine.storage.size',
+                fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
+              },
+            },
+          },
+        },
+      },
+    }).replicaSet;
+    const engine = (memory: string) => ({
+      resources: { limits: { memory } },
+      storage: { size: '10Gi' },
+    });
+    const instance: Instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        providerRef: { name: 'cnpg' },
+        components: { engine: engine('768Mi') },
+      },
+    };
+    const provider: Provider = { metadata: { name: 'cnpg' }, spec: {} };
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="resources"
+          sections={sections}
+          instance={instance}
+          provider={provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    fireEvent.change(screen.getByLabelText('Memory'), {
+      target: { value: '1' },
+    });
+    const saveButton = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].spec).toEqual({
+      providerRef: { name: 'cnpg' },
+      components: { engine: engine('1Gi') },
     });
   });
 });

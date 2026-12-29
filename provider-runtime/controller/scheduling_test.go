@@ -21,7 +21,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 )
 
 func TestTopologySpreadConstraints(t *testing.T) {

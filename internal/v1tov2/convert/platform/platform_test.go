@@ -28,9 +28,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/pkg/accounts"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 const (
@@ -80,26 +80,26 @@ func testInput(policy string) Input {
 	return Input{
 		Namespace: testNamespace,
 		Accounts: &corev1.Secret{
-			ObjectMeta: helmMeta(common.EverestAccountsSecretName, map[string]string{"insecure-password/admin": "true"}),
+			ObjectMeta: helmMeta(V1AccountsSecretName, map[string]string{"insecure-password/admin": "true"}),
 			Type:       corev1.SecretTypeOpaque,
 			Data:       map[string][]byte{common.EverestAccountsFileName: []byte(testUsers)},
 		},
 		JWT: &corev1.Secret{
-			ObjectMeta: helmMeta(common.EverestJWTSecretName, nil),
+			ObjectMeta: helmMeta(V1JWTSecretName, nil),
 			Type:       corev1.SecretTypeOpaque,
 			Data:       map[string][]byte{JWTKeyFile: []byte(testJWTKey)},
 		},
 		Blocklist: &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: common.EverestBlocklistSecretName, Namespace: testNamespace},
+			ObjectMeta: metav1.ObjectMeta{Name: V1BlocklistSecretName, Namespace: testNamespace},
 			Type:       corev1.SecretTypeOpaque,
 			Data:       map[string][]byte{"list": []byte(testBlocklist)},
 		},
 		Settings: &corev1.ConfigMap{
-			ObjectMeta: helmMeta(common.EverestSettingsConfigMapName, nil),
+			ObjectMeta: helmMeta(V1SettingsConfigMapName, nil),
 			Data:       map[string]string{"oidc.config": testOIDC},
 		},
 		RBAC: &corev1.ConfigMap{
-			ObjectMeta: helmMeta(common.EverestRBACConfigMapName, nil),
+			ObjectMeta: helmMeta(V1RBACConfigMapName, nil),
 			Data:       map[string]string{EnabledKey: "true", PolicyKey: policy},
 		},
 		Providers: testProviders(),
@@ -196,13 +196,13 @@ func TestConvertSettings(t *testing.T) {
 			t.Parallel()
 			in := Input{
 				Namespace: testNamespace,
-				Settings:  &corev1.ConfigMap{ObjectMeta: helmMeta(common.EverestSettingsConfigMapName, nil), Data: data},
+				Settings:  &corev1.ConfigMap{ObjectMeta: helmMeta(V1SettingsConfigMapName, nil), Data: data},
 			}
 			res, err := Convert(t.Context(), in)
 			require.NoError(t, err)
 			assert.Empty(t, res.Secrets)
 			require.Len(t, res.ConfigMaps, 1)
-			assert.Equal(t, common.EverestSettingsConfigMapName, res.ConfigMaps[0].Name)
+			assert.Equal(t, V1SettingsConfigMapName, res.ConfigMaps[0].Name)
 			assert.Equal(t, data, res.ConfigMaps[0].Data)
 		})
 	}
@@ -339,7 +339,7 @@ func TestConvertErrors(t *testing.T) {
 		},
 		"another object": {
 			change: func(in *Input) {
-				in.Settings = &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: common.EverestRBACConfigMapName}}
+				in.Settings = &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: V1RBACConfigMapName}}
 			},
 			err: `got ConfigMap "everest-rbac" as everest-settings`,
 		},

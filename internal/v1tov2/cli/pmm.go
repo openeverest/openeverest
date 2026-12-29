@@ -33,7 +33,7 @@ import (
 
 // forwarder forwards a local port to a Service of the cluster, with c and
 // the cluster's configuration.
-type forwarder func(context.Context, service) (addr string, stop func(), err error)
+type forwarder func(context.Context, service) (*tunnel, error)
 
 // pmmReach is how the tool reaches PMM servers.
 type pmmReach struct {
@@ -50,10 +50,10 @@ type pmmReach struct {
 func (env *Env) pmmReach(c client.Reader) pmmReach {
 	return pmmReach{
 		ask: env.app.pmmVersion,
-		forward: func(ctx context.Context, s service) (string, func(), error) {
+		forward: func(ctx context.Context, s service) (*tunnel, error) {
 			cfg, err := env.app.restConfig(env.Options.kube())
 			if err != nil {
-				return "", nil, err
+				return nil, err
 			}
 			return env.app.portForward(ctx, cfg, c, s)
 		},
@@ -108,23 +108,56 @@ const pmmDeadline = 2 * pmm.Timeout
 // version asks s its version, within pmmDeadline. When its URL names a
 // Service of the cluster that doesn't resolve here, it asks through a
 // port-forward to the Service, unless the cluster has no such Service.
+// When the name resolves here, as in a Pod of the cluster, it asks
+// directly; if that gets no answer, the error says the name may resolve
+// outside the cluster, as through a VPN's DNS.
 func (r pmmReach) version(ctx context.Context, s pmm.Server) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, pmmDeadline)
 	defer cancel()
 	svc, ok := serviceOf(s.URL)
-	if !ok || r.resolves(ctx, svc.host) {
+	if !ok {
 		return r.ask(ctx, s)
 	}
-	addr, stop, err := r.forward(ctx, svc)
+	if r.resolves(ctx, svc.host) {
+		v, err := r.ask(ctx, s)
+		if errors.Is(err, pmm.ErrNoAnswer) {
+			err = fmt.Errorf("%w. %s names a Service of the cluster, but resolves where assess runs: "+
+				"that is usually a VPN or a local DNS, and may lead outside the cluster. "+
+				"Where the name doesn't resolve, assess port-forwards to the Service instead",
+				err, svc.host,
+			)
+		}
+		return v, err
+	}
+	v, err := r.askThrough(ctx, s, svc)
+	if errors.Is(err, errNoService) {
+		return r.ask(ctx, s) // a name like a Service's, of another cluster
+	}
+	return v, err
+}
+
+// askThrough asks s its version through a port-forward to Service svc. Its
+// errors say which Pod it forwarded to, and what the port-forward reported.
+func (r pmmReach) askThrough(ctx context.Context, s pmm.Server, svc service) (string, error) {
+	t, err := r.forward(ctx, svc)
 	switch {
 	case errors.Is(err, errNoService):
-		return r.ask(ctx, s) // a name like a Service's, of another cluster
+		return "", err
 	case err != nil:
 		return "", fmt.Errorf("reach %s, in the cluster: %w", pmm.Redact(s.URL), err)
 	}
-	defer stop()
-	s.Address = addr
-	return r.ask(ctx, s)
+	defer t.stop()
+	s.Address = t.addr
+	v, err := r.ask(ctx, s)
+	if err == nil {
+		return v, nil
+	}
+	if errors.Is(err, pmm.ErrNoAnswer) && t.reported != nil {
+		if rep := t.reported(ctx); rep != "" {
+			err = fmt.Errorf("%w; the port-forward reported: %s", err, rep)
+		}
+	}
+	return "", fmt.Errorf("through %s: %w", t, err)
 }
 
 // pmmAPIKey reads the API key of the PMM server of mc.

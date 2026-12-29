@@ -21,6 +21,9 @@ import "k8s.io/apimachinery/pkg/util/sets"
 // installs (provider.providerName), the Plugin name of each plugin entry and
 // the MonitoringClasses of each monitoring integration
 // (integration.monitoring.classes), plus the BackupStorageClasses core ships.
+// A Provider is named after its bare engine, the name of its repository and
+// chart without the provider- prefix: provider-percona-postgresql installs
+// the Provider percona-postgresql.
 //
 // Telemetry reports a provider, plugin or class by name only when it is listed
 // here; every other one is counted without its name. A name missing here therefore
@@ -29,20 +32,23 @@ import "k8s.io/apimachinery/pkg/util/sets"
 //nolint:gochecknoglobals
 var (
 	officialProviders = sets.New(
-		"provider-altinity-clickhouse",
-		"provider-cassandra",
-		"provider-cloudnative-pg",
-		"provider-kserve",
+		"altinity-clickhouse",
+		"cassandra",
+		"cloudnative-pg",
+		"documentdb",
+		"ducklake",
+		"kividb",
+		"kserve",
 		"mariadb",
 		"milvus",
 		"mssql",
 		"neo4j",
 		"opensearch",
-		"provider-percona-postgresql",
+		"percona-postgresql",
 		"percona-server-mongodb",
 		"percona-server-mysql",
 		"percona-xtradb-cluster",
-		"provider-seaweedfs",
+		"seaweedfs",
 		"tidb",
 		"valkey",
 	)

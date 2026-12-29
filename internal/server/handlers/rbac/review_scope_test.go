@@ -31,13 +31,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // scopePolicy is the policy the scope tests ask about: alice may create
@@ -656,27 +656,27 @@ func genReviewScopeCase(rnd *rand.Rand, op *rbac.Operation) reviewScopeCase {
 // generated policies grant neither providers nor secrets, so only a copy
 // that pins neither may pass the create checks.
 func genPresets(rnd *rand.Rand, pieces []string) *fakePresets {
-	plain := corev1alpha1.InstanceSpec{Version: "8.0"}
-	specs := []corev1alpha1.InstanceSpec{
+	plain := oecorev1.InstanceSpec{Version: "8.0"}
+	specs := []oecorev1.InstanceSpec{
 		plain,
 		{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"},
 		{Version: "8.0", UserSecretRef: &apicommon.SecretRef{Name: "admin"}},
-		{Version: "8.0", Monitoring: &corev1alpha1.InstanceMonitoringSpec{Destinations: []corev1alpha1.InstanceMonitoringDestination{
+		{Version: "8.0", Monitoring: &oecorev1.InstanceMonitoringSpec{Destinations: []oecorev1.InstanceMonitoringDestination{
 			{Name: "pmm", DestinationRef: apicommon.MonitoringDestinationRef{Name: "pmm"}},
 		}}},
 	}
 	f := &fakePresets{anyCluster: true}
 	for _, name := range pieces {
 		spec := specs[rnd.IntN(len(specs))]
-		f.clusterPresets = append(f.clusterPresets, corev1alpha1.ClusterInstancePreset{
+		f.clusterPresets = append(f.clusterPresets, oecorev1.ClusterInstancePreset{
 			ObjectMeta: metav1.ObjectMeta{Name: name},
-			Spec:       corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: *spec.DeepCopy()},
+			Spec:       oecorev1.ClusterInstancePresetSpec{InstanceSpec: *spec.DeepCopy()},
 		})
 		for _, namespace := range pieces {
 			spec := specs[rnd.IntN(len(specs))]
-			f.instancePresets = append(f.instancePresets, corev1alpha1.InstancePreset{
+			f.instancePresets = append(f.instancePresets, oecorev1.InstancePreset{
 				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-				Spec:       corev1alpha1.InstancePresetSpec{InstanceSpec: *spec.DeepCopy()},
+				Spec:       oecorev1.InstancePresetSpec{InstanceSpec: *spec.DeepCopy()},
 			})
 		}
 	}

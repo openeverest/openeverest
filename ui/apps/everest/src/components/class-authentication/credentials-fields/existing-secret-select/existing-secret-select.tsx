@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { MenuItem } from '@mui/material';
-import { SelectInput } from '@percona/ui-lib';
+import { SelectInput } from '@openeverest/ui-lib';
 import { useSecrets } from 'hooks/api/secrets';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { SecretListFilter } from 'shared-types/api.types';

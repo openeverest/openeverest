@@ -18,15 +18,15 @@ package validation
 import (
 	"context"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListClusterInstancePresets proxies the request to the next handler.
-func (h *validateHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
+func (h *validateHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*oecorev1.ClusterInstancePresetList, error) {
 	return h.next.ListClusterInstancePresets(ctx, cluster, provider)
 }
 
 // GetClusterInstancePreset proxies the request to the next handler.
-func (h *validateHandler) GetClusterInstancePreset(ctx context.Context, cluster, name string) (*corev1alpha1.ClusterInstancePreset, error) {
+func (h *validateHandler) GetClusterInstancePreset(ctx context.Context, cluster, name string) (*oecorev1.ClusterInstancePreset, error) {
 	return h.next.GetClusterInstancePreset(ctx, cluster, name)
 }

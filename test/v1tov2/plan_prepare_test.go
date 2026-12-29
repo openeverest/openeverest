@@ -29,6 +29,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -46,37 +48,68 @@ import (
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
 
-// coreChartVersion is the OpenEverest chart plan pins, which a build of
-// the tool from a checkout can't name: E2E_CORE_CHART_VERSION, by default
-// the latest v2 release.
-func coreChartVersion() string {
-	if v := os.Getenv("E2E_CORE_CHART_VERSION"); v != "" {
-		return v
+// coreChartFile is the OpenEverest chart plan installs.
+type coreChartFile struct {
+	// Path is the chart's archive.
+	Path string
+	// Version is the chart's version, which the lockfile pins.
+	Version string
+	// Digest is the sha256 the chart repository's index lists for it, which
+	// the lockfile must pin; none for a chart built from the checkout.
+	Digest string
+}
+
+// theCoreChart is the chart coreChart returned first.
+//
+//nolint:gochecknoglobals // a cache of the run.
+var theCoreChart *coreChartFile
+
+// coreChart returns the OpenEverest chart plan installs, which a build of
+// the tool from a checkout can't name: E2E_CORE_CHART, the checkout's
+// (make v1-to-v2-e2e-core), so that the tool is tested against the core
+// it ships with; or else the release E2E_CORE_CHART_VERSION names,
+// downloaded to the artifacts and checked against the repository's index.
+func coreChart(ctx context.Context, t *testing.T) coreChartFile {
+	t.Helper()
+	if theCoreChart != nil {
+		return *theCoreChart
 	}
-	return "2.0.0-alpha.2"
+	c := &coreChartFile{}
+	if cfg.CoreChart != "" {
+		ch, err := loader.Load(cfg.CoreChart)
+		require.NoError(t, err, "E2E_CORE_CHART")
+		c.Version, c.Path = ch.Metadata.Version, cfg.CoreChart
+		if info, err := os.Stat(cfg.CoreChart); err == nil && info.IsDir() {
+			c.Path, err = chartutil.Save(ch, cfg.Artifacts)
+			require.NoError(t, err)
+		}
+		t.Logf("the core chart is %s %s, of E2E_CORE_CHART", ch.Name(), c.Version)
+	} else {
+		data, digest, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, cfg.CoreChartVersion)
+		require.NoError(t, err)
+		require.NotEmpty(t, digest)
+		c.Version, c.Digest = cfg.CoreChartVersion, digest
+		c.Path = filepath.Join(cfg.Artifacts, "openeverest-"+c.Version+".tgz")
+		require.NoError(t, os.WriteFile(c.Path, data, 0o600))
+		t.Logf("the core chart is the published openeverest %s", c.Version)
+	}
+	theCoreChart = c
+	return *c
 }
 
 // coreChartArgs returns the arguments that give plan the OpenEverest
 // chart, and the digest the chart repository's index lists for it, which
-// the lockfile must pin. A tool built from the checkout has no published
-// chart of its own: it gets the published one with --core-chart,
-// downloaded and checked against the index here, or E2E_CORE_CHART, a
-// development chart that has no digest. A published tool (E2E_TOOL) pulls
-// and checks it itself.
-func coreChartArgs(ctx context.Context, t *testing.T, dir string) ([]string, string) {
+// the lockfile must pin (none for E2E_CORE_CHART). A tool built from the
+// checkout has no published chart of its own: it gets coreChart's with
+// --core-chart. A published tool (E2E_TOOL) pulls and checks its own,
+// unless E2E_CORE_CHART names one.
+func coreChartArgs(ctx context.Context, t *testing.T) ([]string, string) {
 	t.Helper()
-	if p := os.Getenv("E2E_CORE_CHART"); p != "" {
-		return []string{"--core-chart", p}, ""
+	c := coreChart(ctx, t)
+	if cfg.Tool != "" && cfg.CoreChart == "" {
+		return nil, c.Digest
 	}
-	data, digest, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
-	require.NoError(t, err)
-	require.NotEmpty(t, digest)
-	if cfg.Tool != "" {
-		return nil, digest
-	}
-	p := filepath.Join(dir, "openeverest-"+coreChartVersion()+".tgz")
-	require.NoError(t, os.WriteFile(p, data, 0o600))
-	return []string{"--core-chart", p}, digest
+	return []string{"--core-chart", c.Path}, c.Digest
 }
 
 // unplannable returns the engines of the installation that no provider
@@ -102,7 +135,7 @@ func unplannable(pins map[inventory.Engine]string) []framework.Engine {
 func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inventory.Engine]string, []string) {
 	t.Helper()
 	pins := maps.Clone(wantPinned)
-	if cfg.Index == "" {
+	if cfg.LiveIndex() {
 		res, err := tool.Run(ctx, append([]string{"assess", "--json"}, pinArgs(pins)...)...)
 		require.NoError(t, err)
 		a := &assess.Assessment{}
@@ -239,17 +272,11 @@ func TestPlanPrepare(t *testing.T) {
 	ctx := context.Background()
 	tool := newTool(t)
 	ns := framework.SystemNamespace
-	coreArgs, coreDigest := coreChartArgs(ctx, t, t.TempDir())
+	coreArgs, coreDigest := coreChartArgs(ctx, t)
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
-	var ignore []string
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
 	pins, pinned := planPins(ctx, t, tool)
-	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned, ignore)
+	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned)
 
 	if engines := unplannable(pins); len(engines) > 0 {
 		t.Run("plan blocked", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
@@ -287,6 +314,13 @@ func TestPlanPrepare(t *testing.T) {
 				"plan warns of the pin of %s %s below the floor", e, pins[e],
 			)
 		}
+		for _, d := range installation.Databases {
+			if inventory.Engine(d.Engine) == inventory.EnginePXC {
+				assert.Contains(t, res.Stderr, fmt.Sprintf("Warning, %s (%s): ", d.Key(), assess.BufferPoolExceedsMemory),
+					"plan warns that v1's buffer pool of %s doesn't fit its memory limit", d.Key(),
+				)
+			}
+		}
 		for _, n := range s.Notes {
 			t.Logf("note: %s %s: %s", n.Object, n.Field, n.Message)
 		}
@@ -297,7 +331,7 @@ func TestPlanPrepare(t *testing.T) {
 		require.NoError(t, err, "plan wrote a plan that doesn't validate")
 		assert.Equal(t, lock.PlanSHA256, sum)
 		assert.Len(t, p.Instances, len(installation.Databases))
-		assert.Equal(t, coreChartVersion(), lock.Core.Version)
+		assert.Equal(t, coreChart(ctx, t).Version, lock.Core.Version)
 		if coreDigest != "" {
 			assert.Equal(t, coreDigest, lock.Core.ArchiveSHA256, "the core chart pinned is the one the repository's index lists")
 		}
@@ -309,14 +343,15 @@ func TestPlanPrepare(t *testing.T) {
 		}
 		for _, d := range p.Databases {
 			if assert.NotNil(t, d.Backup, "%s: every database of the installation is backed up", d.Key()) {
-				assert.NotEmpty(t, d.Backup.Imports, "%s: adopt imports the backups of a storage", d.Key())
+				assert.NotEmpty(t, d.Backup.Converts, "%s: adopt converts the backups of a storage", d.Key())
 			}
 		}
 		checkActions(ctx, t, p.Actions)
+		checkMonitoringPlanned(t, lock, p)
 	})
 
 	t.Run("prepare interrupted", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
-		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:prepare/export")}, append([]string{"prepare"}, ignore...)...)
+		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:prepare/export")}, "prepare")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		assert.Equal(t, 137, res.ExitCode, res.String())
@@ -328,7 +363,7 @@ func TestPlanPrepare(t *testing.T) {
 
 	var prepared *state.Progress
 	t.Run("prepare resumed", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
-		res, err := tool.Run(ctx, append([]string{"prepare", "--break-lock", "--take-backups", "--backup-timeout", "20m"}, ignore...)...)
+		res, err := tool.Run(ctx, "prepare", "--break-lock", "--take-backups", "--backup-timeout", "20m")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())
@@ -344,7 +379,7 @@ func TestPlanPrepare(t *testing.T) {
 
 	t.Run("prepare again", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
 		require.NotNil(t, prepared)
-		res, err := tool.Run(ctx, append([]string{"prepare"}, ignore...)...)
+		res, err := tool.Run(ctx, "prepare")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())

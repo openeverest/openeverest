@@ -1,7 +1,7 @@
 {
   "advancedConfiguration": {
     "label": "Advanced Configuration",
-    "description": "Configure advanced settings for your database cluster",
+    "description": "Configure advanced settings for your instance",
     "components": {
       "storageClass": {
         "uiType": "select",
@@ -55,7 +55,7 @@
       "externalAccess": {
         "uiType": "group",
         "label": "External Access",
-        "description": "Configure how your database is accessed externally",
+        "description": "Configure how your instance is accessed externally",
         "groupType": "accordion",
         "components": {
           "exposureMethod": {
@@ -96,7 +96,7 @@
                 "path": "spec.proxy.expose.sourceRanges",
                 "fieldParams": {
                   "label": "Source Ranges",
-                  "helperText": "IP addresses (CIDR notation) allowed to access the database"
+                  "helperText": "IP addresses (CIDR notation) allowed to access the instance"
                 },
                 "validation": {
                   "regex": {
@@ -151,7 +151,7 @@
       "engineParameters": {
         "uiType": "group",
         "label": "Engine Parameters",
-        "description": "Additional configuration parameters to pass to the database engine",
+        "description": "Additional configuration parameters to pass to the instance engine",
         "groupType": "accordion",
         "components": {
           "engineParametersEnabled": {

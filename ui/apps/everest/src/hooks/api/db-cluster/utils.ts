@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { DbType } from '@percona/types';
-import { dbTypeToProxyType } from '@percona/utils';
+import { DbType } from '@openeverest/types';
+import { dbTypeToProxyType } from '@openeverest/utils';
 import { EMPTY_LOAD_BALANCER_CONFIGURATION } from 'consts';
 import {
   Proxy,

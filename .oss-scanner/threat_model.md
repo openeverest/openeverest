@@ -36,29 +36,29 @@ Project security policy: `SECURITY.md`.
   - The validation handler dials endpoints supplied in requests (backup storage, monitoring destinations) with
     credentials supplied in requests. It runs after RBAC on purpose; SSRF that reaches it without the
     corresponding create/update permission, or that leaks responses or credentials, is in scope.
-- **Authentication** (`pkg/session`, `pkg/accounts`, `pkg/kubernetes/accounts.go`, `pkg/oidc`,
+- **Authentication** (`internal/session`, `internal/accounts`, `internal/kubernetes/accounts.go`, `internal/oidc`,
   `internal/server/auth.go`, `internal/server/session_failures_storage.go`). Built-in accounts are stored in
-  the `everest-accounts` Secret with PBKDF2-SHA256 password hashes. Sessions are RS256 JWTs signed with the key
-  in the `everest-jwt` Secret (`/etc/jwt/id_rsa`). Revoked tokens live in the `everest-blocklist` Secret;
+  the `openeverest-accounts` Secret with PBKDF2-SHA256 password hashes. Sessions are RS256 JWTs signed with the key
+  in the `openeverest-jwt` Secret (`/etc/jwt/id_rsa`). Revoked tokens live in the `openeverest-session-blocklist` Secret;
   tokens issued before a password change must be rejected. OIDC validates tokens from an
   administrator-configured issuer. Login brute-force protection is an in-memory, per-process limiter. Token
   forgery, algorithm confusion, accepting expired, revoked or wrong-audience tokens, username/subject confusion
   between built-in, OIDC and `plugin:` subjects, and limiter bypass are all in scope.
-- **Authorization** (`pkg/rbac`, `data/rbac/model.conf`). Casbin policies come from the `everest-rbac`
+- **Authorization** (`internal/rbac`, `data/rbac/model.conf`). Casbin policies come from the `openeverest-rbac`
   ConfigMap. Objects are scoped as `cluster/namespace/name`. **The core security boundary is RBAC plus
   namespace scoping**: a user must only see or change the resources, namespaces and secrets their policy
   grants, and only in namespaces OpenEverest manages. The server acts with its own privileged ServiceAccount,
   so any RBAC gap is a confused-deputy escalation. RBAC is disabled by default in the Helm chart
   (`server.rbac.enabled: false`), which makes every authenticated user an administrator. Evaluate
   authorization findings with RBAC enabled; with RBAC disabled, only the authentication boundary applies.
-- **Plugins** (`internal/server/plugins.go`, `internal/server/plugin_api.go`, `pkg/plugintoken`,
-  `internal/tokenregistry`, `api/extensions/v1alpha1/plugin_types.go`). Plugins add UI bundles (loaded
+- **Plugins** (`internal/server/plugins.go`, `internal/server/plugin_api.go`, `internal/plugintoken`,
+  `internal/tokenregistry`, `api/extensions/v1/plugin_types.go`). Plugins add UI bundles (loaded
   into the UI origin) and backend services that the API server reverse-proxies to (`serviceRef` or
   `externalURL`), with an optional injected bearer token. Plugin service tokens are RS256 JWTs with a
   `plugin:` subject. In scope: one plugin reaching another plugin's backend or token, proxy path traversal
   that reaches a different service or host, leaking the user's Everest token or the injected credential to a
   plugin backend that should not get it, and plugin tokens being accepted with more privilege than intended.
-- **Controller manager** (`cmd/controller`, `internal/controller/{backup,monitoring,extension}`) and
+- **Controller manager** (`cmd/openeverest-controller`, `internal/controller/{backup,monitoring,extension}`) and
   **admission webhooks** (`internal/webhook`). These reconcile the CRDs in `api/` (instances, backups,
   restores, backup classes and storages, monitoring destinations, providers and plugins). Backup and restore
   jobs build Pod specs and container commands from CR fields
@@ -69,7 +69,7 @@ Project security policy: `SECURITY.md`.
 - **Provider runtime** (`provider-runtime/`). This SDK is used by database-provider operators. It runs an HTTP
   server (`provider-runtime/server/server.go`) with `/validate`, `/healthz` and `/readyz`; treat
   validation request bodies as untrusted.
-- **CLI** (`cmd/cli`, `commands/`, `pkg/cli`). `everestctl` installs, upgrades and manages OpenEverest
+- **CLI** (`cmd/openeverest`, `internal/cli`). `everestctl` installs, upgrades and manages OpenEverest
   using Helm and the user's kubeconfig. A malicious API server or Helm repository response that causes local
   file writes, command execution, or leaks the kubeconfig or admin password is in scope.
 - **UI** (`ui/`, React/TypeScript). Access tokens are kept in `localStorage`, so any XSS means token theft.
@@ -90,8 +90,8 @@ Project security policy: `SECURITY.md`.
 ## Trusted / out of scope
 
 - OpenEverest administrators (`role:admin` or equivalent policy). So is anyone who can change the
-  `everest-rbac` ConfigMap, the `everest-settings` ConfigMap, the `everest-accounts`, `everest-jwt` or
-  `everest-blocklist` Secrets, or anything in the OpenEverest system namespace.
+  `openeverest-rbac` ConfigMap, the `openeverest-settings` ConfigMap, the `openeverest-accounts`, `openeverest-jwt` or
+  `openeverest-session-blocklist` Secrets, or anything in the OpenEverest system namespace.
 - Anyone with direct Kubernetes API access to create or modify OpenEverest CRDs. Kubernetes RBAC is their
   boundary, not ours. Reports must start from the OpenEverest API or from a lower-privileged position.
 - Installing a plugin or provider is an administrator action, and plugin UI bundles run as trusted code in the
@@ -117,8 +117,8 @@ Project security policy: `SECURITY.md`.
   - Handler-level tests: `internal/server/handlers/rbac/*_test.go` (RBAC decisions per endpoint),
     `internal/server/handlers/validation/*_test.go` and `internal/server/handlers/k8s/*_test.go`.
   - Server and middleware: `internal/server/everest_test.go`, `middlewares_test.go`, `auth_test.go`.
-  - RBAC policy evaluation: `pkg/rbac/*_test.go`. Sessions and tokens: `pkg/session/*_test.go`,
-    `pkg/plugintoken/*_test.go`.
+  - RBAC policy evaluation: `internal/rbac/*_test.go`. Sessions and tokens: `internal/session/*_test.go`,
+    `internal/plugintoken/*_test.go`.
 - All Go test binaries are pre-compiled; `go test ./internal/server/...` and similar run offline. Go is set to
   `GOPROXY=off`.
 - UI unit tests: `cd ui/apps/everest && pnpm test:unit` (Vitest, jsdom). The browser suite

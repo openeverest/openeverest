@@ -25,6 +25,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -33,11 +35,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/registry"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
@@ -116,6 +120,46 @@ func TestOCICharts(t *testing.T) {
 	require.NotNil(t, res.Selections[0].Chosen)
 	assert.Equal(t, "1.23.1", res.Selections[0].Chosen.OperatorVersion)
 	assert.Equal(t, manifestDigest, res.Selections[0].Chosen.Digest)
+}
+
+func TestOCIChartsRetriesADroppedConnection(t *testing.T) {
+	t.Parallel()
+
+	archive := chartArchive(t, filepath.Join(chartsFixture, "provider-percona-server-mongodb-0.6.1"))
+	reg, manifestDigest, _ := newRegistry(t, "charts/provider-percona-server-mongodb", "0.6.1", archive)
+	target, err := url.Parse(reg.URL)
+	require.NoError(t, err)
+	// The registry drops the connection of the 2 first requests of a
+	// manifest, which the retries of Helm's registry client leave out.
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var manifests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/manifests/") && manifests.Add(1) <= 2 {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if assert.NoError(t, err) {
+				_ = conn.Close()
+			}
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	ref := "oci://" + strings.TrimPrefix(srv.URL, "http://") + "/charts/provider-percona-server-mongodb"
+
+	credentials := registry.ClientOptCredentialsFile(filepath.Join(t.TempDir(), "config.json"))
+	charts, err := providers.NewOCICharts(registry.ClientOptPlainHTTP(), credentials)
+	require.NoError(t, err)
+	charts.Retry = netretry.Policy{Attempts: 3, Wait: time.Millisecond, MaxWait: time.Millisecond}
+
+	ch, err := charts.Chart(t.Context(), ref, "0.6.1", manifestDigest)
+	require.NoError(t, err)
+	assert.Equal(t, "provider-percona-server-mongodb", ch.Name())
+	assert.Equal(t, int32(3), manifests.Load())
+
+	_, err = charts.Chart(t.Context(), ref, "0.6.0", "")
+	require.ErrorContains(t, err, "pull "+ref+" 0.6.0")
+	require.NotContains(t, err.Error(), "tried", "a missing release isn't retried")
+	assert.Equal(t, int32(4), manifests.Load())
 }
 
 func TestOCIChartsCache(t *testing.T) {

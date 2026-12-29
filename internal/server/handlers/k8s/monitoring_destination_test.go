@@ -33,20 +33,21 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 	t.Parallel()
 
 	ownerRefs := []metav1.OwnerReference{{APIVersion: "v1", Kind: "ConfigMap", Name: "owner", UID: "1234"}}
-	stored := func() *monitoringv1alpha1.MonitoringDestination {
-		return &monitoringv1alpha1.MonitoringDestination{
+	stored := func() *monitoringv1.MonitoringDestination {
+		return &monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "pmm-prod", Namespace: "ns1",
 				Labels:          map[string]string{"team": "a"},
@@ -54,16 +55,16 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 				OwnerReferences: ownerRefs,
 				Finalizers:      []string{"example.com/keep"},
 			},
-			Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+			Spec: monitoringv1.MonitoringDestinationSpec{
 				ClassRef:   common.ObjectRef{Name: "pmm"},
 				Parameters: &runtime.RawExtension{Raw: []byte(`{"url":"https://pmm.example.com"}`)},
 			},
-			Status: monitoringv1alpha1.MonitoringDestinationStatus{ServerVersion: "3.8.0"},
+			Status: monitoringv1.MonitoringDestinationStatus{ServerVersion: "3.8.0"},
 		}
 	}
 	// What a client sends: everything it may not author set to something else.
-	forged := func() *monitoringv1alpha1.MonitoringDestination {
-		return &monitoringv1alpha1.MonitoringDestination{
+	forged := func() *monitoringv1.MonitoringDestination {
+		return &monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "pmm-prod", Namespace: "other-ns",
 				Labels: map[string]string{"team": "b"},
@@ -75,12 +76,12 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 				OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Secret", Name: "victim", UID: "5678"}},
 				Finalizers:      []string{"example.com/stuck"},
 			},
-			Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+			Spec: monitoringv1.MonitoringDestinationSpec{
 				ClassRef:       common.ObjectRef{Name: "pmm"},
 				Authentication: common.Authentication{Mode: "ServiceAccountToken", CredentialsSecretRef: &common.SecretRef{Name: "pmm-prod-credentials"}},
 				Parameters:     &runtime.RawExtension{Raw: []byte(`{"url":"https://pmm2.example.com"}`)},
 			},
-			Status: monitoringv1alpha1.MonitoringDestinationStatus{
+			Status: monitoringv1.MonitoringDestinationStatus{
 				ServerVersion: "9.9.9",
 				Conditions: []metav1.Condition{{
 					Type: "Ready", Status: metav1.ConditionTrue, Reason: "Ready", LastTransitionTime: metav1.Now(),
@@ -100,7 +101,8 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		}
 	}
 	bob := context.WithValue(context.Background(), pkgcommon.UserCtxKey, &jwt.Token{ //nolint:staticcheck
-		Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
+		Header: map[string]any{"typ": string(session.KindSession)},
+		Claims: jwt.MapClaims{"sub": "bob", "iss": session.SessionManagerClaimsIssuer},
 	})
 
 	t.Run("create keeps only what a client may author, in the path namespace", func(t *testing.T) {
@@ -116,7 +118,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		assert.Equal(t, map[string]string{"team.example.com/owner": "platform"}, created.Annotations, "forged actor annotations must not survive when there is no caller to stamp")
 		assert.Empty(t, created.OwnerReferences)
 		assert.Empty(t, created.Finalizers)
-		assert.Equal(t, monitoringv1alpha1.MonitoringDestinationStatus{}, created.Status)
+		assert.Equal(t, monitoringv1.MonitoringDestinationStatus{}, created.Status)
 		assert.Equal(t, "pmm-prod-credentials", created.Spec.Authentication.CredentialsSecretRef.Name)
 		assert.JSONEq(t, `{"url":"https://pmm2.example.com"}`, string(created.Spec.Parameters.Raw))
 
@@ -233,9 +235,9 @@ func TestK8s_ListMonitoringDestinations(t *testing.T) {
 	t.Parallel()
 
 	destination := func(namespace, name, class, credentials, ca string) ctrlclient.Object {
-		d := &monitoringv1alpha1.MonitoringDestination{
+		d := &monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-			Spec:       monitoringv1alpha1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: class}},
+			Spec:       monitoringv1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: class}},
 		}
 		if credentials != "" {
 			d.Spec.Authentication = common.Authentication{Mode: "BasicAuth", CredentialsSecretRef: &common.SecretRef{Name: credentials}}
@@ -246,9 +248,9 @@ func TestK8s_ListMonitoringDestinations(t *testing.T) {
 		return d
 	}
 	// The values the API server reads for the CRD's selectableFields.
-	index := func(value func(spec monitoringv1alpha1.MonitoringDestinationSpec) string) ctrlclient.IndexerFunc {
+	index := func(value func(spec monitoringv1.MonitoringDestinationSpec) string) ctrlclient.IndexerFunc {
 		return func(o ctrlclient.Object) []string {
-			d, _ := o.(*monitoringv1alpha1.MonitoringDestination)
+			d, _ := o.(*monitoringv1.MonitoringDestination)
 			if v := value(d.Spec); v != "" {
 				return []string{v}
 			}
@@ -258,19 +260,19 @@ func TestK8s_ListMonitoringDestinations(t *testing.T) {
 	// newHandler also returns the field selectors of every list call, in order.
 	newHandler := func() (*k8sHandler, *[]fields.Set) {
 		var selectors []fields.Set
-		d := &monitoringv1alpha1.MonitoringDestination{}
+		d := &monitoringv1.MonitoringDestination{}
 		fakeClient := fake.NewClientBuilder().
 			WithScheme(kubernetes.CreateScheme()).
-			WithIndex(d, monitoringv1alpha1.DestinationClassField, index(func(s monitoringv1alpha1.MonitoringDestinationSpec) string {
+			WithIndex(d, monitoringv1.DestinationClassField, index(func(s monitoringv1.MonitoringDestinationSpec) string {
 				return s.ClassRef.Name
 			})).
-			WithIndex(d, monitoringv1alpha1.DestinationCredentialsSecretField, index(func(s monitoringv1alpha1.MonitoringDestinationSpec) string {
+			WithIndex(d, monitoringv1.DestinationCredentialsSecretField, index(func(s monitoringv1.MonitoringDestinationSpec) string {
 				if s.Authentication.CredentialsSecretRef == nil {
 					return ""
 				}
 				return s.Authentication.CredentialsSecretRef.Name
 			})).
-			WithIndex(d, monitoringv1alpha1.DestinationCASecretField, index(func(s monitoringv1alpha1.MonitoringDestinationSpec) string {
+			WithIndex(d, monitoringv1.DestinationCASecretField, index(func(s monitoringv1.MonitoringDestinationSpec) string {
 				if s.TLS == nil || s.TLS.CA == nil || s.TLS.CA.SecretKeyRef == nil {
 					return ""
 				}
@@ -305,9 +307,9 @@ func TestK8s_ListMonitoringDestinations(t *testing.T) {
 	}
 
 	const (
-		classField       = monitoringv1alpha1.DestinationClassField
-		credentialsField = monitoringv1alpha1.DestinationCredentialsSecretField
-		caField          = monitoringv1alpha1.DestinationCASecretField
+		classField       = monitoringv1.DestinationClassField
+		credentialsField = monitoringv1.DestinationCredentialsSecretField
+		caField          = monitoringv1.DestinationCASecretField
 	)
 	everything := []string{"anonymous", "pmm-prod", "pmm-staging", "prom", "prom-shared"}
 	tests := map[string]struct {

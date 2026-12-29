@@ -105,7 +105,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         try {
           const cleanupToken = await getCITokenFromLocalStorage();
           const ctx = await apiRequest.newContext({
-            baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+            baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
           });
           for (const name of [clusterName, restoredClusterName]) {
             await ctx.delete(
@@ -140,7 +140,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
           }
         }
 
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, db);
 
         await test.step('Populate basic information', async () => {
@@ -215,7 +215,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         await test.step('Check db list and status', async () => {
           // The wizard navigates to the list once the create request succeeds;
           // navigating ourselves would abort the in-flight request.
-          await page.waitForURL('**/databases', {
+          await page.waitForURL('**/instances', {
             timeout: TIMEOUTS.ThirtySeconds,
           });
           await waitForInstanceStatus(page, clusterName, 'Ready', 900000);
@@ -393,14 +393,14 @@ function getNextScheduleMinute(incrementMinutes: number): string {
           .first()
           .textContent();
 
-        await findRowAndClickActions(page, firstBackup, 'Create New DB');
+        await findRowAndClickActions(page, firstBackup, 'Create new instance');
         await expect(
           page.getByTestId('select-input-backup-name')
         ).not.toBeEmpty();
 
         await page.getByTestId('form-dialog-create').click();
 
-        await page.waitForURL('**/databases/new');
+        await page.waitForURL('**/instances/new');
 
         // Set the new DB name
         await test.step('Set DB name', async () => {

@@ -46,12 +46,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // Layout of the export directory.
@@ -219,7 +219,7 @@ func (w *writer) platform(ctx context.Context) error {
 // PlatformSecrets returns the names of the platform Secrets of v1, with
 // the server's TLS Secret tls when it isn't "".
 func PlatformSecrets(tls string) []string {
-	names := []string{common.EverestAccountsSecretName, common.EverestBlocklistSecretName, common.EverestJWTSecretName}
+	names := []string{platform.V1AccountsSecretName, platform.V1BlocklistSecretName, platform.V1JWTSecretName}
 	if tls != "" {
 		names = append(names, tls)
 	}
@@ -228,7 +228,7 @@ func PlatformSecrets(tls string) []string {
 
 // PlatformConfigMaps returns the names of the platform ConfigMaps of v1.
 func PlatformConfigMaps() []string {
-	return []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName}
+	return []string{platform.V1RBACConfigMapName, platform.V1SettingsConfigMapName}
 }
 
 // get reads the object name of namespace into obj, leaving it empty when

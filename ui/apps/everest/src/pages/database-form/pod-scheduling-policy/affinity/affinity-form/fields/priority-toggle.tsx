@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { ToggleButtonGroupInput, ToggleCard } from '@percona/ui-lib';
+import { ToggleButtonGroupInput, ToggleCard } from '@openeverest/ui-lib';
 import { SxProps, Theme } from '@mui/material';
 import {
   AffinityPriority,

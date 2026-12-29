@@ -27,9 +27,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/contract/gate"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract/gate"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // The startup gate reads the CRD core publishes its window on and the
@@ -87,9 +87,9 @@ func (r *ProviderReconciler) awaitCompatibleCore(ctx context.Context) bool {
 		return true
 	}
 	logger := ctrl.Log.WithName("startup-gate")
-	var provider *v1alpha1.Provider
+	var provider *oecorev1.Provider
 	held := false
-	runner := r.startupGateRunner(func(p *v1alpha1.Provider) { provider = p })
+	runner := r.startupGateRunner(func(p *oecorev1.Provider) { provider = p })
 	runner.Held = func(_ context.Context, d gate.Decision) {
 		held = true
 		logger.Info("Waiting for an OpenEverest that supports this build", "reason", d.Reason, "waitingFor", d.WaitingFor, "message", d.Message)
@@ -122,14 +122,14 @@ func (r *ProviderReconciler) awaitCompatibleCore(ctx context.Context) bool {
 // API reader, as the manager's caches do not run yet and a held build must
 // see a core upgrade as soon as it happens. read is told about every
 // Provider it reads.
-func (r *ProviderReconciler) startupGateRunner(read func(*v1alpha1.Provider)) gate.Runner {
+func (r *ProviderReconciler) startupGateRunner(read func(*oecorev1.Provider)) gate.Runner {
 	name := r.provider.Name()
 	return gate.Runner{
 		Name:     name,
 		Linked:   r.startupGate.linked,
 		Interval: r.startupGate.interval,
 		ReadRoot: func(ctx context.Context) (gate.Root, error) {
-			p := &v1alpha1.Provider{}
+			p := &oecorev1.Provider{}
 			if err := r.apiReader.Get(ctx, client.ObjectKey{Name: name}, p); err != nil {
 				if apierrors.IsNotFound(err) {
 					return gate.Root{}, nil
@@ -162,7 +162,7 @@ func (r *ProviderReconciler) startupGateRunner(read func(*v1alpha1.Provider)) ga
 func (r *ProviderReconciler) applyContractVersion(ctx context.Context, version string) error {
 	name := r.provider.Name()
 	u := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": v1alpha1.GroupVersion.String(),
+		"apiVersion": oecorev1.GroupVersion.String(),
 		"kind":       providerKind,
 		"metadata":   map[string]any{"name": name},
 		"status":     map[string]any{"contractVersion": version},
@@ -181,12 +181,12 @@ const providerKind = "Provider"
 // recordGateEvent records d as an Event on provider, the Provider last
 // read, so that kubectl describe shows it; on a Provider that does not
 // exist yet it records it by name.
-func (r *ProviderReconciler) recordGateEvent(provider *v1alpha1.Provider, eventType string, d gate.Decision) {
+func (r *ProviderReconciler) recordGateEvent(provider *oecorev1.Provider, eventType string, d gate.Decision) {
 	if r.recorder == nil {
 		return
 	}
 	if provider == nil {
-		provider = &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: r.provider.Name()}}
+		provider = &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: r.provider.Name()}}
 	}
 	r.recorder.Eventf(provider, nil, eventType, d.Reason, startupGateAction, "%s", d.Message)
 }

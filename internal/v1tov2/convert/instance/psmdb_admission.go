@@ -30,7 +30,7 @@ import (
 // Validate checks without reading other objects. The rules and the minimums
 // by release are providers.Admit's, which assess reports from too.
 func (c *converter) checkPSMDBAdmission() error {
-	provider, version := c.psmdbRelease()
+	provider, version := c.providerRelease()
 	engine := c.spec.Components[componentEngine]
 	shape := providers.Shape{Name: c.db.Name, Members: engine.Replicas}
 	if engine.Storage != nil {
@@ -57,10 +57,10 @@ func (c *converter) checkPSMDBAdmission() error {
 	return errors.Join(errs...)
 }
 
-// psmdbRelease names the provider release and returns its version: "" when
+// providerRelease names the provider release and returns its version: "" when
 // the Provider doesn't say which it is, which providers.Admit takes for the
 // latest.
-func (c *converter) psmdbRelease() (string, string) {
+func (c *converter) providerRelease() (string, string) {
 	if r := c.provider.Spec.Release; r != nil && r.Version != "" {
 		return fmt.Sprintf("provider %s %s", c.provider.Name, r.Version), r.Version
 	}

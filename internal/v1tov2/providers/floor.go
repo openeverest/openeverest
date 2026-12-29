@@ -97,15 +97,14 @@ func DefaultFloors() map[Extension]Floor {
 				"(ALTER ROLE postgres SET search_path = public), and check the applications that connect as postgres.",
 		},
 		PMM: {
-			// No release of monitoring-pmm can make up for what is
-			// missing: the tool doesn't convert PMM monitoring yet.
-			Needs: []Fix{
-				{
-					Issue:   "https://github.com/openeverest/openeverest/issues/3915",
-					Summary: "convert PMM 3 monitoring",
-					Tool:    true,
-				},
-			},
+			// The tool converts PMM 3 monitoring (#3915). monitoring-pmm
+			// 0.1.0 predates contract stamping (monitoring-pmm#22), and
+			// 0.1.1 was never published; 0.1.2 is the first release
+			// built for OpenEverest 2.0.0-alpha.2 (monitoring-pmm#27),
+			// and the e2e suite's full-smoke lane checks it takes v1's
+			// PMM 3 monitoring over.
+			Version: "0.1.2",
+			Note:    "the first release built for OpenEverest v2, checked to take over v1's PMM 3 monitoring",
 		},
 	}
 }

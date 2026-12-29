@@ -76,7 +76,7 @@ func TestWriteTable(t *testing.T) {
 	}{
 		{
 			name:      "nothing blocks",
-			objects:   providerReady,
+			objects:   asV1LeftIt,
 			selection: &selection{},
 			golden:    "ready.txt",
 		},

@@ -16,8 +16,8 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3';
 import createCache from '@emotion/cache';
 import { CacheProvider } from '@emotion/react';
-import { ThemeContextProvider, everestThemeOptions } from '@percona/design';
-import { NotistackMuiSnackbar } from '@percona/ui-lib';
+import { ThemeContextProvider, everestThemeOptions } from '@openeverest/design';
+import { NotistackMuiSnackbar } from '@openeverest/ui-lib';
 import { SnackbarProvider } from 'notistack';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
@@ -30,6 +30,7 @@ import {
   POST_LOGIN_REDIRECT_KEY,
   exchangeSsoToken,
   getSafeRedirectPath,
+  SSO_CALLBACK_PATH,
 } from 'contexts/auth/auth.utils';
 import { DrawerContextProvider } from 'contexts/drawer/drawer.context';
 import router from 'router';
@@ -118,7 +119,7 @@ const App = () => {
               <AuthProvider
                 oidcConfig={{
                   ...configs?.oidc,
-                  redirectUri: `${window.location.protocol}//${window.location.host}/login-callback`,
+                  redirectUri: `${window.location.protocol}//${window.location.host}${SSO_CALLBACK_PATH}`,
                   responseType: 'code',
                   autoSignIn: false,
                   automaticSilentRenew: false,
@@ -132,11 +133,14 @@ const App = () => {
                       if (user?.id_token) {
                         const lifecycleVersion =
                           getAuthorizationLifecycleVersion();
-                        const everestToken = await exchangeSsoToken(
+                        const openeverestToken = await exchangeSsoToken(
                           user.id_token
                         );
                         if (
-                          !commitSsoAccessToken(everestToken, lifecycleVersion)
+                          !commitSsoAccessToken(
+                            openeverestToken,
+                            lifecycleVersion
+                          )
                         ) {
                           window.location.href = '/login';
                           return;

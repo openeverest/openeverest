@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // FieldOwner is the field manager the controller applies the built-in
@@ -42,7 +42,7 @@ const (
 	secretProtectionBinding   = "secret-in-use.openeverest.io"
 )
 
-// defaultRBAC is the everest-rbac ConfigMap a fresh install starts with:
+// defaultRBAC is the openeverest-rbac ConfigMap a fresh install starts with:
 // RBAC off, and the admin user given the admin role for when it is turned on.
 func defaultRBAC() map[string]string {
 	return map[string]string{

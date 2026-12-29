@@ -1,0 +1,24 @@
+# This template checks if all OpenEverest CRDs are up-to-date during a Helm upgrade.
+# - It looks for CRDs with the label "openeverest.io/crd".
+# - If no such CRDs are found, it fails the upgrade with an error message.
+# - If the CRDs are found but their version (label "openeverest.io/version") does not match the current chart version, it also fails the upgrade.
+# This ensures that CRDs are upgraded before the Helm release is upgraded.
+
+{{- if (and .Release.IsUpgrade .Values.upgrade.crdChecks )}}
+{{- $found := false }}
+{{- range $index, $crd := (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "" ).items }}
+  {{- if (and (hasKey $crd "metadata") (hasKey $crd.metadata "labels") (hasKey $crd.metadata.labels "openeverest.io/crd")) }}
+    {{- if not (hasKey $crd.metadata.labels "openeverest.io/version") }}
+      {{ fail (printf "CRD %s is missing the 'openeverest.io/version' label. Ensure that CRDs are upgraded first." $crd.metadata.name) }}
+    {{- end }}
+    {{- $found = true }}
+    {{- $version := index $crd.metadata.labels "openeverest.io/version" }}
+    {{- if ne $version $.Chart.AppVersion }}
+      {{ fail "Ensure that CRDs are upgraded first" }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if not $found }}
+  {{ fail "No CRDs with the 'openeverest.io/crd' label were found. Ensure that CRDs are upgraded first." }}
+{{- end }}
+{{- end }}

@@ -22,11 +22,11 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // A preset card asks whether the caller may create an exact copy of a
@@ -80,8 +80,8 @@ var errNoPresetLister = errors.New("this reviewer reads no presets")
 // presetLister lists presets. The handler the RBAC handler forwards to is
 // one.
 type presetLister interface {
-	ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error)
-	ListClusterInstancePresets(ctx context.Context, cluster, provider string) (*corev1alpha1.ClusterInstancePresetList, error)
+	ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*oecorev1.InstancePresetList, error)
+	ListClusterInstancePresets(ctx context.Context, cluster, provider string) (*oecorev1.ClusterInstancePresetList, error)
 }
 
 // The kinds of preset an item may ask to copy.
@@ -189,22 +189,22 @@ func (r *reviewer) decideCopies(ctx context.Context, reviews []*itemReview, fail
 // one, and in every namespace otherwise: read on each preset was checked
 // before, so one list serves a review however many namespaces it names. A
 // cluster that does not exist has none.
-func (r *reviewer) listPresets(ctx context.Context, scope presetScope, namespaces map[string]struct{}) (map[presetKey]corev1alpha1.InstanceSpec, error) {
+func (r *reviewer) listPresets(ctx context.Context, scope presetScope, namespaces map[string]struct{}) (map[presetKey]oecorev1.InstanceSpec, error) {
 	if r.presets == nil {
 		return nil, errNoPresetLister
 	}
-	specs := make(map[presetKey]corev1alpha1.InstanceSpec)
+	specs := make(map[presetKey]oecorev1.InstanceSpec)
 	var err error
 	switch scope.kind {
 	case instancePresetKind:
-		var list *corev1alpha1.InstancePresetList
+		var list *oecorev1.InstancePresetList
 		if list, err = r.presets.ListInstancePresets(ctx, scope.cluster, onlyNamespace(namespaces), ""); err == nil {
 			for _, p := range list.Items {
 				specs[presetKey{namespace: p.GetNamespace(), name: p.GetName()}] = p.Spec.InstanceSpec
 			}
 		}
 	case clusterInstancePresetKind:
-		var list *corev1alpha1.ClusterInstancePresetList
+		var list *oecorev1.ClusterInstancePresetList
 		if list, err = r.presets.ListClusterInstancePresets(ctx, scope.cluster, ""); err == nil {
 			for _, p := range list.Items {
 				specs[presetKey{name: p.GetName()}] = p.Spec.InstanceSpec
@@ -231,7 +231,7 @@ func onlyNamespace(namespaces map[string]struct{}) string {
 
 // decideCopy decides the item once its preset has been read: specs are the
 // presets of its scope, or readErr why they could not be read.
-func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1alpha1.InstanceSpec, readErr error) *api.SelfAccessReviewError {
+func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]oecorev1.InstanceSpec, readErr error) *api.SelfAccessReviewError {
 	p := ir.preset
 	switch {
 	case errors.Is(readErr, errNoPresetLister):
@@ -251,7 +251,7 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1
 		return failure
 	}
 
-	copied := &corev1alpha1.Instance{
+	copied := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        ir.params["name"],
 			Namespace:   ir.params["namespace"],
@@ -298,7 +298,7 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1
 
 // checkCopy runs, on copied, the RBAC handler's own check of each hook,
 // and returns whether they deny it, with the causes of the denial.
-func (ir *itemReview) checkCopy(ctx context.Context, hooks []string, copied *corev1alpha1.Instance) (bool, []handlers.Cause, *api.SelfAccessReviewError) {
+func (ir *itemReview) checkCopy(ctx context.Context, hooks []string, copied *oecorev1.Instance) (bool, []handlers.Cause, *api.SelfAccessReviewError) {
 	h := ir.checker()
 	var denied denials
 	for _, name := range hooks {
@@ -334,7 +334,7 @@ func (ir *itemReview) denyCopy(causes []handlers.Cause) {
 // the item gives it, like the source of any clone. Without one, as for a
 // backup of an External storage, which has no instance, the review can't
 // answer yet, and the client dry-runs the instance instead.
-func (ir *itemReview) copyNeedsSource(p *presetCopy, spec corev1alpha1.InstanceSpec, checksSource bool) *api.SelfAccessReviewError {
+func (ir *itemReview) copyNeedsSource(p *presetCopy, spec oecorev1.InstanceSpec, checksSource bool) *api.SelfAccessReviewError {
 	ds := spec.DataSource
 	if !checksSource || ds == nil || ds.Backup == nil || ir.params["sourceInstance"] != "" {
 		return nil
@@ -351,25 +351,25 @@ func (ir *itemReview) copyNeedsSource(p *presetCopy, spec corev1alpha1.InstanceS
 
 // copyCheck runs, for a hook on the preset path, the RBAC handler's own
 // check on copied, the exact copy of the preset an item names.
-type copyCheck func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error
+type copyCheck func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *oecorev1.Instance) error
 
 // copyChecks are the checks of every hook on the preset path.
 //
 //nolint:gochecknoglobals // the checks, by hook name
 var copyChecks = map[string]copyCheck{
-	"monitoringDestinationsReadable": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error {
+	"monitoringDestinationsReadable": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *oecorev1.Instance) error {
 		return h.enforceReadMonitoringDestinations(ctx, ir.params["cluster"], copied.GetNamespace(), copied.Spec.Monitoring, nil)
 	},
 	// The create checks, which a copy falls back from.
-	"instanceReferencesAuthorized": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error {
+	"instanceReferencesAuthorized": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *oecorev1.Instance) error {
 		return h.ensureCopiedReferencesAuthorized(ctx, ir.params["cluster"], copied, ir.params["sourceInstance"])
 	},
-	"userSecretReadable": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error {
+	"userSecretReadable": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *oecorev1.Instance) error {
 		return h.ensureUserSecretReadable(ctx, ir.params["cluster"], copied.GetNamespace(), nil, copied.Spec)
 	},
 	// The preset's read was decided before it was read, and a copy
 	// matches it, so only a cluster preset's data source is left.
-	"copiesPreset": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error {
+	"copiesPreset": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *oecorev1.Instance) error {
 		if ir.preset.scope.kind != clusterInstancePresetKind || copied.Spec.DataSource == nil {
 			return nil
 		}
@@ -381,7 +381,7 @@ var copyChecks = map[string]copyCheck{
 // ensureInstanceReferencesAuthorized does on the create path, without
 // reading the backup its data source names: origin is the instance the
 // backup was taken from.
-func (h *rbacHandler) ensureCopiedReferencesAuthorized(ctx context.Context, cluster string, copied *corev1alpha1.Instance, origin string) error {
+func (h *rbacHandler) ensureCopiedReferencesAuthorized(ctx context.Context, cluster string, copied *oecorev1.Instance, origin string) error {
 	namespace, name := copied.GetNamespace(), copied.GetName()
 	withoutSource := *copied.Spec.DeepCopy()
 	withoutSource.DataSource = nil
@@ -404,7 +404,7 @@ func (h *rbacHandler) ensureCopiedReferencesAuthorized(ctx context.Context, clus
 // ensureCopiedDataSourceReadable checks the data source of copied as
 // ensureDataSourceReadable does, without reading the backup it names:
 // origin is the instance the backup was taken from.
-func (h *rbacHandler) ensureCopiedDataSourceReadable(ctx context.Context, cluster string, copied *corev1alpha1.Instance, origin string) error {
+func (h *rbacHandler) ensureCopiedDataSourceReadable(ctx context.Context, cluster string, copied *oecorev1.Instance, origin string) error {
 	namespace, target, dataSource := copied.GetNamespace(), copied.GetName(), copied.Spec.DataSource
 	var denied denials
 	if dataSource.Backup != nil {
