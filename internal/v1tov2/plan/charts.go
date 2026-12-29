@@ -46,8 +46,10 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
-// DefaultCoreRepository is the Helm repository of OpenEverest's chart.
-const DefaultCoreRepository = "https://openeverest.github.io/helm-charts/"
+// DefaultCoreRepository is the Helm repository of OpenEverest's chart: the
+// Release workflow publishes the 2.x chart on the GitHub release of each
+// core release, which this repository lists once the release is published.
+const DefaultCoreRepository = "https://openeverest.io/openeverest"
 
 // CoreChart is where the OpenEverest chart the migration installs comes
 // from.

@@ -57,9 +57,11 @@ Helm is the recommended installation method for OpenEverest as it simplifies dep
 1. **Add the OpenEverest Helm repository:**
 
 ```bash
-helm repo add openeverest https://openeverest.github.io/helm-charts/
+helm repo add openeverest https://openeverest.io/openeverest
 helm repo update
 ```
+
+The chart is also published to `oci://ghcr.io/openeverest/charts/openeverest`, signed with cosign, for installing a pinned version without adding a repository.
 
 2. **Install the OpenEverest Helm Chart:**
 

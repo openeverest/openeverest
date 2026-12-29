@@ -14,7 +14,7 @@ Useful links:
 ### 1. Add the Helm repository
 
 ```sh
-helm repo add openeverest https://openeverest.github.io/helm-charts/
+helm repo add openeverest https://openeverest.io/openeverest
 helm repo update
 ```
 
