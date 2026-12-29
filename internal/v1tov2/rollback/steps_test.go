@@ -29,6 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -489,17 +490,31 @@ func TestRestorePlatformRestoresTheServerService(t *testing.T) {
 	exported := obj("v1", "Service", sysNS, "everest", "svc-uid")
 	exported.SetLabels(v1Labels)
 	exported.SetAnnotations(v1Annotations)
+	v1Selector := map[string]string{"app.kubernetes.io/name": "everest-server"}
+	exported.Object["spec"] = map[string]any{
+		"type":     "NodePort",
+		"selector": map[string]any{"app.kubernetes.io/name": "everest-server"},
+		// encoding/json decodes the export's numbers as float64.
+		"ports": []any{map[string]any{"name": "https", "port": float64(443), "targetPort": "https", "nodePort": float64(30443)}},
+	}
 	gone := obj("v1", "Service", sysNS, "everest-operator-metrics", "metrics-uid")
 	elsewhere := obj("v1", "Service", "everest", "everest", "db-uid")
-	// switch handed it over to v2's release, with v2's labels.
-	live := &corev1.Service{ObjectMeta: metav1.ObjectMeta{
-		Namespace: sysNS, Name: "everest", UID: "svc-uid",
-		Labels: map[string]string{
-			"app.kubernetes.io/name": "openeverest", "app.kubernetes.io/component": "server",
-			"app.kubernetes.io/part-of": "openeverest", managedByLabel: "Helm",
+	// switch handed it over to v2's controller, which points it at v2's
+	// server, without Helm's or GitOps' marks.
+	live := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: sysNS, Name: "everest", UID: "svc-uid",
+			Labels: map[string]string{
+				"app.kubernetes.io/name": "everest", "app.kubernetes.io/component": "everest",
+				common.ServerServiceLabel: common.ServerServiceValue,
+			},
 		},
-		Annotations: map[string]string{helmReleaseNameAnnotation: "openeverest", helmReleaseNamespaceAnnotation: sysNS},
-	}}
+		Spec: corev1.ServiceSpec{
+			Type:     corev1.ServiceTypeNodePort,
+			Selector: common.ServerSelectorLabels(),
+			Ports:    []corev1.ServicePort{{Name: "https", Port: 443, TargetPort: intstr.FromInt32(common.ServerPort), NodePort: 30443}},
+		},
+	}
 	other := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "everest", UID: "db-uid", Labels: map[string]string{"team": "a"}}}
 
 	f := newFixture(t, nil, live, other)
@@ -509,8 +524,11 @@ func TestRestorePlatformRestoresTheServerService(t *testing.T) {
 
 	got := &corev1.Service{}
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(live), got))
-	assert.Equal(t, v1Labels, got.Labels)
+	assert.Equal(t, v1Labels, got.Labels, "without v2's controller's label")
 	assert.Equal(t, v1Annotations, got.Annotations)
+	assert.Equal(t, v1Selector, got.Spec.Selector, "v1's server")
+	assert.Equal(t, intstr.FromString("https"), got.Spec.Ports[0].TargetPort)
+	assert.Equal(t, int32(30443), got.Spec.Ports[0].NodePort, "its node port")
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(other), got))
 	assert.Equal(t, map[string]string{"team": "a"}, got.Labels, "not of the system namespace")
 

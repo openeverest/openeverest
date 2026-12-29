@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
@@ -143,7 +144,7 @@ func TestSwitchRefusesOverlap(t *testing.T) {
 
 	require.NoError(t, f.c.Delete(t.Context(), foreign))
 	out2 := f.run(t, cfg)
-	assert.Contains(t, out2, "none of the 3 objects v2 installs exists; the core release leaves out 6 kept from v1")
+	assert.Contains(t, out2, "none of the 4 objects v2 installs exists; the core release leaves out 5 kept from v1")
 	assertSwitched(t, f)
 }
 
@@ -257,7 +258,8 @@ func assertSwitched(t *testing.T, f *fixture) {
 		assert.True(t, apierrors.IsNotFound(err), "v1's server is deleted")
 	}
 
-	// The server's Service is v2's, at v1's address.
+	// The server's Service is v2's controller's, at v1's address, and no
+	// Helm release's: an upgrade of the core chart can't delete it.
 	if f.server != nil {
 		svc := &corev1.Service{}
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(f.server), svc))
@@ -266,8 +268,10 @@ func assertSwitched(t *testing.T, f *fixture) {
 		require.Len(t, svc.Spec.Ports, 1)
 		assert.NotZero(t, svc.Spec.Ports[0].NodePort)
 		assert.Equal(t, f.server.Spec.Ports[0].NodePort, svc.Spec.Ports[0].NodePort, "its node port")
-		assert.Equal(t, map[string]string{"app.kubernetes.io/name": "openeverest-server"}, svc.Spec.Selector, "v2's server")
-		assert.Equal(t, f.release, svc.Annotations[helmReleaseNameAnnotation])
+		assert.Equal(t, common.ServerSelectorLabels(), svc.Spec.Selector, "v2's server")
+		assert.Equal(t, common.ServerServiceValue, svc.Labels[common.ServerServiceLabel])
+		assert.NotContains(t, svc.Annotations, helmReleaseNameAnnotation)
+		assert.NotEqual(t, helmManagedBy, svc.Labels[managedByLabel])
 	}
 
 	// Owner references to v1 objects are gone, others stay; the
@@ -402,10 +406,17 @@ func assertSwitched(t *testing.T, f *fixture) {
 	assert.Equal(t, progress.MigrationID, rbac.Annotations[state.CreatedByAnnotation])
 	assert.Equal(t, progress.MigrationID, sysNS.Annotations[contract.SwitchedAnnotation])
 
-	// v2 is installed with v1's values, without the platform objects.
+	// v2 is installed with v1's values, without the platform objects, and
+	// with a ClusterIP Service of its own: v1's LoadBalancer is the one
+	// kept, so switch makes no second load balancer.
 	v2 := &corev1.ConfigMap{}
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: "v2-server"}, v2))
-	assert.Equal(t, "LoadBalancer", v2.Data["service"])
+	assert.Equal(t, "true", v2.Data["tls"])
+	assert.Equal(t, "ClusterIP", v2.Data["service"])
+	own := &corev1.Service{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V2ServerService}, own))
+	assert.Equal(t, corev1.ServiceTypeClusterIP, own.Spec.Type)
+	assert.Equal(t, f.release, own.Annotations[helmReleaseNameAnnotation])
 	assert.Equal(t, f.release, v2.Annotations[helmReleaseNameAnnotation])
 	assert.NotNil(t, f.get(t, providerGVK(), "", f.provider))
 	require.Len(t, l.V2Releases, 2)

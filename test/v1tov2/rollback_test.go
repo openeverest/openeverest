@@ -44,6 +44,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -129,7 +130,9 @@ var rollbackAllow = []framework.Allow{
 		Why: "OLM and the v1 releases create their roles and bindings again, OLM's under generated names",
 	},
 	{Kind: "ServiceAccount", Changes: []framework.Change{framework.Replaced}, Why: "the operators' service accounts are created again"},
-	{Kind: "Service", Namespace: "everest-system", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's Services are created again"},
+	// Not the server's Service, everest: switch keeps it, and rollback
+	// gives it back to v1 in place, which assertV1Back checks.
+	{Kind: "Service", Namespace: "everest-system", Name: "everest-*", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's other Services are created again"},
 	{Kind: "ConfigMap", Namespace: "everest-system", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's ConfigMaps but the platform ones are created again"},
 	{Kind: "Secret", Name: "*-token-*", Why: "service account tokens follow their accounts"},
 	{Group: "admissionregistration.k8s.io", Changes: []framework.Change{framework.Replaced, framework.Created}, Why: "the webhooks of v1's operators are created again"},
@@ -640,6 +643,11 @@ func assertV1Back(ctx context.Context, t *testing.T, tool *framework.Tool, befor
 	crds, err := cluster.Kubectl(ctx, "get", "crds", "-o", "name")
 	require.NoError(t, err)
 	assert.NotContains(t, crds, ".openeverest.io", "v2's CRDs are deleted: v1's next upgrade fails on them")
+
+	svc := &corev1.Service{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: "everest"}, svc))
+	assert.NotContains(t, svc.Labels, common.ServerServiceLabel, "v2's controller no longer keeps the server's Service")
+	assert.NotEqual(t, common.ServerSelectorLabels(), svc.Spec.Selector, "the server's Service selects v1's server")
 
 	api, err := framework.LoginV1(ctx, cluster, "admin", framework.AdminPassword)
 	require.NoError(t, err, "v1's admin logs in")

@@ -43,11 +43,10 @@ func TestCoreValues(t *testing.T) {
 		"server": map[string]any{
 			"tls":       map[string]any{"enabled": true, "secret": map[string]any{"name": names.DefaultServerTLSSecret}},
 			"resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
-			"service":   map[string]any{"name": names.DefaultServerService},
 		},
 		"ingress":    map[string]any{"enabled": true},
 		"telemetry":  map[string]any{"enabled": true},
-		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://everest.everest-system.svc"}},
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://openeverest-server.everest-system.svc"}},
 	}, got,
 	)
 	assert.Equal(t, []string{"operator.affinity", "operator.env", "proxy.noProxy", "server.image", "versionMetadataURL"}, dropped,
@@ -60,17 +59,16 @@ func TestCoreValues(t *testing.T) {
 	got, dropped = CoreValues(nil)
 	assert.Equal(t, map[string]any{
 		"server": map[string]any{
-			"tls":     map[string]any{"secret": map[string]any{"name": names.DefaultServerTLSSecret}},
-			"service": map[string]any{"name": names.DefaultServerService},
+			"tls": map[string]any{"secret": map[string]any{"name": names.DefaultServerTLSSecret}},
 		},
-		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "http://everest.everest-system.svc:8080"}},
-	}, got, "only the names a migrated install keeps, and the URL of its Service")
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "http://openeverest-server.everest-system.svc:8080"}},
+	}, got, "only the name a migrated install keeps, and the URL of v2's Service")
 	assert.Empty(t, dropped)
 }
 
-// v1's server.service.port was the server's port, which its Service exposed
-// it on without TLS and 443 replaced with it, and v1's TLS Secret is handed
-// over as it is, so the certificate in v1's values stays behind.
+// v1's server Service is kept as it is, so none of its values are carried
+// over, and v1's TLS Secret is handed over as it is, so the certificate in
+// v1's values stays behind.
 func TestCoreValues_TLS(t *testing.T) {
 	t.Parallel()
 	certs := map[string]any{"tls.crt": "CRT", "tls.key": "KEY"}
@@ -88,10 +86,9 @@ func TestCoreValues_TLS(t *testing.T) {
 				"tls":     map[string]any{"enabled": true, "secret": map[string]any{"certs": certs}},
 			},
 			wantServer: map[string]any{
-				"service": map[string]any{"name": names.DefaultServerService},
-				"tls":     map[string]any{"enabled": true, "secret": map[string]any{"name": names.DefaultServerTLSSecret}},
+				"tls": map[string]any{"enabled": true, "secret": map[string]any{"name": names.DefaultServerTLSSecret}},
 			},
-			wantURL:     "https://everest.everest-system.svc",
+			wantURL:     "https://openeverest-server.everest-system.svc",
 			wantDropped: []string{"server.service.port", "server.tls.secret.certs.tls.crt", "server.tls.secret.certs.tls.key"},
 		},
 		{
@@ -101,11 +98,10 @@ func TestCoreValues_TLS(t *testing.T) {
 				"tls":     map[string]any{"secret": map[string]any{"name": "my-tls", "certs": certs}},
 			},
 			wantServer: map[string]any{
-				"service": map[string]any{"name": names.DefaultServerService, "port": 9090},
-				"tls":     map[string]any{"secret": map[string]any{"name": "my-tls"}},
+				"tls": map[string]any{"secret": map[string]any{"name": "my-tls"}},
 			},
-			wantURL:     "http://everest.everest-system.svc:9090",
-			wantDropped: []string{"server.tls.secret.certs.tls.crt", "server.tls.secret.certs.tls.key"},
+			wantURL:     "http://openeverest-server.everest-system.svc:8080",
+			wantDropped: []string{"server.service.port", "server.tls.secret.certs.tls.crt", "server.tls.secret.certs.tls.key"},
 		},
 	}
 	for _, tc := range tests {
@@ -127,23 +123,21 @@ func TestCoreValues_TLS(t *testing.T) {
 	}
 }
 
-// A migrated install keeps v1's server Service and TLS Secret names, which
-// v2's chart doesn't default to, and its Plugin Hub calls the server through
-// that Service.
+// A migrated install keeps v1's TLS Secret name, which v2's chart doesn't
+// default to, but not v1's server Service name: v2's chart has its own
+// Service, which its Plugin Hub calls the server through.
 func TestCoreValues_KeptNames(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name        string
-		server      map[string]any
-		wantService string
-		wantTLS     string
-		wantURL     string
+		name    string
+		server  map[string]any
+		wantTLS string
+		wantURL string
 	}{
 		{
-			name:        "v1's defaults",
-			wantService: "everest",
-			wantTLS:     "everest-server-tls",
-			wantURL:     "http://everest.everest-system.svc:8080",
+			name:    "v1's defaults",
+			wantTLS: "everest-server-tls",
+			wantURL: "http://openeverest-server.everest-system.svc:8080",
 		},
 		{
 			name: "named in v1's values",
@@ -151,18 +145,16 @@ func TestCoreValues_KeptNames(t *testing.T) {
 				"service": map[string]any{"name": "everest-lb", "port": 9090},
 				"tls":     map[string]any{"secret": map[string]any{"name": "my-tls"}},
 			},
-			wantService: "everest-lb",
-			wantTLS:     "my-tls",
-			wantURL:     "http://everest-lb.everest-system.svc:9090",
+			wantTLS: "my-tls",
+			wantURL: "http://openeverest-server.everest-system.svc:8080",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, _ := CoreValues(map[string]any{"server": tc.server})
-			service, ok := lookupValue(got, []string{"server", "service", "name"})
-			assert.True(t, ok)
-			assert.Equal(t, tc.wantService, service)
+			_, ok := lookupValue(got, []string{"server", "service"})
+			assert.False(t, ok, "v2's chart names its own Service")
 			tls, ok := lookupValue(got, []string{"server", "tls", "secret", "name"})
 			assert.True(t, ok)
 			assert.Equal(t, tc.wantTLS, tls)
@@ -215,7 +207,7 @@ func TestChangedValues(t *testing.T) {
 	assert.Equal(t, "Helm release everest-system/everest", notes[0].Object)
 	assert.Equal(t, "server.tls.enabled", notes[0].Field)
 	for _, want := range []string{
-		"https://everest.everest-system.svc (plugin-hub.openeverest.url)",
+		"https://openeverest-server.everest-system.svc (plugin-hub.openeverest.url)",
 		"--set plugin-hub.openeverest.url=",
 		"https://<your Ingress host>",
 		"plugins.hub.enabled=false",

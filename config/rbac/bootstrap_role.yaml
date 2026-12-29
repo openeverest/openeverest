@@ -35,3 +35,15 @@ rules:
   - deployments
   verbs:
   - get
+# The server-service controller keeps the Service openeverest-v1-to-v2 kept
+# from v1 pointing at the server; it caches only the labelled Services of
+# its namespace.
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - get
+  - list
+  - watch
+  - update

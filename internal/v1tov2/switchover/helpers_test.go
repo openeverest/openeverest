@@ -29,7 +29,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -109,17 +108,16 @@ func TestCoreValues(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"server": map[string]any{
 			"tls": map[string]any{"enabled": true, "secret": map[string]any{"name": "my-tls"}},
-			// v1's default, which v2's chart doesn't share: the Service is handed over in place.
-			"service": map[string]any{"type": "LoadBalancer", "name": names.DefaultServerService},
 		},
 		"ingress":   map[string]any{"enabled": true},
 		"telemetry": map[string]any{"enabled": false},
-		// The chart's default names v2's Service, which a migrated install
-		// doesn't have; with TLS, the Service serves HTTPS on 443.
-		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://everest.everest-system.svc"}},
+		// v2's own Service, which serves HTTPS on 443 with TLS.
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://openeverest-server.everest-system.svc"}},
 	}, got,
 	)
-	assert.Equal(t, []string{"dbNamespace.enabled", "olm.install", "server.image"}, dropped)
+	// v1's Service is kept as it is, its type included, rather than carried
+	// over: v2's chart's own stays ClusterIP.
+	assert.Equal(t, []string{"dbNamespace.enabled", "olm.install", "server.image", "server.service.type"}, dropped)
 	planned := make([]string, 0, len(dropped))
 	for _, n := range platform.DroppedValues("everest-system/everest", v1) {
 		planned = append(planned, n.Field)

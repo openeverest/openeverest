@@ -690,8 +690,8 @@ func coreTemplates() []*chart.File {
 		{Name: "templates/rbac.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-rbac\ndata:\n  enabled: \"false\"\n")},
 		{Name: "templates/settings.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-settings\n")},
 		{Name: "templates/shared.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-shared\ndata:\n  from: v2\n")},
-		{Name: "templates/server.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: v2-server\ndata:\n  service: {{ .Values.server.service.type }}\n")},
-		{Name: "templates/service.yaml", Data: []byte("apiVersion: v1\nkind: Service\nmetadata:\n  name: everest\n  labels:\n    app.kubernetes.io/name: openeverest\n" +
+		{Name: "templates/server.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: v2-server\ndata:\n  tls: {{ .Values.server.tls.enabled | quote }}\n  service: {{ .Values.server.service.type }}\n")},
+		{Name: "templates/service.yaml", Data: []byte("apiVersion: v1\nkind: Service\nmetadata:\n  name: openeverest-server\n  labels:\n    app.kubernetes.io/name: openeverest\n" +
 			"spec:\n  type: {{ .Values.server.service.type }}\n  ports:\n  - name: http\n    port: 8080\n  selector:\n    app.kubernetes.io/name: openeverest-server\n")},
 	}
 }
