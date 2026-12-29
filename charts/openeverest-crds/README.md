@@ -8,10 +8,7 @@ A Helm chart for Everest Custom Resource Definitions (CRDs).
 
 | Name | Email | Url |
 | ---- | ------ | --- |
-| mayankshah1607 | <mayank.shah@percona.com> |  |
-| oksana-grishchenko | <oksana.grishchenko@percona.com> |  |
-| recharte | <diogo.recharte@percona.com> |  |
-| maxkondr | <maxim.kondratenko@percona.com> |  |
+| OpenEverest Maintainers | <cncf-openeverest-maintainers@lists.cncf.io> |  |
 
 ## Values
 
