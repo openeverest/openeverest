@@ -1,0 +1,50 @@
+---
+name: Release v1 - keep v2 as latest
+
+# A v1 release published after 2.0.0 must not become the repository's
+# latest release: everything that follows releases/latest (download
+# links, Homebrew livecheck, users' scripts) would move back to v1.
+# release-v1.yml creates the draft with make_latest=false, but publishing
+# the draft sets "latest" again (the web UI's "Set as the latest release"
+# box, or the API's default of true). Release workflows load from the
+# tagged commit, so this file lives on v1.x and the release-1.X branches.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  keep-v2-latest:
+    name: Keep the newest v2 release as latest
+    if: startsWith(github.event.release.tag_name, 'v1.')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Check the latest release
+        run: |
+          latest=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$TAG" ]]; then
+            echo "$TAG is not the latest release ($latest is), nothing to do"
+            exit 0
+          fi
+
+          v2_final=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v([2-9]|[1-9][0-9]+)\\.[0-9]+\\.[0-9]+$"))' \
+            | sort -V | tail -n 1)
+          if [[ -z "$v2_final" ]]; then
+            echo "No v2 final release yet, $TAG stays latest"
+            exit 0
+          fi
+
+          # Only the "latest" flag changes; the v2 release's notes and
+          # assets are left as they are.
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${v2_final}" --jq .id)
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${id}" -f make_latest=true > /dev/null
+          echo "::error::$TAG was published as the latest release; set $v2_final back as latest. Untick \"Set as the latest release\" when publishing a v1 release (see RELEASE.md)."
+          exit 1
