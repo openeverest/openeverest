@@ -26,6 +26,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/percona/everest/pkg/cli"
+	cliutils "github.com/percona/everest/pkg/cli/utils"
 	"github.com/percona/everest/pkg/kubernetes"
 	"github.com/percona/everest/pkg/logger"
 	"github.com/percona/everest/pkg/output"
@@ -69,7 +70,7 @@ func settingsRBACValidateRun(cmd *cobra.Command, _ []string) {
 			l = logger.GetLogger().With("component", "rbac")
 		}
 
-		client, err := kubernetes.New(rbacValidateKubeconfigPath, l)
+		client, err := cliutils.NewKubeConnector(l, rbacValidateKubeconfigPath)
 		if err != nil {
 			logger.GetLogger().Error(err)
 			os.Exit(1)

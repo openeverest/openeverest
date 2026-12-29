@@ -75,6 +75,7 @@ func CheckHelmInstallation(ctx context.Context, kubeConnector kubernetes.Kuberne
 }
 
 // NewKubeConnector creates a new Kubernetes client.
+// It returns an *OpenEverestV2Error if the cluster runs OpenEverest 2.
 func NewKubeConnector(l *zap.SugaredLogger, kubeconfigPath string) (kubernetes.KubernetesConnector, error) {
 	k, err := kubernetes.New(kubeconfigPath, l)
 	if err != nil {
@@ -82,6 +83,9 @@ func NewKubeConnector(l *zap.SugaredLogger, kubeconfigPath string) (kubernetes.K
 			l.Error("Could not connect to Kubernetes. " +
 				"Make sure Kubernetes is running and is accessible from this computer/server.")
 		}
+		return nil, err
+	}
+	if err := CheckNotOpenEverestV2(context.Background(), l, k); err != nil {
 		return nil, err
 	}
 	return k, nil

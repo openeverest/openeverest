@@ -161,5 +161,17 @@ func (c *versionServiceClient) GetEverestMetadata(ctx context.Context) (*percona
 	if err = json.NewDecoder(io.LimitReader(res.Body, maxResponseSize)).Decode(requirements); err != nil {
 		return nil, errors.Join(err, errors.New("could not decode requirements from Everest metadata"))
 	}
+	requirements.Versions = withoutOpenEverestV2(requirements.GetVersions())
 	return requirements, nil
+}
+
+// withoutOpenEverestV2 drops the versions 2.0.0 and later. everestctl manages
+// only OpenEverest 1: OpenEverest 2 is installed fresh or migrated with
+// openeverest-v1-to-v2, never reached by an everestctl install or upgrade,
+// whatever the metadata source lists.
+func withoutOpenEverestV2(versions []*perconavs.MetadataVersion) []*perconavs.MetadataVersion {
+	return slices.DeleteFunc(versions, func(v *perconavs.MetadataVersion) bool {
+		ver, err := goversion.NewVersion(v.GetVersion())
+		return err == nil && ver.Segments()[0] >= 2 //nolint:mnd
+	})
 }
