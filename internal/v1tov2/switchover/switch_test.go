@@ -33,10 +33,10 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -361,17 +361,17 @@ func assertSwitched(t *testing.T, f *fixture) {
 
 	// The platform objects keep v1's data, without Helm's ownership, but
 	// the ConfigMaps get the plan's.
-	for _, name := range []string{platform.V1AccountsSecretName, platform.V1JWTSecretName, "my-tls"} {
+	for _, name := range []string{names.V1(names.Accounts), names.V1(names.JWT), "my-tls"} {
 		s := &corev1.Secret{}
 		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: name}, s))
 		assert.NotContains(t, s.Annotations, helmReleaseNameAnnotation, name)
 		assert.Equal(t, resourcePolicyKeep, s.Annotations[resourcePolicyAnnotation], name)
 	}
 	accounts := &corev1.Secret{}
-	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: platform.V1AccountsSecretName}, accounts))
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V1(names.Accounts)}, accounts))
 	assert.Equal(t, "admin: v1-hash", string(accounts.Data["users.yaml"]))
 	rbac := &corev1.ConfigMap{}
-	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: platform.V1RBACConfigMapName}, rbac))
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V1(names.RBAC)}, rbac))
 	assert.Equal(t, map[string]string{"enabled": "true", "policy.csv": "v2"}, rbac.Data)
 	assert.NotContains(t, rbac.Annotations, helmReleaseNameAnnotation)
 

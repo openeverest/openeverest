@@ -31,6 +31,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/accounts"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 const (
@@ -80,26 +81,26 @@ func testInput(policy string) Input {
 	return Input{
 		Namespace: testNamespace,
 		Accounts: &corev1.Secret{
-			ObjectMeta: helmMeta(V1AccountsSecretName, map[string]string{"insecure-password/admin": "true"}),
+			ObjectMeta: helmMeta(names.V1(names.Accounts), map[string]string{"insecure-password/admin": "true"}),
 			Type:       corev1.SecretTypeOpaque,
 			Data:       map[string][]byte{common.EverestAccountsFileName: []byte(testUsers)},
 		},
 		JWT: &corev1.Secret{
-			ObjectMeta: helmMeta(V1JWTSecretName, nil),
+			ObjectMeta: helmMeta(names.V1(names.JWT), nil),
 			Type:       corev1.SecretTypeOpaque,
 			Data:       map[string][]byte{JWTKeyFile: []byte(testJWTKey)},
 		},
 		Blocklist: &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: V1BlocklistSecretName, Namespace: testNamespace},
+			ObjectMeta: metav1.ObjectMeta{Name: names.V1(names.Blocklist), Namespace: testNamespace},
 			Type:       corev1.SecretTypeOpaque,
 			Data:       map[string][]byte{"list": []byte(testBlocklist)},
 		},
 		Settings: &corev1.ConfigMap{
-			ObjectMeta: helmMeta(V1SettingsConfigMapName, nil),
+			ObjectMeta: helmMeta(names.V1(names.Settings), nil),
 			Data:       map[string]string{"oidc.config": testOIDC},
 		},
 		RBAC: &corev1.ConfigMap{
-			ObjectMeta: helmMeta(V1RBACConfigMapName, nil),
+			ObjectMeta: helmMeta(names.V1(names.RBAC), nil),
 			Data:       map[string]string{EnabledKey: "true", PolicyKey: policy},
 		},
 		Providers: testProviders(),
@@ -196,13 +197,13 @@ func TestConvertSettings(t *testing.T) {
 			t.Parallel()
 			in := Input{
 				Namespace: testNamespace,
-				Settings:  &corev1.ConfigMap{ObjectMeta: helmMeta(V1SettingsConfigMapName, nil), Data: data},
+				Settings:  &corev1.ConfigMap{ObjectMeta: helmMeta(names.V1(names.Settings), nil), Data: data},
 			}
 			res, err := Convert(t.Context(), in)
 			require.NoError(t, err)
 			assert.Empty(t, res.Secrets)
 			require.Len(t, res.ConfigMaps, 1)
-			assert.Equal(t, V1SettingsConfigMapName, res.ConfigMaps[0].Name)
+			assert.Equal(t, names.V1(names.Settings), res.ConfigMaps[0].Name)
 			assert.Equal(t, data, res.ConfigMaps[0].Data)
 		})
 	}
@@ -260,8 +261,8 @@ func TestConvertServerTLS(t *testing.T) {
 		changed string
 	}{
 		"from the chart's values": {
-			tls:     &corev1.Secret{ObjectMeta: helmMeta(DefaultServerTLSSecretName, nil), Data: tlsData()},
-			want:    DefaultServerTLSSecretName,
+			tls:     &corev1.Secret{ObjectMeta: helmMeta(names.DefaultServerTLSSecret, nil), Data: tlsData()},
+			want:    names.DefaultServerTLSSecret,
 			changed: "install v2 with server.tls.enabled=true and server.tls.secret.name=everest-server-tls, and leave the Secret out of the release",
 		},
 		"named in the chart's values": {
@@ -272,9 +273,9 @@ func TestConvertServerTLS(t *testing.T) {
 		"issued by cert-manager": {
 			tls: &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:        DefaultServerTLSSecretName,
+					Name:        names.DefaultServerTLSSecret,
 					Namespace:   testNamespace,
-					Annotations: map[string]string{"cert-manager.io/certificate-name": DefaultServerTLSSecretName},
+					Annotations: map[string]string{"cert-manager.io/certificate-name": names.DefaultServerTLSSecret},
 				},
 				Type: corev1.SecretTypeTLS,
 				Data: tlsData(),
@@ -339,7 +340,7 @@ func TestConvertErrors(t *testing.T) {
 		},
 		"another object": {
 			change: func(in *Input) {
-				in.Settings = &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: V1RBACConfigMapName}}
+				in.Settings = &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: names.V1(names.RBAC)}}
 			},
 			err: `got ConfigMap "everest-rbac" as everest-settings`,
 		},
@@ -358,7 +359,7 @@ func TestConvertErrors(t *testing.T) {
 		"a server certificate without a key": {
 			change: func(in *Input) {
 				in.ServerTLS = &corev1.Secret{
-					ObjectMeta: metav1.ObjectMeta{Name: DefaultServerTLSSecretName},
+					ObjectMeta: metav1.ObjectMeta{Name: names.DefaultServerTLSSecret},
 					Data:       map[string][]byte{corev1.TLSCertKey: []byte("cert-5e6f")},
 				}
 			},
@@ -366,7 +367,7 @@ func TestConvertErrors(t *testing.T) {
 		},
 		"a server certificate in another namespace": {
 			change: func(in *Input) {
-				in.ServerTLS = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: DefaultServerTLSSecretName, Namespace: "everest"}}
+				in.ServerTLS = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: names.DefaultServerTLSSecret, Namespace: "everest"}}
 			},
 			err: "Secret everest-server-tls is in namespace everest, not in the system namespace everest-system: v2 must run in the namespace v1 runs in",
 		},

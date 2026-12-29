@@ -252,7 +252,7 @@ func (r *rollback) isPlatform(o client.Object) bool {
 	if o.GetNamespace() != r.o.SystemNamespace {
 		return false
 	}
-	if slices.Contains(platformNames, o.GetName()) {
+	if slices.Contains(platformNames(), o.GetName()) {
 		return true
 	}
 	return slices.ContainsFunc(r.o.Export.Platform, func(u *unstructured.Unstructured) bool {

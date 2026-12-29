@@ -31,8 +31,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -50,11 +50,11 @@ const (
 // v2: the accounts, the JWT key, the revoked sessions and, when v1 serves
 // HTTPS, its certificate.
 func platformSecrets(values map[string]any) []string {
-	names := []string{platform.V1AccountsSecretName, platform.V1JWTSecretName, platform.V1BlocklistSecretName}
+	out := names.V1Platform(kindSecret)
 	if on, name := serverTLS(values); on {
-		names = append(names, name)
+		out = append(out, name)
 	}
-	return names
+	return out
 }
 
 // createPlatform hands the platform objects over to v2 before the v2 chart

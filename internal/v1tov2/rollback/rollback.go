@@ -304,6 +304,7 @@ const (
 	kindSecret    = "Secret"
 	kindConfigMap = "ConfigMap"
 	kindNamespace = "Namespace"
+	kindService   = "Service"
 )
 
 // schemaV1 returns the kind of the core API group named kind.

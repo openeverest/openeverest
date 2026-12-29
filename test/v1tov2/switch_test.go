@@ -47,11 +47,11 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
-	v1platform "github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
@@ -214,8 +214,13 @@ type named struct {
 func systemNamespaceChanges() []framework.Allow {
 	created := []framework.Change{framework.Created}
 	deleted := []framework.Change{framework.Deleted}
-	replaced := []framework.Change{framework.Replaced}
-	v2 := []string{"everest-controller*", "*-plugin-hub*", "provider-*", "monitoring-pmm*"}
+	// v2 are the objects of v2's core chart, its plugin hub, the providers
+	// and monitoring-pmm: v2's own are named openeverest-*, as the names
+	// table says.
+	v2 := []string{"openeverest-*", "*-plugin-hub*", "provider-*", "monitoring-pmm*"}
+	v1Server := []string{
+		names.V1(names.ServerDeployment), names.V1(names.ServerDeployment) + "-*", "everest-admin", "everest-admin-role", "everest-admin-role-binding",
+	}
 	table := []named{
 		{
 			kind: "Secret", names: []string{"sh.helm.release.v1.*"},
@@ -225,45 +230,44 @@ func systemNamespaceChanges() []framework.Allow {
 		{kind: "Secret", names: []string{state.ManagedBy + "-*"}, changes: []framework.Change{framework.Created, framework.Deleted}, why: "the ledger"},
 		{kind: "Secret", names: []string{"webhook-server-cert"}, changes: deleted, why: "v1's operator's webhook certificate"},
 		{
-			kind: "Secret", names: append([]string{"everest-auth-tokens", "pxc-webhook-ssl"}, v2...), changes: created,
-			why: "v2's tokens, and the webhook certificates of v2's controller, the providers and their operators",
+			kind: "Secret", names: append([]string{"pxc-webhook-ssl"}, v2...), changes: created,
+			why: "v2's JWT key, revoked sessions and tokens, and the webhook certificates of v2's controller, the providers and their operators",
 		},
 		{kind: "ConfigMap", names: []string{state.ProgressName}, changes: []framework.Change{framework.Changed}, why: "the progress"},
+		{kind: "ConfigMap", names: v2, changes: created, why: "v2's RBAC policy and settings, and the providers'"},
 		{
 			kind: "Service", names: append([]string{"percona-xtradb-cluster-operator"}, v2...), changes: created,
 			why: "v2's controller and plugin hub, the providers and their operators, and monitoring-pmm",
 		},
 		{kind: "Service", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "ServiceAccount", names: v2, changes: created, why: "v2's and the providers'"},
-		{kind: "ServiceAccount", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
-		{kind: "ServiceAccount", names: []string{"everest-admin"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
-		{kind: "Deployment", names: v2, changes: created, why: "v2's controller and plugin hub, the providers and their operators, and monitoring-pmm's controller"},
-		{kind: "Deployment", names: []string{"everest-operator"}, changes: deleted, why: "v1's operator"},
-		{kind: "Deployment", names: []string{"everest-server"}, changes: replaced, why: "v1's server goes, v2's comes"},
-		{kind: "ReplicaSet", names: append([]string{"everest-server-*"}, v2...), changes: created, why: "of v2's Deployments"},
-		{kind: "ReplicaSet", names: []string{"everest-operator-*", "everest-server-*"}, changes: deleted, why: "of v1's Deployments"},
+		{kind: "ServiceAccount", names: append([]string{"everest-operator-*"}, v1Server...), changes: deleted, why: "v1's operator's and server's"},
+		{kind: "Deployment", names: v2, changes: created, why: "v2's server, controller and plugin hub, the providers and their operators, and monitoring-pmm's controller"},
+		{kind: "Deployment", names: []string{names.V1(names.OperatorDeployment)}, changes: deleted, why: "v1's operator"},
+		{kind: "Deployment", names: v1Server, changes: deleted, why: "v1's server"},
+		{kind: "ReplicaSet", names: v2, changes: created, why: "of v2's Deployments"},
+		{kind: "ReplicaSet", names: append([]string{"everest-operator-*"}, v1Server...), changes: deleted, why: "of v1's Deployments"},
 		{kind: "PodDisruptionBudget", names: v2, changes: created, why: "v2's controller's"},
-		{kind: "Role", names: v2, changes: created, why: "v2's controller's, and monitoring-pmm's leader election"},
-		{kind: "Role", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
-		{kind: "Role", names: []string{"everest-admin-role"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
-		{kind: "RoleBinding", names: v2, changes: created, why: "v2's controller's, and monitoring-pmm's leader election"},
-		{kind: "RoleBinding", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
-		{kind: "RoleBinding", names: []string{"everest-admin-role-binding"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
+		{kind: "Role", names: v2, changes: created, why: "v2's server's and controller's, and monitoring-pmm's leader election"},
+		{kind: "Role", names: append([]string{"everest-operator-*"}, v1Server...), changes: deleted, why: "v1's operator's and server's"},
+		{kind: "RoleBinding", names: v2, changes: created, why: "v2's server's and controller's, and monitoring-pmm's leader election"},
+		{kind: "RoleBinding", names: append([]string{"everest-operator-*"}, v1Server...), changes: deleted, why: "v1's operator's and server's"},
 	}
 	sys := framework.SystemNamespace
 	allow := []framework.Allow{
 		{
-			Kind: "Service", Namespace: sys, Name: "everest", Parts: []string{framework.PartLabels, framework.PartAnnotations},
-			Why: "the server's Service, handed over to v2's release",
+			Kind: "Service", Namespace: sys, Name: "everest", Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartSpec},
+			Why: "the server's Service, handed over to v2's release, which selects v2's server, " + names.V2(names.ServerDeployment) +
+				"; capturePlatform checks its UID, cluster IPs, ports and address stay",
 		},
 	}
-	for _, name := range []string{v1platform.V1AccountsSecretName, v1platform.V1JWTSecretName, v1platform.V1BlocklistSecretName} {
+	for _, name := range []string{names.V1(names.Accounts), names.V1(names.JWT), names.V1(names.Blocklist)} {
 		allow = append(allow, framework.Allow{
 			Kind: "Secret", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations},
 			Why: "a platform Secret, handed over to v2's release",
 		})
 	}
-	for _, name := range []string{v1platform.V1RBACConfigMapName, v1platform.V1SettingsConfigMapName} {
+	for _, name := range []string{names.V1(names.RBAC), names.V1(names.Settings)} {
 		allow = append(allow, framework.Allow{
 			Kind: "ConfigMap", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartSpec},
 			Why: "the RBAC policy and the settings, handed over to v2's release, translated",
@@ -336,21 +340,21 @@ func switchChanges() []framework.Allow {
 func clusterChanges() []framework.Allow {
 	const admission, rbac = "admissionregistration.k8s.io", "rbac.authorization.k8s.io"
 	created := []framework.Change{framework.Created}
-	names := []string{
+	patterns := []string{
 		"everest-*", "enginefeatures.everest-*", "openeverest-*", // v1's and v2's
 		"provider-*", "service-account-provider-*", "percona-*", // the providers' and the Percona operators'
 		"aggregate-olm-*", "olm.og.*", "olm-*", "packageserver-*", "system:controller:operator-lifecycle-manager", // OLM's
 		"kube-state-metrics", "vm-operator*", // v1's monitoring's
 		"monitoring-pmm*", // monitoring-pmm's controller's
 	}
-	allow := make([]framework.Allow, 0, 4+len(names))
+	allow := make([]framework.Allow, 0, 4+len(patterns))
 	allow = append(allow, []framework.Allow{
 		{Group: admission, Name: "everest-operator-*", Changes: []framework.Change{framework.Deleted}, Why: "v1's operator's webhooks"},
-		{Group: admission, Name: "everest-controller-*", Changes: created, Why: "v2's controller's webhooks"},
+		{Group: admission, Name: names.V2(names.OperatorDeployment) + "-*", Changes: created, Why: "v2's controller's webhooks"},
 		{Group: admission, Name: "*.openeverest.io", Changes: created, Why: "v2's admission policies, and the providers' webhooks"},
 		{Group: admission, Name: "percona-xtradbcluster-webhook", Changes: created, Why: "the PXC provider's operator's webhook"},
 	}...)
-	for _, name := range names {
+	for _, name := range patterns {
 		allow = append(allow, framework.Allow{Group: rbac, Kind: "ClusterRole*", Name: name, Why: "v1's, OLM's and v1's monitoring's go; v2's, the providers' and monitoring-pmm's come"})
 	}
 	return allow
@@ -427,7 +431,7 @@ func capturePlatform(ctx context.Context, t *testing.T) platformState {
 	t.Helper()
 	ns := framework.SystemNamespace
 	out := platformState{Secrets: make(map[string]secretState)}
-	for _, name := range []string{v1platform.V1AccountsSecretName, v1platform.V1JWTSecretName, v1platform.V1BlocklistSecretName} {
+	for _, name := range []string{names.V1(names.Accounts), names.V1(names.JWT), names.V1(names.Blocklist)} {
 		var s corev1.Secret
 		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
 		if apierrors.IsNotFound(err) {
@@ -436,7 +440,7 @@ func capturePlatform(ctx context.Context, t *testing.T) platformState {
 		require.NoError(t, err)
 		out.Secrets[name] = secretState{UID: s.UID, Data: s.Data}
 	}
-	require.Contains(t, out.Secrets, v1platform.V1AccountsSecretName)
+	require.Contains(t, out.Secrets, names.V1(names.Accounts))
 	var svc corev1.Service
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: "everest"}, &svc))
 	out.Service = serviceState{UID: svc.UID, ClusterIPs: svc.Spec.ClusterIPs, Ports: svc.Spec.Ports, LoadBalancer: svc.Status.LoadBalancer}
@@ -499,7 +503,7 @@ func checkV2Runs(ctx context.Context, t *testing.T, lock *planfile.Lock) {
 	require.NotEmpty(t, last)
 	assert.Equal(t, 2, last[0].Major(), "the core release is v2's")
 	assert.Equal(t, "deployed", last[0].Status)
-	for _, name := range []string{"everest-server", "everest-controller"} {
+	for _, name := range []string{names.V2(names.ServerDeployment), names.V2(names.OperatorDeployment)} {
 		d := &appsv1.Deployment{}
 		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, d))
 		assert.Positive(t, d.Status.AvailableReplicas, name)
@@ -529,7 +533,7 @@ func checkCoreImages(ctx context.Context, t *testing.T) {
 	}
 	want, err := framework.ArchiveImages(cfg.CoreImages)
 	require.NoError(t, err)
-	for _, name := range []string{"everest-server", "everest-controller"} {
+	for _, name := range []string{names.V2(names.ServerDeployment), names.V2(names.OperatorDeployment)} {
 		d := &appsv1.Deployment{}
 		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: name}, d))
 		for _, c := range d.Spec.Template.Spec.Containers {

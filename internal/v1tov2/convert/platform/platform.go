@@ -56,12 +56,13 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 const (
 	// SystemNamespace is the namespace v1 salts account passwords with,
 	// whatever namespace it runs in, and so the one v2 must run in.
-	SystemNamespace = "everest-system"
+	SystemNamespace = names.SystemNamespaceName
 	// JWTKeyFile is the key of the JWT Secret that holds the private key
 	// sessions are signed with.
 	JWTKeyFile = "id_rsa"
@@ -70,24 +71,6 @@ const (
 	// EnabledKey is the key of the RBAC ConfigMap that switches RBAC on
 	// when it is "true".
 	EnabledKey = "enabled"
-	// DefaultServerTLSSecretName is the name of the server's TLS Secret
-	// when v1's chart's server.tls.secret.name isn't set.
-	DefaultServerTLSSecretName = "everest-server-tls"
-	// DefaultServerServiceName is the name of the server's Service when
-	// v1's chart's server.service.name isn't set.
-	DefaultServerServiceName = "everest"
-
-	// V1AccountsSecretName is the name of v1's accounts Secret in its
-	// system namespace; v2 names its own openeverest-accounts.
-	V1AccountsSecretName = "everest-accounts"
-	// V1JWTSecretName is the name of v1's JWT key Secret.
-	V1JWTSecretName = "everest-jwt"
-	// V1BlocklistSecretName is the name of v1's session blocklist Secret.
-	V1BlocklistSecretName = "everest-blocklist"
-	// V1RBACConfigMapName is the name of v1's RBAC policy ConfigMap.
-	V1RBACConfigMapName = "everest-rbac"
-	// V1SettingsConfigMapName is the name of v1's settings ConfigMap.
-	V1SettingsConfigMapName = "everest-settings"
 
 	// resourcePolicyAnnotation tells Helm to keep an object when the
 	// release that created it no longer renders it. v2's chart sets it on
@@ -101,7 +84,7 @@ const (
 	// users whose password is still the generated one, stored in plain
 	// text. v2 verifies such a password once, then stores a hash of it and
 	// removes the annotation.
-	insecurePasswordAnnotationPrefix = "insecure-password/"
+	insecurePasswordAnnotationPrefix = inventory.InsecurePasswordAnnotationPrefix
 )
 
 // Note is something the conversion didn't carry over, or changed.
@@ -135,7 +118,7 @@ type Input struct {
 	// RBAC is the ConfigMap everest-rbac.
 	RBAC *corev1.ConfigMap
 	// ServerTLS is the Secret the server's certificate is in, named by
-	// v1's server.tls.secret.name, DefaultServerTLSSecretName by default;
+	// v1's server.tls.secret.name, names.DefaultServerTLSSecret by default;
 	// nil when v1 serves plain HTTP.
 	ServerTLS *corev1.Secret
 	// Providers names the v2 Provider that takes over each v1 engine. The
@@ -176,9 +159,9 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 		in       *corev1.Secret
 		required string
 	}{
-		{name: V1AccountsSecretName, in: in.Accounts, required: common.EverestAccountsFileName},
-		{name: V1BlocklistSecretName, in: in.Blocklist},
-		{name: V1JWTSecretName, in: in.JWT, required: JWTKeyFile},
+		{name: names.V1(names.Accounts), in: in.Accounts, required: common.EverestAccountsFileName},
+		{name: names.V1(names.Blocklist), in: in.Blocklist},
+		{name: names.V1(names.JWT), in: in.JWT, required: JWTKeyFile},
 	}
 	for _, s := range secrets {
 		if s.in == nil {
@@ -200,7 +183,7 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 	slices.SortFunc(res.Secrets, func(a, b *corev1.Secret) int { return strings.Compare(a.Name, b.Name) })
 
 	if in.RBAC != nil {
-		if err := checkSource(in.Namespace, V1RBACConfigMapName, "ConfigMap", in.RBAC.ObjectMeta); err != nil {
+		if err := checkSource(in.Namespace, names.V1(names.RBAC), "ConfigMap", in.RBAC.ObjectMeta); err != nil {
 			return nil, err
 		}
 		cm, err := convertRBAC(ctx, in, res)
@@ -210,10 +193,10 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 		res.ConfigMaps = append(res.ConfigMaps, cm)
 	}
 	if in.Settings != nil {
-		if err := checkSource(in.Namespace, V1SettingsConfigMapName, "ConfigMap", in.Settings.ObjectMeta); err != nil {
+		if err := checkSource(in.Namespace, names.V1(names.Settings), "ConfigMap", in.Settings.ObjectMeta); err != nil {
 			return nil, err
 		}
-		cm := newConfigMap(in.Namespace, V1SettingsConfigMapName)
+		cm := newConfigMap(in.Namespace, names.V1(names.Settings))
 		cm.Data = maps.Clone(in.Settings.Data)
 		cm.BinaryData = cloneBytes(in.Settings.BinaryData)
 		res.ConfigMaps = append(res.ConfigMaps, cm)
@@ -278,7 +261,7 @@ func copySecret(namespace string, s *corev1.Secret) *corev1.Secret {
 		Type: s.Type,
 		Data: cloneBytes(s.Data),
 	}
-	if s.Name == V1AccountsSecretName {
+	if s.Name == names.V1(names.Accounts) {
 		for k, v := range s.Annotations {
 			if strings.HasPrefix(k, insecurePasswordAnnotationPrefix) {
 				out.Annotations[k] = v

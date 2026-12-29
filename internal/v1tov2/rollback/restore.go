@@ -32,14 +32,17 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
-// platformNames are the platform objects of v1's server that switch may
-// create or replace in the system namespace.
-var platformNames = []string{"everest-accounts", "everest-jwt", "everest-blocklist", "everest-rbac", "everest-settings"} //nolint:gochecknoglobals // a constant list.
+// platformNames returns the platform objects of v1's server that switch
+// may create or replace in the system namespace.
+func platformNames() []string {
+	return append(names.V1Platform(kindSecret), names.V1Platform(kindConfigMap)...)
+}
 
 // Helm's ownership metadata, which a release checks before it takes an
 // object that exists.
@@ -83,7 +86,9 @@ var (
 // removing only Helm's ownership: their data may have changed under v2
 // since, e.g. a password, and stays; only that metadata is restored. The
 // Secrets switch created, and the settings and RBAC ConfigMaps, which
-// switch replaced with v2's, are restored whole from the export.
+// switch replaced with v2's, are restored whole from the export. The
+// server's Service, which switch handed over to v2, gets v1's labels and
+// annotations back.
 func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error {
 	exported := make(map[string]bool)
 	for _, exp := range r.o.Export.Platform {
@@ -94,7 +99,7 @@ func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error
 		}
 	}
 	for _, kind := range []string{kindSecret, kindConfigMap} {
-		for _, name := range platformNames {
+		for _, name := range platformNames() {
 			if exported[kind+"/"+name] {
 				continue
 			}
@@ -115,7 +120,45 @@ func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error
 			sc.Out.Actionf("delete %s: switch created it, v1 had none", kube.RefOf(u))
 		}
 	}
+	return r.restoreServices(ctx, sc)
+}
+
+// restoreServices gives the Services of the system namespace that switch
+// handed over to v2 in place, the server's, v1's labels and annotations
+// back from the export. Switch gave them v2's, and v1's reinstall, which
+// adopts them, sets the labels its chart renders but leaves the others.
+// Their spec is v1's again once v1 is reinstalled.
+func (r *rollback) restoreServices(ctx context.Context, sc *steps.Context) error {
+	for _, exp := range r.o.Export.Services {
+		if exp.GetNamespace() != r.o.SystemNamespace {
+			continue
+		}
+		ref := kube.RefOf(exp)
+		live, _, err := lookupRecorded(ctx, sc, ref)
+		if err != nil {
+			return err
+		}
+		if live == nil {
+			continue // remove-v1-release deleted it: v1's reinstall creates it
+		}
+		if err := update(ctx, sc, ref, metadataMutation(exp)); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// metadataMutation sets the labels and annotations of the exported object
+// exp.
+func metadataMutation(exp *unstructured.Unstructured) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
+		if maps.Equal(u.GetLabels(), exp.GetLabels()) && maps.Equal(u.GetAnnotations(), exp.GetAnnotations()) {
+			return "", nil
+		}
+		u.SetLabels(exp.GetLabels())
+		u.SetAnnotations(exp.GetAnnotations())
+		return "restore v1's labels and annotations", nil
+	}
 }
 
 func (r *rollback) exportedPlatform(exp *unstructured.Unstructured) *unstructured.Unstructured {

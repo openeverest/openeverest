@@ -42,14 +42,8 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-)
-
-// Names of v1's own Deployments in the system namespace, which switch
-// scales down.
-const (
-	OperatorDeployment = "everest-operator"
-	ServerDeployment   = "everest-server"
 )
 
 // olmOwnerLabel marks the Deployments OLM creates for an operator.
@@ -335,7 +329,7 @@ func storageVersion(crd *unstructured.Unstructured) string {
 // release renders.
 func (b *builder) workloads(ctx context.Context) error {
 	for _, ref := range b.manifest["Deployment"] {
-		if ref.Namespace != b.in.SystemNamespace || (ref.Name != OperatorDeployment && ref.Name != ServerDeployment) {
+		if ref.Namespace != b.in.SystemNamespace || (ref.Name != names.V1(names.OperatorDeployment) && ref.Name != names.V1(names.ServerDeployment)) {
 			continue
 		}
 		var d appsv1.Deployment

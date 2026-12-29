@@ -480,6 +480,44 @@ func TestRestorePlatform(t *testing.T) {
 	assert.Len(t, f.writes.list(), n, "running again changes nothing")
 }
 
+func TestRestorePlatformRestoresTheServerService(t *testing.T) {
+	t.Parallel()
+
+	v1Labels := map[string]string{"app.kubernetes.io/name": "everest", "app.kubernetes.io/component": "everest", managedByLabel: "Helm"}
+	v1Annotations := map[string]string{helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: sysNS}
+	exported := obj("v1", "Service", sysNS, "everest", "svc-uid")
+	exported.SetLabels(v1Labels)
+	exported.SetAnnotations(v1Annotations)
+	gone := obj("v1", "Service", sysNS, "everest-operator-metrics", "metrics-uid")
+	elsewhere := obj("v1", "Service", "everest", "everest", "db-uid")
+	// switch handed it over to v2's release, with v2's labels.
+	live := &corev1.Service{ObjectMeta: metav1.ObjectMeta{
+		Namespace: sysNS, Name: "everest", UID: "svc-uid",
+		Labels: map[string]string{
+			"app.kubernetes.io/name": "openeverest", "app.kubernetes.io/component": "server",
+			"app.kubernetes.io/part-of": "openeverest", managedByLabel: "Helm",
+		},
+		Annotations: map[string]string{helmReleaseNameAnnotation: "openeverest", helmReleaseNamespaceAnnotation: sysNS},
+	}}
+	other := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "everest", UID: "db-uid", Labels: map[string]string{"team": "a"}}}
+
+	f := newFixture(t, nil, live, other)
+	o := (&fakeHelm{}).options(Options{Export: &Export{Services: []*unstructured.Unstructured{exported, gone, elsewhere}}})
+	run := stepByID(t, o, StepRestorePlatform)
+	require.NoError(t, run(t.Context(), f))
+
+	got := &corev1.Service{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(live), got))
+	assert.Equal(t, v1Labels, got.Labels)
+	assert.Equal(t, v1Annotations, got.Annotations)
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(other), got))
+	assert.Equal(t, map[string]string{"team": "a"}, got.Labels, "not of the system namespace")
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
 func TestRestoreHelmOwnership(t *testing.T) {
 	t.Parallel()
 

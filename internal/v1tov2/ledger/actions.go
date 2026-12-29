@@ -24,9 +24,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -469,12 +469,12 @@ func (a *actions) finalize() {
 }
 
 func owners(r state.OwnerRefRecord) string {
-	names := make([]string, len(r.OwnerRefs))
+	out := make([]string, len(r.OwnerRefs))
 	for i, o := range r.OwnerRefs {
-		names[i] = o.Kind + " " + o.Name
+		out[i] = o.Kind + " " + o.Name
 	}
-	slices.Sort(names)
-	return fmt.Sprint(names)
+	slices.Sort(out)
+	return fmt.Sprint(out)
 }
 
 // platformObjects returns the platform objects of v1 that create-platform
@@ -483,12 +483,12 @@ func owners(r state.OwnerRefRecord) string {
 // certificate when it serves HTTPS.
 func (a *actions) platformObjects() map[string]bool {
 	m := make(map[string]bool)
-	for _, name := range []string{platform.V1AccountsSecretName, platform.V1JWTSecretName, platform.V1BlocklistSecretName, a.in.ServerTLSSecret} {
+	for _, name := range append(names.V1Platform(kindSecret), a.in.ServerTLSSecret) {
 		if name != "" {
 			m[kindSecret+"/"+a.in.SystemNamespace+"/"+name] = true
 		}
 	}
-	for _, name := range []string{platform.V1RBACConfigMapName, platform.V1SettingsConfigMapName} {
+	for _, name := range names.V1Platform("ConfigMap") {
 		m["ConfigMap/"+a.in.SystemNamespace+"/"+name] = true
 	}
 	return m
