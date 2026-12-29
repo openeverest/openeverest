@@ -36,16 +36,21 @@ interface InstanceEdit {
 
 type UpdateError = AxiosError | InstanceConflictError;
 
+// For a form that shows the refusal itself.
+interface SuppressedNotifications {
+  suppressForbiddenNotifications?: boolean;
+  suppressInvalidNotifications?: boolean;
+}
+
 type UpdateMutationOptions = MutateOptions<
   Instance,
   UpdateError,
   InstanceEdit
-> & {
-  suppressForbiddenNotifications?: boolean;
-  suppressInvalidNotifications?: boolean;
-  // For a form that shows the InstanceConflictError itself.
-  suppressConflictNotifications?: boolean;
-};
+> &
+  SuppressedNotifications & {
+    // For a form that shows the InstanceConflictError itself.
+    suppressConflictNotifications?: boolean;
+  };
 
 // TODO change to global use of cluster name during implementing multicluster feature
 const CLUSTER_NAME = 'main';
@@ -54,8 +59,10 @@ export const updateDbInstance = (
   namespace: string,
   instanceName: string,
   data: Instance,
-  suppressForbiddenNotifications = false,
-  suppressInvalidNotifications = false
+  {
+    suppressForbiddenNotifications = false,
+    suppressInvalidNotifications = false,
+  }: SuppressedNotifications = {}
 ) =>
   updateDbInstanceFn(CLUSTER_NAME, namespace, instanceName, data, {
     // The retry owns 409. Forms that can render structured 403/422 responses
@@ -135,13 +142,10 @@ export const useUpdateDbInstanceWithConflictRetry = (
       saveInstanceEdit(
         edit,
         (toSave) =>
-          updateDbInstance(
-            namespace,
-            instanceName,
-            toSave,
+          updateDbInstance(namespace, instanceName, toSave, {
             suppressForbiddenNotifications,
-            suppressInvalidNotifications
-          ),
+            suppressInvalidNotifications,
+          }),
         () => getDbInstanceFn(CLUSTER_NAME, namespace, instanceName)
       ),
     onError: (error, vars, ctx) => {

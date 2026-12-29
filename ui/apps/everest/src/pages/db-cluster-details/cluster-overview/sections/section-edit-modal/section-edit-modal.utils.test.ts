@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { parse } from 'yaml';
-import crdYaml from '../../../../../../../../../api/openapi/crds.gen.yaml?raw';
+import crdYaml from '@generated/crds-openapi?raw';
 import { applyRuntimeOverrides } from './section-edit-modal.utils';
 import { INSTANCE_COMPONENT_API_DEFAULTS } from './section-edit-modal.constants';
 import type { Instance } from 'shared-types/api.types';

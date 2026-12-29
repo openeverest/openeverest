@@ -15,16 +15,4 @@
 export const Messages = {
   onSuccess: 'Section updated successfully',
   submitMessage: 'Save',
-  validationErrorTitle: 'The section could not be updated',
-  validationErrorFallback:
-    'The API rejected this change. Review the values and try again.',
-  toggleBlockedTitle: (label: string) => `Couldn't switch off ${label}`,
-  toggleBlockedDescription:
-    'The toggle only changes the fields inside it. Remove these remaining values first:',
-  valueInCurrentSection: (label: string) =>
-    `${label} - clear it in this section.`,
-  valueInSection: (label: string, section: string) =>
-    `${label} - edit it in ${section}.`,
-  valueInYaml: (label: string, path: string) =>
-    `${label} - remove ${path} from the instance YAML.`,
 };

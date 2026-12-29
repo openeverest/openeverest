@@ -466,7 +466,7 @@ describe('SectionEditModal toggleable group', () => {
     expect(mutate.mock.calls[0][0].spec).toEqual({ other: 'kept' });
   });
 
-  it('points to fields left outside the switched-off toggle', async () => {
+  it('explains a toggle the API refused to switch off, until the form changes', async () => {
     mutate.mockClear();
     const provider: Provider = {
       spec: {
@@ -474,6 +474,7 @@ describe('SectionEditModal toggleable group', () => {
           replicaSet: {
             components: {
               hidden: {
+                optional: true,
                 supportedFields: {
                   openAPIV3Schema: {
                     properties: {
@@ -536,11 +537,12 @@ describe('SectionEditModal toggleable group', () => {
     const instance = {
       metadata: { name: 'test-db', namespace: 'ns' },
       spec: {
+        topology: { type: 'replicaSet' },
         components: {
           hidden: {
+            type: 'mongod',
             replicas: 2,
             storage: { size: '10Gi', type: 'Persistent' },
-            parameters: { internal: 'keep' },
             schedulingPolicy: { affinity: { nodeAffinity: {} } },
           },
         },
@@ -587,20 +589,25 @@ describe('SectionEditModal toggleable group', () => {
       headers: new AxiosHeaders(),
       config: { headers: new AxiosHeaders() },
     });
-    act(() => mutationOptions.current?.onError?.(error));
+    act(() => mutate.mock.calls[0][1].onError(error));
 
-    expect(
-      await screen.findByText("Couldn't switch off Hidden nodes")
-    ).toBeVisible();
-    expect(
-      screen.getByText('Pod scheduling policy - edit it in Advanced.')
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        'Parameters - remove spec.components.hidden.parameters from the instance YAML.'
-      )
-    ).toBeVisible();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveFocus();
+    [
+      "Couldn't switch off Hidden nodes",
+      'Pod scheduling policy (Advanced)',
+      'spec.components.hidden.type (only in the instance YAML)',
+      'delete the whole "hidden" component in the instance YAML',
+      'The instance is invalid.',
+    ].forEach((text) => expect(alert).toHaveTextContent(text));
     expect(mutationOptions.current?.suppressInvalidNotifications).toBe(true);
+
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Enable Hidden nodes' })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    );
   });
 });
 

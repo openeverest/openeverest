@@ -9,6 +9,11 @@ const reviewInternals = {
   message:
     'Import authorization reviews from the hooks/api/self-access-reviews barrel.',
 };
+const generatedOpenApi = {
+  group: ['**/api/openapi/*'],
+  message:
+    'Import generated OpenAPI files by their @generated/* alias from tsconfig.json.',
+};
 const sessionLifecycle = {
   name: 'api/session-token',
   importNames: [
@@ -60,7 +65,10 @@ module.exports = {
   rules: {
     'no-restricted-imports': [
       'error',
-      { paths: [sessionLifecycle], patterns: [reviewInternals] },
+      {
+        paths: [sessionLifecycle],
+        patterns: [reviewInternals, generatedOpenApi],
+      },
     ],
     'no-restricted-syntax': noHardCodedPluginPaths,
   },
@@ -71,18 +79,27 @@ module.exports = {
         'src/utils/self-access-reviews/**',
       ],
       rules: {
-        'no-restricted-imports': ['error', { paths: [sessionLifecycle] }],
+        'no-restricted-imports': [
+          'error',
+          { paths: [sessionLifecycle], patterns: [generatedOpenApi] },
+        ],
       },
     },
     {
       files: ['src/contexts/auth/**', 'src/App.tsx'],
       rules: {
-        'no-restricted-imports': ['error', { patterns: [reviewInternals] }],
+        'no-restricted-imports': [
+          'error',
+          { patterns: [reviewInternals, generatedOpenApi] },
+        ],
       },
     },
     {
       files: ['**/*.test.ts', '**/*.test.tsx', '**/__mocks__/**'],
-      rules: { 'no-restricted-imports': 'off', 'no-restricted-syntax': 'off' },
+      rules: {
+        'no-restricted-imports': ['error', { patterns: [generatedOpenApi] }],
+        'no-restricted-syntax': 'off',
+      },
     },
   ],
 };

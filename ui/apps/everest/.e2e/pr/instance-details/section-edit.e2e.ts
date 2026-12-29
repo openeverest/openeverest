@@ -84,66 +84,62 @@ test.describe('Section edit', () => {
   });
 
   // spec.topology is optional: an instance made with kubectl may leave it out.
-  test('Saves resources with their units on an instance without a topology', async ({
+  test('Edits resources of an instance without a topology', async ({
     page,
     request,
   }) => {
-    await goToUrl(page, `/instances/${NAMESPACE}/${name}/overview`);
-    await page.getByTestId('resources-edit-button').click();
-
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByLabel('CPU')).toHaveValue('0.5');
-    await expect(dialog.getByLabel('Memory')).toHaveValue('1');
-    const disk = dialog.getByLabel('Disk', { exact: true });
-    await expect(disk).toHaveValue('10');
-    await dialog.getByLabel('Memory').fill('2');
-    await disk.fill('20');
 
-    const saved = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'PUT' &&
-        response.url().endsWith(`/instances/${name}`)
-    );
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    const response = await saved;
-    expect(response.status(), await response.text()).toBe(200);
-    await expect(dialog).not.toBeVisible();
+    const save = async () => {
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          response.url().endsWith(`/instances/${name}`)
+      );
+      await dialog.getByRole('button', { name: 'Save' }).click();
+      const response = await saved;
+      expect(response.status(), await response.text()).toBe(200);
+      await expect(dialog).not.toBeVisible();
+    };
 
-    const stored = await request.get(`${instancesUrl}/${name}`, { headers });
-    const { spec } = await stored.json();
-    expect(spec.components.engine).toMatchObject({
-      resources: { limits: { cpu: '500m', memory: '2Gi' } },
-      storage: { size: '20Gi' },
-    });
-    expect(spec.topology?.type).toBeUndefined();
-  });
+    const getStoredSpec = async () => {
+      const stored = await request.get(`${instancesUrl}/${name}`, { headers });
+      return (await stored.json()).spec;
+    };
 
-  test('Removes a component when its toggle is switched off', async ({
-    page,
-    request,
-  }) => {
     await goToUrl(page, `/instances/${NAMESPACE}/${name}/overview`);
-    await page.getByTestId('resources-edit-button').click();
 
-    const dialog = page.getByRole('dialog');
-    const toggle = dialog.getByRole('switch', {
-      name: 'Enable Hidden nodes',
+    await test.step('Saves resources with their units', async () => {
+      await page.getByTestId('resources-edit-button').click();
+      await expect(dialog.getByLabel('CPU')).toHaveValue('0.5');
+      await expect(dialog.getByLabel('Memory')).toHaveValue('1');
+      const disk = dialog.getByLabel('Disk', { exact: true });
+      await expect(disk).toHaveValue('10');
+      await dialog.getByLabel('Memory').fill('2');
+      await disk.fill('20');
+      await save();
+
+      const spec = await getStoredSpec();
+      expect(spec.components.engine).toMatchObject({
+        resources: { limits: { cpu: '500m', memory: '2Gi' } },
+        storage: { size: '20Gi' },
+      });
+      expect(spec.components.hidden.replicas).toBe(2);
+      expect(spec.topology?.type).toBeUndefined();
     });
-    await expect(toggle).toBeChecked();
-    await toggle.click();
 
-    const saved = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'PUT' &&
-        response.url().endsWith(`/instances/${name}`)
-    );
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    const response = await saved;
-    expect(response.status(), await response.text()).toBe(200);
+    await test.step('Removes a component when its toggle is switched off', async () => {
+      await page.getByTestId('resources-edit-button').click();
+      const toggle = dialog.getByRole('switch', {
+        name: 'Enable Hidden nodes',
+      });
+      await expect(toggle).toBeChecked();
+      await toggle.click();
+      await save();
 
-    const stored = await request.get(`${instancesUrl}/${name}`, { headers });
-    const { spec } = await stored.json();
-    expect(spec.components.hidden).toBeUndefined();
-    expect(spec.components.engine).toBeDefined();
+      const spec = await getStoredSpec();
+      expect(spec.components.hidden).toBeUndefined();
+      expect(spec.components.engine.storage.size).toBe('20Gi');
+    });
   });
 });

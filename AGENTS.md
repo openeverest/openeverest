@@ -43,7 +43,7 @@ Read the whole file; apply Frontend rules only when touching files under `ui/`.
 
 - **One component per file** Extract sub-components into their own `sub-component/` folder.
 - **Named exports** (default only for page-level/legacy).
-- **Bare imports** from `src/` root (`import { X } from 'components/...'`), not `../../`.
+- **Bare imports** from `src/` root (`import { X } from 'components/...'`), not `../../`. A generated file outside `ui/` gets an `@generated/*` alias in `tsconfig.json`.
 - Group imports: libs → project → relative.
 
 ### TypeScript

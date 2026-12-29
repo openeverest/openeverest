@@ -74,47 +74,43 @@ const pathMatches = (pattern: string, path: string): boolean => {
 const parentPathOf = (path: string): string =>
   path.split('.').slice(0, -1).join('.');
 
-const removeDefaultOnlySiblings = (
+// An object is removed only when API defaults are all it holds: next to any other
+// value the API would add them back.
+const removeDefaultOnlyParents = (
   root: Record<string, unknown>,
   deletedPaths: string[],
   schemaPaths: Set<string>,
   apiDefaults: ApiDefault[]
 ) => {
-  if (apiDefaults.length === 0 || deletedPaths.length === 0) return;
-
   const deleted = new Set(deletedPaths);
-  const pathsEditedByOtherFields = [...schemaPaths].filter(
+  const pathsOfOtherFields = [...schemaPaths].filter(
     (path) => !deleted.has(path)
   );
-  const parentPaths = new Set(deletedPaths.map(parentPathOf).filter(Boolean));
+  const isUneditedDefault = (path: string, value: unknown) =>
+    apiDefaults.some(
+      (apiDefault) =>
+        pathMatches(apiDefault.path, path) &&
+        isSameJsonDocument(value, apiDefault.value)
+    ) && !pathsOfOtherFields.some((other) => isSameOrNestedPath(path, other));
 
-  parentPaths.forEach((parentPath) => {
+  new Set(deletedPaths.map(parentPathOf)).forEach((parentPath) => {
     const parent = getByPath(root, parentPath);
     if (!isPlainObject(parent)) return;
 
-    Object.keys(parent).forEach((key) => {
-      const candidatePath = `${parentPath}.${key}`;
-      const candidateValue = getByPath(root, candidatePath);
-      const matchesDefault = apiDefaults.some(
-        ({ path, value }) =>
-          pathMatches(path, candidatePath) &&
-          isSameJsonDocument(candidateValue, value)
-      );
-      const isEditedByAnotherField = pathsEditedByOtherFields.some((path) =>
-        isSameOrNestedPath(candidatePath, path)
-      );
-
-      if (matchesDefault && !isEditedByAnotherField) {
-        deleteByPathAndEmptyParents(root, candidatePath);
-      }
-    });
+    const siblings = Object.entries(parent).map(([key, value]) => ({
+      path: `${parentPath}.${key}`,
+      value,
+    }));
+    if (siblings.every(({ path, value }) => isUneditedDefault(path, value))) {
+      siblings.forEach(({ path }) => deleteByPathAndEmptyParents(root, path));
+    }
   });
 };
 
 // Applies one section's form values to a saved spec for a full update. The
 // merge keeps saved values, so a switched-off group's paths are deleted
-// explicitly. API defaults next to a just-deleted path are then removed only
-// when no other form field edits them, so an object made empty is removed too.
+// explicitly. An object they leave with nothing but API defaults that no other
+// form field edits is removed too.
 // A widget or a field that owns its value whole, like a map, is replaced, so a
 // removed entry doesn't survive the merge.
 export const mergeSectionEdit = ({
@@ -146,7 +142,7 @@ export const mergeSectionEdit = ({
   );
   inactivePaths.forEach((path) => deleteByPathAndEmptyParents(root, path));
 
-  removeDefaultOnlySiblings(
+  removeDefaultOnlyParents(
     root,
     inactivePaths,
     collectAllSchemaPaths(sections),

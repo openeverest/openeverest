@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { enqueueSnackbar } from 'notistack';
 import { FormDialog } from 'components/form-dialog/form-dialog';
 import { UIGenerator } from 'components/ui-generator/ui-generator';
@@ -43,13 +43,11 @@ import {
 } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
 import { INSTANCE_COMPONENT_API_DEFAULTS } from './section-edit-modal.constants';
-import { getSectionEditValidationIssue } from './section-edit-modal.validation';
-import { SectionEditValidationAlert } from './section-edit-validation-alert';
-
-interface SectionEditSubmission {
-  formData: Record<string, unknown>;
-  spec: unknown;
-}
+import {
+  getSectionEditValidationIssue,
+  SectionEditValidationAlert,
+  type SectionEditValidationIssue,
+} from './section-edit-validation-alert';
 
 const SectionEditModal = ({
   sectionKey,
@@ -64,7 +62,12 @@ const SectionEditModal = ({
   const [instance, setInstance] = useState(currentInstance);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
-  const [submission, setSubmission] = useState<SectionEditSubmission>();
+  const [validationIssue, setValidationIssue] =
+    useState<SectionEditValidationIssue>();
+  const clearValidationIssue = useCallback(
+    () => setValidationIssue(undefined),
+    []
+  );
   const clusterName = useClusterName();
   const { data: storageClasses } = useStorageClassesList(clusterName);
 
@@ -156,6 +159,7 @@ const SectionEditModal = ({
   const handleSubmit = (formData: Record<string, unknown>) => {
     setSubmitting(true);
     setSubmissionError(undefined);
+    clearValidationIssue();
 
     // The form writes every field of the section, some of them not as they are
     // stored, so what the user left alone is told by the form as it opened.
@@ -164,26 +168,27 @@ const SectionEditModal = ({
       edited: withFormData(formData),
       latest: instance,
     });
-    setSubmission({ formData, spec: rebased.spec });
-    mutate(rebased);
+    mutate(rebased, {
+      onError: (error) =>
+        setValidationIssue(
+          getSectionEditValidationIssue({
+            error,
+            instance,
+            submittedSpec: rebased.spec,
+            formData,
+            sections: editSections,
+            sectionKey,
+            provider,
+          })
+        ),
+    });
   };
 
   const handleLoadLatest = (latest: Instance) => {
     setSubmissionError(undefined);
-    setSubmission(undefined);
+    clearValidationIssue();
     setInstance(latest);
   };
-
-  const validationIssue = submission
-    ? getSectionEditValidationIssue({
-        error: submissionError,
-        originalSpec: instance.spec,
-        submittedSpec: submission.spec,
-        formData: submission.formData,
-        sections: editSections,
-        sectionKey,
-      })
-    : undefined;
 
   return (
     <FormDialog
@@ -209,7 +214,7 @@ const SectionEditModal = ({
           />
           <SectionEditValidationAlert
             issue={validationIssue}
-            sectionKey={sectionKey}
+            onFormChange={clearValidationIssue}
           />
           <InstanceConflictAlert
             error={submissionError}

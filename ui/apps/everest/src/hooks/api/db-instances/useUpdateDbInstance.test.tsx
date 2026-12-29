@@ -58,14 +58,18 @@ describe('updateDbInstance', () => {
   });
 
   it('suppresses 403 notifications when the form handles the response', async () => {
-    await updateDbInstance('dev', 'orders', instance, true);
+    await updateDbInstance('dev', 'orders', instance, {
+      suppressForbiddenNotifications: true,
+    });
 
     const config = updateDbInstanceFn.mock.calls[0][4];
     expect(config.disableNotifications(forbidden)).toBe(true);
   });
 
   it('suppresses 422 notifications when the form handles the response', async () => {
-    await updateDbInstance('dev', 'orders', instance, false, true);
+    await updateDbInstance('dev', 'orders', instance, {
+      suppressInvalidNotifications: true,
+    });
 
     const config = updateDbInstanceFn.mock.calls[0][4];
     expect(config.disableNotifications(httpError(422))).toBe(true);

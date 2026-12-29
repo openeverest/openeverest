@@ -26,7 +26,8 @@
       "@openeverest/design": ["../../../packages/design/src"],
       "@openeverest/types": ["../../../packages/types/src"],
       "@openeverest/utils": ["../../../packages/utils/src"],
-      "@generated/api-types": ["../../../api/index.ts"]
+      "@generated/api-types": ["../../../api/index.ts"],
+      "@generated/crds-openapi": ["../../../../api/openapi/crds.gen.yaml"]
     }
   },
   "include": ["./src"]

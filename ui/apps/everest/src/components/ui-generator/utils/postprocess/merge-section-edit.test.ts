@@ -224,6 +224,29 @@ describe('mergeSectionEdit', () => {
       });
     });
 
+    it('keeps the default next to a value the toggle does not own', () => {
+      expect(
+        switchOffComponent({
+          components: {
+            hidden: {
+              replicas: 2,
+              storage: {
+                size: '10Gi',
+                type: 'Persistent',
+                storageClass: 'fast',
+              },
+            },
+          },
+        })
+      ).toEqual({
+        components: {
+          hidden: {
+            storage: { type: 'Persistent', storageClass: 'fast' },
+          },
+        },
+      });
+    });
+
     it('keeps a default another form field can edit', () => {
       const { sections } = preprocessSchema({
         replicaSet: {

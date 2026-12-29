@@ -32,7 +32,7 @@ export const providerManifest = {
       hidden: { type: 'postgresql' },
     },
     topologies: {
-      cluster: { components: { engine: {}, hidden: {} } },
+      cluster: { components: { engine: {}, hidden: { optional: true } } },
     },
     uiSchema: {
       cluster: {

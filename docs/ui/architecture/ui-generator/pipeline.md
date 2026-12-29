@@ -157,7 +157,6 @@ flowchart TD
   default, when not the type's empty value), `toCel` (what a CEL rule reads, when not the form's
   value) and `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
   stages below call it instead of branching on the field type. Three fields have one today:
-
   - **map** (`utils/map-field/map-field-codec.ts`) — rows (`[{ key, value }]`) in the form, a map
     in the API and in the schema's `defaultValue`; owns its whole value. It reads a row's `key`
     and `value` only, so the mark of an added row (`ADDED_ROW_FLAG`) stays in the form: it reaches
@@ -189,7 +188,6 @@ flowchart TD
   `withEmptyFormValues` gives the row to the fields that hold nothing, for a form with no defaults
   under its values (the section edit modal), and `withoutEmptyFormValues` takes away the rows of
   a field with no entry, before a merge that fills only what is unset (the topology switch).
-
 - `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one. A
   field with no usable default gets `getEmptyFormValue`: the codec's `emptyToForm`, or else the
   empty value of its type.
@@ -349,10 +347,8 @@ Read-only and disabled fields keep their value.
   - **`getInactiveToggleablePaths`** — returns the `childPaths` of switched-off toggleable groups;
     they are deleted together with the form-only `toggleable-switches` key.
   - **`mergeSectionEdit(..., apiDefaults)`** — section edit applies those deletes to the saved spec.
-    The host supplies concrete API defaults, so UI Generator has no provider or component rules.
-    A default next to a just-deleted path is removed only when it equals the supplied default and
-    no other schema path writes it. Its now-empty parents are removed with it. Defaults in another
-    object and values represented by another field stay untouched.
+    An object they leave with nothing but `apiDefaults` that no other field writes is removed too.
+    The host passes the defaults, so UI Generator knows no component names.
   - **`removeEmptyFieldValues`** — strip `undefined` / `null` / `""`, and the objects that leaves
     empty. It doesn't look inside the value of a field that owns it whole (`getWholeValuePaths`),
     a map or a list: in a map an empty string is an entry, like a label with an empty value.
@@ -400,13 +396,13 @@ flowchart TD
   ZOD_EDIT --> FORM["FormDialog + UIGenerator"]
   VALUES --> FORM
   FORM --> SUBMIT["submit"]
-  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>→ remove adjacent unedited API defaults<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
+  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>→ remove objects left with only API defaults<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
   MERGE --> CHANGED["rebaseEdits(form as opened → form as submitted,<br/>onto the opened instance):<br/>only what the user changed"]
   CHANGED --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
   UPDATE -->|"409"| LATEST["read the latest instance,<br/>rebaseEdits the change onto it"]
   LATEST -->|"no conflicts"| UPDATE
   LATEST -->|"the same value changed"| REFUSED["InstanceConflictAlert names the fields,<br/>the form stays open"]
-  UPDATE -->|"422"| INVALID["Section validation alert names values outside<br/>the toggle that stop a component removal"]
+  UPDATE -->|"422"| INVALID["SectionEditValidationAlert shows the API message<br/>and what keeps a switched-off component"]
   REFUSED -->|"Load latest values"| MODAL
   UPDATE -->|"saved"| CLOSED["the form closes"]
 ```
@@ -425,13 +421,13 @@ in `original` alike.
 
 The update replaces the whole instance and `deepMerge` keeps keys missing from the form, so
 `mergeSectionEdit` deletes the paths of switched-off toggleable groups explicitly, with parents
-left empty. The section edit host supplies CRD API defaults to that merge. After a toggle-owned
-path is deleted, an equal default in the same object is deleted too only if no other schema field
-writes it, allowing the empty object and its empty parents to disappear. A default in another object,
-another value and a default represented by a form field are preserved. This cleanup is deliberately
-path-based; UI Generator does not infer who wrote the value, component names or toggle meaning. If
-the server still rejects the change with a 422, the modal maps the component's remaining values to
-their section and label, or tells the user that the value must be removed in YAML.
+left empty or with nothing but API defaults (`INSTANCE_COMPONENT_API_DEFAULTS`, which a test checks
+against the CRD).
+
+A 422 is shown in the form until the user changes it. `getSectionEditValidationIssue` blames a toggle
+only if the API refuses to lose a value this save removed, the value belongs to that toggle, and the
+topology marks the component `optional`. The alert then lists what is left in the component. For any
+other 422 it shows the API message alone.
 
 Widget, map and list values are written whole for the same reason: a map entry removed
 in the form would otherwise survive the merge. The merge gets the same mode-applied sections the

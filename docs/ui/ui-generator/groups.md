@@ -106,8 +106,9 @@ customConfig:
 
 **Behavior**
 
-- **Off:** the fields are hidden, not validated and not sent to the API. On an existing instance, turning the group off removes its saved values and only those values.
-- **Empty parents:** section edit also removes a parent object when the removed fields leave it empty. A leftover value can be removed with those parents only when it equals an app-supplied CRD default, sits beside a just-removed path and no other field in the form writes it. The form does not infer who wrote that value; an identical value written through the API or YAML has the same meaning. This is generic path cleanup, not component detection; every other sibling stays untouched.
+- **Off:** the fields are hidden, not validated and not sent to the API. On an existing instance, turning the group off removes the saved values of its fields. An object left empty, or with nothing but API defaults that no other field edits, is removed too. Everything else stays. For example, a group with the fields `hidden.replicas` and `hidden.storage.size` is turned off:
+  - `hidden` had `replicas: 2` and `storage: { size: 10Gi, type: Persistent }` — the whole `hidden` is removed, because `type: Persistent` is an API default.
+  - `hidden` also had `schedulingPolicy` — it stays, because it isn't in the group. The component stays with it, so the API refuses the save (see below).
 - **Initial state:** off for a new instance. On if the instance, preset or restored backup already has a value in any of the group's fields (`false` and `0` count). Default values from the schema don't turn it on.
 - **Options:** selects with a `dataSource` inside the group load their options only while the group is on.
 - **Topology switch:** if the new topology has the same group (same section and group key), the switch keeps its state; otherwise it starts off.
@@ -125,7 +126,8 @@ customConfig:
   `!has(spec.monitoring.interval) || spec.backup.retention >= spec.monitoring.interval`
   Development builds warn about an unguarded reference. See
   [Optional Fields and `has()`](validation.md#optional-fields-and-has).
-- A toggle never means "switch off this entire component." Values written by fields outside the group, including fields on another section, remain. If the API can't remove the component with them present, the edit dialog names those values and where to change them.
+- The switch removes its own fields, not the whole component. The API refuses to remove `replicas` or `storage` from a component that stays, so if the group is meant to switch an optional component off, put all the component's settings inside it. Otherwise the save can be refused; the dialog then names the settings that are left.
+- A component's `type` written in YAML also keeps the component, unless a field of the group writes it. Such a component can only be deleted in YAML. If `type` isn't set, the provider's value is used and nothing gets in the way.
 - Don't put fields that can't be changed after creation (read-only in edit mode) inside the group: turning it off would delete them.
 
 **Current limitations**
