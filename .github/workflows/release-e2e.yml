@@ -85,6 +85,13 @@ jobs:
       # deploy-pxc-provider defaults PXC_PROVIDER_DIR to ../provider-…; on CI we
       # check the provider out under the workspace and point at it explicitly.
       PXC_PROVIDER_DIR: ${{ github.workspace }}/provider-percona-xtradb-cluster
+      # Core in a namespace of its own per run, under a Service name that
+      # isn't the default, and the PXC provider in another one
+      # (PXC_PROVIDER_NAMESPACE), told where core is through its chart's
+      # openeverest values, so that a name hard-coded in core or in the
+      # provider fails here (#4205).
+      OPENEVEREST_NAMESPACE: oe-${{ github.run_id }}-${{ github.run_attempt }}
+      OPENEVEREST_SERVER_SERVICE: oe-release
     steps:
       - name: Check out openeverest
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

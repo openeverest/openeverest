@@ -28,8 +28,13 @@ CI_INIT_DEPS += deploy-seaweedfs create-test-manifests
 ci-init: $(CI_INIT_DEPS) 	## Prepare environment for running tests.
 
 OPENEVEREST_CLI=$(TEST_ROOT)/../bin/openeverest
-# The namespace core is installed into, as for `make deploy`.
-OPENEVEREST_NAMESPACE ?= openeverest-system
+# The namespace core is installed into: by default the one `make deploy`
+# installs into. Exported, so that the CLI finds core there and the tests
+# read it: they never name a namespace of core's themselves.
+ifeq ($(origin OPENEVEREST_NAMESPACE),undefined)
+OPENEVEREST_NAMESPACE := $(shell $(MAKE) -s --no-print-directory -C $(TEST_ROOT)/.. print-openeverest-namespace)
+endif
+export OPENEVEREST_NAMESPACE
 .PHONY: create-test-users
 create-test-users: ## Create test users and add everest_ci user to admin role.
 	$(info Creating test users in Everest)

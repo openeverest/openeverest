@@ -12,6 +12,12 @@ jobs:
     runs-on: cncf-ubuntu-16-64-x86
     env:
       PMM_HELM_VER: "1.3.21"
+      # Core in a namespace of its own per run, under a Service name that
+      # isn't the default, so that a name hard-coded in core, the chart or the
+      # tests fails here (#4205). make helm-install-dev, the CLI,
+      # dev/setup-sso-e2e.sh and the tests read both.
+      OPENEVEREST_NAMESPACE: oe-${{ github.run_id }}-${{ github.run_attempt }}
+      OPENEVEREST_SERVER_SERVICE: oe-ui
     steps:
       - name: Check out code into the Go module directory
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -235,9 +241,9 @@ jobs:
       - name: Run debug commands on failure
         if: ${{ failure() }}
         run: |
-          kubectl -n "${OPENEVEREST_NAMESPACE:-openeverest-system}" describe pods
+          kubectl -n "$OPENEVEREST_NAMESPACE" describe pods
           kubectl -n everest-monitoring describe pods
-          kubectl -n "${OPENEVEREST_NAMESPACE:-openeverest-system}" logs deploy/openeverest-server
+          kubectl -n "$OPENEVEREST_NAMESPACE" logs deploy/openeverest-server
           kubectl -n dex logs deploy/dex
 
       - name: Archive report

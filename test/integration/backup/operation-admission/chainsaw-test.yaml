@@ -297,7 +297,7 @@ spec:
         - script:
             content: kubectl get backupclass oa-no-gcs oa-no-import oa-drift oa-pending -o yaml; kubectl get backupstorage -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
     - name: backups
@@ -413,7 +413,7 @@ spec:
               name: oa-unclaimed
       catch:
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
     - name: restores
@@ -499,7 +499,7 @@ spec:
         - script:
             content: kubectl get backup oa-done -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
     - name: imports
@@ -577,6 +577,6 @@ spec:
               "(contains($stderr, 'Warning: BackupClass \"oa-pending\" is Pending for Provider \"oa-provider\" (ClassNotAccepted)'))": true
       catch:
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100

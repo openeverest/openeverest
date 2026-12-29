@@ -59,7 +59,7 @@ spec:
                     authModes: [AccessKey]
       catch:
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -111,7 +111,7 @@ spec:
         - script:
             content: kubectl get backupstorage/bs-test -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -192,7 +192,7 @@ spec:
         - script:
             content: kubectl get backupstorage/bs-test-late-secret -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -257,7 +257,7 @@ spec:
         - script:
             content: kubectl get backupstorage/bs-test-missing-class backupstorage/bs-test-no-region -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -475,7 +475,7 @@ spec:
         - script:
             content: kubectl get instance/test-instance-bs -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -501,7 +501,7 @@ spec:
         - script:
             content: kubectl get backupstorage/bs-test -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -542,7 +542,7 @@ spec:
         - script:
             content: kubectl get backup/test-backup-bs -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -570,7 +570,7 @@ spec:
         - script:
             content: kubectl get instance/test-instance-bs -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
 
@@ -590,6 +590,6 @@ spec:
         - script:
             content: kubectl get backup/test-backup-bs -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
