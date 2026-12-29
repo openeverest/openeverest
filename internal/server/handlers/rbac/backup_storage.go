@@ -68,7 +68,9 @@ func (h *rbacHandler) UpdateBackupStorage(ctx context.Context, cluster string, b
 // PatchBackupStorage patches a backup storage, gated by RBAC. A patch is
 // authorised as an update, and the use check of UpdateBackupStorage runs on
 // the storage the patch produces, not on the patch: a patch that changes only
-// parameters.endpointURL sends the stored Secrets elsewhere.
+// parameters.endpointURL sends the stored Secrets elsewhere. The write is
+// pinned to the version the check ran against and, when the patch names no
+// version, retried on a conflict; see patchPinned.
 func (h *rbacHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1.BackupStorage, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionUpdate, object); err != nil {
@@ -79,27 +81,24 @@ func (h *rbacHandler) PatchBackupStorage(ctx context.Context, cluster, namespace
 	if err := json.Unmarshal(patch, &doc); err != nil || doc == nil {
 		return nil, errors.Join(valhandler.ErrInvalidRequest, errors.New("invalid patch: must be a JSON object"))
 	}
-	current, err := h.next.GetBackupStorage(ctx, cluster, namespace, name)
-	if err != nil {
-		return nil, err
-	}
-	patched, err := mergePatchBackupStorage(current, patch)
-	if err != nil {
-		return nil, err
-	}
-	if err := h.enforceUseOnStorageSpecChange(ctx, cluster, current, patched, patchSecretRefs(patch)); err != nil {
-		return nil, err
-	}
-	// Same pin as UpdateBackupStorage. patched carries the caller's version
-	// if the patch named one, and the stored one otherwise.
-	pin, err := json.Marshal(map[string]any{"metadata": map[string]any{"resourceVersion": patched.GetResourceVersion()}})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal resource version: %w", err)
-	}
-	if patch, err = jsonpatch.MergePatch(patch, pin); err != nil {
-		return nil, fmt.Errorf("failed to pin resource version: %w", err)
-	}
-	return h.next.PatchBackupStorage(ctx, cluster, namespace, name, patch)
+	return patchPinned(patch, func(version string) (*backupv1.BackupStorage, error) {
+		current, err := h.next.GetBackupStorage(ctx, cluster, namespace, name)
+		if err != nil {
+			return nil, err
+		}
+		patched, err := mergePatchBackupStorage(current, patch)
+		if err != nil {
+			return nil, err
+		}
+		if err := h.enforceUseOnStorageSpecChange(ctx, cluster, current, patched, patchSecretRefs(patch)); err != nil {
+			return nil, err
+		}
+		pinned, err := pinResourceVersion(patch, version, current.GetResourceVersion())
+		if err != nil {
+			return nil, err
+		}
+		return h.next.PatchBackupStorage(ctx, cluster, namespace, name, pinned)
+	})
 }
 
 // mergePatchBackupStorage returns the storage a JSON merge patch would

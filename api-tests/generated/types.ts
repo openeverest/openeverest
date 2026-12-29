@@ -425,6 +425,7 @@ export interface paths {
          * Update instance preset
          * @description This API updates the instance preset specified by the `name` in the specified `namespace` and `cluster`,
          *     replacing the entire resource with the new one.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance preset changes in between. On 409, read the instance preset again and retry.
          */
         put: operations["updateInstancePreset"];
         post?: never;
@@ -638,6 +639,7 @@ export interface paths {
          * Update instance
          * @description This API updates the database instance specified by the `instance` name in the specified `namespace` and `cluster`, replacing the entire resource with the new one.
          *     To change only specific fields, use PATCH instead.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance changes in between. On 409, read the instance again and retry.
          *     Every monitoring destination added to `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
          *     A storage class a component names in `spec.components.*.storage.storageClass` requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
          */
@@ -1005,6 +1007,7 @@ export interface paths {
          * Update backup storage
          * @description This API updates the backup storage specified by the `name` in the specified `namespace` and `cluster`.
          *     It requires `read` on the backup storage class and, when the update changes `spec`, `use` (`secrets:use`) on every Secret the updated backup storage references, including those it already referenced. An update of labels or annotations only needs no `use`.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the backup storage changes in between. On 409, read the backup storage again and retry.
          */
         put: operations["updateBackupStorage"];
         post?: never;
@@ -1019,7 +1022,7 @@ export interface paths {
          * Patch backup storage
          * @description This API applies Merge Patch to the backup storage specified by the `name` in the specified `namespace` and `cluster`.
          *     Members absent from the patch keep their current value, and a member set to `null` is removed. A path that does not exist on the BackupStorage
-         *     is rejected rather than ignored. The patch is conditional on `metadata.resourceVersion` when it includes one, and otherwise on the version the server checked it against; it fails with 409 if the backup storage has changed since.
+         *     is rejected rather than ignored. Include `metadata.resourceVersion` to make the patch conditional, which fails with 409 if the backup storage has changed.
          *     Credentials are never part of the payload: update the Secret named by `spec.authentication.credentialsSecretRef` with `PATCH .../secrets/{name}` instead.
          *     A patch that changes `spec` requires `use` (`secrets:use`) on every Secret the patched backup storage references, including those it already referenced, since changing parameters such as `endpointURL` sends their contents elsewhere. A patch of labels or annotations only needs no `use`.
          */
