@@ -1,6 +1,8 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
   name: openeverest-server
 roleRef:
   kind: "ClusterRole"

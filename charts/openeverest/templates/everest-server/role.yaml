@@ -2,6 +2,8 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
   name: openeverest-server
   namespace: {{ .Release.Namespace }}
 rules:

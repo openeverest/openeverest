@@ -3,6 +3,8 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "crd-reader") | nindent 4 }}
   name: openeverest-crd-reader
 roleRef:
   apiGroup: rbac.authorization.k8s.io

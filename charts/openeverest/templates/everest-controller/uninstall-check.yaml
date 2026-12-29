@@ -15,6 +15,8 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-uninstall-check") | nindent 4 }}
   name: {{ $hookName }}
   namespace: {{ $namespace }}
   annotations:
@@ -26,6 +28,8 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-uninstall-check") | nindent 4 }}
   name: {{ $hookName }}
   annotations:
     helm.sh/hook: pre-delete
@@ -55,6 +59,8 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-uninstall-check") | nindent 4 }}
   name: {{ $hookName }}
   annotations:
     helm.sh/hook: pre-delete
@@ -73,6 +79,8 @@ subjects:
 apiVersion: batch/v1
 kind: Job
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-uninstall-check") | nindent 4 }}
   name: {{ $hookName }}
   namespace: {{ $namespace }}
   annotations:
@@ -85,16 +93,25 @@ spec:
   backoffLimit: 0
   activeDeadlineSeconds: 120
   template:
+    metadata:
+      labels:
+        {{- include "openeverest.labels" (list $ "controller-uninstall-check") | nindent 8 }}
     spec:
+      {{- include "everest.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.controller.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
       - name: uninstall-check
         # The controller's image, as in deployment.yaml: it carries the
         # uninstall-check subcommand.
-        {{- $repo := default .Values.server.image.repository .Values.controller.image.repository }}
-        {{- $tag := default .Values.server.image.tag .Values.controller.image.tag | default .Chart.AppVersion }}
-        {{- $pullPolicy := default .Values.server.image.pullPolicy .Values.controller.image.pullPolicy }}
-        image: {{ $repo }}:{{ $tag }}
-        imagePullPolicy: {{ $pullPolicy }}
+        image: {{ include "everest.image" (list $ .Values.controller.image) }}
+        imagePullPolicy: {{ .Values.controller.image.pullPolicy | default .Values.server.image.pullPolicy }}
         command:
         - /openeverest-controller
         args:

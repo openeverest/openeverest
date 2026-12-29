@@ -16,6 +16,8 @@ package session
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/rsa"
@@ -43,6 +45,13 @@ import (
 // exercise the PEM decoding path in tests, not for any real cryptographic use.
 const testRSAKeyBits = 2048
 
+func pkcs8PEM(t *testing.T, key any) []byte {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+}
+
 func TestParsePrivateKeyPEM(t *testing.T) {
 	t.Parallel()
 
@@ -62,6 +71,20 @@ func TestParsePrivateKeyPEM(t *testing.T) {
 			name:        "valid PKCS1 PEM key",
 			in:          validPEM,
 			expectError: false,
+		},
+		{
+			name:        "valid PKCS8 PEM key",
+			in:          pkcs8PEM(t, validKey),
+			expectError: false,
+		},
+		{
+			name: "PKCS8 PEM key that is not RSA",
+			in: func() []byte {
+				ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+				require.NoError(t, err)
+				return pkcs8PEM(t, ecKey)
+			}(),
+			expectError: true,
 		},
 		{
 			name:        "empty input",

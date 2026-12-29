@@ -2,6 +2,8 @@
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
   name: {{ .Values.server.tls.secret.name }}
   namespace: {{ .Release.Namespace }}
 spec:

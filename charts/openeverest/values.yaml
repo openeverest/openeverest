@@ -5,6 +5,8 @@ compatibility:
   openshift: false
 # Anonymous usage telemetry: https://openeverest.io/docs/current/reference/telemetry/
 # The boolean form `telemetry: false` (or `--set telemetry=false`) is still accepted.
+# -- Secrets the server's and the controller's pods pull their images with, e.g. `[{name: my-registry}]`.
+imagePullSecrets: []
 telemetry:
   # -- Sends the anonymous usage report. Only release and RC builds have an endpoint to send it to.
   enabled: true
@@ -15,12 +17,18 @@ telemetry:
   # -- Writes the report to the server log instead of sending it.
   dryRun: false
 server:
+  # -- Number of API server replicas. Each serves the whole API; with more than one, a PodDisruptionBudget keeps one
+  # serving during a node drain, and the replicas prefer different nodes unless `server.affinity` is set.
+  # Rate limits such as `apiRequestsRateLimit` apply per replica.
+  replicas: 1
   # -- Image to use for the server container.
   image:
     # -- Repository for the server image.
     repository: ghcr.io/openeverest/openeverest
     # -- Tag for the server image. Defaults to `.Chart.AppVersion` if not set.
     tag: ""
+    # -- Digest of the server image, e.g. `sha256:…`, which pins it instead of the tag.
+    digest: ""
     # -- Pull policy for the server image.
     pullPolicy: IfNotPresent
   # -- Resources to allocate for the server container.
@@ -37,6 +45,8 @@ server:
     name: openeverest-server
     # -- Type of service to create.
     type: ClusterIP
+    # -- Annotations of the server's Service, e.g. for a cloud load balancer.
+    annotations: {}
     # -- (int) Port of the server's Service, which forwards to the server's port 8080. Empty: 8080, or 443 with `tls.enabled=true`.
     # @default -- `8080`, or `443` with `tls.enabled=true`
     port: null
@@ -45,6 +55,7 @@ server:
     loadBalancerClass: ""
   # -- RSA private key, in PEM, that signs the API's tokens. Set, the chart renders the `openeverest-jwt` Secret from it on every install and upgrade.
   # Empty, the server creates that Secret with a random key when it is missing, and the chart leaves it alone: rotate it with `openeverest accounts reset-jwt-keys`.
+  # To keep the key out of values, create that Secret yourself, with the key under `id_rsa`, e.g. from an external secret store.
   # Manage the key from values or in the cluster, not both: an upgrade puts the value back.
   jwtKey: ""
   # -- Audience of the projected ServiceAccount tokens that plugin daemons exchange at `POST /v1/auth/token` for an OpenEverest workload token.
@@ -99,6 +110,7 @@ server:
       interval: ""
   # -- The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `openeverest-accounts` Secret when it first starts.
   # If unset, the server generates a random password and creates that Secret with it.
+  # To keep the password out of values, create that Secret yourself before the first install, with the password under `password`.
   # It is strongly recommended to reset the admin password after installation, which deletes the Secret.
   initialAdminPassword: ""
   # TLS settings for the server.
@@ -170,6 +182,17 @@ server:
   affinity: {}
   # -- Topology spread constraints for the server pod.
   topologySpreadConstraints: []
+  # -- Priority class of the server pod.
+  priorityClassName: ""
+  # -- Annotations of the server pod.
+  podAnnotations: {}
+  # -- Labels of the server pod, besides the chart's own.
+  podLabels: {}
+  # -- Volumes of the server pod, besides the TLS certificate, e.g. a ConfigMap with the private CA of the OIDC provider.
+  extraVolumes: []
+  # -- Volume mounts of the server container, for `server.extraVolumes`. To trust a private CA, mount it and point
+  # `SSL_CERT_DIR` at it and the system's CAs in `server.env`, e.g. `/etc/ssl/certs:/etc/oidc-ca`.
+  extraVolumeMounts: []
 controller:
   # -- If set, enables the Everest controller manager.
   enabled: true
@@ -181,6 +204,9 @@ controller:
     repository: ""
     # -- Tag for the controller image. Defaults to `server.image.tag` (or `.Chart.AppVersion`) if not set.
     tag: ""
+    # -- Digest of the controller image, which pins it instead of the tag. Defaults to `server.image.digest`
+    # when `controller.image.repository` is unset.
+    digest: ""
     # -- Pull policy for the controller image. Defaults to `server.image.pullPolicy` if not set.
     pullPolicy: ""
   # -- Number of controller manager replicas. The controllers run on the elected leader only,
@@ -223,6 +249,18 @@ controller:
   # -- Affinity settings for the controller pods. When empty and `controller.replicas` is above 1,
   # the replicas prefer different nodes.
   affinity: {}
+  # -- Node selector for the controller pods and their uninstall check.
+  nodeSelector: {}
+  # -- Tolerations for the controller pods and their uninstall check.
+  tolerations: []
+  # -- Topology spread constraints for the controller pods.
+  topologySpreadConstraints: []
+  # -- Priority class of the controller pods.
+  priorityClassName: ""
+  # -- Annotations of the controller pods.
+  podAnnotations: {}
+  # -- Labels of the controller pods, besides the chart's own.
+  podLabels: {}
   webhook:
     # -- Certificate of the webhook server (`tls.crt`), its key (`tls.key`) and the CA that signed it (`ca.crt`), in PEM.
     # Unset, the chart generates a self-signed CA and certificate.
@@ -245,6 +283,10 @@ upgrade:
   # or downgrade from it when it's newer. Without it, the controller of a release refuses to start there. The
   # openeverest-crds chart has a value of the same name for its own check.
   acknowledgeUnsupportedFrom: ""
+networkPolicy:
+  # -- Creates NetworkPolicies that let traffic into the server and the controller pods only on the ports they serve:
+  # the API, the admission webhooks, the metrics and the health checks. It needs a CNI that enforces them.
+  enabled: false
 secretProtection:
   # -- Protects the Secrets that monitoring destinations and backup storages use, their credentials and CA bundles
   # labelled `openeverest.io/definition`: the controller counts the objects using each one in annotations and holds the

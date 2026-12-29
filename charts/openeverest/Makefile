@@ -94,12 +94,12 @@ docs-gen:
 RENDER_TEST_NAMESPACE ?= oe-render-test
 
 .PHONY: test
-test: ## Render the chart with values.yaml and test/test-values.yaml, and check that every object is in the release namespace.
+test: ## Render the chart with values.yaml and test/test-values.yaml, and check every object's namespace and labels.
 	@for values in values.yaml test/test-values.yaml; do \
 		echo "Rendering the chart in $(RENDER_TEST_NAMESPACE) with $$values"; \
 		out=$$($(HELM) template test . --namespace $(RENDER_TEST_NAMESPACE) -f $$values 2>/dev/null) || \
 			{ $(HELM) template test . --namespace $(RENDER_TEST_NAMESPACE) -f $$values >/dev/null; exit 1; }; \
-		echo "$$out" | bash scripts/check-namespaces.sh $(RENDER_TEST_NAMESPACE) || exit 1; \
+		echo "$$out" | bash scripts/check-render.sh $(RENDER_TEST_NAMESPACE) || exit 1; \
 	done
 
 HELM_UNITTEST_VERSION ?= v1.0.3

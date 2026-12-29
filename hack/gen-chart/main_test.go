@@ -119,7 +119,8 @@ func TestRun(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 
 	assert.Equal(t, "{{- if .Values.controller.enabled }}\n"+generatedHeader("config/rbac/")+
-		"metadata:\n  name: openeverest-controller\n  namespace: {{ .Release.Namespace }}\n{{- end }}\n",
+		"metadata:\n  labels:\n    {{- include \"openeverest.labels\" (list $ \"controller\") | nindent 4 }}\n"+
+		"  name: openeverest-controller\n  namespace: {{ .Release.Namespace }}\n{{- end }}\n",
 		read(t, filepath.Join(chart, "templates", "everest-controller", "serviceaccount.yaml")))
 
 	assert.Equal(t, generatedHeader("config/backupstorageclasses/")+"kind: BackupStorageClass\n",
@@ -141,6 +142,18 @@ func TestInReleaseNamespace(t *testing.T) {
 	assert.Equal(t, inSystem, inReleaseNamespace(inSystem), "an object with a namespace")
 	clusterRole := "kind: ClusterRole\nmetadata:\n  name: x\n"
 	assert.Equal(t, clusterRole, inReleaseNamespace(clusterRole), "a cluster-scoped object")
+}
+
+func TestWithChartLabels(t *testing.T) {
+	t.Parallel()
+	const labels = chartLabels
+	sa := "apiVersion: v1\nkind: ServiceAccount\nmetadata:\n  labels:\n    app.kubernetes.io/managed-by: kustomize\n" +
+		"    app.kubernetes.io/name: openeverest\n  name: controller-manager\n  namespace: system\n"
+	assert.Equal(t, "apiVersion: v1\nkind: ServiceAccount\nmetadata:\n"+labels+"  name: controller-manager\n  namespace: system\n",
+		withChartLabels(sa), "config/'s labels go")
+	role := "kind: ClusterRole\nmetadata:\n  name: manager-role\nrules:\n- apiGroups:\n  - \"\"\n"
+	assert.Equal(t, "kind: ClusterRole\nmetadata:\n"+labels+"  name: manager-role\nrules:\n- apiGroups:\n  - \"\"\n",
+		withChartLabels(role), "an object without labels gets them, and the rest stays")
 }
 
 func read(t *testing.T, path string) string {

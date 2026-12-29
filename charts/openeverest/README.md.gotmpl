@@ -128,6 +128,16 @@ Manage each object from values or in the cluster, not both: an upgrade puts the 
 
 **Upgrading from an earlier 2.0 pre-release.** Earlier charts rendered `openeverest-rbac` and `openeverest-settings` only on install, so you may have edited them in the cluster while their values were still set. Now the values render on every upgrade and win: an upgrade that sets them, again with `--set`, with `--values` or through `--reset-then-reuse-values`, replaces your edits. Before you upgrade, copy a hand-edited policy into `server.rbac.policy` (and `server.rbac.enabled`), and hand-edited settings into the matching `server.oidc` values, or stop setting those values so that the chart leaves the objects alone. If your values file is a copy of an older chart's `values.yaml`, remove its `server.rbac` block, or set your real policy and `enabled: true` there, before upgrading; the same goes for any other block you didn't change on purpose.
 
+### Keeping secrets out of values
+
+The same rule lets the Secrets come from elsewhere, such as the External Secrets Operator or Sealed Secrets: leave their values empty and create the Secret, under its fixed name, before the server first needs it. The server reads it and leaves it as it is.
+
+| Secret | Key | Read |
+|---|---|---|
+| `openeverest-initial-admin-password` | `password` | at the first start, to set the admin's password, when the `openeverest-accounts` Secret doesn't exist yet |
+| `openeverest-jwt` | `id_rsa`: an RSA private key in PEM, PKCS #1 or PKCS #8 | at every start |
+| `server.tls.secret.name` (`openeverest-server-tls`) | `tls.crt`, `tls.key` | while serving, with `server.tls.enabled=true`; a renewed certificate is picked up without a restart |
+
 ## Server TLS
 
 With `server.tls.enabled=true`, the server serves HTTPS with the certificate (`tls.crt`) and key (`tls.key`) in the Secret `server.tls.secret.name` (`openeverest-server-tls`). The chart takes no certificate or key in its values, and never renders that Secret. The certificate comes from one of three sources:

@@ -3,15 +3,17 @@
 it on server.service.port. */}}
 {{- $port := 8080 }}
 {{- $scheme := ternary "https" "http" .Values.server.tls.enabled }}
+{{- $replicas := int .Values.server.replicas }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: openeverest-server
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "openeverest.labels" "server" | nindent 4 }}
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ $replicas }}
+  revisionHistoryLimit: 1
   strategy:
     type: RollingUpdate
   selector:
@@ -20,15 +22,23 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "openeverest.labels" "server" | nindent 8 }}
+        {{- include "everest.podLabels" (list $ "server" .Values.server.podLabels) | nindent 8 }}
       {{- /* The server reads its signing key and OIDC settings at start:
       restart it when the values that render them change. */}}
+      {{- $annotations := deepCopy (.Values.server.podAnnotations | default dict) }}
       {{- if or .Values.server.jwtKey .Values.server.oidc }}
+      {{- $_ := set $annotations "checksum/values-managed" (list .Values.server.jwtKey .Values.server.oidc | toJson | sha256sum) }}
+      {{- end }}
+      {{- with $annotations }}
       annotations:
-        checksum/values-managed: {{ list .Values.server.jwtKey .Values.server.oidc | toJson | sha256sum }}
+        {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
       serviceAccountName: openeverest-server
+      {{- include "everest.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.server.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
       automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
@@ -46,13 +56,26 @@ spec:
       {{- with .Values.server.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- else }}
+      {{- if gt $replicas 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  {{- include "openeverest.selectorLabels" "server" | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
       {{- end }}
       {{- with .Values.server.topologySpreadConstraints }}
       topologySpreadConstraints:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- if .Values.server.tls.enabled }}
+      {{- if or .Values.server.tls.enabled .Values.server.extraVolumes }}
       volumes:
+      {{- if .Values.server.tls.enabled }}
       - name: tls-certs
         secret:
           secretName: {{ .Values.server.tls.secret.name }}
@@ -60,9 +83,13 @@ spec:
           # server then creates it, with a self-signed certificate.
           optional: {{ not .Values.server.tls.certificate.create }}
       {{- end }}
+      {{- with .Values.server.extraVolumes }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- end }}
       containers:
       - name: server
-        image: {{ .Values.server.image.repository }}:{{ .Values.server.image.tag | default .Chart.AppVersion }}
+        image: {{ include "everest.image" (list $ .Values.server.image) }}
         imagePullPolicy: {{ .Values.server.image.pullPolicy }}
         # A refusal to start, such as next to OpenEverest v1, shows in the
         # pod's status too.
@@ -78,20 +105,29 @@ spec:
             name: metrics
             protocol: TCP
           {{- end }}
+        # The server may take minutes to start, waiting for its CRDs or its
+        # certificate: the startup probe gives it 5 minutes before the
+        # liveness probe takes over, which then restarts it within a minute.
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: {{ $scheme }}
+            scheme: {{ upper $scheme }}
+          periodSeconds: 5
+          failureThreshold: 60
         readinessProbe:
           httpGet:
             path: /healthz
             port: {{ $scheme }}
             scheme: {{ upper $scheme }}
-          initialDelaySeconds: 5
           periodSeconds: 5
         livenessProbe:
           httpGet:
             path: /healthz
             port: {{ $scheme }}
             scheme: {{ upper $scheme }}
-          initialDelaySeconds: 300
           periodSeconds: 15
+          failureThreshold: 4
         resources: {{ toYaml .Values.server.resources | nindent 12 }}
         securityContext:
           allowPrivilegeEscalation: false
@@ -99,11 +135,16 @@ spec:
             drop:
             - ALL
           readOnlyRootFilesystem: true
-        {{- if .Values.server.tls.enabled }}
+        {{- if or .Values.server.tls.enabled .Values.server.extraVolumeMounts }}
         volumeMounts:
+        {{- if .Values.server.tls.enabled }}
         - name: tls-certs
           mountPath: {{ $tlsCertsPath }}
           readOnly: true
+        {{- end }}
+        {{- with .Values.server.extraVolumeMounts }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         {{- end }}
         env:
         {{- if ne (include "everest.telemetryEnabled" .) "true" }}

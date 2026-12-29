@@ -287,7 +287,9 @@ func getPrivateKey() (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-// ParsePrivateKeyPEM decodes a PEM-encoded PKCS1 RSA private key.
+// ParsePrivateKeyPEM decodes a PEM-encoded RSA private key, in PKCS #1
+// ("RSA PRIVATE KEY") or PKCS #8 ("PRIVATE KEY"), which OpenSSL 3's
+// genrsa writes, so that a key an admin supplies needn't be converted.
 //
 // pem.Decode returns a nil block (without an error) when the input does not
 // contain a valid PEM block, so that case must be checked explicitly before
@@ -296,6 +298,17 @@ func ParsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(pemString)
 	if block == nil {
 		return nil, errors.New("failed to decode JWT private key: no PEM data found")
+	}
+	if block.Type == "PRIVATE KEY" {
+		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, errors.Join(err, errors.New("failed to parse JWT private key"))
+		}
+		rsaKey, ok := key.(*rsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("failed to parse JWT private key: a %T, not an RSA key", key)
+		}
+		return rsaKey, nil
 	}
 	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {

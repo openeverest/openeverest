@@ -128,6 +128,16 @@ Manage each object from values or in the cluster, not both: an upgrade puts the 
 
 **Upgrading from an earlier 2.0 pre-release.** Earlier charts rendered `openeverest-rbac` and `openeverest-settings` only on install, so you may have edited them in the cluster while their values were still set. Now the values render on every upgrade and win: an upgrade that sets them, again with `--set`, with `--values` or through `--reset-then-reuse-values`, replaces your edits. Before you upgrade, copy a hand-edited policy into `server.rbac.policy` (and `server.rbac.enabled`), and hand-edited settings into the matching `server.oidc` values, or stop setting those values so that the chart leaves the objects alone. If your values file is a copy of an older chart's `values.yaml`, remove its `server.rbac` block, or set your real policy and `enabled: true` there, before upgrading; the same goes for any other block you didn't change on purpose.
 
+### Keeping secrets out of values
+
+The same rule lets the Secrets come from elsewhere, such as the External Secrets Operator or Sealed Secrets: leave their values empty and create the Secret, under its fixed name, before the server first needs it. The server reads it and leaves it as it is.
+
+| Secret | Key | Read |
+|---|---|---|
+| `openeverest-initial-admin-password` | `password` | at the first start, to set the admin's password, when the `openeverest-accounts` Secret doesn't exist yet |
+| `openeverest-jwt` | `id_rsa`: an RSA private key in PEM, PKCS #1 or PKCS #8 | at every start |
+| `server.tls.secret.name` (`openeverest-server-tls`) | `tls.crt`, `tls.key` | while serving, with `server.tls.enabled=true`; a renewed certificate is picked up without a restart |
+
 ## Server TLS
 
 With `server.tls.enabled=true`, the server serves HTTPS with the certificate (`tls.crt`) and key (`tls.key`) in the Secret `server.tls.secret.name` (`openeverest-server-tls`). The chart takes no certificate or key in its values, and never renders that Secret. The certificate comes from one of three sources:
@@ -152,6 +162,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | controller.enabled | bool | `true` | If set, enables the Everest controller manager. |
 | controller.env | list | `[]` | Additional environment variables to pass to the controller deployment. |
 | controller.image | object |  | Image to use for the controller container. Defaults to the same image as the server (multi-binary image). |
+| controller.image.digest | string | `""` | Digest of the controller image, which pins it instead of the tag. Defaults to `server.image.digest` when `controller.image.repository` is unset. |
 | controller.image.pullPolicy | string | `""` | Pull policy for the controller image. Defaults to `server.image.pullPolicy` if not set. |
 | controller.image.repository | string | `""` | Repository for the controller image. Defaults to `server.image.repository` if not set. |
 | controller.image.tag | string | `""` | Tag for the controller image. Defaults to `server.image.tag` (or `.Chart.AppVersion`) if not set. |
@@ -161,15 +172,23 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | controller.metrics.serviceMonitor.enabled | bool | `false` | Creates a Prometheus Operator ServiceMonitor for the controller's metrics endpoint. Needs the monitoring.coreos.com CRDs. |
 | controller.metrics.serviceMonitor.interval | string | `""` | Scrape interval. Empty: the Prometheus default. |
 | controller.metrics.serviceMonitor.labels | object | `{}` | Additional labels for the ServiceMonitor, e.g. the ones your Prometheus selects ServiceMonitors by. |
+| controller.nodeSelector | object | `{}` | Node selector for the controller pods and their uninstall check. |
+| controller.podAnnotations | object | `{}` | Annotations of the controller pods. |
+| controller.podLabels | object | `{}` | Labels of the controller pods, besides the chart's own. |
+| controller.priorityClassName | string | `""` | Priority class of the controller pods. |
 | controller.replicas | int | `2` | Number of controller manager replicas. The controllers run on the elected leader only, while every replica serves the admission webhooks, which fail closed: with more than one replica, Backup, Restore and BackupImport creates keep working while a replica restarts. More than one replica requires `controller.leaderElection.enabled`. |
 | controller.resources | object | `{"limits":{"cpu":"500m","memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}` | Resources to allocate for the controller container. |
+| controller.tolerations | list | `[]` | Tolerations for the controller pods and their uninstall check. |
+| controller.topologySpreadConstraints | list | `[]` | Topology spread constraints for the controller pods. |
 | controller.webhook.certs | object | `{"ca.crt":"","tls.crt":"","tls.key":""}` | Certificate of the webhook server (`tls.crt`), its key (`tls.key`) and the CA that signed it (`ca.crt`), in PEM. Unset, the chart generates a self-signed CA and certificate. |
 | controller.webhook.preserveTLSCerts | bool |  | If set to true, preserves existing TLS Certificate Secrets during upgrades. This setting is ignored if certificates are explicitly provided in controller.webhook.certs, in which case the specified certificates are used instead. This setting has no effect during installation. It also has no effect under `helm template`, which is how Argo CD renders the chart: see docs/argocd.md. |
+| imagePullSecrets | list | `[]` | Secrets the server's and the controller's pods pull their images with, e.g. `[{name: my-registry}]`. |
 | ingress.annotations | object | `{}` | Additional annotations for the ingress resource. |
 | ingress.enabled | bool | `false` | Enable ingress for Everest server |
 | ingress.hosts | list | `[{"host":"chart-example.local","paths":[{"path":"/","pathType":"ImplementationSpecific"}]}]` | List of hosts and their paths for the ingress resource. |
 | ingress.ingressClassName | string | `""` | Ingress class name. This is used to specify which ingress controller should handle this ingress. |
 | ingress.tls | list | `[]` | Each entry in the list specifies a TLS certificate and the hosts it applies to. |
+| networkPolicy.enabled | bool | `false` | Creates NetworkPolicies that let traffic into the server and the controller pods only on the ports they serve: the API, the admission webhooks, the metrics and the health checks. It needs a CNI that enforces them. |
 | plugin-hub | object | `{"everestAPIURL":"http://openeverest-server.openeverest-system.svc.cluster.local:8080","installer":{"enabled":true},"plugin":{"apiVersion":"extensions.openeverest.io/v1"}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
 | plugin-hub.everestAPIURL | string | `"http://openeverest-server.openeverest-system.svc.cluster.local:8080"` | URL of the server's API, for the Plugin Hub's backend. Without it, the backend falls back to v1's `everest` Service. Change it when you change `server.service.name`, the namespace or `server.service.port`. |
 | plugin-hub.installer.enabled | bool | `true` | One-click install/upgrade/uninstall of plugins and providers from the Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to `cluster-admin` so it can install providers' CRDs and cluster roles. Opt out with `--set plugin-hub.installer.enabled=false` to keep the hub browse-only (copy-paste Helm commands). |
@@ -181,12 +200,15 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | server.affinity | object | `{}` | Affinity settings for the server pod. |
 | server.apiRequestsRateLimit | int | `100` | Set the allowed number of requests per second. |
 | server.env | list | `[]` | Additional environment variables to pass to the server deployment. |
-| server.image | object | `{"pullPolicy":"IfNotPresent","repository":"ghcr.io/openeverest/openeverest","tag":""}` | Image to use for the server container. |
+| server.extraVolumeMounts | list | `[]` | Volume mounts of the server container, for `server.extraVolumes`. To trust a private CA, mount it and point `SSL_CERT_DIR` at it and the system's CAs in `server.env`, e.g. `/etc/ssl/certs:/etc/oidc-ca`. |
+| server.extraVolumes | list | `[]` | Volumes of the server pod, besides the TLS certificate, e.g. a ConfigMap with the private CA of the OIDC provider. |
+| server.image | object | `{"digest":"","pullPolicy":"IfNotPresent","repository":"ghcr.io/openeverest/openeverest","tag":""}` | Image to use for the server container. |
+| server.image.digest | string | `""` | Digest of the server image, e.g. `sha256:…`, which pins it instead of the tag. |
 | server.image.pullPolicy | string | `"IfNotPresent"` | Pull policy for the server image. |
 | server.image.repository | string | `"ghcr.io/openeverest/openeverest"` | Repository for the server image. |
 | server.image.tag | string | `""` | Tag for the server image. Defaults to `.Chart.AppVersion` if not set. |
-| server.initialAdminPassword | string | `""` | The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `openeverest-accounts` Secret when it first starts. If unset, the server generates a random password and creates that Secret with it. It is strongly recommended to reset the admin password after installation, which deletes the Secret. |
-| server.jwtKey | string | `""` | RSA private key, in PEM, that signs the API's tokens. Set, the chart renders the `openeverest-jwt` Secret from it on every install and upgrade. Empty, the server creates that Secret with a random key when it is missing, and the chart leaves it alone: rotate it with `openeverest accounts reset-jwt-keys`. Manage the key from values or in the cluster, not both: an upgrade puts the value back. |
+| server.initialAdminPassword | string | `""` | The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `openeverest-accounts` Secret when it first starts. If unset, the server generates a random password and creates that Secret with it. To keep the password out of values, create that Secret yourself before the first install, with the password under `password`. It is strongly recommended to reset the admin password after installation, which deletes the Secret. |
+| server.jwtKey | string | `""` | RSA private key, in PEM, that signs the API's tokens. Set, the chart renders the `openeverest-jwt` Secret from it on every install and upgrade. Empty, the server creates that Secret with a random key when it is missing, and the chart leaves it alone: rotate it with `openeverest accounts reset-jwt-keys`. To keep the key out of values, create that Secret yourself, with the key under `id_rsa`, e.g. from an external secret store. Manage the key from values or in the cluster, not both: an upgrade puts the value back. |
 | server.metrics.enabled | bool | `false` | Serves the API server's Prometheus metrics (`openeverest_rbac_*`, Go and process metrics) on their own port. |
 | server.metrics.port | int | `8443` | Port of the metrics endpoint. |
 | server.metrics.secure | bool | `true` | Serves the metrics over HTTPS with a self-signed certificate, letting through only a scrape whose token the Kubernetes API authenticates and authorizes to get `/metrics`: bind the `openeverest-metrics-reader` ClusterRole to the service account that scrapes it. false serves plain HTTP to anyone who can reach the port. |
@@ -195,11 +217,16 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | server.metrics.serviceMonitor.labels | object | `{}` | Additional labels for the ServiceMonitor, e.g. the ones your Prometheus selects ServiceMonitors by. |
 | server.nodeSelector | object | `{}` | Node selector for the server pod. |
 | server.oidc | object | `{}` | OIDC configuration (`issuerUrl`, `clientId`, `scopes`). Set, the chart renders the `openeverest-settings` ConfigMap from it on every install and upgrade. Empty, the controller and the server create that ConfigMap when it is missing, and the chart leaves it alone: configure OIDC with `openeverest settings oidc configure`. Manage it from values or in the cluster, not both: an upgrade puts the values back. |
+| server.podAnnotations | object | `{}` | Annotations of the server pod. |
+| server.podLabels | object | `{}` | Labels of the server pod, besides the chart's own. |
+| server.priorityClassName | string | `""` | Priority class of the server pod. |
 | server.rbac.enabled | bool |  | Turns the API's RBAC on (`true`) or off (`false`). Unset (`null`): the chart doesn't manage `openeverest-rbac`. |
 | server.rbac.policy | string | `""` | The RBAC policy, in Casbin CSV. Empty, with `rbac.enabled` set: `g, admin, role:admin`. |
+| server.replicas | int | `1` | Number of API server replicas. Each serves the whole API; with more than one, a PodDisruptionBudget keeps one serving during a node drain, and the replicas prefer different nodes unless `server.affinity` is set. Rate limits such as `apiRequestsRateLimit` apply per replica. |
 | server.resources | object | `{"limits":{"cpu":"200m","memory":"500Mi"},"requests":{"cpu":"100m","memory":"20Mi"}}` | Resources to allocate for the server container. |
 | server.reviewRequestsInFlightPerUser | int | `16` | The most self-access reviews and authorization dry runs (`dryRun=Authorization`) a user may have in flight at once on each API server replica; above it the replica answers 429 with `Retry-After`. It is a per-replica limit, as the kube-apiserver's in-flight limits are: with N replicas a user may have up to N times as many in flight across them. Normal use of the UI never reaches it. |
-| server.service | object | `{"loadBalancerClass":"","name":"openeverest-server","port":null,"type":"ClusterIP"}` | Service configuration for the server. |
+| server.service | object | `{"annotations":{},"loadBalancerClass":"","name":"openeverest-server","port":null,"type":"ClusterIP"}` | Service configuration for the server. |
+| server.service.annotations | object | `{}` | Annotations of the server's Service, e.g. for a cloud load balancer. |
 | server.service.loadBalancerClass | string | `""` | LoadBalancer class for the service. Only applies when `service.type=LoadBalancer`. Ref: https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class |
 | server.service.name | string | `"openeverest-server"` | Name of the server's Service. A self-signed certificate that the server creates (`tls.enabled=true`, no `tls.certificate.create` and no Secret `tls.secret.name`) is valid for it. |
 | server.service.port | int |  | Port of the server's Service, which forwards to the server's port 8080. Empty: 8080, or 443 with `tls.enabled=true`. |
