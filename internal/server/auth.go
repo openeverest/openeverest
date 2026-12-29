@@ -223,6 +223,8 @@ func (e *EverestServer) handleIDTokenExchange(ctx echo.Context, params api.AuthT
 	if err != nil {
 		e.l.Debugf("SSO token exchange failed: %v", err)
 		e.ssoAttemptsStore.IncreaseTimeout(ctx.RealIP())
+		// The token failed verification, so none of its claims can be trusted as the subject.
+		e.recordAuthEvent(ctx, events.ReasonLoginFailed, "", err.Error())
 		return ctx.JSON(http.StatusUnauthorized, api.Error{
 			Message: new("Invalid OIDC token"),
 		})
@@ -235,6 +237,7 @@ func (e *EverestServer) handleIDTokenExchange(ctx echo.Context, params api.AuthT
 	}
 
 	e.ssoAttemptsStore.CleanupVisitor(ctx.RealIP())
+	e.recordAuthEvent(ctx, events.ReasonLoginSucceeded, identity.Subject, "")
 
 	return ctx.JSON(http.StatusOK, api.AuthTokenResponse{
 		AccessToken: accessToken,
@@ -428,7 +431,8 @@ const authEventTimeout = 10 * time.Second
 const maxConcurrentAuthEventWrites = 64
 
 // recordAuthEvent records a login or logout of subject as a lifecycle event about the
-// user. detail explains a failed login.
+// user. detail explains a failed login. subject is empty when a failed login has no
+// trustworthy one.
 func (e *EverestServer) recordAuthEvent(ctx echo.Context, reason events.Reason, subject, detail string) {
 	if e.kubeConnector == nil {
 		return
@@ -438,6 +442,9 @@ func (e *EverestServer) recordAuthEvent(ctx echo.Context, reason events.Reason, 
 		events.ReasonLoginFailed:    "Login failed for user " + subject,
 		events.ReasonLogout:         "User " + subject + " logged out",
 	}[reason]
+	if subject == "" {
+		note = "Login failed"
+	}
 	if detail != "" {
 		note += ": " + detail
 	}

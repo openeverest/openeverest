@@ -33,6 +33,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/oidc"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/session"
@@ -147,6 +149,20 @@ func newGrantTestStore(now time.Time) *RateLimiterMemoryStore {
 	return store
 }
 
+// authEventRecorder is a KubernetesConnector that only captures lifecycle events.
+type authEventRecorder struct {
+	kubernetes.KubernetesConnector
+
+	records chan events.Record
+}
+
+func (r *authEventRecorder) Namespace() string { return "everest-system" }
+
+func (r *authEventRecorder) RecordLifecycleEvent(_ context.Context, rec events.Record) error {
+	r.records <- rec
+	return nil
+}
+
 func newTestSSOVerifier(t *testing.T) *oidc.IDTokenVerifier {
 	t.Helper()
 	idpKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -227,6 +243,53 @@ func TestTokenExchangeGrant(t *testing.T) {
 		ctx, rec = newTokenRequestContext(t, exchangeBody)
 		require.NoError(t, srv.CreateAuthToken(ctx))
 		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+	})
+
+	t.Run("invalid ID token records LoginFailed without a subject", func(t *testing.T) {
+		t.Parallel()
+		kc := &authEventRecorder{records: make(chan events.Record, 1)}
+		srv := &EverestServer{
+			l:                zap.NewNop().Sugar(),
+			ssoAttemptsStore: newGrantTestStore(time.Now()),
+			ssoTokenVerifier: newTestSSOVerifier(t),
+			kubeConnector:    kc,
+			authEventSlots:   make(chan struct{}, 1),
+		}
+		ctx, rec := newTokenRequestContext(t, exchangeBody)
+		require.NoError(t, srv.CreateAuthToken(ctx))
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+
+		select {
+		case r := <-kc.records:
+			assert.Equal(t, events.ReasonLoginFailed, r.Reason)
+			assert.Empty(t, r.Regarding.Name)
+			assert.True(t, r.Actor.IsZero())
+			assert.True(t, r.Warning)
+			assert.Equal(t, ctx.RealIP(), r.SourceIP)
+			assert.True(t, strings.HasPrefix(r.Note, "Login failed: "), r.Note)
+		case <-time.After(5 * time.Second):
+			t.Fatal("no LoginFailed event recorded")
+		}
+	})
+
+	t.Run("rejected requests record no event", func(t *testing.T) {
+		t.Parallel()
+		srv := &EverestServer{
+			l:                zap.NewNop().Sugar(),
+			ssoAttemptsStore: newGrantTestStore(time.Now()),
+			ssoTokenVerifier: newTestSSOVerifier(t),
+			kubeConnector:    &authEventRecorder{records: make(chan events.Record, 1)},
+			authEventSlots:   make(chan struct{}, 1),
+		}
+		ctx, rec := newTokenRequestContext(t, `{"grant_type":"urn:ietf:params:oauth:grant-type:token-exchange","subject_token":"x"}`)
+		require.NoError(t, srv.CreateAuthToken(ctx))
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+
+		select {
+		case r := <-srv.kubeConnector.(*authEventRecorder).records: //nolint:forcetypeassert // set above
+			t.Fatalf("unexpected %s event", r.Reason)
+		case <-time.After(100 * time.Millisecond):
+		}
 	})
 
 	t.Run("failed exchange does not penalize password logins", func(t *testing.T) {
