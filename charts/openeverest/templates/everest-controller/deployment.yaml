@@ -141,6 +141,9 @@ spec:
           readOnly: true
       dnsPolicy: ClusterFirst
       restartPolicy: Always
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, into the OPENEVEREST_ prefix too.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         {{- include "everest.podRunAsUser" . | nindent 8 }}

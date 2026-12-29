@@ -59,6 +59,27 @@ helm.sh/chart: {{ printf "%s-%s" $root.Chart.Name $root.Chart.Version | replace 
 {{- end }}
 
 {{/*
+The names of the Services the chart renders. Every template that names one
+of them, and the certificates for them, takes it from here.
+*/}}
+{{- define "openeverest.serverServiceName" -}}
+{{- .Values.server.service.name }}
+{{- end }}
+
+{{- define "openeverest.webhookServiceName" -}}
+openeverest-controller-webhook
+{{- end }}
+
+{{/*
+The DNS names of a Service, as a JSON list, given a dict with its "name"
+and "namespace": what a certificate for it must be valid for.
+*/}}
+{{- define "openeverest.serviceDNSNames" -}}
+{{- $withNS := printf "%s.%s" .name .namespace }}
+{{- list .name $withNS (printf "%s.svc" $withNS) (printf "%s.svc.cluster.local" $withNS) | toJson }}
+{{- end }}
+
+{{/*
 The port of the server's Service: server.service.port, or 8080, 443 with TLS.
 */}}
 {{- define "everest.serverServicePort" -}}
@@ -96,12 +117,10 @@ tls.crt: {{ index $currentSecret.data "tls.crt" }}
 ca.crt: {{ index $currentSecret.data "ca.crt" }}
 
 {{- else }}
-{{- $svcName := printf "openeverest-controller-webhook" }}
-{{- $svcNameWithNS := ( printf "%s.%s" $svcName .Release.Namespace ) }}
-{{- $fullName := ( printf "%s.svc" $svcNameWithNS ) }}
-{{- $altNames := list $svcName $svcNameWithNS $fullName }}
+{{- $svcName := include "openeverest.webhookServiceName" . }}
+{{- $altNames := include "openeverest.serviceDNSNames" (dict "name" $svcName "namespace" .Release.Namespace) | fromJsonArray }}
 {{- $ca := genCA $svcName 3650 }}
-{{- $cert := genSignedCert $fullName nil $altNames 3650 $ca }}
+{{- $cert := genSignedCert (index $altNames 2) nil $altNames 3650 $ca }}
 tls.key: {{ $cert.Key | b64enc }}
 tls.crt: {{ $cert.Cert | b64enc }}
 ca.crt: {{ $ca.Cert | b64enc }}
