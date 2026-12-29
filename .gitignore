@@ -40,5 +40,9 @@ api_tests/node_modules/*
 
 public/dist/
 
+# The dependencies `helm dependency build` downloads into the Helm chart.
+/charts/**/*.tgz
+/charts/**/tmpcharts*
+
 # Inputs `go test -fuzz` writes. Keep a regression input as a named test case.
 **/testdata/fuzz/

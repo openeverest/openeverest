@@ -33,7 +33,7 @@ const BASE_URL = '/v1/';
 const DEFAULT_ERROR_MESSAGE = 'Something went wrong';
 const MISSING_MALFORMED_JWT_MESSAGE = 'missing or malformed jwt';
 const MAX_ERROR_MESSAGE_LENGTH = 120;
-const AUTHORIZATION_REVISION_HEADER = 'everest-authz-revision';
+const AUTHORIZATION_REVISION_HEADER = 'openeverest-authz-revision';
 let errorInterceptor: number | null = null;
 let authInterceptor: number | null = null;
 

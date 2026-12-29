@@ -17,10 +17,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,6 +39,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/pmm"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/prepare"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -147,6 +151,35 @@ func TestPrepare(t *testing.T) {
 	assert.Equal(t, p.Export, again.Export, "the export is not stored again")
 	assert.Equal(t, p.MigrationID, again.MigrationID)
 	assert.Equal(t, before, versions(t, c))
+}
+
+// TestPrepareAsksThePMMServer plans a database monitored by a PMM 3 server,
+// which then answers as PMM 2: prepare's gate asks the server again, as
+// plan's does, and blocks.
+func TestPrepareAsksThePMMServer(t *testing.T) {
+	t.Parallel()
+	var version atomic.Pointer[string]
+	version.Store(new("3.4.1"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version":"` + *version.Load() + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := v1test.NewClient(t, nil, monitored(t, migratable(t), srv.URL, true)...)
+	workdir := filepath.Join(t.TempDir(), "workdir")
+	app := func() *app {
+		a := migrationApp(c)
+		a.pmmVersion = pmm.Version
+		return a
+	}
+	_, stderr, err := run(t, app(), planArgs(t, workdir)...)
+	require.NoError(t, err, stderr)
+
+	version.Store(new("2.44.1"))
+	stdout, _, err := executeIn(t, app(), "", "prepare", "--workdir", workdir)
+	require.ErrorIs(t, err, report.ErrBlocked)
+	assert.Contains(t, stdout, "blocker  "+string(assess.PMM2Monitoring)+": ")
+	_, err = state.NewStore(c, defaultNamespace).Load(t.Context())
+	require.ErrorIs(t, err, state.ErrNoProgress, "prepare blocks before it writes anything")
 }
 
 func TestPrepareActionsMatchPlan(t *testing.T) {
@@ -299,7 +332,7 @@ func TestPrepareTakeBackups(t *testing.T) {
 	i := slices.IndexFunc(pl.Databases, func(d planfile.DatabasePlan) bool { return d.Name == "mig-pg" })
 	require.GreaterOrEqual(t, i, 0)
 	require.NotNil(t, pl.Databases[i].Backup)
-	assert.Contains(t, pl.Databases[i].Backup.Imports, storage, "adopt imports the backup prepare took")
+	assert.Contains(t, pl.Databases[i].Backup.Converts, storage, "adopt converts the backup prepare took")
 }
 
 func TestPrepareTakenBackupFails(t *testing.T) {

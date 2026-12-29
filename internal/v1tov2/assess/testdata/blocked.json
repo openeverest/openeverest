@@ -136,12 +136,6 @@
           "remedy": "In v1, point the backup schedules and point-in-time recovery that write to it at S3 storage, or remove those schedules and turn point-in-time recovery off, then run assess again."
         },
         {
-          "code": "NoMonitoringRelease",
-          "severity": "blocker",
-          "message": "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/monitoring-pmm/pull/22); no release is adoption-ready yet.",
-          "remedy": "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on. No release of monitoring-pmm can help yet: this version of the tool doesn't convert PMM 3 monitoring (https://github.com/openeverest/openeverest/issues/3915). Wait for a version of the tool that does. Or turn monitoring off for the database in v1. Then run assess again."
-        },
-        {
           "code": "AzureBackups",
           "severity": "warning",
           "message": "1 backup of the database (mig-pxc-backup) is kept in BackupStorage mig-azure, which is Azure Blob Storage. v2 won't list it or restore from it. Its data stays in the Azure container mig-backups: the upgrade doesn't touch it.",
@@ -351,37 +345,320 @@
         "name": "monitoring-pmm",
         "entry": "monitoring-pmm",
         "floor": {
-          "needs": [
-            {
-              "issue": "https://github.com/openeverest/openeverest/issues/3915",
-              "summary": "convert PMM 3 monitoring",
-              "tool": true
-            }
-          ]
+          "version": "0.1.2",
+          "note": "the first release built for OpenEverest v2, checked to take over v1's PMM 3 monitoring"
         },
-        "reason": "no release meets every rule",
+        "chosen": {
+          "version": "0.1.2",
+          "chart": "oci://ghcr.io/openeverest/charts/monitoring-pmm",
+          "digest": "sha256:8bae92e3561b21d44b3fac2faedd4e5f6c642dd3f5b2ebe325e698c5264afc1a",
+          "contractVersion": "2.0.0-alpha.2"
+        },
+        "reason": "the newest release, and it meets every rule",
         "candidates": [
           {
-            "version": "0.1.0",
-            "rejections": [
-              {
-                "rule": "ContractWindow",
-                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/monitoring-pmm/pull/22)"
-              },
-              {
-                "rule": "AdoptionFloor",
-                "reason": "no release is adoption-ready yet"
-              }
-            ]
+            "version": "0.1.2",
+            "contractVersion": "2.0.0-alpha.2"
           }
-        ],
-        "advice": [
-          "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on.",
-          "No release of monitoring-pmm can help yet: this version of the tool doesn't convert PMM 3 monitoring (https://github.com/openeverest/openeverest/issues/3915). Wait for a version of the tool that does."
         ]
       }
     ]
   },
+  "names": [
+    {
+      "id": "system-namespace",
+      "kind": "Namespace",
+      "v1": "everest-system",
+      "v2": "everest-system",
+      "fate": "kept",
+      "reason": "v2 runs where v1 ran: the server's Service and Ingresses are there, and keep their addresses"
+    },
+    {
+      "id": "release",
+      "kind": "Helm release",
+      "namespace": "everest-system",
+      "v1": "everest",
+      "v2": "everest-system",
+      "fate": "not carried over",
+      "v1Deleted": "switch",
+      "reason": "switch takes v1's release apart object by object, and installs v2's core chart as a release named after the namespace"
+    },
+    {
+      "id": "server-deployment",
+      "kind": "Deployment",
+      "namespace": "everest-system",
+      "v1": "everest-server",
+      "v2": "openeverest-server",
+      "fate": "not carried over",
+      "v1Deleted": "switch",
+      "reason": "v2's chart installs v2's server"
+    },
+    {
+      "id": "operator-deployment",
+      "kind": "Deployment",
+      "namespace": "everest-system",
+      "v1": "everest-operator",
+      "v2": "openeverest-controller",
+      "fate": "not carried over",
+      "v1Deleted": "switch",
+      "reason": "v2's controller takes over from v1's operator"
+    },
+    {
+      "id": "server-service",
+      "kind": "Service",
+      "namespace": "everest-system",
+      "v1": "everest",
+      "v2": "everest",
+      "fate": "kept",
+      "reason": "its cluster IP, node ports and load balancer stay, so clients and Ingresses keep reaching the server"
+    },
+    {
+      "id": "accounts",
+      "kind": "Secret",
+      "namespace": "everest-system",
+      "v1": "everest-accounts",
+      "v2": "openeverest-accounts",
+      "fate": "copied",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "the users and their passwords: each v1 hash keeps its salt, and is rehashed at the user's next login"
+    },
+    {
+      "id": "initial-admin-password",
+      "kind": "Secret",
+      "namespace": "everest-system",
+      "v1": "everest-accounts",
+      "v2": "openeverest-initial-admin-password",
+      "fate": "copied",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "v1 keeps admin's generated password in plain text with the accounts; v2 keeps it apart until it is changed"
+    },
+    {
+      "id": "jwt",
+      "kind": "Secret",
+      "namespace": "everest-system",
+      "v1": "everest-jwt",
+      "v2": "openeverest-jwt",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "v2 signs sessions with a new key: every user logs in once more after switch"
+    },
+    {
+      "id": "blocklist",
+      "kind": "Secret",
+      "namespace": "everest-system",
+      "v1": "everest-blocklist",
+      "v2": "openeverest-session-blocklist",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "it lists sessions of v1's key, which v2 doesn't accept anyway"
+    },
+    {
+      "id": "rbac",
+      "kind": "ConfigMap",
+      "namespace": "everest-system",
+      "v1": "everest-rbac",
+      "v2": "openeverest-rbac",
+      "fate": "copied",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "the RBAC policy, translated to v2's resources"
+    },
+    {
+      "id": "settings",
+      "kind": "ConfigMap",
+      "namespace": "everest-system",
+      "v1": "everest-settings",
+      "v2": "openeverest-settings",
+      "fate": "copied",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "the settings: OIDC"
+    },
+    {
+      "id": "db-namespace-marker",
+      "kind": "Label",
+      "namespace": "a-team",
+      "v1": "app.kubernetes.io/managed-by=everest",
+      "v2": "openeverest.io/managed-namespace=true",
+      "fate": "copied",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "v2 finds the namespaces it manages by its own label"
+    },
+    {
+      "id": "db-namespace-marker",
+      "kind": "Label",
+      "namespace": "everest",
+      "v1": "app.kubernetes.io/managed-by=everest",
+      "v2": "openeverest.io/managed-namespace=true",
+      "fate": "copied",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "v2 finds the namespaces it manages by its own label"
+    },
+    {
+      "id": "credentials",
+      "kind": "Secret",
+      "namespace": "a-team",
+      "v1": "everest-secrets-mig-pxc",
+      "v2": "everest-secrets-mig-pxc",
+      "fate": "kept",
+      "reason": "the database users' credentials, which the provider keeps using"
+    },
+    {
+      "id": "credentials",
+      "kind": "Secret",
+      "namespace": "everest",
+      "v1": "everest-secrets-mig-pg",
+      "v2": "everest-secrets-mig-pg",
+      "fate": "kept",
+      "reason": "the database users' credentials, which the provider keeps using"
+    },
+    {
+      "id": "credentials",
+      "kind": "Secret",
+      "namespace": "everest",
+      "v1": "everest-secrets-mig-psmdb",
+      "v2": "everest-secrets-mig-psmdb",
+      "fate": "kept",
+      "reason": "the database users' credentials, which the provider keeps using"
+    },
+    {
+      "id": "credentials",
+      "kind": "Secret",
+      "namespace": "everest",
+      "v1": "everest-secrets-mig-pxc",
+      "v2": "everest-secrets-mig-pxc",
+      "fate": "kept",
+      "reason": "the database users' credentials, which the provider keeps using"
+    },
+    {
+      "id": "provider",
+      "kind": "DatabaseEngine",
+      "v1": "percona-xtradb-cluster",
+      "v2Kind": "Provider",
+      "v2": "percona-xtradb-cluster",
+      "engine": "pxc",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "the provider's chart installs a Provider for the engine, for the whole cluster"
+    },
+    {
+      "id": "provider",
+      "kind": "DatabaseEngine",
+      "v1": "percona-server-mongodb",
+      "v2Kind": "Provider",
+      "v2": "percona-server-mongodb",
+      "engine": "psmdb",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "the provider's chart installs a Provider for the engine, for the whole cluster"
+    },
+    {
+      "id": "provider",
+      "kind": "DatabaseEngine",
+      "v1": "percona-postgresql",
+      "v2Kind": "Provider",
+      "v2": "percona-postgresql",
+      "engine": "postgresql",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "the provider's chart installs a Provider for the engine, for the whole cluster"
+    },
+    {
+      "id": "kind-databasecluster",
+      "kind": "Kind",
+      "v1": "DatabaseCluster.everest.percona.com",
+      "v2": "Instance.core.openeverest.io",
+      "fate": "converted",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "adopt makes an Instance of each database, under its name"
+    },
+    {
+      "id": "kind-databaseclusterbackup",
+      "kind": "Kind",
+      "v1": "DatabaseClusterBackup.everest.percona.com",
+      "v2": "Backup.backup.openeverest.io",
+      "fate": "converted",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "adopt makes a Backup of each of the database's backups, under its name"
+    },
+    {
+      "id": "kind-databaseclusterrestore",
+      "kind": "Kind",
+      "v1": "DatabaseClusterRestore.everest.percona.com",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "a restore is history; v2's Restores record those made in v2"
+    },
+    {
+      "id": "kind-backupstorage",
+      "kind": "Kind",
+      "v1": "BackupStorage.everest.percona.com",
+      "v2": "BackupStorage.backup.openeverest.io",
+      "fate": "converted",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "switch makes a v2 BackupStorage of each one in use, under its name"
+    },
+    {
+      "id": "kind-monitoringconfig",
+      "kind": "Kind",
+      "v1": "MonitoringConfig.everest.percona.com",
+      "v2": "MonitoringDestination.monitoring.openeverest.io",
+      "fate": "converted",
+      "at": "switch",
+      "v1Deleted": "finalize",
+      "reason": "switch makes a MonitoringDestination of each one in use, under its name"
+    },
+    {
+      "id": "kind-databaseengine",
+      "kind": "Kind",
+      "v1": "DatabaseEngine.everest.percona.com",
+      "v2": "Provider.core.openeverest.io",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "the providers' charts install the Providers"
+    },
+    {
+      "id": "kind-podschedulingpolicy",
+      "kind": "Kind",
+      "v1": "PodSchedulingPolicy.everest.percona.com",
+      "fate": "converted",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "adopt carries the policy of each database into its Instance"
+    },
+    {
+      "id": "kind-loadbalancerconfig",
+      "kind": "Kind",
+      "v1": "LoadBalancerConfig.everest.percona.com",
+      "fate": "converted",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "adopt carries the annotations of each database's load balancer into its Instance"
+    },
+    {
+      "id": "kind-dataimporter",
+      "kind": "Kind",
+      "v1": "DataImporter.everest.percona.com",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "v2 has no data importers"
+    },
+    {
+      "id": "kind-dataimportjob",
+      "kind": "Kind",
+      "v1": "DataImportJob.everest.percona.com",
+      "fate": "not carried over",
+      "v1Deleted": "finalize",
+      "reason": "v2 has no data import jobs; the data they imported is in the databases"
+    }
+  ],
   "inventory": {
     "namespace": "everest-system",
     "release": {
@@ -398,6 +675,19 @@
       "a-team",
       "everest"
     ],
+    "platform": {
+      "serverService": "everest",
+      "secrets": [
+        "everest-accounts",
+        "everest-jwt",
+        "everest-blocklist"
+      ],
+      "configMaps": [
+        "everest-rbac",
+        "everest-settings"
+      ],
+      "initialAdminPassword": true
+    },
     "operators": [
       {
         "namespace": "a-team",
@@ -653,7 +943,9 @@
         "name": "mig-pxc-backup",
         "database": "mig-pxc",
         "state": "Succeeded",
-        "backupStorageName": "mig-azure"
+        "backupStorageName": "mig-azure",
+        "started": "2026-12-01T11:30:12Z",
+        "completed": "2026-12-01T11:32:47Z"
       }
     ],
     "restores": [

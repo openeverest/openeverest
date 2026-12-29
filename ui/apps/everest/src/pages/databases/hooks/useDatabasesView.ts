@@ -23,7 +23,6 @@ import {
 } from 'hooks/api/self-access-reviews';
 import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
-import { useExtensionCatalog } from 'hooks/api/extension-catalog';
 import { convertDbInstancesPayloadToTableFormat } from '../DbClusterView.utils';
 import { InstanceTableElement } from '../dbClusterView.types';
 
@@ -40,12 +39,15 @@ export type DatabasesView = {
   namespaces: string[];
   providersNamesFilter: { text: string; value: string }[];
   hasCreatePermission: boolean;
+  // Whether the providers list holds every installed provider: the server
+  // drops those the user may not read, so an empty list may hide some.
+  providersListComplete: boolean;
   canAddCluster: boolean;
   hasAuthorizationError: boolean;
 };
 
-// Coordinates the five async sources this page depends on (namespaces,
-// instances, providers, plugin-hub catalog, RBAC) into a single readiness +
+// Coordinates the four async sources this page depends on (namespaces,
+// instances, providers, RBAC), all served by core, into a single readiness +
 // decision. The rule: never surface a branch until the data that branch needs
 // has settled, so the page transitions straight from a neutral skeleton to its
 // final form instead of flashing partial/stale states.
@@ -53,6 +55,10 @@ export const useDatabasesView = (): DatabasesView => {
   const cluster = useClusterName();
   const namespaceVisibility = useOperationReview({
     operation: 'listNamespaces',
+    params: { cluster },
+  });
+  const providerVisibility = useOperationReview({
+    operation: 'listProviders',
     params: { cluster },
   });
   const readReview = useNamespaceOperationReviews((cluster, namespace) => ({
@@ -76,7 +82,6 @@ export const useDatabasesView = (): DatabasesView => {
     readableNamespaces.map((namespace) => ({ namespace }))
   );
   const { data: providers = [], isLoading: loadingProviders } = useProviders();
-  const { isLoading: catalogLoading } = useExtensionCatalog();
   const instancesLoading = instancesResults.some(
     (result) => result.queryResult.isLoading
   );
@@ -129,12 +134,12 @@ export const useDatabasesView = (): DatabasesView => {
     state = { status: 'no-access' };
   } else if (
     // Empty databases branch: hold the neutral skeleton until everything the
-    // empty state needs to pick its final form (providers list, plugin-hub
-    // catalog, RBAC) has resolved and a fresh instances fetch has confirmed the
-    // list is genuinely empty rather than a stale pre-create cache.
+    // empty state needs to pick its final form (providers list, RBAC) has
+    // resolved and a fresh instances fetch has confirmed the list is genuinely
+    // empty rather than a stale pre-create cache. It never waits on a plugin.
     !instancesFetchedAfterMount ||
     loadingProviders ||
-    catalogLoading
+    providerVisibility.isLoading
   ) {
     state = { status: 'loading' };
   } else {
@@ -146,6 +151,7 @@ export const useDatabasesView = (): DatabasesView => {
     namespaces: readableNamespaces,
     providersNamesFilter,
     hasCreatePermission,
+    providersListComplete: providerVisibility.scope === 'all',
     canAddCluster,
     hasAuthorizationError:
       readReview.isError || createReview.isError || namespaceVisibility.isError,

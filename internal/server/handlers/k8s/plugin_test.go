@@ -24,11 +24,11 @@ import (
 	"go.uber.org/zap"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 // A plugin backend calling with a delegated user token must not learn the
@@ -61,12 +61,17 @@ func TestGetPluginContext_Groups(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			tc.claims["iss"] = session.SessionManagerClaimsIssuer
-			ctx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: tc.claims}) //nolint:staticcheck // the JWT middleware stores the token under this key
+			kind := session.KindSession
+			if tc.delegation != nil {
+				kind = session.KindDelegated
+			}
+			token := &jwt.Token{Header: map[string]any{"typ": string(kind)}, Claims: tc.claims}
+			ctx := context.WithValue(context.Background(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 			if tc.delegation != nil {
 				ctx = rbac.WithDelegation(ctx, *tc.delegation)
 			}
 			h := &k8sHandler{
-				kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").WithKubernetesClient(
+				kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "openeverest-system").WithKubernetesClient(
 					fake.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).Build(),
 				),
 			}

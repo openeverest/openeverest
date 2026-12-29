@@ -35,6 +35,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -94,11 +95,6 @@ func wantBlockers(chosen map[inventory.Engine]string) map[string][]assess.Code {
 		if _, ok := chosen[inventory.Engine(d.Engine)]; !ok {
 			want["engine "+string(d.Engine)] = []assess.Code{assess.NoProviderRelease}
 		}
-		// TODO(#3915): drop once the tool converts PMM monitoring, and the
-		// monitoring-pmm release it needs is out (D3).
-		if d.MonitoringConfig != "" {
-			want["database "+d.Key()] = []assess.Code{assess.NoMonitoringRelease}
-		}
 	}
 	return want
 }
@@ -150,6 +146,7 @@ func TestAssess(t *testing.T) {
 
 	t.Run("providers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		checkProviders(t, a, wantChosen)
+		checkMonitoringChosen(t, a)
 		for _, e := range a.Engines {
 			issue, ok := wantHeldBack[e.Engine]
 			if !ok {
@@ -169,6 +166,10 @@ func TestAssess(t *testing.T) {
 
 	t.Run("blockers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		checkBlockers(t, a, res, wantBlockers(wantChosen))
+	})
+
+	t.Run("buffer pool", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		checkBufferPool(t, a)
 	})
 
 	t.Run("PMM server", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
@@ -215,6 +216,11 @@ func TestAssess(t *testing.T) {
 		for _, d := range installation.Databases {
 			assert.Contains(t, table.Stdout, d.Key())
 		}
+		assert.Contains(t, table.Stdout, "Names that change")
+	})
+
+	t.Run("names", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		checkNames(t, a)
 	})
 
 	t.Run("pinned below the floor", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
@@ -223,7 +229,7 @@ func TestAssess(t *testing.T) {
 		writeArtifact(t, "assess.json", pinned.Stdout)
 		p := &assess.Assessment{}
 		require.NoError(t, pinned.DecodeJSON(p), pinned.String())
-		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.Index == "" {
+		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.LiveIndex() {
 			t.Skipf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
 				"pin another release in wantPinned", strings.Join(marked, ", "),
 			)
@@ -252,6 +258,36 @@ func TestAssess(t *testing.T) {
 		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll)
 	})
+}
+
+// checkNames checks that assess lists the names that change for the
+// installation: v1's platform objects with their v2 names, the server's
+// Service under its name, each database's credentials Secret, and the
+// Provider of each engine in use.
+func checkNames(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	got := make(map[string]string, len(a.Names))
+	for _, r := range a.Names {
+		got[r.Object()+" "+string(r.ID)] = r.V2Object()
+	}
+	sys := framework.SystemNamespace
+	want := map[string]string{
+		"Namespace " + sys + " " + string(names.SystemNamespace):     "Namespace " + sys,
+		"Service " + sys + "/everest " + string(names.ServerService): "Service " + sys + "/everest",
+	}
+	for _, id := range []names.ID{names.Accounts, names.JWT, names.RBAC, names.Settings} {
+		r := names.Get(id)
+		want[r.Kind+" "+sys+"/"+r.V1+" "+string(id)] = r.Kind + " " + sys + "/" + r.V2
+	}
+	for _, d := range installation.Databases {
+		secret := "Secret " + d.Namespace + "/everest-secrets-" + d.Name
+		want[secret+" "+string(names.Credentials)] = secret
+		provider, _ := names.ProviderName(string(d.Engine))
+		want["DatabaseEngine "+provider+" "+string(names.Provider)] = "Provider " + provider
+	}
+	for k, v := range want {
+		assert.Equal(t, v, got[k], "assess names %s", k)
+	}
 }
 
 // TestAssessBlocksPausedDatabase pauses a database and expects assess to
@@ -340,6 +376,53 @@ func checkProviders(t *testing.T, a *assess.Assessment, want map[inventory.Engin
 	}
 	for _, d := range a.Databases {
 		assert.Equal(t, chosen[d.Engine], d.Provider, "provider release of %s", d.Key())
+	}
+}
+
+// checkMonitoringChosen checks that, when databases are monitored, assess
+// chose a release of monitoring-pmm to take their monitoring over, at
+// wantMonitoring or newer, and none otherwise.
+func checkMonitoringChosen(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	i := slices.IndexFunc(a.Providers.Selections, func(s providers.Selection) bool { return s.Extension == providers.PMM })
+	if len(monitoredDatabases()) == 0 {
+		assert.Negative(t, i, "no database is monitored, yet assess chose a monitoring-pmm release")
+		return
+	}
+	require.GreaterOrEqual(t, i, 0, "databases are monitored, but assess chose no monitoring-pmm release")
+	chosen := a.Providers.Selections[i].Chosen
+	require.NotNil(t, chosen, "no release of monitoring-pmm takes monitoring over: %s", describeSelection(&a.Providers.Selections[i]))
+	got, err := semver.Parse(chosen.Version)
+	require.NoError(t, err)
+	assert.True(t, got.GTE(semver.MustParse(wantMonitoring)), "chose monitoring-pmm %s, older than %s", chosen.Version, wantMonitoring)
+}
+
+// checkBufferPool checks that assess reports, for every PXC database, the
+// buffer pool v1 gives it, which doesn't fit its 1G (Database.Object): a
+// BufferPoolExceedsMemory warning, or a NotAdmittedByProvider blocker if the
+// release chosen refuses it (openeverest/openeverest#4118). No release does
+// yet; one that did would also block the suite's migrations, until the
+// databases have the 2G it fits.
+func checkBufferPool(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	pxc := 0
+	for _, d := range a.Databases {
+		if d.Engine != inventory.EnginePXC {
+			continue
+		}
+		pxc++
+		want, other := assess.BufferPoolExceedsMemory, assess.NotAdmittedByProvider
+		if d.Provider != nil {
+			if _, refuses := providers.RefusesBufferPool(providers.DefaultBufferPoolRules(), providers.PXC, d.Provider.Version); refuses {
+				want, other = other, want
+			}
+		}
+		got := codes(d.Findings)
+		assert.Contains(t, got, want, "%s: v1's buffer pool doesn't fit its memory limit", d.Key())
+		assert.NotContains(t, got, other, d.Key())
+	}
+	if pxc == 0 {
+		t.Skip("no PXC database in this profile")
 	}
 }
 

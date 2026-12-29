@@ -24,11 +24,11 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_BackupImport(t *testing.T) {
@@ -37,8 +37,8 @@ func TestRBAC_BackupImport(t *testing.T) {
 	mockBackupImports := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListBackupImports", mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupImportList{
-				Items: []backupv1alpha1.BackupImport{
+			&backupv1.BackupImportList{
+				Items: []backupv1.BackupImport{
 					newBackupImport("import-1", "storage-1"),
 					newBackupImport("import-2", "storage-2"),
 				},
@@ -47,7 +47,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 		bi := newBackupImport("import-1", "storage-1")
 		h.On("GetBackupImport", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&bi, nil)
 		h.On("CreateBackupImport", mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupImport{ObjectMeta: metav1.ObjectMeta{Name: "import-1", Namespace: "ns1"}},
+			&backupv1.BackupImport{ObjectMeta: metav1.ObjectMeta{Name: "import-1", Namespace: "ns1"}},
 			nil,
 		)
 		h.On("DeleteBackupImport", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
@@ -76,7 +76,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 			desc    string
 			cluster string
 			policy  string
-			assert  func(list *backupv1alpha1.BackupImportList) bool
+			assert  func(list *backupv1.BackupImportList) bool
 		}{
 			{
 				desc:    "admin",
@@ -84,7 +84,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:admin",
 				),
-				assert: func(list *backupv1alpha1.BackupImportList) bool {
+				assert: func(list *backupv1.BackupImportList) bool {
 					return len(list.Items) == 2
 				},
 			},
@@ -96,7 +96,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 					"p, role:test, backup-storages, read, prod/ns1/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupImportList) bool {
+				assert: func(list *backupv1.BackupImportList) bool {
 					return len(list.Items) == 2
 				},
 			},
@@ -108,7 +108,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 					"p, role:test, backup-storages, read, prod/ns1/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupImportList) bool {
+				assert: func(list *backupv1.BackupImportList) bool {
 					return len(list.Items) == 1 && list.Items[0].Name == "import-1"
 				},
 			},
@@ -120,7 +120,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 					"p, role:test, backup-storages, read, prod/ns1/storage-2",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupImportList) bool {
+				assert: func(list *backupv1.BackupImportList) bool {
 					return len(list.Items) == 1 && list.Items[0].Name == "import-2"
 				},
 			},
@@ -131,7 +131,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 					"p, role:test, backup-imports, read, prod/ns1/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupImportList) bool {
+				assert: func(list *backupv1.BackupImportList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -143,7 +143,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 					"p, role:test, backup-storages, read, staging/ns1/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupImportList) bool {
+				assert: func(list *backupv1.BackupImportList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -153,7 +153,7 @@ func TestRBAC_BackupImport(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupImportList) bool {
+				assert: func(list *backupv1.BackupImportList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -421,10 +421,10 @@ func TestRBAC_BackupImport(t *testing.T) {
 	})
 }
 
-func newBackupImport(name, storage string) backupv1alpha1.BackupImport {
-	return backupv1alpha1.BackupImport{
+func newBackupImport(name, storage string) backupv1.BackupImport {
+	return backupv1.BackupImport{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns1"},
-		Spec: backupv1alpha1.BackupImportSpec{
+		Spec: backupv1.BackupImportSpec{
 			ClassRef:   common.ObjectRef{Name: "s3-standard"},
 			StorageRef: common.ObjectRef{Name: storage},
 		},

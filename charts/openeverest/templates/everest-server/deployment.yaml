@@ -1,0 +1,205 @@
+{{- $tlsCertsPath := "/etc/tls" }}
+{{- /* The server listens on 8080, over HTTPS with TLS on; the Service exposes
+it on server.service.port. */}}
+{{- $port := 8080 }}
+{{- $scheme := ternary "https" "http" .Values.server.tls.enabled }}
+{{- $replicas := int .Values.server.replicas }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openeverest-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
+spec:
+  replicas: {{ $replicas }}
+  revisionHistoryLimit: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "server" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "everest.podLabels" (list $ "server" .Values.server.podLabels) | nindent 8 }}
+      {{- /* The server reads its signing key and OIDC settings at start:
+      restart it when the values that render them change. */}}
+      {{- $annotations := deepCopy (.Values.server.podAnnotations | default dict) }}
+      {{- if or .Values.server.jwtKey .Values.server.oidc }}
+      {{- $_ := set $annotations "checksum/values-managed" (list .Values.server.jwtKey .Values.server.oidc | toJson | sha256sum) }}
+      {{- end }}
+      {{- with $annotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, into the OPENEVEREST_ prefix too.
+      enableServiceLinks: false
+      serviceAccountName: openeverest-server
+      {{- include "everest.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.server.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        {{- include "everest.podRunAsUser" . | nindent 8 }}
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.server.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- else }}
+      {{- if gt $replicas 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  {{- include "openeverest.selectorLabels" "server" | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
+      {{- end }}
+      {{- with .Values.server.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if or .Values.server.tls.enabled .Values.server.extraVolumes }}
+      volumes:
+      {{- if .Values.server.tls.enabled }}
+      - name: tls-certs
+        secret:
+          secretName: {{ .Values.server.tls.secret.name }}
+          # Unless cert-manager issues it, the Secret may not exist yet: the
+          # server then creates it, with a self-signed certificate.
+          optional: {{ not .Values.server.tls.certificate.create }}
+      {{- end }}
+      {{- with .Values.server.extraVolumes }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- end }}
+      containers:
+      - name: server
+        image: {{ include "everest.image" (list $ .Values.server.image) }}
+        imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+        # A refusal to start, such as next to OpenEverest v1, shows in the
+        # pod's status too.
+        terminationMessagePolicy: FallbackToLogsOnError
+        command:
+        - /openeverest-server
+        ports:
+          - containerPort: {{ $port }}
+            name: {{ $scheme }}
+            protocol: TCP
+          {{- if .Values.server.metrics.enabled }}
+          - containerPort: {{ .Values.server.metrics.port }}
+            name: metrics
+            protocol: TCP
+          {{- end }}
+        # The server may take minutes to start, waiting for its CRDs or its
+        # certificate: the startup probe gives it 5 minutes before the
+        # liveness probe takes over, which then restarts it within a minute.
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: {{ $scheme }}
+            scheme: {{ upper $scheme }}
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: {{ $scheme }}
+            scheme: {{ upper $scheme }}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: {{ $scheme }}
+            scheme: {{ upper $scheme }}
+          periodSeconds: 15
+          failureThreshold: 4
+        resources: {{ toYaml .Values.server.resources | nindent 12 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        {{- if or .Values.server.tls.enabled .Values.server.extraVolumeMounts }}
+        volumeMounts:
+        {{- if .Values.server.tls.enabled }}
+        - name: tls-certs
+          mountPath: {{ $tlsCertsPath }}
+          readOnly: true
+        {{- end }}
+        {{- with .Values.server.extraVolumeMounts }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- end }}
+        env:
+        {{- if ne (include "everest.telemetryEnabled" .) "true" }}
+        - name: DISABLE_TELEMETRY
+          value: "true"
+        {{- end }}
+        {{- if kindIs "map" .Values.telemetry }}
+        {{- with .Values.telemetry.url }}
+        - name: TELEMETRY_URL
+          value: {{ . | quote }}
+        {{- end }}
+        {{- with .Values.telemetry.interval }}
+        - name: TELEMETRY_INTERVAL
+          value: {{ . | quote }}
+        {{- end }}
+        {{- if .Values.telemetry.dryRun }}
+        - name: TELEMETRY_DRY_RUN
+          value: "true"
+        {{- end }}
+        {{- end }}
+        {{- if hasKey .Values.server "apiRequestsRateLimit" }}
+        - name: API_REQUESTS_RATE_LIMIT
+          value: "{{ .Values.server.apiRequestsRateLimit }}"
+        {{- end }}
+        - name: PORT
+          value: {{ $port | quote }}
+        - name: REVIEW_REQUESTS_IN_FLIGHT_PER_USER
+          value: {{ .Values.server.reviewRequestsInFlightPerUser | quote }}
+        {{- if .Values.server.metrics.enabled }}
+        - name: METRICS_BIND_ADDRESS
+          value: {{ printf ":%v" .Values.server.metrics.port | quote }}
+        - name: METRICS_SECURE
+          value: {{ .Values.server.metrics.secure | quote }}
+        {{- end }}
+        - name: NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: WORKLOAD_TOKEN_AUDIENCE
+          value: {{ .Values.server.workloadTokenAudience | default (printf "openeverest-workload:%s" .Release.Namespace) | quote }}
+        {{- if .Values.server.tls.enabled }}
+        - name: TLS_CERTS_PATH
+          value: {{ $tlsCertsPath | quote }}
+        {{- if not .Values.server.tls.certificate.create }}
+        - name: TLS_SECRET_NAME
+          value: {{ .Values.server.tls.secret.name | quote }}
+        {{- end }}
+        {{- end }}
+        - name: SERVICE_NAME
+          value: {{ include "openeverest.serverServiceName" . | quote }}
+        - name: HELM_RELEASE
+          value: {{ .Release.Name | quote }}
+        {{- if .Values.server.env }}
+        {{- toYaml .Values.server.env | nindent 8 }}
+        {{- end }}

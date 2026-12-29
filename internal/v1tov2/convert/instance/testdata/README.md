@@ -4,7 +4,7 @@
 
 ## Providers
 
-`provider-<engine>.yaml` is the Provider each provider's chart installs, built from `charts/<chart>/generated/provider-spec.yaml` at the provider's latest release, without the UI schemas, which the conversion doesn't read (`yq 'del(.. | select(tag=="!!map") | .uiSchema)'`). `metadata.name` is the chart's default `provider.name`.
+`provider-<engine>.yaml` is the Provider each provider's chart installs, built from `charts/<chart>/generated/provider-spec.yaml` at the provider's latest release, without the UI schemas, which the conversion doesn't read (`yq 'del(.. | select(tag=="!!map") | .uiSchema)'`). `metadata.name` is the chart's default `provider.name`, except in `provider-pg.yaml`, which carries the bare `percona-postgresql` that the provider's Provider is named after the rename (openeverest/provider-percona-postgresql#188), instead of v0.8.0's `provider-percona-postgresql`.
 
 | File | Repository | Release | Commit |
 |---|---|---|---|

@@ -14,7 +14,7 @@
 
 // The cases everestctl's implementation of the status display runs too: one
 // file at the repository root keeps the two from drifting apart.
-import fixtures from '../../../../../pkg/instancestatus/testdata/display.json';
+import fixtures from '../../../../../internal/instancestatus/testdata/display.json';
 import {
   InstanceCondition,
   InstanceStatusSource,

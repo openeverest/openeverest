@@ -18,26 +18,26 @@
 package executionunion
 
 import (
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 type (
-	aliased  = backupv1alpha1.BackupClassSpec
-	renamed  backupv1alpha1.BackupClassSpec
-	embedded struct{ backupv1alpha1.BackupClassSpec }
+	aliased  = backupv1.BackupClassSpec
+	renamed  backupv1.BackupClassSpec
+	embedded struct{ backupv1.BackupClassSpec }
 )
 
 type reconciler struct{ provider string }
 
 // Claims is allowlisted for ExecutorProvider: it is the claim path.
-func Claims(bc *backupv1alpha1.BackupClass, provider string) bool {
+func Claims(bc *backupv1.BackupClass, provider string) bool {
 	return bc.Spec.ExecutorProvider() == provider
 }
 
 // Limits is allowlisted for ProviderManaged only, so its use of
 // ExecutorProvider is reported.
-func Limits(bc *backupv1alpha1.BackupClass, provider string) *backupv1alpha1.BackupClassLimits {
+func Limits(bc *backupv1.BackupClass, provider string) *backupv1.BackupClassLimits {
 	if bc.Spec.ExecutorProvider() != provider || bc.Spec.ProviderManaged == nil {
 		return nil
 	}
@@ -45,8 +45,8 @@ func Limits(bc *backupv1alpha1.BackupClass, provider string) *backupv1alpha1.Bac
 }
 
 // Compatible decides compatibility from the discriminator.
-func Compatible(bc *backupv1alpha1.BackupClass) bool {
-	return bc.Spec.ExecutionMode == backupv1alpha1.BackupExecutionModeProviderManaged
+func Compatible(bc *backupv1.BackupClass) bool {
+	return bc.Spec.ExecutionMode == backupv1.BackupExecutionModeProviderManaged
 }
 
 func throughAlias(s *aliased) bool { return s.ProviderManaged != nil }
@@ -55,24 +55,24 @@ func throughRename(s *renamed) bool { return s.ExecutionMode != "" }
 
 func throughEmbedding(e *embedded) string { return e.ExecutorProvider() }
 
-func methodValue(s *backupv1alpha1.BackupClassSpec) func() string { return s.ExecutorProvider }
+func methodValue(s *backupv1.BackupClassSpec) func() string { return s.ExecutorProvider }
 
-func throughIdentity(pm *backupv1alpha1.ProviderManagedSpec, provider string) bool {
+func throughIdentity(pm *backupv1.ProviderManagedSpec, provider string) bool {
 	return pm.ProviderRef.Name == provider
 }
 
-func inClosure(bc *backupv1alpha1.BackupClass) func() bool {
+func inClosure(bc *backupv1.BackupClass) func() bool {
 	return func() bool { return bc.Spec.ProviderManaged != nil }
 }
 
-func (r *reconciler) owns(bc *backupv1alpha1.BackupClass) bool {
+func (r *reconciler) owns(bc *backupv1.BackupClass) bool {
 	return bc.Spec.ExecutorProvider() == r.provider
 }
 
-var methodExpression = (*backupv1alpha1.BackupClassSpec).ExecutorProvider
+var methodExpression = (*backupv1.BackupClassSpec).ExecutorProvider
 
 // Unrelated uses fields of the same names on other types, which say nothing
 // about who executes a class.
-func Unrelated(b *backupv1alpha1.Backup, in *corev1alpha1.Instance) (backupv1alpha1.BackupExecutionMode, string) {
+func Unrelated(b *backupv1.Backup, in *oecorev1.Instance) (backupv1.BackupExecutionMode, string) {
 	return b.Status.ExecutionMode, in.Spec.ProviderRef.Name
 }

@@ -661,6 +661,15 @@ func TestCheckAPIHealth(t *testing.T) {
 	}
 
 	assert.Empty(t, checkAPIHealth(&Input{APIHealth: &apihealth.Report{}}))
-	assert.Empty(t, checkAPIHealth(&Input{APIHealth: &apihealth.Report{Error: "forbidden"}}))
 	assert.Empty(t, checkAPIHealth(&Input{}))
+
+	unchecked := checkAPIHealth(&Input{APIHealth: &apihealth.Report{Error: "list APIServices: forbidden"}})
+	require.Len(t, unchecked, 1, "a check that can't be made says so")
+	assert.Equal(t, APIHealthUnchecked, unchecked[0].Code)
+	assert.Equal(t, Warning, unchecked[0].Severity)
+	assert.Equal(t, "The cluster's API couldn't be checked for what is broken already (API group versions whose discovery "+
+		"fails, APIServices that aren't Available, admission webhooks whose Service is missing), so none is reported: "+
+		"list APIServices: forbidden.", unchecked[0].Message,
+	)
+	assert.True(t, strings.HasPrefix(unchecked[0].Remedy, "Nothing blocks the migration."))
 }

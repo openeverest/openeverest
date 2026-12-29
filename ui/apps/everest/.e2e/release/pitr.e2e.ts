@@ -105,8 +105,8 @@ function getBackupStorage(): string {
   );
 
   if (
-    process.env.EVEREST_S3_ACCESS_KEY &&
-    process.env.EVEREST_S3_SECRET_KEY &&
+    process.env.OPENEVEREST_S3_ACCESS_KEY &&
+    process.env.OPENEVEREST_S3_SECRET_KEY &&
     hasEverestTesting
   ) {
     return 'everest-testing';
@@ -174,7 +174,7 @@ test.describe.serial(
       try {
         const cleanupToken = await getCITokenFromLocalStorage();
         const ctx = await apiRequest.newContext({
-          baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+          baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
         });
         await ctx.delete(
           `/v1/clusters/main/namespaces/${namespace}/instances/${clusterName}`,
@@ -320,7 +320,7 @@ test.describe.serial(
         )
         .toBe(200);
 
-      await page.goto('/databases');
+      await page.goto('/instances');
       await openDbCreationForm(page, PXC_PROVIDER_NAME);
 
       await test.step('Populate basic information', async () => {
@@ -389,7 +389,7 @@ test.describe.serial(
       await test.step('Check db list and status', async () => {
         // The wizard navigates to the list once the create request succeeds;
         // navigating ourselves would abort the in-flight request.
-        await page.waitForURL('**/databases', {
+        await page.waitForURL('**/instances', {
           timeout: TIMEOUTS.ThirtySeconds,
         });
         await waitForInstanceStatus(page, clusterName, 'Ready', 900000);
@@ -510,7 +510,7 @@ test.describe.serial(
     }) => {
       let clusterRowFound = false;
       for (let attempt = 0; attempt < 6; attempt += 1) {
-        await page.goto('/databases');
+        await page.goto('/instances');
 
         const onLoginPage =
           page.url().includes('/login') ||
@@ -548,8 +548,8 @@ test.describe.serial(
         timeout: 5000,
       });
 
-      // v2: choose the date target; the picker appears only for 'date'.
-      await page.getByTestId('radio-option-date').click({ timeout: 5000 });
+      // v2: choose the date target; the picker appears only for 'Date'.
+      await page.getByTestId('radio-option-Date').click({ timeout: 5000 });
       await expect(page.getByPlaceholder('DD/MM/YYYY at hh:mm:ss')).toBeVisible(
         { timeout: 5000 }
       );
@@ -574,7 +574,7 @@ test.describe.serial(
 
       await submitRestoreDialog(page, namespace);
 
-      await page.goto('/databases');
+      await page.goto('/instances');
       await waitForInstanceStatus(page, clusterName, 'Restoring', 30000);
       await waitForInstanceStatus(page, clusterName, 'Ready', 900000);
 
@@ -645,7 +645,7 @@ test.describe.serial(
     test(`Restore to the latest moment [${db} size ${size}]`, async ({
       page,
     }) => {
-      await page.goto('databases');
+      await page.goto('instances');
       await findDbAndClickActions(page, clusterName, 'Restore from a backup');
 
       await page.getByTestId('radio-option-fromPITR').click({ timeout: 10000 });
@@ -653,14 +653,14 @@ test.describe.serial(
         timeout: 10000,
       });
 
-      // 'latest' is the default recovery target and needs no date input.
-      await expect(page.getByTestId('radio-option-latest')).toBeChecked({
+      // 'Latest' is the default recovery target and needs no date input.
+      await expect(page.getByTestId('radio-option-Latest')).toBeChecked({
         timeout: 10000,
       });
 
       await submitRestoreDialog(page, namespace);
 
-      await page.goto('/databases');
+      await page.goto('/instances');
       await waitForInstanceStatus(page, clusterName, 'Restoring', 30000);
       await waitForInstanceStatus(page, clusterName, 'Ready', 900000);
 
@@ -680,8 +680,8 @@ test.describe.serial(
     // dedicated seed PR.
     // When reviving for v2: replace the v1 restore interaction
     // (radio-option-fromPITR → CalendarIcon → OK) with the v2 recoveryTarget
-    // controls used in the in-place golden above (radio-option-latest /
-    // radio-option-date + date-time-picker-point-in-time-date), and collapse
+    // controls used in the in-place golden above (radio-option-Latest /
+    // radio-option-Date + date-time-picker-point-in-time-date), and collapse
     // the per-engine branches to the PXC reference.
     //
     // test(`PITR restore to new cluster [${db} size ${size}]`, async ({
@@ -737,11 +737,11 @@ test.describe.serial(
     //
     //   let newClusterName: string;
     //   await test.step('Create DB from latest PITR', async () => {
-    //     await page.goto('databases');
+    //     await page.goto('instances');
     //     await findDbAndClickActions(
     //       page,
     //       clusterName,
-    //       'Create DB from a backup'
+    //       'Create instance from a backup'
     //     );
     //     await page.getByTestId('radio-option-fromPITR').click({ timeout: 5000 });
     //     await expect(page.getByTestId('radio-option-fromPITR')).toBeChecked({
@@ -758,7 +758,7 @@ test.describe.serial(
     //     await page.getByRole('button', { name: 'OK' }).click();
     //     await page.getByTestId('form-dialog-create').click({ timeout: 5000 });
     //     const currentUrl = page.url();
-    //     expect(currentUrl).toContain('/databases/new');
+    //     expect(currentUrl).toContain('/instances/new');
     //     newClusterName = await page
     //       .getByTestId('text-input-db-name')
     //       .inputValue();
@@ -767,7 +767,7 @@ test.describe.serial(
     //   });
     //
     //   await test.step('Wait for the new cluster to be created and ready', async () => {
-    //     await page.goto('/databases');
+    //     await page.goto('/instances');
     //     if (db !== 'postgresql') {
     //       await waitForStatus(page, newClusterName, 'Initializing', 30000);
     //     }

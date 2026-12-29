@@ -135,14 +135,20 @@ const v1Inventory = `{
     {"namespace": "everest", "name": "mig-pmm", "type": "pmm", "url": "https://pmm.example.com", "credentialsSecretName": "mig-pmm", "verifyTls": true}
   ],
   "backups": [
-    {"namespace": "everest", "name": "mig-pxc-backup", "database": "mig-pxc", "state": "Succeeded", "backupStorageName": "mig-s3"}
+    {"namespace": "everest", "name": "mig-pxc-backup", "database": "mig-pxc", "state": "Succeeded", "backupStorageName": "mig-s3", "started": "2026-12-01T11:30:12Z", "completed": "2026-12-01T11:32:47Z"}
   ],
   "restores": [
     {"namespace": "everest", "name": "mig-pxc-restore", "database": "mig-pxc", "state": "Succeeded", "backupName": "mig-pxc-backup"}
   ],
   "dataImports": [
     {"namespace": "everest", "name": "mig-pg-import", "database": "mig-pg", "state": "Succeeded", "dataImporterName": "everest-percona-pg-operator"}
-  ]
+  ],
+  "platform": {
+    "serverService": "everest",
+    "secrets": ["everest-accounts", "everest-jwt", "everest-blocklist"],
+    "configMaps": ["everest-rbac", "everest-settings"],
+    "initialAdminPassword": true
+  }
 }`
 
 func TestDiscover(t *testing.T) {
@@ -382,6 +388,8 @@ func TestDiscoverInstallations(t *testing.T) {
 				keys := []string{inv.Backups[0].Key(), inv.Backups[1].Key(), inv.Backups[2].Key()}
 				assert.Equal(t, []string{"everest/mig-pxc-backup", "everest/mig-pxc-deleting", "everest/mig-pxc-running"}, keys)
 				assert.False(t, inv.Backups[0].InProgress())
+				assert.Equal(t, 155*time.Second, inv.Backups[0].Duration(), "from status.created to status.completed")
+				assert.Zero(t, (&DatabaseClusterBackup{}).Duration(), "unknown")
 				assert.True(t, inv.Backups[1].Deleting)
 				assert.True(t, inv.Backups[1].InProgress())
 				assert.True(t, inv.Backups[2].InProgress())

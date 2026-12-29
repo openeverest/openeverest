@@ -419,8 +419,10 @@ func (c *Client) Uninstall(ctx context.Context, namespace, name string, o Uninst
 		return err
 	}
 	last := records[len(records)-1]
-	if last.IsV1() {
-		return fmt.Errorf("%w: %s/%s is a v1 release (%s %s); v1 releases are never uninstalled", ErrNotOurs, namespace, name, last.Chart, last.Version)
+	if i := slices.IndexFunc(records, Record.IsV1); i >= 0 {
+		return fmt.Errorf("%w: %s/%s has a record of a v1 release (%s %s, revision %d); v1 releases are never uninstalled",
+			ErrNotOurs, namespace, name, records[i].Chart, records[i].Version, records[i].Revision,
+		)
 	}
 	if !slices.ContainsFunc(records, func(r Record) bool { return slices.Contains(o.Recorded, r.Secret.UID) }) {
 		return fmt.Errorf("%w: %s/%s (%s %s)", ErrNotOurs, namespace, name, last.Chart, last.Version)

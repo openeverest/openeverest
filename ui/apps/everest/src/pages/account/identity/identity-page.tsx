@@ -21,7 +21,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { LabeledContent } from '@percona/ui-lib';
+import { LabeledContent } from '@openeverest/ui-lib';
 import { useMyIdentity } from 'hooks/api/identity/useMyIdentity';
 import { IdentityDetails } from './identity-details';
 import { Messages } from './identity-page.messages';

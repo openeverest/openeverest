@@ -87,15 +87,15 @@ func TestBuild(t *testing.T) {
 		assert.NotEmpty(t, e.ArchiveSHA256)
 		require.NoError(t, planfile.VerifyChart(in.Workdir, e), "the chart is kept in the work directory")
 	}
-	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=provider-percona-postgresql"}
+	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=percona-postgresql"}
 	assert.Equal(t, want, names, "in install order, with the names of the Providers they install")
 	require.NoError(t, planfile.VerifyChart(in.Workdir, l.Core))
 	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
 
 	for _, d := range p.Databases {
 		require.NotNil(t, d.Backup, d.Key())
-		assert.Equal(t, []string{"mig-s3"}, d.Backup.Imports,
-			"%s: adopt imports from the namespace's only storage, which prepare takes a backup to", d.Key(),
+		assert.Equal(t, []string{"mig-s3"}, d.Backup.Converts,
+			"%s: adopt converts the backups in the namespace's only storage, which prepare takes a backup to", d.Key(),
 		)
 		assert.Empty(t, d.SecretCopies, "the provider uses v1's names of the Secrets of %s", d.Key())
 		for _, path := range d.StripPaths {

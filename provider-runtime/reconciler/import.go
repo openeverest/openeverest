@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -27,9 +28,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // backupImportReconciler reconciles BackupImport CRs and creates
@@ -48,12 +50,12 @@ func setupBackupImportReconciler(mgr ctrl.Manager, bi controller.BackupImporter,
 		providerName: providerName,
 	}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&backupv1alpha1.BackupImport{}).
-		Watches(&backupv1alpha1.BackupClass{},
+		For(&backupv1.BackupImport{}).
+		Watches(&backupv1.BackupClass{},
 			handler.EnqueueRequestsFromMapFunc(r.importsForClass),
 			builder.WithPredicates(existenceChanged()),
 		).
-		Watches(&backupv1alpha1.BackupStorage{},
+		Watches(&backupv1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.importsForStorage),
 			builder.WithPredicates(acceptanceChanged()),
 		).
@@ -66,7 +68,7 @@ func setupBackupImportReconciler(mgr ctrl.Manager, bi controller.BackupImporter,
 }
 
 func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	imp := &backupv1alpha1.BackupImport{}
+	imp := &backupv1.BackupImport{}
 	if err := r.client.Get(ctx, req.NamespacedName, imp); err != nil {
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
@@ -84,8 +86,8 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 	}
 
 	// Succeeded and Failed are terminal states, so we don't re-run the import.
-	if imp.Status.State == backupv1alpha1.BackupImportStateSucceeded ||
-		imp.Status.State == backupv1alpha1.BackupImportStateFailed {
+	if imp.Status.State == backupv1.BackupImportStateSucceeded ||
+		imp.Status.State == backupv1.BackupImportStateFailed {
 		return reconcile.Result{}, nil
 	}
 
@@ -94,13 +96,13 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 		return r.updateErrorStatus(ctx, imp, err)
 	}
 	if missing.reason != "" {
-		imp.Status.State = backupv1alpha1.BackupImportStatePending
+		imp.Status.State = backupv1.BackupImportStatePending
 		imp.Status.Message = missing.message
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		return reconcile.Result{}, r.client.Status().Update(ctx, imp)
 	}
 
-	storage := &backupv1alpha1.BackupStorage{}
+	storage := &backupv1.BackupStorage{}
 	if err := r.client.Get(ctx, client.ObjectKey{
 		Namespace: imp.Namespace,
 		Name:      imp.Spec.StorageRef.Name,
@@ -109,39 +111,50 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 		return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to get BackupStorage %q: %w", imp.Spec.StorageRef.Name, err))
 	}
 
+	// Listing a large bucket takes a while: say so before it starts.
+	if imp.Status.State != backupv1.BackupImportStateRunning {
+		imp.Status.State = backupv1.BackupImportStateRunning
+		imp.Status.Message = fmt.Sprintf("discovering backups in BackupStorage %s", storage.Name)
+		imp.Status.ObservedGeneration = imp.Generation
+		if err := r.client.Status().Update(ctx, imp); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+
 	result, err := r.importer.ImportBackups(ctx, imp, storage)
 	if err != nil {
 		return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to import backups: %w", err))
 	}
 
-	return r.applyImportResult(ctx, imp, result)
+	return r.applyImportResult(ctx, imp, storage, result)
 }
 
 // applyImportResult records a terminal failure or creates the discovered
 // Backups and marks the import Succeeded.
 func (r *backupImportReconciler) applyImportResult(
 	ctx context.Context,
-	imp *backupv1alpha1.BackupImport,
+	imp *backupv1.BackupImport,
+	storage *backupv1.BackupStorage,
 	result controller.BackupImportExecutionStatus,
 ) (reconcile.Result, error) {
 	switch result.State {
-	case backupv1alpha1.BackupImportStateError:
+	case backupv1.BackupImportStateError:
 		return r.updateErrorStatus(ctx, imp, fmt.Errorf("importer returned transient error: %s", result.Message))
-	case backupv1alpha1.BackupImportStateFailed:
+	case backupv1.BackupImportStateFailed:
 		// The provider observed a terminal, non-retryable condition.
 		// Record it and stop; the spec is immutable, so the import
 		// re-runs only if the CR is recreated.
 		imp.Status.State = result.State
 		imp.Status.Message = result.Message
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		if err := r.client.Status().Update(ctx, imp); err != nil {
 			return reconcile.Result{}, err
 		}
 		return reconcile.Result{}, nil
-	case backupv1alpha1.BackupImportStateSucceeded:
+	case backupv1.BackupImportStateSucceeded:
 		imp.Status.DiscoveredCount = int32(len(result.Backups)) //nolint:gosec // count is bounded by storage listing
 
-		toCreate, err := r.dedupBackups(ctx, imp.Namespace, result.Backups)
+		toCreate, err := r.dedupBackups(ctx, storage, result.Backups)
 		if err != nil {
 			return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to dedup backups: %w", err))
 		}
@@ -155,7 +168,7 @@ func (r *backupImportReconciler) applyImportResult(
 		imp.Status.State = result.State
 		imp.Status.Message = result.Message
 		imp.Status.CreatedCount = int32(created) //nolint:gosec // count is bounded by discovered
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		if err := r.client.Status().Update(ctx, imp); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -172,35 +185,59 @@ func (r *backupImportReconciler) applyImportResult(
 // the cause so the controller requeues with backoff.
 func (r *backupImportReconciler) updateErrorStatus(
 	ctx context.Context,
-	imp *backupv1alpha1.BackupImport,
+	imp *backupv1.BackupImport,
 	cause error,
 ) (reconcile.Result, error) {
-	imp.Status.State = backupv1alpha1.BackupImportStateError
+	imp.Status.State = backupv1.BackupImportStateError
 	imp.Status.Message = cause.Error()
-	imp.Status.LastObservedGeneration = imp.Generation
+	imp.Status.ObservedGeneration = imp.Generation
 	_ = r.client.Status().Update(ctx, imp)
 	return reconcile.Result{}, cause
 }
 
-// dedupBackups filters out the discovered backups whose data has already been
-// imported, keying on each backup's (storageRef, external.path) pair.
+// dedupBackups filters out the discovered backups whose data the storage's
+// namespace already tracks: an external Backup with the same (storageRef,
+// external.path) pair, or data under a directory an Instance backs up to on
+// the storage.
+//
+// While the Instance exists, everything under its directory is skipped. That
+// includes backups no Backup records, such as those the engine took on its
+// own and those of a Backup deleted with deletionPolicy Retain: in the bucket
+// the two look the same.
+//
+// Once the Instance is gone, its directory is still skipped as a whole as
+// long as one of its Backups is left, because a Backup records only that
+// directory in status.path and not where its own data is. The data is
+// imported when none of them are left.
 func (r *backupImportReconciler) dedupBackups(
 	ctx context.Context,
-	namespace string,
-	backups []*backupv1alpha1.Backup,
-) ([]*backupv1alpha1.Backup, error) {
-	seen, err := r.existingExternalBackups(ctx, namespace)
+	storage *backupv1.BackupStorage,
+	backups []*backupv1.Backup,
+) ([]*backupv1.Backup, error) {
+	style := controller.BackupPathStyleOf(r.importer)
+	seen, instanceDirs, err := r.existingBackups(ctx, storage, style)
 	if err != nil {
 		return nil, err
 	}
+	dirs, err := r.instanceBackupDirs(ctx, storage, style)
+	if err != nil {
+		return nil, err
+	}
+	instanceDirs = append(instanceDirs, dirs...)
+	keyPrefix := backupv1.BackupKeyPrefix(style, storage.Spec.Location)
 
-	toCreate := make([]*backupv1alpha1.Backup, 0, len(backups))
+	toCreate := make([]*backupv1.Backup, 0, len(backups))
 	for _, backup := range backups {
 		if backup == nil {
 			continue
 		}
 
-		key := externalBackupKey(backup.Spec.StorageRef.Name, backup.Spec.Origin.External)
+		ext := backup.Spec.Origin.External
+		if ext != nil && backup.Spec.StorageRef.Name == storage.Name && underAny(keyPrefix+ext.Path, instanceDirs) {
+			continue
+		}
+
+		key := externalBackupKey(backup.Spec.StorageRef.Name, ext)
 		if key != "" {
 			if _, ok := seen[key]; ok {
 				continue
@@ -213,29 +250,79 @@ func (r *backupImportReconciler) dedupBackups(
 	return toCreate, nil
 }
 
-// existingExternalBackups lists the external Backups already present in the
-// namespace and indexes them by their (storageRef, external.path) identity so
-// dedupBackups can skip data that has already been imported.
-func (r *backupImportReconciler) existingExternalBackups(ctx context.Context, namespace string) (map[string]struct{}, error) {
-	list := &backupv1alpha1.BackupList{}
-	if err := r.client.List(ctx, list, client.InNamespace(namespace)); err != nil {
-		return nil, fmt.Errorf("list existing Backups: %w", err)
+// existingBackups lists the Backups already present in the storage's
+// namespace. It indexes the external ones by their (storageRef,
+// external.path) identity, and returns the directories that the Instances'
+// Backups on the storage write to, laid out in style, so dedupBackups can
+// skip data that is already tracked.
+func (r *backupImportReconciler) existingBackups(
+	ctx context.Context,
+	storage *backupv1.BackupStorage,
+	style backupv1.BackupPathStyle,
+) (map[string]struct{}, []string, error) {
+	list := &backupv1.BackupList{}
+	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+		return nil, nil, fmt.Errorf("list existing Backups: %w", err)
 	}
 
 	index := make(map[string]struct{}, len(list.Items))
+	var instanceDirs []string
 	for i := range list.Items {
 		b := &list.Items[i]
 		if key := externalBackupKey(b.Spec.StorageRef.Name, b.Spec.Origin.External); key != "" {
 			index[key] = struct{}{}
+		} else if b.Spec.StorageRef.Name == storage.Name && b.Status.Path != "" {
+			instanceDirs = append(instanceDirs, style.Apply(b.Status.Path))
 		}
 	}
-	return index, nil
+	return index, instanceDirs, nil
+}
+
+// instanceBackupDirs returns the directories the Instances in the storage's
+// namespace back up to on the storage: the location each reports in
+// status.backup.storages, and the path core assigns it there, which also
+// covers an Instance that has not reported one yet. Both are laid out in
+// style.
+func (r *backupImportReconciler) instanceBackupDirs(
+	ctx context.Context,
+	storage *backupv1.BackupStorage,
+	style backupv1.BackupPathStyle,
+) ([]string, error) {
+	list := &oecorev1.InstanceList{}
+	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+		return nil, fmt.Errorf("list Instances: %w", err)
+	}
+
+	dirs := make([]string, 0, len(list.Items))
+	for i := range list.Items {
+		in := &list.Items[i]
+		dirs = append(dirs, backupv1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, storage.Name))
+		if in.Status.Backup == nil {
+			continue
+		}
+		for _, s := range in.Status.Backup.Storages {
+			if s.Name == storage.Name && s.Location != "" {
+				dirs = append(dirs, style.Apply(s.Location))
+			}
+		}
+	}
+	return dirs, nil
+}
+
+// underAny reports whether p is one of dirs or lies under one of them.
+func underAny(p string, dirs []string) bool {
+	for _, dir := range dirs {
+		if p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // externalBackupKey builds the dedup identity for an external Backup from its
 // storage name and path. It returns the empty string when the backup is not
 // external (nil origin), so non-external backups never collide in the index.
-func externalBackupKey(storageName string, external *backupv1alpha1.BackupOriginExternal) string {
+func externalBackupKey(storageName string, external *backupv1.BackupOriginExternal) string {
 	if external == nil {
 		return ""
 	}
@@ -246,8 +333,8 @@ func externalBackupKey(storageName string, external *backupv1alpha1.BackupOrigin
 // BackupImport name label. It returns the number of Backup CRs created.
 func (r *backupImportReconciler) createBackups(
 	ctx context.Context,
-	imp *backupv1alpha1.BackupImport,
-	backups []*backupv1alpha1.Backup,
+	imp *backupv1.BackupImport,
+	backups []*backupv1.Backup,
 ) (int, error) {
 	count := 0
 	for _, backup := range backups {
@@ -258,7 +345,7 @@ func (r *backupImportReconciler) createBackups(
 		// Imported Backups always live alongside the BackupImport; override
 		// namespace the importer set so imports stay in-namespace.
 		backup.Namespace = imp.Namespace
-		backup.Labels[common.BackupImportNameLabel] = imp.Name
+		backup.Labels[contract.BackupImportNameLabel] = imp.Name
 
 		if err := r.client.Create(ctx, backup); err != nil {
 			if apierrors.IsAlreadyExists(err) {
@@ -274,14 +361,14 @@ func (r *backupImportReconciler) createBackups(
 }
 
 // resolveImportOwnership checks the referenced BackupClass has
-// supportsImport enabled and is executed by this provider.
+// backupImport: Supported and is executed by this provider.
 func resolveImportOwnership(
 	ctx context.Context,
 	c client.Client,
-	imp *backupv1alpha1.BackupImport,
+	imp *backupv1.BackupImport,
 	providerName string,
 ) (bool, error) {
-	bc := &backupv1alpha1.BackupClass{}
+	bc := &backupv1.BackupClass{}
 	if err := c.Get(ctx, client.ObjectKey{Name: imp.Spec.ClassRef.Name}, bc); err != nil {
 		if apierrors.IsNotFound(err) {
 			return false, nil
@@ -291,5 +378,5 @@ func resolveImportOwnership(
 
 	// Only the classes this provider claims are imported here; any other
 	// class is left to its executor, never rejected.
-	return bc.Spec.SupportsImport && bc.Spec.ExecutorProvider() == providerName, nil
+	return bc.Spec.SupportsImport() && bc.Spec.ExecutorProvider() == providerName, nil
 }

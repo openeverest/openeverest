@@ -134,6 +134,53 @@ func (w *Workload) Sequence(ctx context.Context, d *Database, token string) (map
 	return seqs, nil
 }
 
+// WriteMarker records marker seq, which tells where a restore stopped. Its
+// PostgreSQL table names its schema, so that the markers don't depend on
+// which schema the user writes to by default.
+func (w *Workload) WriteMarker(ctx context.Context, d *Database, seq int) error {
+	var stmt string
+	switch d.Engine {
+	case PXC:
+		stmt = fmt.Sprintf("CREATE DATABASE IF NOT EXISTS e2e; "+
+			"CREATE TABLE IF NOT EXISTS e2e.markers (seq INT PRIMARY KEY); INSERT IGNORE INTO e2e.markers VALUES (%d);", seq,
+		)
+	case PSMDB:
+		stmt = fmt.Sprintf(`db.getSiblingDB("e2e").markers.updateOne({_id: %d}, {$set: {seq: %d}}, {upsert: true})`, seq, seq)
+	case PostgreSQL:
+		stmt = fmt.Sprintf("CREATE TABLE IF NOT EXISTS public.e2e_markers (seq int PRIMARY KEY); "+
+			"INSERT INTO public.e2e_markers VALUES (%d) ON CONFLICT DO NOTHING;", seq,
+		)
+	}
+	_, err := w.query(ctx, d, stmt)
+	return err
+}
+
+// Markers returns the markers the database holds.
+func (w *Workload) Markers(ctx context.Context, d *Database) (map[int]bool, error) {
+	var stmt string
+	switch d.Engine {
+	case PXC:
+		stmt = "SELECT seq FROM e2e.markers"
+	case PSMDB:
+		stmt = `db.getSiblingDB("e2e").markers.find().toArray().forEach(d => print(d.seq))`
+	case PostgreSQL:
+		stmt = "SELECT seq FROM public.e2e_markers"
+	}
+	out, err := w.query(ctx, d, stmt)
+	if err != nil {
+		return nil, err
+	}
+	seqs := make(map[int]bool)
+	for line := range strings.FieldsSeq(out) {
+		n, err := strconv.Atoi(line)
+		if err != nil {
+			return nil, fmt.Errorf("read the markers of %s: unexpected %q", d.Key(), line)
+		}
+		seqs[n] = true
+	}
+	return seqs, nil
+}
+
 // DeleteWrites deletes rows of token, as a phase that lost acknowledged
 // writes would: the suite's own tests use it to check that VerifyWrites
 // catches such a loss.
@@ -250,6 +297,32 @@ func (w *Workload) checkProxy(ctx context.Context, d *Database) error {
 	default:
 		return fmt.Errorf("check the ProxySQL of %s: %w", d.Key(), err)
 	}
+}
+
+// ProxyDenied reports whether err is ProxySQL turning root away.
+func ProxyDenied(err error) bool {
+	return err != nil && strings.Contains(err.Error(), proxyDenial)
+}
+
+// BypassProxy makes the workload reach the PXC database d through its
+// PXC Service rather than its ProxySQL, and returns what ProxySQL and PXC
+// know of root, for the report of a ProxySQL that denies it: ProxySQL's
+// configured and runtime root users, with the first characters of their
+// password hashes, which name the hash's kind, and PXC's root accounts and
+// their authentication plugins.
+func (w *Workload) BypassProxy(ctx context.Context, d *Database) string {
+	d.bypass = d.Name + "-pxc"
+	var b strings.Builder
+	proxy, err := w.Cluster.Exec(ctx, d.Namespace, d.Name+"-proxysql-0", "proxysql", "bash", "-c",
+		`mysql -h127.0.0.1 -P6032 -u"$PROXY_ADMIN_USER" -p"$PROXY_ADMIN_PASSWORD" -N -e "`+
+			`SELECT 'config', username, substr(password, 1, 7), active, frontend, default_hostgroup FROM mysql_users WHERE username = 'root'; `+
+			`SELECT 'runtime', username, substr(password, 1, 7), active, frontend, default_hostgroup FROM runtime_mysql_users WHERE username = 'root'; `+
+			`SELECT 'servers', hostgroup_id, hostname, status FROM runtime_mysql_servers" 2>&1`,
+	)
+	fmt.Fprintf(&b, "ProxySQL (err %v):\n%s\n", err, proxy)
+	pxc, err := w.query(ctx, d, "SELECT user, host, plugin, password_last_changed FROM mysql.user WHERE user = 'root'")
+	fmt.Fprintf(&b, "PXC (err %v):\n%s", err, pxc)
+	return b.String()
 }
 
 func (w *Workload) ensureClient(ctx context.Context, d *Database) error {

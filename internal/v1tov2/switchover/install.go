@@ -35,20 +35,15 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
-// The Deployments of the v2 core chart.
-const (
-	serverDeployment     = "everest-server"
-	controllerDeployment = "everest-controller"
-)
-
 func providerGVK() schema.GroupVersionKind {
-	return schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Provider"}
+	return schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Provider"}
 }
 
 // coreRelease returns the name of the core release: the lockfile's, or
@@ -193,7 +188,7 @@ func (s *switcher) verifyCore(ctx context.Context, sc *steps.Context) error {
 	if err := s.systemNamespaceKept(ctx, sc); err != nil {
 		return err
 	}
-	for _, name := range []string{serverDeployment, controllerDeployment} {
+	for _, name := range []string{names.V2(names.ServerDeployment), names.V2(names.OperatorDeployment)} {
 		d := &appsv1.Deployment{}
 		if err := sc.Client.Get(ctx, client.ObjectKey{Namespace: s.o.SystemNamespace, Name: name}, d); err != nil {
 			return fmt.Errorf("read the Deployment %s/%s: %w", s.o.SystemNamespace, name, err)

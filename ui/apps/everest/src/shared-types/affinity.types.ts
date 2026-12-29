@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { DbEngineType } from '@percona/types';
+import { DbEngineType } from '@openeverest/types';
 
 export type AffinityRule = {
   component: AffinityComponent;

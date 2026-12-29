@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Stack } from '@mui/material';
-import { UnknownIcon } from '@percona/ui-lib';
+import { UnknownIcon } from '@openeverest/ui-lib';
 import { BaseStatus, StatusFieldProps } from './status-field.types';
 import { STATUS_TO_ICON } from './status-field.utils';
 

@@ -14,6 +14,41 @@ Provider releases, from the index ../providers/testdata/index.json, generated 20
 DATABASE           ENGINE      VERSION    CRVERSION  STATUS  PROVIDER                               BLOCKERS  WARNINGS
 everest/mig-pg     postgresql  17.11.1-3  3.1.0      ready   provider-percona-postgresql 0.8.0      0         0
 everest/mig-psmdb  psmdb       7.0.43-23  1.23.1     ready   provider-percona-server-mongodb 0.7.0  0         0
-everest/mig-pxc    pxc         8.4.8-8.1  1.20.0     ready   provider-percona-xtradb-cluster 0.6.0  0         0
+everest/mig-pxc    pxc         8.4.8-8.1  1.20.0     ready   provider-percona-xtradb-cluster 0.6.0  0         1
 
-Result: nothing blocks the upgrade.
+Names that change, and those a migrated install keeps:
+V1                                                               V2                                                                CHANGE                                         WHY
+Namespace everest-system                                         Namespace everest-system                                          kept                                           v2 runs where v1 ran: the server's Service and Ingresses are there, and keep their addresses.
+Helm release everest-system/everest                              Helm release everest-system/everest-system                        not carried over; v1's deleted at switch       switch takes v1's release apart object by object, and installs v2's core chart as a release named after the namespace.
+Deployment everest-system/everest-server                         Deployment everest-system/openeverest-server                      not carried over; v1's deleted at switch       v2's chart installs v2's server.
+Deployment everest-system/everest-operator                       Deployment everest-system/openeverest-controller                  not carried over; v1's deleted at switch       v2's controller takes over from v1's operator.
+Service everest-system/everest                                   Service everest-system/everest                                    kept                                           its cluster IP, node ports and load balancer stay, so clients and Ingresses keep reaching the server.
+Secret everest-system/everest-accounts                           Secret everest-system/openeverest-accounts                        copied at switch; v1's deleted at finalize     the users and their passwords: each v1 hash keeps its salt, and is rehashed at the user's next login.
+Secret everest-system/everest-accounts                           Secret everest-system/openeverest-initial-admin-password          copied at switch; v1's deleted at finalize     v1 keeps admin's generated password in plain text with the accounts; v2 keeps it apart until it is changed.
+Secret everest-system/everest-jwt                                Secret everest-system/openeverest-jwt                             not carried over; v1's deleted at finalize     v2 signs sessions with a new key: every user logs in once more after switch.
+Secret everest-system/everest-blocklist                          Secret everest-system/openeverest-session-blocklist               not carried over; v1's deleted at finalize     it lists sessions of v1's key, which v2 doesn't accept anyway.
+ConfigMap everest-system/everest-rbac                            ConfigMap everest-system/openeverest-rbac                         copied at switch; v1's deleted at finalize     the RBAC policy, translated to v2's resources.
+ConfigMap everest-system/everest-settings                        ConfigMap everest-system/openeverest-settings                     copied at switch; v1's deleted at finalize     the settings: OIDC.
+Label app.kubernetes.io/managed-by=everest on Namespace everest  Label openeverest.io/managed-namespace=true on Namespace everest  copied at switch; v1's deleted at finalize     v2 finds the namespaces it manages by its own label.
+Secret everest/everest-secrets-mig-pg                            Secret everest/everest-secrets-mig-pg                             kept                                           the database users' credentials, which the provider keeps using.
+Secret everest/everest-secrets-mig-psmdb                         Secret everest/everest-secrets-mig-psmdb                          kept                                           the database users' credentials, which the provider keeps using.
+Secret everest/everest-secrets-mig-pxc                           Secret everest/everest-secrets-mig-pxc                            kept                                           the database users' credentials, which the provider keeps using.
+DatabaseEngine percona-xtradb-cluster                            Provider percona-xtradb-cluster                                   not carried over; v1's deleted at finalize     the provider's chart installs a Provider for the engine, for the whole cluster.
+DatabaseEngine percona-server-mongodb                            Provider percona-server-mongodb                                   not carried over; v1's deleted at finalize     the provider's chart installs a Provider for the engine, for the whole cluster.
+DatabaseEngine percona-postgresql                                Provider percona-postgresql                                       not carried over; v1's deleted at finalize     the provider's chart installs a Provider for the engine, for the whole cluster.
+Kind DatabaseCluster.everest.percona.com                         Kind Instance.core.openeverest.io                                 converted at adopt; v1's deleted at finalize   adopt makes an Instance of each database, under its name.
+Kind DatabaseClusterBackup.everest.percona.com                   Kind Backup.backup.openeverest.io                                 converted at adopt; v1's deleted at finalize   adopt makes a Backup of each of the database's backups, under its name.
+Kind DatabaseClusterRestore.everest.percona.com                  -                                                                 not carried over; v1's deleted at finalize     a restore is history; v2's Restores record those made in v2.
+Kind BackupStorage.everest.percona.com                           Kind BackupStorage.backup.openeverest.io                          converted at switch; v1's deleted at finalize  switch makes a v2 BackupStorage of each one in use, under its name.
+Kind MonitoringConfig.everest.percona.com                        Kind MonitoringDestination.monitoring.openeverest.io              converted at switch; v1's deleted at finalize  switch makes a MonitoringDestination of each one in use, under its name.
+Kind DatabaseEngine.everest.percona.com                          Kind Provider.core.openeverest.io                                 not carried over; v1's deleted at finalize     the providers' charts install the Providers.
+Kind PodSchedulingPolicy.everest.percona.com                     -                                                                 converted at adopt; v1's deleted at finalize   adopt carries the policy of each database into its Instance.
+Kind LoadBalancerConfig.everest.percona.com                      -                                                                 converted at adopt; v1's deleted at finalize   adopt carries the annotations of each database's load balancer into its Instance.
+Kind DataImporter.everest.percona.com                            -                                                                 not carried over; v1's deleted at finalize     v2 has no data importers.
+Kind DataImportJob.everest.percona.com                           -                                                                 not carried over; v1's deleted at finalize     v2 has no data import jobs; the data they imported is in the databases.
+
+Database everest/mig-pxc:
+  warning  BufferPoolExceedsMemory: innodb_buffer_pool_size in its MySQL configuration is 1398838681 bytes (1.3GiB), v1's for a PXC cluster below 8G, which doesn't fit its memory limit of 1G. The database runs, as InnoDB fills the buffer pool lazily, but a restore allocates it upfront under the same limit: in v2, a restore into this database would be OOMKilled (provider-percona-xtradb-cluster#97). provider-percona-xtradb-cluster 0.6.0 adopts it as it is; the provider is to flag it on the Instance after adoption (provider-percona-xtradb-cluster#122).
+           Remedy: Before upgrading, in v1, raise the database's memory limit to at least 2G, or lower innodb_buffer_pool_size in its MySQL configuration (the DatabaseCluster's spec.engine.config) well below the limit. Either restarts its pods.
+
+Result: nothing blocks the upgrade (0 blockers, 1 warning).

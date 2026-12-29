@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { CardPickerBadge } from '@percona/ui-lib';
+import { CardPickerBadge } from '@openeverest/ui-lib';
 import { PresetScope } from './preset-selection.types';
 
 // Records which preset an Instance was created from (provenance). The server

@@ -14,7 +14,7 @@
 
 import { Box, Stack, Tooltip, Typography } from '@mui/material';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import { LabeledContent } from '@percona/ui-lib';
+import { LabeledContent } from '@openeverest/ui-lib';
 import { usePitrBlock } from './use-pitr-block';
 import { WizardPitrStorageRow } from './pitr-storage-row';
 import { Messages } from './pitr-block.messages';

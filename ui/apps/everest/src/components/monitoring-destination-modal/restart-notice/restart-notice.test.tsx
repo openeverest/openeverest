@@ -45,8 +45,16 @@ const monitoringClass = (
   },
   status: {
     providers: [
-      { name: 'percona-xtradb-cluster', disruption: 'None' },
-      { name: 'percona-server-mongodb', disruption },
+      {
+        name: 'percona-xtradb-cluster',
+        compatibility: 'Compatible',
+        disruption: 'None',
+      },
+      {
+        name: 'percona-server-mongodb',
+        compatibility: 'Compatible',
+        disruption,
+      },
     ],
   },
 });

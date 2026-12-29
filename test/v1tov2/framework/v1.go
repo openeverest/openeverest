@@ -16,6 +16,7 @@ package framework
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -91,13 +92,34 @@ func (v *V1Install) Install(ctx context.Context, c *Cluster) error {
 		return err
 	}
 	for _, ns := range v.DBNamespaces() {
-		if err := Eventually(ctx, 10*time.Minute, 5*time.Second, "operators in "+ns, func() error {
-			return enginesInstalled(ctx, c.Client, ns)
-		}); err != nil {
+		err := operatorsInstalled(ctx, c, ns)
+		if err != nil && v.Source == SourceHelm {
+			// The chart installed, but OLM left an operator out (#4039):
+			// clear OLM's state in ns, install the chart again and wait
+			// once more.
+			Logf("the operators of %s aren't installed, installing again once: %v\n%s", ns, err, HookDiagnostics(ctx, c, ns))
+			if clearErr := clearStuckOLM(ctx, c, ns); clearErr != nil {
+				return errors.Join(err, fmt.Errorf("clear OLM's state in %s: %w", ns, clearErr))
+			}
+			if installErr := v.helmInstallNamespace(ctx, c, ns); installErr != nil {
+				return errors.Join(err, installErr)
+			}
+			if err = operatorsInstalled(ctx, c, ns); err != nil {
+				Logf("the operators of %s still aren't installed:\n%s", ns, HookDiagnostics(ctx, c, ns))
+			}
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// operatorsInstalled waits until v1 reports every engine of ns installed.
+func operatorsInstalled(ctx context.Context, c *Cluster, ns string) error {
+	return Eventually(ctx, 10*time.Minute, 5*time.Second, "operators in "+ns, func() error {
+		return enginesInstalled(ctx, c.Client, ns)
+	})
 }
 
 func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error {
@@ -120,9 +142,7 @@ func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error
 			continue
 		}
 		Logf("adding DB namespace %s with everestctl", ns)
-		if _, err := Run(ctx, everestctl, "namespaces", "add", ns, "--kubeconfig", c.Kubeconfig,
-			"--skip-wizard",
-		); err != nil {
+		if err := addNamespaceV1(ctx, c, everestctl, ns); err != nil {
 			return err
 		}
 	}
@@ -131,23 +151,8 @@ func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error
 
 func (v *V1Install) installWithHelm(ctx context.Context, c *Cluster) error {
 	Logf("installing OpenEverest v1 %s with Helm", v.Version)
-	if _, err := c.Helm(ctx, "upgrade", "--install", v.ReleaseName(), "openeverest",
-		"--repo", V1ChartRepo, "--version", v.Version,
-		"--namespace", SystemNamespace, "--create-namespace",
-		"--set", "server.initialAdminPassword="+AdminPassword,
-		"--set", "telemetry=false",
-		"--set", "dbNamespace.namespaceOverride="+v.MainNamespace,
-		"--wait", "--timeout", "15m",
-	); err != nil {
-		return err
-	}
-	for _, ns := range v.ExtraNamespaces {
-		Logf("adding DB namespace %s with Helm", ns)
-		if _, err := c.Helm(ctx, "upgrade", "--install", ns, "everest-db-namespace",
-			"--repo", V1ChartRepo, "--version", v.Version,
-			"--namespace", ns, "--create-namespace",
-			"--wait", "--timeout", "15m",
-		); err != nil {
+	for _, ns := range v.DBNamespaces() {
+		if err := v.helmInstallNamespace(ctx, c, ns); err != nil {
 			return err
 		}
 	}
@@ -217,4 +222,61 @@ func Get(ctx context.Context, c client.Reader, gvk schema.GroupVersionKind, ns, 
 		return nil, fmt.Errorf("get %s %s/%s: %w", gvk.Kind, ns, name, err)
 	}
 	return u, nil
+}
+
+// Upgrade upgrades v1 to version as its documentation says to for how it was
+// installed: everestctl upgrade for everestctl, and for Helm the CRDs, the
+// core release and each DB namespace's release, since everestctl only knows
+// DB namespaces that are releases of their own. It returns what the commands
+// printed.
+func (v *V1Install) Upgrade(ctx context.Context, c *Cluster, version string) (string, error) {
+	if v.Source != SourceHelm {
+		everestctl, err := Everestctl(ctx, version)
+		if err != nil {
+			return "", err
+		}
+		return Run(ctx, everestctl, "upgrade", "--kubeconfig", c.Kubeconfig, "--version", version, "--disable-telemetry")
+	}
+	// release, chart, namespace, and how the release takes the chart: the
+	// CRDs come in the core chart's crds/, which Helm never upgrades.
+	upgrades := [][4]string{
+		{"everest-crds", "everest-crds", SystemNamespace, "--take-ownership"},
+		{v.ReleaseName(), "openeverest", SystemNamespace, "--reset-then-reuse-values"},
+	}
+	for _, ns := range v.ExtraNamespaces {
+		upgrades = append(upgrades, [4]string{ns, "everest-db-namespace", ns, "--reset-then-reuse-values"})
+	}
+	var out strings.Builder
+	for _, u := range upgrades {
+		args := []string{
+			"upgrade", "--install", u[0], u[1], "--namespace", u[2], u[3],
+			"--repo", V1ChartRepo, "--version", version, wait, "--timeout", "15m",
+		}
+		o, err := c.Helm(ctx, args...)
+		fmt.Fprintf(&out, "$ helm %s\n%s\n", strings.Join(args, " "), o)
+		if err != nil {
+			return out.String(), err
+		}
+	}
+	return out.String(), nil
+}
+
+// helmInstallNamespace installs the chart of v1 that installs the operators
+// of the DB namespace ns: v1's own for its main DB namespace, the DB
+// namespace chart for another.
+func (v *V1Install) helmInstallNamespace(ctx context.Context, c *Cluster, ns string) error {
+	if ns == v.MainNamespace {
+		return helmInstallV1(ctx, c, ns, "upgrade", "--install", v.ReleaseName(), "openeverest",
+			"--repo", V1ChartRepo, "--version", v.Version,
+			"--namespace", SystemNamespace, "--create-namespace",
+			"--set", "server.initialAdminPassword="+AdminPassword,
+			"--set", "telemetry=false",
+			"--set", "dbNamespace.namespaceOverride="+v.MainNamespace,
+		)
+	}
+	Logf("adding DB namespace %s with Helm", ns)
+	return helmInstallV1(ctx, c, ns, "upgrade", "--install", ns, "everest-db-namespace",
+		"--repo", V1ChartRepo, "--version", v.Version,
+		"--namespace", ns, "--create-namespace",
+	)
 }

@@ -1,0 +1,378 @@
+# The labels every object carries, and the values most charts have: replicas
+# and availability, image pull secrets and digests, pod metadata, scheduling,
+# extra volumes and NetworkPolicies.
+suite: standard values
+release:
+  name: oe
+  namespace: oe-system
+chart:
+  version: 2.0.0
+  appVersion: 2.0.0
+tests:
+  - it: labels every object, cluster-scoped ones and Secrets included
+    templates:
+      - templates/everest-server/clusterrole.yaml
+      - templates/everest-server/jwt.secret.yaml
+      - templates/everest-controller/admission-policies.yaml
+      - templates/everest-controller/webhook.yaml
+      - templates/everest-controller/serviceaccount.yaml
+      - templates/everest-controller/clusterrolebinding.yaml
+      - templates/backupstorageclasses/s3.yaml
+    set:
+      server.jwtKey: key
+    asserts:
+      - isSubset:
+          path: metadata.labels
+          content:
+            app.kubernetes.io/name: openeverest
+            app.kubernetes.io/part-of: openeverest
+            app.kubernetes.io/instance: oe
+            app.kubernetes.io/version: 2.0.0
+            app.kubernetes.io/managed-by: Helm
+            helm.sh/chart: openeverest-2.0.0
+
+  - it: drops the labels of config/'s kustomize setup
+    templates:
+      - templates/everest-controller/serviceaccount.yaml
+      - templates/everest-controller/leaderelection.role.yaml
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/managed-by"]
+          value: Helm
+
+  - it: selects pods by name and component only, so that an upgrade can keep the Deployments
+    templates:
+      - templates/everest-server/deployment.yaml
+      - templates/everest-controller/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: openeverest
+            app.kubernetes.io/component: server
+        template: templates/everest-server/deployment.yaml
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: openeverest
+            app.kubernetes.io/component: controller
+        template: templates/everest-controller/deployment.yaml
+
+  - it: runs one server replica, without a PDB, by default
+    templates:
+      - templates/everest-server/deployment.yaml
+      - templates/everest-server/poddisruptionbudget.yaml
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+        template: templates/everest-server/deployment.yaml
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 1
+        template: templates/everest-server/deployment.yaml
+      - notExists:
+          path: spec.template.spec.affinity
+        template: templates/everest-server/deployment.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/everest-server/poddisruptionbudget.yaml
+
+  - it: spreads several server replicas and keeps one through a drain
+    templates:
+      - templates/everest-server/deployment.yaml
+      - templates/everest-server/poddisruptionbudget.yaml
+    set:
+      server.replicas: 3
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+        template: templates/everest-server/deployment.yaml
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels
+          value:
+            app.kubernetes.io/name: openeverest
+            app.kubernetes.io/component: server
+        template: templates/everest-server/deployment.yaml
+      - equal:
+          path: spec
+          value:
+            minAvailable: 1
+            selector:
+              matchLabels:
+                app.kubernetes.io/name: openeverest
+                app.kubernetes.io/component: server
+        template: templates/everest-server/poddisruptionbudget.yaml
+
+  - it: takes server.affinity over the default spread
+    templates:
+      - templates/everest-server/deployment.yaml
+    set:
+      server.replicas: 2
+      server.affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: pool, operator: In, values: [system]}
+    asserts:
+      - notExists:
+          path: spec.template.spec.affinity.podAntiAffinity
+      - exists:
+          path: spec.template.spec.affinity.nodeAffinity
+
+  - it: gives the server minutes to start, then restarts it within a minute
+    templates:
+      - templates/everest-server/deployment.yaml
+    asserts:
+      - isSubset:
+          path: spec.template.spec.containers[0].startupProbe
+          content:
+            periodSeconds: 5
+            failureThreshold: 60
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.initialDelaySeconds
+      - isSubset:
+          path: spec.template.spec.containers[0].livenessProbe
+          content:
+            periodSeconds: 15
+            failureThreshold: 4
+
+  - it: pulls every image with imagePullSecrets
+    templates:
+      - templates/everest-server/deployment.yaml
+      - templates/everest-controller/deployment.yaml
+    set:
+      imagePullSecrets:
+        - name: registry
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: registry
+
+  - it: pulls the hook's image with imagePullSecrets too
+    templates:
+      - templates/everest-controller/uninstall-check.yaml
+    documentSelector:
+      path: kind
+      value: Job
+    set:
+      imagePullSecrets:
+        - name: registry
+      controller.nodeSelector:
+        pool: system
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: registry
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            pool: system
+
+  - it: pins the images by digest
+    templates:
+      - templates/everest-server/deployment.yaml
+      - templates/everest-controller/deployment.yaml
+    set:
+      server.image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/openeverest/openeverest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+  - it: leaves the server's digest out of another controller repository
+    templates:
+      - templates/everest-controller/deployment.yaml
+    set:
+      server.image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      controller.image.repository: registry.example/openeverest
+      controller.image.tag: 2.0.1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example/openeverest:2.0.1
+
+  - it: tags the images with the app version by default
+    templates:
+      - templates/everest-server/deployment.yaml
+      - templates/everest-controller/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/openeverest/openeverest:2.0.0
+
+  - it: adds pod labels and annotations, but keeps the chart's labels
+    templates:
+      - templates/everest-server/deployment.yaml
+    set:
+      server.jwtKey: key
+      server.podLabels:
+        team: data
+        app.kubernetes.io/component: other
+      server.podAnnotations:
+        example.com/scrape: "true"
+    asserts:
+      - isSubset:
+          path: spec.template.metadata.labels
+          content:
+            team: data
+            app.kubernetes.io/component: server
+      - exists:
+          path: spec.template.metadata.annotations["checksum/values-managed"]
+      - equal:
+          path: spec.template.metadata.annotations["example.com/scrape"]
+          value: "true"
+
+  - it: sets the controller's pod metadata and scheduling
+    templates:
+      - templates/everest-controller/deployment.yaml
+    set:
+      controller.podLabels:
+        team: data
+      controller.podAnnotations:
+        example.com/a: b
+      controller.priorityClassName: system-cluster-critical
+      controller.nodeSelector:
+        pool: system
+      controller.tolerations:
+        - {key: dedicated, operator: Exists, effect: NoSchedule}
+      controller.topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway}
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels.team
+          value: data
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            example.com/a: b
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: system-cluster-critical
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            pool: system
+      - lengthEqual:
+          path: spec.template.spec.tolerations
+          count: 1
+      - lengthEqual:
+          path: spec.template.spec.topologySpreadConstraints
+          count: 1
+
+  - it: mounts extra volumes into the server, next to its certificate
+    templates:
+      - templates/everest-server/deployment.yaml
+    set:
+      server.tls.enabled: true
+      server.priorityClassName: high
+      server.extraVolumes:
+        - name: oidc-ca
+          configMap:
+            name: oidc-ca
+      server.extraVolumeMounts:
+        - name: oidc-ca
+          mountPath: /etc/oidc-ca
+          readOnly: true
+    asserts:
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: high
+      - equal:
+          path: spec.template.spec.volumes[0].name
+          value: tls-certs
+      - equal:
+          path: spec.template.spec.volumes[1].name
+          value: oidc-ca
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].name
+          value: tls-certs
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1]
+          value:
+            name: oidc-ca
+            mountPath: /etc/oidc-ca
+            readOnly: true
+
+  - it: mounts extra volumes into the server without TLS
+    templates:
+      - templates/everest-server/deployment.yaml
+    set:
+      server.extraVolumes:
+        - name: oidc-ca
+          configMap:
+            name: oidc-ca
+      server.extraVolumeMounts:
+        - name: oidc-ca
+          mountPath: /etc/oidc-ca
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: oidc-ca
+              configMap:
+                name: oidc-ca
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: oidc-ca
+              mountPath: /etc/oidc-ca
+
+  - it: annotates the server's Service
+    templates:
+      - templates/everest-server/service.yaml
+    set:
+      server.service.annotations:
+        service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+
+  - it: creates no NetworkPolicy by default
+    templates:
+      - templates/networkpolicy.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: lets traffic in only on the ports the pods serve
+    templates:
+      - templates/networkpolicy.yaml
+    set:
+      networkPolicy.enabled: true
+      server.metrics.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.ingress
+          value:
+            - ports:
+                - {port: 8080, protocol: TCP}
+                - {port: 8443, protocol: TCP}
+        documentSelector:
+          path: metadata.name
+          value: openeverest-server
+      - equal:
+          path: spec.ingress
+          value:
+            - ports:
+                - {port: 9443, protocol: TCP}
+                - {port: 8081, protocol: TCP}
+                - {port: 8443, protocol: TCP}
+        documentSelector:
+          path: metadata.name
+          value: openeverest-controller
+
+  - it: refuses an image digest that isn't one
+    set:
+      server.image.digest: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "digest"

@@ -19,9 +19,9 @@ package k8s
 import (
 	"context"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // ListClusters returns a list of clusters.

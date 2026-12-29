@@ -17,5 +17,5 @@
 export const Messages = {
   backups: 'Scheduled Backups',
   captionBackups:
-    'Create a task that regularly backs up this database according to your specified schedule.',
+    'Create a task that regularly backs up this instance according to your specified schedule.',
 };

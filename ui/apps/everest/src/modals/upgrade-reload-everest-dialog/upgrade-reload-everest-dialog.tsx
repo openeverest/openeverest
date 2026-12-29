@@ -19,7 +19,7 @@ import {
   DialogContent,
   Typography,
 } from '@mui/material';
-import { DialogTitle } from '@percona/ui-lib';
+import { DialogTitle } from '@openeverest/ui-lib';
 import { Messages } from './upgrade-reload-everest-dialog.messages';
 import KnowMoreButton from 'components/know-more-button/know-more-button';
 

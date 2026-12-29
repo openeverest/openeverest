@@ -21,10 +21,10 @@ import (
 	"reflect"
 	"slices"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // UpdateMonitoringDestination updates a monitoring destination, gated by RBAC.
@@ -33,7 +33,7 @@ import (
 // including those it already referenced: pointing a destination at another
 // endpoint while keeping its Secret sends the Secret's contents there. An
 // update of labels or annotations only needs no use.
-func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionUpdate, object); err != nil {
 		return nil, err
@@ -67,7 +67,7 @@ func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, 
 // monitoringClassReadable is a hook of createMonitoringDestination and
 // updateMonitoringDestination: the caller must read the class the
 // destination references.
-func (h *rbacHandler) monitoringClassReadable(ctx context.Context, cluster, _ string, destination *monitoringv1alpha1.MonitoringDestination) error {
+func (h *rbacHandler) monitoringClassReadable(ctx context.Context, cluster, _ string, destination *monitoringv1.MonitoringDestination) error {
 	class := rbac.ClusterObjectName(cluster, destination.Spec.ClassRef.Name)
 	return h.requireRef(ctx, "spec.classRef.name", rbac.ResourceMonitoringClasses, rbac.ActionRead, class)
 }

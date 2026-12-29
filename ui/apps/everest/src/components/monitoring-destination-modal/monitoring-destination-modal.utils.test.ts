@@ -54,7 +54,7 @@ const prometheus: MonitoringClass = {
 };
 
 const stored: MonitoringDestination = {
-  apiVersion: 'monitoring.openeverest.io/v1alpha1',
+  apiVersion: 'monitoring.openeverest.io/v1',
   kind: 'MonitoringDestination',
   metadata: { name: 'prom', namespace: 'team-a', resourceVersion: '42' },
   spec: {

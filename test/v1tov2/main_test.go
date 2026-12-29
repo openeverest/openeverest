@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,6 +119,12 @@ func setUp(ctx context.Context) error {
 	if cluster, err = framework.EnsureCluster(ctx, cfg); err != nil {
 		return err
 	}
+	// The core of the checkout, which no registry has, for v2 to run.
+	if cfg.CoreImages != "" {
+		if err := cluster.LoadImages(ctx, cfg.CoreImages); err != nil {
+			return fmt.Errorf("load the core's images: %w", err)
+		}
+	}
 	installation = framework.NewInstallation(cfg)
 	if err := installation.Setup(ctx, cluster, cfg); err != nil {
 		return err
@@ -172,6 +179,15 @@ func dumpDiagnostics(ctx context.Context, name string) {
 		}
 		_ = os.WriteFile(filepath.Join(dir, file), []byte(out), 0o600)
 	}
+	var hooks strings.Builder
+	namespaces := []string{framework.SystemNamespace}
+	if installation != nil {
+		namespaces = append(namespaces, installation.V1.DBNamespaces()...)
+	}
+	for _, ns := range namespaces {
+		hooks.WriteString(framework.HookDiagnostics(ctx, cluster, ns))
+	}
+	_ = os.WriteFile(filepath.Join(dir, "hooks.txt"), []byte(hooks.String()), 0o600)
 	framework.Logf("diagnostics in %s", dir)
 }
 
@@ -182,5 +198,5 @@ func newTool(t *testing.T) *framework.Tool {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatalf("create the work directory: %v", err)
 	}
-	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Index: cfg.Index}
+	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Index: cfg.Index, Charts: cfg.Charts}
 }

@@ -14,6 +14,7 @@
 
 import { AxiosError } from 'axios';
 import { jwtDecode } from 'jwt-decode';
+import { hasCodeInUrl, type UserManager } from 'oidc-react';
 import { api } from 'api/api';
 import type { HttpApi } from '@generated/api-types';
 
@@ -37,6 +38,26 @@ export const logAuthError = (context: string, error: unknown) => {
 };
 
 export const SSO_LOGIN_ERROR_KEY = 'ssoLoginError';
+
+// The OIDC redirect URI's path: the IdP sends the authorization response here.
+export const SSO_CALLBACK_PATH = '/login-callback';
+
+// True if oidc-react will process this page load's authorization response and hand it to
+// onSignIn (see App.tsx), which leaves the page once done. Mirrors oidc-react's own condition:
+// it ignores the response when an unexpired user is already stored, e.g. after a reload during
+// the token exchange or after going back to the callback page.
+export const isSsoCallbackInProgress = async (
+  userManager: UserManager
+): Promise<boolean> => {
+  if (
+    window.location.pathname !== SSO_CALLBACK_PATH ||
+    !hasCodeInUrl(window.location)
+  ) {
+    return false;
+  }
+  const user = await userManager.getUser();
+  return !user || !!user.expired;
+};
 
 // Survives the OIDC round-trip when React state is lost on the IdP redirect.
 export const POST_LOGIN_REDIRECT_KEY = 'everestPostLoginRedirect';

@@ -20,11 +20,11 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListClusterInstancePresets returns list of cluster instance presets, optionally filtered by provider.
-func (h *k8sHandler) ListClusterInstancePresets(ctx context.Context, cluster, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
+func (h *k8sHandler) ListClusterInstancePresets(ctx context.Context, cluster, provider string) (*oecorev1.ClusterInstancePresetList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -35,7 +35,7 @@ func (h *k8sHandler) ListClusterInstancePresets(ctx context.Context, cluster, pr
 	}
 
 	if provider != "" {
-		filtered := []corev1alpha1.ClusterInstancePreset{}
+		filtered := []oecorev1.ClusterInstancePreset{}
 		for _, preset := range list.Items {
 			if preset.Spec.ProviderRef.Name == provider {
 				filtered = append(filtered, preset)
@@ -48,7 +48,7 @@ func (h *k8sHandler) ListClusterInstancePresets(ctx context.Context, cluster, pr
 }
 
 // GetClusterInstancePreset returns a cluster instance preset that matches the criteria.
-func (h *k8sHandler) GetClusterInstancePreset(ctx context.Context, cluster, name string) (*corev1alpha1.ClusterInstancePreset, error) {
+func (h *k8sHandler) GetClusterInstancePreset(ctx context.Context, cluster, name string) (*oecorev1.ClusterInstancePreset, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
