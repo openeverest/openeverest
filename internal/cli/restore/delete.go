@@ -71,7 +71,7 @@ func NewDeleter(cfg Config, l *zap.SugaredLogger) *Deleter {
 // Run guards against an in-flight restore, confirms, deletes, then waits.
 // ctx stays plain so Ctrl-C during confirm declines, not cancels the wait.
 func (rd *Deleter) Run(ctx context.Context, opts DeleteOptions, cfgPath string) error {
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: rd.config.Pretty}, rd.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: rd.config.Pretty}, rd.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}

@@ -70,7 +70,7 @@ func NewCreateRunner(cfg Config, l *zap.SugaredLogger) *CreateRunner {
 // terminal state, opts.Timeout elapses (wait.ErrTimeout), or ctx is
 // cancelled (context.Canceled).
 func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath string) error {
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: cr.config.Pretty}, cr.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: cr.config.Pretty}, cr.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}

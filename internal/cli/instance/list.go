@@ -60,7 +60,7 @@ func NewListRunner(cfg Config, l *zap.SugaredLogger) *ListRunner {
 // Run fetches instances and prints them to stdout, either as a table (pretty mode)
 // or as raw JSON.
 func (il *ListRunner) Run(ctx context.Context, opts ListOptions, cfgPath string) error {
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: il.config.Pretty}, il.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: il.config.Pretty}, il.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}

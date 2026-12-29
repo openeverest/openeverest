@@ -248,7 +248,7 @@ func TestNewAPIClient_LoadsSession(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, newTransportConfig(srv.URL).Save(cfgPath))
 
-	c, err := NewAPIClient(Config{}, zap.NewNop().Sugar(), cfgPath, "")
+	c, err := NewAPIClient(t.Context(), Config{}, zap.NewNop().Sugar(), cfgPath, "")
 	require.NoError(t, err)
 	require.NotNil(t, c)
 
@@ -270,6 +270,11 @@ func TestNewAPIClient_TokenFromEnv(t *testing.T) {
 	var gets, posts int
 	var gotAuth []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// NewAPIClient reads the server's version first.
+		if r.URL.Path == "/v1/version" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if r.Method == http.MethodPost {
 			posts++
 			w.WriteHeader(http.StatusInternalServerError)
@@ -287,7 +292,7 @@ func TestNewAPIClient_TokenFromEnv(t *testing.T) {
 	t.Setenv("OPENEVEREST_CONTEXT", "")
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 
-	c, err := NewAPIClient(Config{}, zap.NewNop().Sugar(), cfgPath, "")
+	c, err := NewAPIClient(t.Context(), Config{}, zap.NewNop().Sugar(), cfgPath, "")
 	require.NoError(t, err)
 	generatedClient, ok := c.ClientInterface.(*client.Client)
 	require.True(t, ok)

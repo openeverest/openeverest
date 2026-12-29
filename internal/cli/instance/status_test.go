@@ -554,7 +554,7 @@ func TestWatch_StopsOnContextCancel(t *testing.T) {
 
 	var calls atomic.Int32
 	polled := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(ignoreVersionRead(func(w http.ResponseWriter, _ *http.Request) {
 		// The first call is the initial fetch, the second the first poll.
 		if calls.Add(1) == 2 {
 			close(polled)
@@ -601,7 +601,7 @@ func TestWatch_StopsOnContextCancel(t *testing.T) {
 func TestWatch_YAMLOutputMultiDocument(t *testing.T) {
 	var calls atomic.Int32
 	printed := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(ignoreVersionRead(func(w http.ResponseWriter, _ *http.Request) {
 		n := calls.Add(1)
 		phase := "Pending"
 		if n >= 2 {
@@ -706,7 +706,7 @@ func TestWatch_StopsOnInstanceDeleted(t *testing.T) {
 	t.Parallel()
 
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(ignoreVersionRead(func(w http.ResponseWriter, _ *http.Request) {
 		n := calls.Add(1)
 		if n == 1 {
 			// first call (from Run) succeeds
@@ -742,7 +742,7 @@ func TestWatch_TransientErrorKeepsPolling(t *testing.T) {
 	var calls atomic.Int32
 	ctx, cancel := context.WithCancel(context.Background())
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(ignoreVersionRead(func(w http.ResponseWriter, _ *http.Request) {
 		n := calls.Add(1)
 		if n == 1 {
 			// first call from Run — succeed
@@ -779,4 +779,16 @@ func TestWatch_TransientErrorKeepsPolling(t *testing.T) {
 	// context cancel → nil error
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), calls.Load(), "should have made 3 calls despite transient error")
+}
+
+// ignoreVersionRead answers the server version read that every API command
+// makes first, so that h sees only the command's own requests.
+func ignoreVersionRead(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/version" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		h(w, r)
+	}
 }
