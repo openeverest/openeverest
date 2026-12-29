@@ -21,6 +21,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 )
 
 // statusReady is the status.status of a ready DatabaseCluster.
@@ -69,7 +71,7 @@ type Database struct {
 	Percona *PerconaCluster `json:"percona,omitempty"`
 	// GitOps is the GitOps controller that applies the DatabaseCluster, if
 	// its metadata shows one.
-	GitOps *GitOps `json:"gitOps,omitempty"`
+	GitOps *gitops.Controller `json:"gitOps,omitempty"`
 	// Object is the DatabaseCluster as read.
 	Object *unstructured.Unstructured `json:"-"`
 }
@@ -287,7 +289,7 @@ func newDatabase(dc *unstructured.Unstructured) (Database, error) {
 		},
 		Backup:                  spec.Backup,
 		PodSchedulingPolicyName: spec.PodSchedulingPolicyName,
-		GitOps:                  GitOpsOf(dc),
+		GitOps:                  gitops.Of(dc),
 		Object:                  dc,
 	}
 	if s := spec.Sharding; s != nil && s.Enabled {

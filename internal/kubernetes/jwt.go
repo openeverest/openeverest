@@ -69,21 +69,20 @@ func generatePrivateKey() (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-// newRSAKeyPair generates a new RSA key pair.
-// Returns: [publicKey, privateKey, error].
-func newRSAKeyPair() ([]byte, []byte, error) {
-	privateKey, err := generatePrivateKey()
-	if err != nil {
-		return nil, nil, err
+// jwtSecretData returns the data of the JWT key Secret that holds key: the
+// format the CLI writes through kubeconfig (accounts reset-jwt-keys) and
+// the server reads from the files it mounts. testdata/formats pins it.
+func jwtSecretData(key *rsa.PrivateKey) map[string][]byte {
+	return map[string][]byte{
+		publicKeyFile:  encodeRSAPublicKey(&key.PublicKey),
+		privateKeyFile: encodeRSAPrivateKey(key),
 	}
-	publicKey := privateKey.Public().(*rsa.PublicKey) //nolint:forcetypeassert
-	return encodeRSAPublicKey(publicKey), encodeRSAPrivateKey(privateKey), nil
 }
 
 // NewJWTSecret returns the openeverest-jwt Secret for namespace, holding a new
 // key pair the API server signs its tokens with.
 func NewJWTSecret(namespace string) (*corev1.Secret, error) {
-	publicKey, privateKey, err := newRSAKeyPair()
+	privateKey, err := generatePrivateKey()
 	if err != nil {
 		return nil, err
 	}
@@ -92,10 +91,7 @@ func NewJWTSecret(namespace string) (*corev1.Secret, error) {
 			Name:      common.EverestJWTSecretName,
 			Namespace: namespace,
 		},
-		Data: map[string][]byte{
-			publicKeyFile:  publicKey,
-			privateKeyFile: privateKey,
-		},
+		Data: jwtSecretData(privateKey),
 	}, nil
 }
 

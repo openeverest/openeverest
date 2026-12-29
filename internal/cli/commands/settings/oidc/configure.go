@@ -32,16 +32,28 @@ import (
 
 var (
 	settingsOIDCConfigureCmd = &cobra.Command{
-		Use:     "configure [flags]",
-		Args:    cobra.NoArgs,
-		Long:    "Configure OIDC settings",
-		Short:   "Configure OIDC settings",
-		Example: `openeverest settings oidc configure --issuer-url https://example.com --client-id 123456 --scopes openid,profile,email,groups`,
-		PreRun:  settingsOIDCConfigurePreRun,
-		Run:     settingsOIDCConfigureRun,
+		Use:  "configure [flags]",
+		Args: cobra.NoArgs,
+		Long: `Configure OIDC settings: write them to the openeverest-settings ConfigMap and restart the API server.
+
+When the chart renders that ConfigMap from its server.oidc value, or it or the
+API server's Deployment carries a mark only Argo CD, Flux or Rancher Fleet sets
+(their tracking labels and annotations, or Argo CD's and Flux's field managers,
+such as argocd-controller), a change made in the cluster would be put back, so
+the command refuses. Set
+server.oidc in the chart's values instead: --print-values prints them. When one
+of them has only the app.kubernetes.io/instance label outside a Helm release,
+which Argo CD tracks by default and other tools set too, the command warns and
+goes ahead.`,
+		Short: "Configure OIDC settings",
+		Example: `openeverest settings oidc configure --issuer-url https://example.com --client-id 123456 --scopes openid,profile,email,groups
+openeverest settings oidc configure --issuer-url https://example.com --client-id 123456 --print-values`,
+		PreRun: settingsOIDCConfigurePreRun,
+		Run:    settingsOIDCConfigureRun,
 	}
 	settingsOIDCConfigureCfg = &oidc.Config{}
 	scopes                   string
+	printValues              bool
 )
 
 func init() {
@@ -49,6 +61,8 @@ func init() {
 	settingsOIDCConfigureCmd.Flags().StringVar(&settingsOIDCConfigureCfg.IssuerURL, cli.FlagOIDCIssuerURL, "", "OIDC issuer url")
 	settingsOIDCConfigureCmd.Flags().StringVar(&settingsOIDCConfigureCfg.ClientID, cli.FlagOIDCClientID, "", "OIDC application client ID")
 	settingsOIDCConfigureCmd.Flags().StringVar(&scopes, cli.FlagOIDCScopes, strings.Join(common.DefaultOIDCScopes, ","), "Comma-separated list of scopes")
+	settingsOIDCConfigureCmd.Flags().BoolVar(&printValues, oidc.FlagPrintValues, false,
+		"Print the core chart's server.oidc values for these flags, and write nothing. Use it when Helm values, Argo CD or Flux manage OpenEverest")
 }
 
 func settingsOIDCConfigurePreRun(cmd *cobra.Command, _ []string) {
@@ -97,6 +111,16 @@ func settingsOIDCConfigurePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func settingsOIDCConfigureRun(cmd *cobra.Command, _ []string) {
+	if printValues {
+		values, err := oidc.Values(*settingsOIDCConfigureCfg)
+		if err != nil {
+			output.PrintError(err, logger.GetLogger(), settingsOIDCConfigureCfg.Pretty)
+			os.Exit(1)
+		}
+		_, _ = os.Stdout.Write(values)
+		return
+	}
+
 	op, err := oidc.NewOIDC(cmd.Context(), *settingsOIDCConfigureCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), settingsOIDCConfigureCfg.Pretty)

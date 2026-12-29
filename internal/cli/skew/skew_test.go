@@ -21,6 +21,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 func TestSupported(t *testing.T) {
@@ -162,4 +164,35 @@ func TestIsV1(t *testing.T) {
 			assert.Equal(t, tt.want, IsV1(tt.version))
 		})
 	}
+}
+
+//nolint:paralleltest // it sets the build's version.
+func TestDevelopmentBuild(t *testing.T) {
+	for _, tt := range []struct {
+		version string
+		want    bool
+	}{
+		{version: "", want: true},
+		{version: "v0.0.0-abc1234", want: true},
+		{version: "dev", want: true},
+		{version: "v2.0.0"},
+		{version: "v2.0.0-rc.1"},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			orig := version.Version
+			version.Version = tt.version
+			t.Cleanup(func() { version.Version = orig })
+			assert.Equal(t, tt.want, DevelopmentBuild())
+		})
+	}
+}
+
+func TestKnown(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, Known("v2.1.0"))
+	assert.True(t, Known("2.1.0-rc.1"))
+	assert.False(t, Known("v0.0.0-abc1234"))
+	assert.False(t, Known("[NOT INSTALLED]"))
+	assert.False(t, Known(""))
 }

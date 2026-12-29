@@ -38,7 +38,7 @@ var (
 		PreRun:  accountsResetJWTKeysPreRun,
 		Run:     accountsResetJWTKeysRun,
 	}
-	accountsResetJWTKeysCfg = &accountscli.Config{}
+	accountsResetJWTKeysCfg = &accountscli.Config{Writes: true}
 )
 
 func accountsResetJWTKeysPreRun(cmd *cobra.Command, _ []string) {

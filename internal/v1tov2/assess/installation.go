@@ -20,6 +20,7 @@ import (
 
 	goversion "github.com/hashicorp/go-version"
 
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
@@ -198,7 +199,7 @@ func checkOrphanOperations(in *Input) []Finding {
 func checkGitOps(in *Input) []Finding {
 	inv := in.Inventory
 	byManager := make(map[string][]string)
-	add := func(g *inventory.GitOps, what string) {
+	add := func(g *gitops.Controller, what string) {
 		if g == nil {
 			return
 		}
@@ -234,9 +235,9 @@ func checkGitOps(in *Input) []Finding {
 
 	var out []Finding
 	for _, m := range []struct{ manager, remedy string }{
-		{inventory.GitOpsArgoCD, remedyGitOpsArgoCD},
-		{inventory.GitOpsFlux, remedyGitOpsFlux},
-		{inventory.GitOpsFleet, remedyGitOpsFleet},
+		{gitops.ArgoCD, remedyGitOpsArgoCD},
+		{gitops.Flux, remedyGitOpsFlux},
+		{gitops.Fleet, remedyGitOpsFleet},
 	} {
 		manager := m.manager
 		objs := byManager[manager]

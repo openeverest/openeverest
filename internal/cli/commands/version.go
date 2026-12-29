@@ -24,9 +24,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apiclient "github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
@@ -34,8 +31,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/cli/config"
 	"github.com/openeverest/openeverest/v2/internal/cli/skew"
 	"github.com/openeverest/openeverest/v2/internal/cli/utils"
-	"github.com/openeverest/openeverest/v2/internal/common"
-	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/logger"
 	"github.com/openeverest/openeverest/v2/internal/version"
 )
@@ -133,13 +128,9 @@ func versionRunE(cmd *cobra.Command, _ []string) error {
 	return err
 }
 
-// notInstalled is the server version the version command prints when
-// OpenEverest isn't installed where it looked.
-const notInstalled = "[NOT INSTALLED]"
-
 // serverReport is what the version command says about the server.
 type serverReport struct {
-	// version is the server's version, or notInstalled.
+	// version is the server's version, or utils.NotInstalled.
 	version string
 	// url is the server's URL when it was asked over the API.
 	url string
@@ -173,7 +164,7 @@ func serverVersion(cmd *cobra.Command) (serverReport, error) {
 
 	k, err := utils.NewKubeConnector(cmd.Context(), cmdLogger, rootCmdFlags.KubeconfigPath, cmd.Flag(cli.FlagOpenEverestNamespace).Value.String())
 	if notFound, ok := errors.AsType[*utils.CoreNotFoundError](err); ok {
-		return serverReport{version: notInstalled, notice: notFound.Error()}, nil
+		return serverReport{version: utils.NotInstalled, notice: notFound.Error()}, nil
 	}
 	if v1, ok := errors.AsType[*cli.V1Error](err); ok {
 		sv := v1.Version
@@ -185,7 +176,7 @@ func serverVersion(cmd *cobra.Command) (serverReport, error) {
 	if err != nil {
 		return serverReport{}, err
 	}
-	sv, err := serverVersionInCluster(cmd.Context(), k)
+	sv, err := utils.ServerVersion(cmd.Context(), k)
 	if err != nil {
 		cmdLogger.Error(err)
 		return serverReport{}, err
@@ -206,32 +197,3 @@ func serverVersionOverAPI(ctx context.Context, c apiclient.ClientWithResponsesIn
 	}
 	return r, nil
 }
-
-// serverVersionInCluster returns the version of the OpenEverest that runs
-// in k's namespace: the app.kubernetes.io/version label of its controller's
-// Deployment, which the chart sets to its appVersion, or else the tag of
-// the API server's image. It returns notInstalled when neither Deployment
-// is there.
-func serverVersionInCluster(ctx context.Context, k kubernetes.KubernetesConnector) (string, error) {
-	controller, err := k.GetDeployment(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: common.ControllerDeploymentName})
-	if client.IgnoreNotFound(err) != nil && !k8serrors.IsForbidden(err) {
-		return "", err
-	}
-	if err == nil {
-		if v := controller.GetLabels()[versionLabel]; v != "" {
-			return "v" + strings.TrimPrefix(v, "v"), nil
-		}
-	}
-	ev, err := version.EverestVersionFromDeployment(ctx, k, k.Namespace())
-	if client.IgnoreNotFound(err) != nil {
-		return "", err
-	}
-	if ev == nil {
-		return notInstalled, nil
-	}
-	return "v" + ev.String(), nil
-}
-
-// versionLabel is the recommended label that holds an object's version,
-// which the core chart sets to its appVersion.
-const versionLabel = "app.kubernetes.io/version"

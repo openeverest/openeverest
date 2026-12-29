@@ -43,6 +43,10 @@ type (
 		OpenEverestNamespace string
 		// If set, we will print the pretty output.
 		Pretty bool
+		// Writes is set for a command that writes accounts or keys, which
+		// runs only against a server this CLI supports
+		// (cliutils.CheckServer).
+		Writes bool
 	}
 
 	// Accounts provides functionality for managing user accounts via the Accounts.
@@ -66,6 +70,13 @@ func NewAccounts(ctx context.Context, c Config, l *zap.SugaredLogger) (*Accounts
 
 	k, err := cliutils.NewKubeConnector(ctx, cli.l, c.KubeconfigPath, c.OpenEverestNamespace)
 	if err != nil {
+		return nil, err
+	}
+	access := cliutils.ReadOnly
+	if c.Writes {
+		access = cliutils.Writes
+	}
+	if err := cliutils.CheckServer(ctx, cli.l, k, access, os.Stderr); err != nil {
 		return nil, err
 	}
 	cli.kubeClient = k

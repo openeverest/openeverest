@@ -38,7 +38,7 @@ var (
 		PreRun:  accountsDeletePreRun,
 		Run:     accountsDeleteRun,
 	}
-	accountsDeleteCfg      = &accountscli.Config{}
+	accountsDeleteCfg      = &accountscli.Config{Writes: true}
 	accountsDeleteUsername string
 )
 

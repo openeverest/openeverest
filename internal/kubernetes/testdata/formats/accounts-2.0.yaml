@@ -1,0 +1,13 @@
+admin:
+  enabled: true
+  capabilities:
+  - login
+  passwordMtime: "2026-12-01T10:00:00Z"
+  passwordHash: $pbkdf2-sha256$i=600000$AAECAwQFBgcICQoLDA0ODw$B4vNBfTsCZ53XCfNF84dTNg50415w+uvPQ8vbDXr+fA
+alice:
+  enabled: false
+  capabilities:
+  - login
+  - apiKey
+  passwordMtime: "2026-12-02T11:30:00+01:00"
+  passwordHash: $pbkdf2-sha256$i=600000$AAECAwQFBgcICQoLDA0ODw$B4vNBfTsCZ53XCfNF84dTNg50415w+uvPQ8vbDXr+fA
