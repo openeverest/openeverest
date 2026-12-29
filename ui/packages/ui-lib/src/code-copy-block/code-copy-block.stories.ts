@@ -29,15 +29,13 @@ type Story = StoryObj<CodeCopyBlockProps>;
 
 export const WithCopyButtonCommand: Story = {
   args: {
-    message:
-      'helm install everest openeverest/everest-db-namespace --create-namespace --namespace <NAMESPACE>',
+    message: 'kubectl create namespace <NAMESPACE>',
     showCopyButtonText: true,
   },
 };
 export const WithoutCopyButtonCommand: Story = {
   args: {
-    message:
-      'helm install everest openeverest/everest-db-namespace --create-namespace --namespace <NAMESPACE>',
+    message: 'kubectl create namespace <NAMESPACE>',
     showCopyButtonText: false,
   },
 };

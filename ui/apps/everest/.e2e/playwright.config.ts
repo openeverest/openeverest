@@ -20,7 +20,6 @@ import { fileURLToPath } from 'url';
 import 'dotenv/config';
 // import { dbClusterProject } from './pr/db-cluster/project.config';
 // import { dbClusterDetailsProject } from './pr/db-cluster-details/project.config';
-// import { dbRestoreProject } from './pr/db-restore/project.config';
 // import { multinamespacesProject } from './pr/multinamespaces/project.config';
 // import { noMatchProject } from './pr/no-match/project.config';
 import { instanceDetailsProject } from './pr/instance-details/project.config';
@@ -29,7 +28,6 @@ import { ssoProject } from './pr/sso/project.config';
 import { offlineProject } from './pr/offline/project.config';
 import { visualProject } from './pr/visual/project.config';
 import { releaseProject } from './release/project.config';
-// import { rbacProject } from './pr/rbac/project.config';
 
 // Convert 'import.meta.url' to the equivalent __dirname
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -102,116 +100,17 @@ export default defineConfig({
         'pr:instance-details',
         'pr:settings',
         'pr:sso',
-        // 'pr:db-restore',
-        // ...(process.env.IGNORE_RBAC_TESTS &&
-        // process.env.IGNORE_RBAC_TESTS !== 'false'
-        //   ? []
-        //   : ['pr:rbac']),
       ],
     },
     // ...dbClusterProject,
     // ...dbClusterDetailsProject,
-    // ...dbRestoreProject,
     // ...multinamespacesProject,
     // ...noMatchProject,
     ...instanceDetailsProject,
     ...settingsProject,
     ...ssoProject,
     ...offlineProject,
-    // ...rbacProject,
     ...visualProject,
     ...releaseProject,
-
-    // -----------------------------------
-    // e2e:rbac project
-    // {
-    //   name: 'rbac-setup',
-    //   testDir: './setup',
-    //   testMatch: /rbac.setup\.ts/,
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //   },
-    //   dependencies: ['setup'],
-    // },
-    // {
-    //   name: 'rbac',
-    //   use: {
-    //     browserName: 'chromium',
-    //     channel: 'chrome',
-    //     storageState: STORAGE_STATE_FILE,
-    //   },
-    //   testDir: './pr/rbac',
-    //   dependencies: ['setup', 'rbac-setup'],
-    // },
-    // {
-    //   name: 'rbac-teardown',
-    //   testDir: './teardown',
-    //   testMatch: /rbac\.teardown\.ts/,
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //   },
-    //   dependencies: ['rbac'],
-    // },
-
-    // PR project
-    // {
-    //   name: 'pr',
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //   },
-    //   testDir: 'pr',
-    //   testIgnore: ['pr/rbac/**/*'],
-    //   dependencies: [
-    //     'setup',
-    //     ...(process.env.IGNORE_RBAC_TESTS &&
-    //     process.env.IGNORE_RBAC_TESTS !== 'false'
-    //       ? []
-    //       : ['rbac', 'rbac-teardown']),
-    //   ],
-    // },
-    // {
-    //   name: 'release-rbac-setup',
-    //   testDir: './setup',
-    //   testMatch: /rbac.setup\.ts/,
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //   },
-    //   dependencies: ['setup'],
-    // },
-    // {
-    //   name: 'release-rbac',
-    //   use: {
-    //     browserName: 'chromium',
-    //     channel: 'chrome',
-    //     storageState: STORAGE_STATE_FILE,
-    //   },
-    //   testDir: './release/rbac',
-    //   dependencies: ['setup', 'release-rbac-setup'],
-    // },
-    // {
-    //   name: 'release-rbac-teardown',
-    //   testDir: './teardown',
-    //   testMatch: /rbac\.teardown\.ts/,
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //   },
-    //   dependencies: ['release-rbac'],
-    // },
-    // {
-    //   name: 'release',
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //     actionTimeout: 10000,
-    //   },
-    //   testDir: 'release',
-    //   testIgnore: ['release/rbac/*', 'release/session/*'],
-    //   dependencies: [
-    //     'setup',
-    //     ...(process.env.IGNORE_RBAC_TESTS &&
-    //     process.env.IGNORE_RBAC_TESTS !== 'false'
-    //       ? []
-    //       : ['release-rbac', 'release-rbac-teardown']),
-    //   ],
-    // },
   ],
 });

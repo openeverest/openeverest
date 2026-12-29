@@ -397,11 +397,9 @@ test.describe.serial(
 
       await test.step('Verify PITR is enabled on the created cluster', async () => {
         // Fail fast: confirm the wizard actually persisted PITR before the long
-        // backup/data/wait cycle. getDbClusterAPI hits the translated
-        // /v1/database-clusters endpoint, which exposes the flat spec.backup
-        // shape (same as the schedule assertions in create-db-cluster.e2e.ts).
-        // TODO(live): confirm the exact PITR field path this endpoint returns in
-        // v2 (flat spec.backup.pitr vs per-storage spec.backup.storages[].pitr).
+        // backup/data/wait cycle. getDbClusterAPI reads the Instance and maps
+        // it to the flat spec.backup shape: spec.backup.pitr.enabled is true
+        // when any storage in spec.backup.storages[] has pitr enabled.
         const cluster = await getDbClusterAPI(
           clusterName,
           namespace,

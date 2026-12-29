@@ -3,9 +3,7 @@
   "exclude": [
     "./tests-out",
     // Excluded until DBClusterDetailsTabs enum values (components, backups, restores, logs)
-    // are re-enabled. Remove these excludes when those tabs are connected to the new instance API.
-    "./pr/db-cluster-details/components/**",
-    "./pr/db-cluster-details/schedules.e2e.ts",
+    // are re-enabled. Remove this exclude when those tabs are connected to the new instance API.
     "./pr/multinamespaces/**"
   ],
   "compilerOptions": {

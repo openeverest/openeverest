@@ -46,10 +46,6 @@ const EmptyStateNamespaces = () => {
             message="If you are using CLI, run the following command:"
             command="kubectl create namespace <NAMESPACE>"
           />
-          <CommandInstructions
-            message="If you are using Helm, run the following command:"
-            command="helm install everest openeverest/everest-db-namespace --create-namespace --namespace <NAMESPACE>"
-          />
         </>
       }
       buttonSlot={
