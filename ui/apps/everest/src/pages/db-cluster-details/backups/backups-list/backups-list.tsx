@@ -48,7 +48,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { cleanUpStorages, isLastPitrBaseBackup } from '../backups.utils';
 import { StorageRemovalNotice } from '../storage-removal-notice';
-import { useOperationReviews } from 'hooks/api/self-access-reviews';
+import {
+  useOperationReview,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews';
 import { useCanRestore } from 'hooks/api/restores/useCanRestore';
 import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateClusterFromBackup';
 
@@ -129,19 +132,27 @@ export const BackupsList = () => {
     setOpenRestoreModal(true);
   };
 
-  const { updatedInstance, removedStorageNames } = cleanUpStorages(
+  const { isAllowed: canUpdateInstance } = useOperationReview({
+    operation: 'updateInstance',
+    params: { cluster: clusterName, namespace, instance: instanceName },
+  });
+  const cleanup = cleanUpStorages(
     instance,
     instance.spec?.backup?.storages ?? [],
     backups.filter((backup) => backup.metadata?.name !== selectedBackup)
   );
+  // A user may delete backups without the right to change the instance.
+  const removedStorageNames = canUpdateInstance
+    ? cleanup.removedStorageNames
+    : [];
 
   const handleConfirmDelete = (data: CustomConfirmDialogType) => {
-    const deleteStorageData = data.dataCheckbox;
+    const deletionPolicy = data.dataCheckbox ? 'Delete' : 'Retain';
     setOpenDeleteDialog(false);
     deleteBackupMutate(
       {
         backupName: selectedBackup,
-        deletionPolicy: deleteStorageData ? 'Delete' : 'Retain',
+        deletionPolicy,
       },
       {
         onSuccess: () => {
@@ -157,6 +168,7 @@ export const BackupsList = () => {
                       b.metadata?.name === selectedBackup
                         ? {
                             ...b,
+                            spec: { ...b.spec, deletionPolicy },
                             status: {
                               ...b.status,
                               state: BackupStatus.DELETING,
@@ -176,7 +188,7 @@ export const BackupsList = () => {
           });
 
           if (removedStorageNames.length > 0) {
-            updateInstance(updatedInstance);
+            updateInstance(cleanup.updatedInstance);
           }
         },
       }

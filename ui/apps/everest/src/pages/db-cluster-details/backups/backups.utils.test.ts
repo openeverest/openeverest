@@ -12,14 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {
-  Backup,
-  BackupStateFromAPI,
-  BackupStatus,
-} from 'shared-types/backups.types';
+import { Backup, BackupStateFromAPI } from 'shared-types/backups.types';
 import { buildBackupInstance } from './__mocks__/backups-mocks';
 import { InstanceBackupStorage } from './backups.types';
 import { isLastPitrBaseBackup, removeUnusedStorages } from './backups.utils';
+
+const backup = (
+  name: string,
+  storageName: string,
+  state: BackupStateFromAPI = 'Succeeded'
+): Backup => ({
+  metadata: { name },
+  spec: {
+    classRef: { name: 'pg' },
+    origin: { type: 'Instance', instanceRef: { name: 'orders' } },
+    storageRef: { name: storageName },
+  },
+  status: { state },
+});
 
 describe('removeUnusedStorages', () => {
   it('keeps a storage with PITR enabled and no schedules or backups', () => {
@@ -30,29 +40,46 @@ describe('removeUnusedStorages', () => {
     expect(removeUnusedStorages(storages, [])).toEqual(storages);
   });
 
-  it.each([
-    ['deletion timestamp', { deletionTimestamp: '2026-12-28T00:00:00Z' }, {}],
-    ['state', {}, { state: BackupStatus.DELETING }],
-  ])(
-    'does not count a backup being deleted, told by its %s',
-    (_, metadata, status) => {
-      const storages: InstanceBackupStorage[] = [
-        { storageRef: { name: 's3-main' } },
-      ];
-      const backup: Backup = {
-        spec: {
-          classRef: { name: 'pg' },
-          origin: { type: 'Instance', instanceRef: { name: 'orders' } },
-          storageRef: { name: 's3-main' },
-        },
-      };
+  describe('with a backup being deleted', () => {
+    const storages: InstanceBackupStorage[] = [
+      { storageRef: { name: 's3-main' } },
+    ];
+    const deleting = backup('old', 's3-main', 'Deleting');
 
-      expect(removeUnusedStorages(storages, [backup])).toEqual(storages);
-      expect(
-        removeUnusedStorages(storages, [{ ...backup, metadata, status }])
-      ).toEqual([]);
-    }
-  );
+    it.each([
+      ['state', deleting],
+      [
+        'deletion timestamp',
+        {
+          ...backup('old', 's3-main'),
+          metadata: { deletionTimestamp: '2026-12-28T00:00:00Z' },
+        },
+      ],
+    ])(
+      'removes the storage when the data is retained, told by its %s',
+      (_, b) => {
+        const retained: Backup = {
+          ...b,
+          spec: { ...b.spec, deletionPolicy: 'Retain' },
+        };
+
+        expect(removeUnusedStorages(storages, [retained])).toEqual([]);
+      }
+    );
+
+    // An unset policy means Delete.
+    it.each(['Delete', undefined] as const)(
+      'keeps the storage until the data is gone when the policy is %s',
+      (deletionPolicy) => {
+        const purged: Backup = {
+          ...deleting,
+          spec: { ...deleting.spec, deletionPolicy },
+        };
+
+        expect(removeUnusedStorages(storages, [purged])).toEqual(storages);
+      }
+    );
+  });
 
   it('removes a storage with PITR disabled and no schedules or backups', () => {
     const storages: InstanceBackupStorage[] = [
@@ -69,25 +96,16 @@ describe('isLastPitrBaseBackup', () => {
     { storageRef: { name: 's3-pitr' }, pitr: { enabled: true } },
     { storageRef: { name: 's3-other' } },
   ]);
-  const backup = (
-    name: string,
-    storageName: string,
-    state: BackupStateFromAPI = 'Succeeded'
-  ): Backup => ({
-    metadata: { name },
-    spec: {
-      classRef: { name: 'pg' },
-      origin: { type: 'Instance', instanceRef: { name: 'orders' } },
-      storageRef: { name: storageName },
-    },
-    status: { state },
-  });
 
   it('is true when only unfinished backups or other storages are left', () => {
     const backups = [
       backup('base', 's3-pitr'),
       backup('failed', 's3-pitr', 'Failed'),
       backup('deleting', 's3-pitr', 'Deleting'),
+      {
+        ...backup('just-deleted', 's3-pitr'),
+        metadata: { deletionTimestamp: '2026-12-28T00:00:00Z' },
+      },
       backup('elsewhere', 's3-other'),
     ];
 

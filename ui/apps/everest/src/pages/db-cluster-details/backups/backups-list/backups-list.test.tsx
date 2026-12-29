@@ -22,7 +22,10 @@ import { BackupsList } from './backups-list';
 import { Messages } from './backups-list.messages';
 import { Messages as BackupMessages } from '../backups.messages';
 
-const { updateInstance } = vi.hoisted(() => ({ updateInstance: vi.fn() }));
+const { updateInstance, canUpdateInstance } = vi.hoisted(() => ({
+  updateInstance: vi.fn(),
+  canUpdateInstance: vi.fn(),
+}));
 
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
   useUpdateDbInstanceWithConflictRetry: () => ({ mutate: updateInstance }),
@@ -50,7 +53,10 @@ vi.mock('hooks/api/backups/useBackups.ts', () => {
 });
 vi.mock('hooks/api/self-access-reviews', () => {
   const reviews = [{ isAllowed: true }];
-  return { useOperationReviews: () => reviews };
+  return {
+    useOperationReviews: () => reviews,
+    useOperationReview: () => ({ isAllowed: canUpdateInstance() }),
+  };
 });
 vi.mock('hooks/api/restores/useCanRestore', () => ({
   useCanRestore: () => false,
@@ -118,7 +124,10 @@ const deleteLastBackup = async (backup: BackupSpec) => {
 };
 
 describe('BackupsList: deleting the last backup of a storage', () => {
-  beforeEach(() => updateInstance.mockClear());
+  beforeEach(() => {
+    updateInstance.mockClear();
+    canUpdateInstance.mockReturnValue(true);
+  });
 
   it('keeps the volume snapshot settings when no storage is left', async () => {
     const volumeSnapshot = {
@@ -158,6 +167,19 @@ describe('BackupsList: deleting the last backup of a storage', () => {
       type: 'Backup',
       backup: { backupRef: { name: 'seed' } },
     });
+    expect(screen.queryByTestId('storage-removal-notice')).toBeNull();
+
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(updateInstance).not.toHaveBeenCalled();
+  });
+
+  it('leaves the storage alone when the user cannot update the instance', async () => {
+    canUpdateInstance.mockReturnValue(false);
+
+    const confirm = await openDeleteDialog(backupSpec);
     expect(screen.queryByTestId('storage-removal-notice')).toBeNull();
 
     fireEvent.click(confirm);

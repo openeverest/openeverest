@@ -42,22 +42,25 @@ const isBeingDeleted = (backup: Backup): boolean =>
   !!backup.metadata?.deletionTimestamp ||
   getBackupState(backup) === BackupStatus.DELETING;
 
+// Deleting a backup along with its data needs the storage until the data is
+// gone: without it the MongoDB operator never finishes, and the data stays.
+const needsStorage = (backup: Backup): boolean =>
+  !isBeingDeleted(backup) || backup.spec.deletionPolicy !== 'Retain';
+
 /**
  * Removes storage entries from the instance that have no schedules, no Backup
- * CRs referencing them other than those being deleted, and PITR turned off.
+ * CRs that still need them, and PITR turned off.
  */
 export const removeUnusedStorages = (
-  storages: NonNullable<
-    NonNullable<NonNullable<Instance['spec']>['backup']>['storages']
-  >,
+  storages: InstanceBackupStorage[],
   backups: Backup[]
-) =>
+): InstanceBackupStorage[] =>
   storages.filter((storage) => {
     const hasSchedules = (storage.schedules ?? []).length > 0;
     const hasBackups = backups.some(
       (backup) =>
         backup.spec?.storageRef?.name === storage.storageRef.name &&
-        !isBeingDeleted(backup)
+        needsStorage(backup)
     );
     const hasPitr = storage.pitr?.enabled ?? false;
     return hasSchedules || hasBackups || hasPitr;
@@ -107,7 +110,9 @@ export const isLastPitrBaseBackup = (
   backupName: string
 ): boolean => {
   const succeeded = backups.filter(
-    (backup) => backup.status?.state === BackupStatus.SUCCEEDED
+    (backup) =>
+      getBackupState(backup) === BackupStatus.SUCCEEDED &&
+      !isBeingDeleted(backup)
   );
   const storageName = succeeded.find(
     (backup) => backup.metadata?.name === backupName
