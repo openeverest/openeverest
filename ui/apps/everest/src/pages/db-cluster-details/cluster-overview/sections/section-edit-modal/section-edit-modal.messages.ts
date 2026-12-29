@@ -12,7 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { formatSizes, type ProvisionedSize } from 'utils/provisioned-storage';
+
 export const Messages = {
   onSuccess: 'Section updated successfully',
   submitMessage: 'Save',
+  missingSizes: (sizes: ProvisionedSize[], canEnterAnother: boolean) =>
+    `This instance has no disk size set. Saving also records its current size (${formatSizes(sizes)})${canEnterAnother ? ', unless you enter another one' : ''}.`,
 };

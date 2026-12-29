@@ -21,6 +21,7 @@ import {
 import { enqueueSnackbar } from 'notistack';
 import { getDbInstanceFn, updateDbInstanceFn } from 'api/instanceApi';
 import { Instance } from 'shared-types/api.types';
+import { getUnsizedStorages, withSizes } from 'utils/provisioned-storage';
 import { rebaseEdits } from 'utils/rebase-edits/rebase-edits';
 import { InstanceConflictError } from './instance-conflict-error';
 import { getDbInstanceQueryKey } from './useDbInstance';
@@ -103,6 +104,8 @@ const saveInstanceEdit = async (
 // `instance` is what the edit starts from: only what differs from it is written
 // over a newer version. A form that stays open must pass the Instance it was
 // opened with, not the polled one its fields no longer match.
+// A storage without a size is saved with the size its volumes have, whatever
+// the edit is about: the provider would apply none of it otherwise.
 export const useUpdateDbInstanceWithConflictRetry = (
   instance: Instance,
   mutationOptions?: UpdateMutationOptions
@@ -130,13 +133,21 @@ export const useUpdateDbInstanceWithConflictRetry = (
     mutationFn: (edit) =>
       saveInstanceEdit(
         edit,
-        (toSave) =>
-          updateDbInstance(
+        async (toSave) => {
+          const unsizedStorages = getUnsizedStorages(toSave);
+          const saved = await updateDbInstance(
             namespace,
             instanceName,
-            toSave,
+            withSizes(toSave, unsizedStorages),
             suppressForbiddenNotifications
-          ),
+          );
+          if (unsizedStorages.length > 0) {
+            enqueueSnackbar(Messages.sizesRecorded(unsizedStorages), {
+              variant: 'info',
+            });
+          }
+          return saved;
+        },
         () => getDbInstanceFn(CLUSTER_NAME, namespace, instanceName)
       ),
     onError: (error, vars, ctx) => {

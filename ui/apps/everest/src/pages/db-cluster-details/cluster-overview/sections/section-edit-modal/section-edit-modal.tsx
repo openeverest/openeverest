@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { useMemo, useState } from 'react';
+import { Alert } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { FormDialog } from 'components/form-dialog/form-dialog';
 import { UIGenerator } from 'components/ui-generator/ui-generator';
@@ -31,6 +32,12 @@ import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/use
 import { useStorageClassesList } from 'hooks/api/storage-classes/useStorageClasses';
 import { useClusterName } from 'hooks/api/useClusterName';
 import type { Instance } from 'shared-types/api.types';
+import {
+  getMissingSizes,
+  withoutSizes,
+  withSizes,
+  withUnknownSizesAsZero,
+} from 'utils/provisioned-storage';
 import { rebaseEdits } from 'utils/rebase-edits/rebase-edits';
 import { widgetRegistry } from 'pages/database-form/widget-registry';
 import { buildSectionTargetFieldMap } from 'components/ui-generator/utils/component-renderer';
@@ -40,6 +47,7 @@ import type { SectionEditModalProps } from './section-edit-modal.types';
 import {
   applyRuntimeOverrides,
   getFieldLabels,
+  hasEditableField,
 } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
 
@@ -74,14 +82,18 @@ const SectionEditModal = ({
     [authorizationFieldAliases]
   );
 
+  const missingSizes = useMemo(
+    () => getMissingSizes(instance, editSections),
+    [instance, editSections]
+  );
+  const sizedInstance = useMemo(
+    () => withSizes(instance, missingSizes),
+    [instance, missingSizes]
+  );
+
   const instanceValues = useMemo(
-    () =>
-      extractInstanceValues(
-        editSections,
-        instance as unknown as Record<string, unknown>,
-        FormMode.Edit
-      ),
-    [editSections, instance]
+    () => extractInstanceValues(editSections, sizedInstance, FormMode.Edit),
+    [editSections, sizedInstance]
   );
 
   // An edit shows the instance and no defaults, so nothing else gives a map
@@ -96,14 +108,14 @@ const SectionEditModal = ({
   // strings ("10"), hence the badge strip on top.
   const originalDataForCel = useMemo(
     () =>
-      stripBadgesFromData(
-        deepMerge(
-          instance as unknown as Record<string, unknown>,
-          defaultValues
+      withUnknownSizesAsZero(
+        stripBadgesFromData(
+          deepMerge(sizedInstance, defaultValues),
+          extractBadgeMappingsFromSections(editSections)
         ),
-        extractBadgeMappingsFromSections(editSections)
+        editSections
       ),
-    [instance, defaultValues, editSections]
+    [sizedInstance, defaultValues, editSections]
   );
 
   const { schema: zodSchema, celDependencyGroups } = useMemo(
@@ -133,9 +145,9 @@ const SectionEditModal = ({
   // Written with the sections the form was read and rendered with: a field
   // this mode hides isn't in the form, so it must not be rewritten.
   const withFormData = (formData: Record<string, unknown>): Instance => ({
-    ...instance,
+    ...sizedInstance,
     spec: mergeSectionEdit({
-      spec: instance.spec as unknown as Record<string, unknown>,
+      spec: sizedInstance.spec as unknown as Record<string, unknown>,
       formData,
       sections: editSections,
       sectionKey,
@@ -148,8 +160,10 @@ const SectionEditModal = ({
 
     // The form writes every field of the section, some of them not as they are
     // stored, so what the user left alone is told by the form as it opened.
+    // The sizes it was filled with are an edit too: without them the provider
+    // applies no change, to this section or another.
     const { rebased } = rebaseEdits({
-      base: withFormData(defaultValues),
+      base: withoutSizes(withFormData(defaultValues), missingSizes),
       edited: withFormData(formData),
       latest: instance,
     });
@@ -188,6 +202,17 @@ const SectionEditModal = ({
             getFieldLabels={(paths) => getFieldLabels(section, paths)}
             onLoadLatest={handleLoadLatest}
           />
+          {missingSizes.length > 0 && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {Messages.missingSizes(
+                missingSizes,
+                hasEditableField(
+                  section,
+                  missingSizes.map(({ path }) => path)
+                )
+              )}
+            </Alert>
+          )}
           <UIGenerator
             sectionKey={sectionKey}
             sections={editSections}

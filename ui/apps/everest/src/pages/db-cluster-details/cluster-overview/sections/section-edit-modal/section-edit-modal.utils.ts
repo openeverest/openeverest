@@ -72,6 +72,19 @@ const buildStorageSizeOverrides = (
   };
 };
 
+export const hasEditableField = (
+  section: Section | undefined,
+  paths: string[]
+): boolean => {
+  let isFound = false;
+  walkLeafComponents(section?.components ?? {}, ({ component }) => {
+    isFound ||=
+      !component.fieldParams?.disabled &&
+      getComponentTargetPaths(component).some((path) => paths.includes(path));
+  });
+  return isFound;
+};
+
 const isSameOrInside = (path: string, parent: string) =>
   path === parent || path.startsWith(`${parent}.`);
 

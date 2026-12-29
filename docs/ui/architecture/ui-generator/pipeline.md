@@ -386,7 +386,8 @@ flowchart TD
   OVERVIEW["Overview page<br/>(polls the instance)"] --> EDITABLE["isSectionEditable(section, Edit)"]
   EDITABLE --> MODAL["SectionEditModal<br/>keeps the instance it opened with"]
   MODAL --> MODE["applyModeOverrides(sections, Edit)"]
-  MODE --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
+  MODE --> SIZES["getMissingSizes + withSizes:<br/>unset storage sizes from the status"]
+  SIZES --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
   VALUES --> ORIGINAL["originalDataForCel =<br/>stripBadges(deepMerge(instance, defaultValues))"]
   ORIGINAL --> ZOD_EDIT["buildSectionZodSchema(…, { originalData })"]
   MODE --> ZOD_EDIT
@@ -410,6 +411,20 @@ collected from all sections.
 CEL's `original` is built from the same read as the form (`extractInstanceValues`), so a
 `quantity` disk rule like `size >= original.size` compares numbers (`10 >= 10`), not
 `10 >= "10240Mi"`. Legacy `badgeToApi` fields are still stripped on top.
+
+An instance stored before `storage.size` was required may have none, and the provider applies no
+change to it until the size is set. So the modal fills it with the size the volumes have
+(`status.components[].storage.size`, `utils/provisioned-storage/` of the app) when the storage has
+no size or its field is `required`, says so above the fields, and writes it with the edit of any
+section. Any other empty size stays empty: a provider may give it a meaning, such as "the same as
+the engine". When the provider reports no size, nothing is filled and the user enters it: for a
+`required` size, `withUnknownSizesAsZero` puts zero in CEL's `original`, so that a no-shrink rule
+accepts any size instead of failing on the missing one.
+
+Edits made outside the modal (monitoring, backups) need the size as much, so
+`useUpdateDbInstanceWithConflictRetry`, which saves every edit of an instance, adds it to a storage
+that has none and says so once saved. It has no schema to look at, so a component with no storage
+at all is filled by the modal only, when its field is `required`.
 
 The form shows the instance and no defaults, so `withEmptyFormValues` gives a map or a list the
 instance has no value for its one empty row. A rule reads such a field as unset, in the form and
@@ -624,4 +639,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-25
+- Last updated: 2026-12-29
