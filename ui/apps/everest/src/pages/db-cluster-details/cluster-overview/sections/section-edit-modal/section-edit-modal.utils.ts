@@ -86,6 +86,7 @@ const buildStorageSizeOverrides = (
   );
 };
 
+// Kubernetes expands volumes only when the storage class says so explicitly.
 // A storage class that isn't known is left to the server to check.
 export const canExpandVolumes = (
   { spec }: Instance,
@@ -93,11 +94,10 @@ export const canExpandVolumes = (
   storageClasses: StorageClass[] = []
 ): boolean => {
   const name = spec.components?.[componentName]?.storage?.storageClass;
-  return (
-    !name ||
-    storageClasses.find(({ metadata }) => metadata?.name === name)
-      ?.allowVolumeExpansion !== false
+  const storageClass = storageClasses.find(
+    ({ metadata }) => name && metadata?.name === name
   );
+  return !storageClass || storageClass.allowVolumeExpansion === true;
 };
 
 export const getPendingResizes = (instance: Instance): PendingResize[] =>
