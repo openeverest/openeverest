@@ -77,11 +77,30 @@ generate-openapi-ts-types: ## Generate TypeScript types from all OpenAPI YAML fi
 	$(MAKE) -C api-tests generate-types
 
 .PHONY: generate-kubebuilder-fixups
-generate-kubebuilder-fixups: ## Undo the two things `kubebuilder create api` gets wrong about the api module (see api/README.md).
+generate-kubebuilder-fixups: ## Undo what `kubebuilder create api` and `create webhook` get wrong about this layout (see api/README.md).
 	@# config/crd loads every CRD from api/crds, so a bases/ entry names a file that doesn't exist.
 	@perl -ni -e 'print unless m{^- bases/}' config/crd/kustomization.yaml
 	@# Kubebuilder builds a resource's path from PROJECT's repo, the core module.
 	@perl -pi -e 's{github\.com/openeverest/openeverest/v2/api/}{github.com/openeverest/openeverest/api/v2/}' PROJECT
+	@# And imports the types from there, in the Go files it writes or edits.
+	@GOWORK=off go run ./hack/kubebuilder-fixups cmd internal api
+
+# kubebuilder-create is how to run `kubebuilder create api` and `create webhook`
+# here: kubebuilder hard-codes cmd/main.go, and the controller's is in
+# cmd/openeverest-controller. See hack/kubebuilder-create.sh and api/README.md.
+.PHONY: kubebuilder-create
+kubebuilder-create: kubebuilder ## Run `kubebuilder create $(ARGS)`, then `make generate`. E.g. ARGS="api --group core --version v1 --kind Foo --resource --controller=false".
+	MAKE="$(MAKE)" hack/kubebuilder-create.sh "$(KUBEBUILDER)" $(ARGS)
+
+# kubebuilder-scaffold-e2e scaffolds a kind, a second version of it and a
+# webhook in a copy of this checkout, as api/README.md says to, then builds the
+# copy and runs the tests of what was scaffolded, so a layout change can't
+# break scaffolding unseen. CI runs it.
+.PHONY: kubebuilder-scaffold-e2e
+kubebuilder-scaffold-e2e: kubebuilder setup-envtest ## Scaffold a kind, a version and a webhook with kubebuilder in a copy of this checkout, then build and test it.
+	KUBEBUILDER="$(KUBEBUILDER)" \
+	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
+	hack/kubebuilder-scaffold-e2e.sh
 
 # Kubebuilder also runs `make generate`, after `kubebuilder create api` and
 # `create webhook`.
@@ -888,6 +907,15 @@ wait-test-controller: # Wait for the test controller deployment to be available.
 controller-gen: ensure-localbin ## Download controller-gen locally if necessary. If wrong version is installed, it will be overwritten.
 	test -s "$(LOCALBIN)/controller-gen" && "$(LOCALBIN)/controller-gen" --version | grep -q $(CONTROLLER_TOOLS_VERSION) || \
 	GOBIN="$(LOCALBIN)" go install sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_TOOLS_VERSION)
+
+# KUBEBUILDER_VERSION is the kubebuilder that last wrote PROJECT, so that a
+# scaffold doesn't rewrite what another version writes differently.
+KUBEBUILDER_VERSION ?= v$(shell sed -n 's/^cliVersion: //p' PROJECT)
+KUBEBUILDER ?= $(LOCALBIN)/kubebuilder
+
+.PHONY: kubebuilder
+kubebuilder: ensure-localbin ## Download kubebuilder locally if necessary.
+	$(call go-install-tool,$(KUBEBUILDER),sigs.k8s.io/kubebuilder/v4,$(KUBEBUILDER_VERSION))
 
 .PHONY: kustomize
 kustomize: ensure-localbin ## Download kustomize locally if necessary.
