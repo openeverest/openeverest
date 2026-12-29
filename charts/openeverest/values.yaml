@@ -37,7 +37,7 @@ server:
       memory: 20Mi
   # -- Service configuration for the server.
   service:
-    # -- Name of the server's Service. A self-signed certificate (`tls.enabled=true` without `tls.secret.certs` or `tls.certificate.create`) is valid for the default name only.
+    # -- Name of the server's Service. A self-signed certificate that the server creates (`tls.enabled=true` without `tls.secret.certs` or `tls.certificate.create`) is valid for it.
     name: openeverest-server
     # -- Type of service to create.
     type: ClusterIP
@@ -47,9 +47,9 @@ server:
     # -- LoadBalancer class for the service. Only applies when `service.type=LoadBalancer`.
     # Ref: https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class
     loadBalancerClass: ""
-  # -- Key for signing JWT tokens. This needs to be an RSA private key.
-  # This is created during installation only.
-  # To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use `openeverest accounts reset-jwt-keys`.
+  # -- RSA private key, in PEM, that signs the API's tokens. Set, the chart renders the `openeverest-jwt` Secret from it on every install and upgrade.
+  # Empty, the server creates that Secret with a random key when it is missing, and the chart leaves it alone: rotate it with `openeverest accounts reset-jwt-keys`.
+  # Manage the key from values or in the cluster, not both: an upgrade puts the value back.
   jwtKey: ""
   # -- Audience of the projected ServiceAccount tokens that plugin daemons exchange at `POST /v1/auth/token` for an OpenEverest workload token.
   # Defaults to `openeverest-workload:<namespace>`, where `<namespace>` is the namespace OpenEverest is installed in, if not set.
@@ -57,18 +57,18 @@ server:
   # Keep it specific to this installation, and never set it to an audience the Kubernetes API server accepts (such as `https://kubernetes.default.svc`): a token with that audience could also be used against the Kubernetes API.
   # Changing it invalidates the tokens of running plugin daemons until they are redeployed with the new audience.
   workloadTokenAudience: ""
-  # -- Settings for RBAC.
-  # These settings are applied during installation only.
-  # To change the settings after installation, you need to manually update the `openeverest-rbac` ConfigMap.
+  # The API's RBAC, in the `openeverest-rbac` ConfigMap. When `rbac.enabled` or `rbac.policy` is set, the chart renders that ConfigMap from them on every install and upgrade.
+  # When neither is, the controller and the server create it when it is missing, with RBAC off, and the chart leaves it alone: edit the ConfigMap instead.
+  # Manage it from values or by editing it, not both: an upgrade puts the values back.
   rbac:
-    # -- If set, enables RBAC for Everest.
-    enabled: false
-    # -- RBAC policy configuration. Ignored if `rbac.enabled` is false.
-    policy: |
-      g, admin, role:admin
-  # -- OIDC configuration for Everest.
-  # These settings are applied during installation only.
-  # To change the settings after installation, you need to manually update the `openeverest-settings` ConfigMap.
+    # -- (bool) Turns the API's RBAC on (`true`) or off (`false`). Unset (`null`): the chart doesn't manage `openeverest-rbac`.
+    # @default -- unset
+    enabled: null
+    # -- The RBAC policy, in Casbin CSV. Empty, with `rbac.enabled` set: `g, admin, role:admin`.
+    policy: ""
+  # -- OIDC configuration (`issuerUrl`, `clientId`, `scopes`). Set, the chart renders the `openeverest-settings` ConfigMap from it on every install and upgrade.
+  # Empty, the controller and the server create that ConfigMap when it is missing, and the chart leaves it alone: configure OIDC with `openeverest settings oidc configure`.
+  # Manage it from values or in the cluster, not both: an upgrade puts the values back.
   oidc: {}
   # issuerUrl: ""
   # clientId: ""
@@ -105,18 +105,15 @@ server:
   # If unset, the server generates a random password and creates that Secret with it.
   # It is strongly recommended to reset the admin password after installation, which deletes the Secret.
   initialAdminPassword: ""
-  # TLS settings for the Everest server.
+  # TLS settings for the server.
   tls:
-    # -- If set, enables TLS for the Everest server.
-    # Setting tls.enabled=true creates a Secret containing the TLS certificates.
-    # Along with certificate.create, it creates a Certificate resource instead.
+    # -- Serves the API over HTTPS, with the certificate in the Secret `tls.secret.name`.
     enabled: false
     secret:
-      # -- Name of the Secret containing the TLS certificates.
-      # This Secret is created if tls.enabled=true and certificate.create=false.
+      # -- Name of the Secret holding the server's certificate.
       name: openeverest-server-tls
-      # -- Use the specified tls.crt and tls.key in the Secret.
-      # If unspecified, the server creates a self-signed certificate (not recommended for production).
+      # -- The certificate and its key, in PEM. Set, the chart renders the Secret `tls.secret.name` from them on every install and upgrade.
+      # Empty, and without `tls.certificate.create`, the server creates that Secret with a self-signed certificate (not recommended for production) when it is missing, and the chart leaves it alone: replace its content to serve your own certificate.
       certs:
         tls.key: ""
         tls.crt: ""

@@ -25,3 +25,4 @@
 Makefile
 helm.go
 docs/
+tests/

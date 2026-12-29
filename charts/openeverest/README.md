@@ -114,6 +114,21 @@ The chart creates these ServiceAccounts and grants them the following, cluster-w
   ```
   To leave out the Plugin Hub altogether, set `plugins.hub.enabled=false`.
 
+## Objects that values manage only when set
+
+Some settings live in objects that the server and the controller read at runtime. The chart renders each of them only when its values are set, and then on every install and upgrade. When the values are empty, the server or the controller creates the object at startup if it is missing, and the chart leaves it alone:
+
+| Object | Values | When unset |
+|---|---|---|
+| ConfigMap `openeverest-rbac` | `server.rbac.enabled`, `server.rbac.policy` | created with RBAC off; edit it to change the policy |
+| ConfigMap `openeverest-settings` | `server.oidc` | created empty; `openeverest settings oidc configure` writes it |
+| Secret `openeverest-jwt` | `server.jwtKey` | created with a random key; `openeverest accounts reset-jwt-keys` rotates it |
+| Secret `server.tls.secret.name` (`openeverest-server-tls`) | `server.tls.secret.certs` | created with a self-signed certificate when `server.tls.enabled=true` |
+
+Manage each object from values or in the cluster, not both: an upgrade puts the values back over an edit. An object the server or the controller created carries the release's Helm ownership metadata, so setting its values later adopts it on the next `helm upgrade`. When the values are removed again, the release keeps the object as it is (`helm.sh/resource-policy: keep`).
+
+**Upgrading from an earlier 2.0 pre-release.** Earlier charts rendered `openeverest-rbac` and `openeverest-settings` only on install, so you may have edited them in the cluster while their values were still set. Now the values render on every upgrade and win: an upgrade that sets them, again with `--set`, with `--values` or through `--reset-then-reuse-values`, replaces your edits. Before you upgrade, copy a hand-edited policy into `server.rbac.policy` (and `server.rbac.enabled`), and hand-edited settings into the matching `server.oidc` values, or stop setting those values so that the chart leaves the objects alone. If your values file is a copy of an older chart's `values.yaml`, remove its `server.rbac` block, or set your real policy and `enabled: true` there, before upgrading; the same goes for any other block you didn't change on purpose.
+
 ## Configuration
 
 The following table shows the configurable parameters of the OpenEverest chart and their default values.
@@ -166,7 +181,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | server.image.repository | string | `"ghcr.io/openeverest/openeverest"` | Repository for the server image. |
 | server.image.tag | string | `""` | Tag for the server image. Defaults to `.Chart.AppVersion` if not set. |
 | server.initialAdminPassword | string | `""` | The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `openeverest-accounts` Secret when it first starts. If unset, the server generates a random password and creates that Secret with it. It is strongly recommended to reset the admin password after installation, which deletes the Secret. |
-| server.jwtKey | string | `""` | Key for signing JWT tokens. This needs to be an RSA private key. This is created during installation only. To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use `openeverest accounts reset-jwt-keys`. |
+| server.jwtKey | string | `""` | RSA private key, in PEM, that signs the API's tokens. Set, the chart renders the `openeverest-jwt` Secret from it on every install and upgrade. Empty, the server creates that Secret with a random key when it is missing, and the chart leaves it alone: rotate it with `openeverest accounts reset-jwt-keys`. Manage the key from values or in the cluster, not both: an upgrade puts the value back. |
 | server.metrics.enabled | bool | `false` | Serves the API server's Prometheus metrics (`openeverest_rbac_*`, Go and process metrics) on their own port. |
 | server.metrics.port | int | `8443` | Port of the metrics endpoint. |
 | server.metrics.secure | bool | `true` | Serves the metrics over HTTPS with a self-signed certificate, letting through only a scrape whose token the Kubernetes API authenticates and authorizes to get `/metrics`: bind the `openeverest-metrics-reader` ClusterRole to the service account that scrapes it. false serves plain HTTP to anyone who can reach the port. |
@@ -174,15 +189,14 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | server.metrics.serviceMonitor.interval | string | `""` | Scrape interval. Empty: the Prometheus default. |
 | server.metrics.serviceMonitor.labels | object | `{}` | Additional labels for the ServiceMonitor, e.g. the ones your Prometheus selects ServiceMonitors by. |
 | server.nodeSelector | object | `{}` | Node selector for the server pod. |
-| server.oidc | object | `{}` | OIDC configuration for Everest. These settings are applied during installation only. To change the settings after installation, you need to manually update the `openeverest-settings` ConfigMap. |
-| server.rbac | object | `{"enabled":false,"policy":"g, admin, role:admin\n"}` | Settings for RBAC. These settings are applied during installation only. To change the settings after installation, you need to manually update the `openeverest-rbac` ConfigMap. |
-| server.rbac.enabled | bool | `false` | If set, enables RBAC for Everest. |
-| server.rbac.policy | string | `"g, admin, role:admin\n"` | RBAC policy configuration. Ignored if `rbac.enabled` is false. |
+| server.oidc | object | `{}` | OIDC configuration (`issuerUrl`, `clientId`, `scopes`). Set, the chart renders the `openeverest-settings` ConfigMap from it on every install and upgrade. Empty, the controller and the server create that ConfigMap when it is missing, and the chart leaves it alone: configure OIDC with `openeverest settings oidc configure`. Manage it from values or in the cluster, not both: an upgrade puts the values back. |
+| server.rbac.enabled | bool |  | Turns the API's RBAC on (`true`) or off (`false`). Unset (`null`): the chart doesn't manage `openeverest-rbac`. |
+| server.rbac.policy | string | `""` | The RBAC policy, in Casbin CSV. Empty, with `rbac.enabled` set: `g, admin, role:admin`. |
 | server.resources | object | `{"limits":{"cpu":"200m","memory":"500Mi"},"requests":{"cpu":"100m","memory":"20Mi"}}` | Resources to allocate for the server container. |
 | server.reviewRequestsInFlightPerUser | int | `16` | The most self-access reviews and authorization dry runs (`dryRun=Authorization`) a user may have in flight at once on each API server replica; above it the replica answers 429 with `Retry-After`. It is a per-replica limit, as the kube-apiserver's in-flight limits are: with N replicas a user may have up to N times as many in flight across them. Normal use of the UI never reaches it. |
 | server.service | object | `{"loadBalancerClass":"","name":"openeverest-server","port":8080,"type":"ClusterIP"}` | Service configuration for the server. |
 | server.service.loadBalancerClass | string | `""` | LoadBalancer class for the service. Only applies when `service.type=LoadBalancer`. Ref: https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class |
-| server.service.name | string | `"openeverest-server"` | Name of the server's Service. A self-signed certificate (`tls.enabled=true` without `tls.secret.certs` or `tls.certificate.create`) is valid for the default name only. |
+| server.service.name | string | `"openeverest-server"` | Name of the server's Service. A self-signed certificate that the server creates (`tls.enabled=true` without `tls.secret.certs` or `tls.certificate.create`) is valid for it. |
 | server.service.port | int | `8080` | Port to expose on the service. If `tls.enabled=true`, then the service is exposed on port 443. |
 | server.service.type | string | `"ClusterIP"` | Type of service to create. |
 | server.tls.certificate.additionalHosts | list | `[]` | Certificate Subject Alternate Names (SANs) |
@@ -201,9 +215,9 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | server.tls.certificate.secretTemplate.annotations | object | `{}` | Annotations to add to the Secret created by the Certificate resource. |
 | server.tls.certificate.secretTemplate.labels | object | `{}` | Labels to add to the Secret created by the Certificate resource. |
 | server.tls.certificate.usages | list | `[]` | Usages for the certificate ## Ref: https://cert-manager.io/docs/reference/api-docs/#cert-manager.io/v1.KeyUsage |
-| server.tls.enabled | bool | `false` | If set, enables TLS for the Everest server. Setting tls.enabled=true creates a Secret containing the TLS certificates. Along with certificate.create, it creates a Certificate resource instead. |
-| server.tls.secret.certs | object | `{"tls.crt":"","tls.key":""}` | Use the specified tls.crt and tls.key in the Secret. If unspecified, the server creates a self-signed certificate (not recommended for production). |
-| server.tls.secret.name | string | `"openeverest-server-tls"` | Name of the Secret containing the TLS certificates. This Secret is created if tls.enabled=true and certificate.create=false. |
+| server.tls.enabled | bool | `false` | Serves the API over HTTPS, with the certificate in the Secret `tls.secret.name`. |
+| server.tls.secret.certs | object | `{"tls.crt":"","tls.key":""}` | The certificate and its key, in PEM. Set, the chart renders the Secret `tls.secret.name` from them on every install and upgrade. Empty, and without `tls.certificate.create`, the server creates that Secret with a self-signed certificate (not recommended for production) when it is missing, and the chart leaves it alone: replace its content to serve your own certificate. |
+| server.tls.secret.name | string | `"openeverest-server-tls"` | Name of the Secret holding the server's certificate. |
 | server.tolerations | list | `[]` | Tolerations for the server pod. |
 | server.topologySpreadConstraints | list | `[]` | Topology spread constraints for the server pod. |
 | server.workloadTokenAudience | string | `""` | Audience of the projected ServiceAccount tokens that plugin daemons exchange at `POST /v1/auth/token` for an OpenEverest workload token. Defaults to `openeverest-workload:<namespace>`, where `<namespace>` is the namespace OpenEverest is installed in, if not set. Plugin charts must project their ServiceAccount tokens with exactly this audience; the server rejects any other. Keep it specific to this installation, and never set it to an audience the Kubernetes API server accepts (such as `https://kubernetes.default.svc`): a token with that audience could also be used against the Kubernetes API. Changing it invalidates the tokens of running plugin daemons until they are redeployed with the new audience. |

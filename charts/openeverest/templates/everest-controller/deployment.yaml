@@ -62,6 +62,7 @@ spec:
         - --health-probe-bind-address={{ .Values.controller.healthProbeBindAddress }}
         - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
         - --apply-builtin-manifests=false
+        - --helm-release={{ .Release.Name }}
         {{- with .Values.upgrade.acknowledgeUnsupportedFrom | default (dig "openeverest-crds" "upgrade" "acknowledgeUnsupportedFrom" "" .Values.AsMap) }}
         - --acknowledge-unsupported-from={{ . }}
         {{- end }}

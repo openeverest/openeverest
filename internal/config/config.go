@@ -125,6 +125,18 @@ type EverestConfig struct {
 	// TLSCertsPath contains the path to the directory with the TLS certificates.
 	// Setting this will enable HTTPS on ListenPort.
 	TLSCertsPath string `envconfig:"TLS_CERTS_PATH"`
+	// TLSSecretName is the Secret mounted at TLSCertsPath. When the mount is
+	// empty, the server serves the certificate in this Secret, which it
+	// creates with a self-signed certificate if it is missing. Empty, the
+	// server only serves the files at TLSCertsPath.
+	TLSSecretName string `envconfig:"TLS_SECRET_NAME"`
+	// ServiceName is the name of the server's Service, which a self-signed
+	// certificate is valid for, at every name it has in the cluster.
+	ServiceName string `default:"openeverest-server" envconfig:"SERVICE_NAME"`
+	// HelmRelease is the Helm release that installs OpenEverest: the
+	// objects the server creates when they are missing get its ownership
+	// metadata, so that the release adopts them once its values set them.
+	HelmRelease string `envconfig:"HELM_RELEASE"`
 	// Namespace is the namespace where OpenEverest is installed.
 	// Must be provided via the NAMESPACE env var (set by the Helm chart).
 	Namespace string `envconfig:"NAMESPACE" required:"true"`

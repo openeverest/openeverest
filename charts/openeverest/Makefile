@@ -109,8 +109,8 @@ HELM_UNITTEST_VERSION ?= v1.0.3
 HELM_PLUGINS_DIR ?= $(REPO_ROOT)/bin/helm-plugins
 
 .PHONY: test-unit
-test-unit: helm-unittest ## Run the helm-unittest suites under test/chart at the repository root.
-	HELM_PLUGINS=$(HELM_PLUGINS_DIR) $(HELM) unittest $(REPO_ROOT)/test/chart/upgrade-check $(REPO_ROOT)/test/chart/v1-check
+test-unit: helm-unittest ## Run the chart's helm-unittest suites (tests/) and those under test/chart at the repository root.
+	HELM_PLUGINS=$(HELM_PLUGINS_DIR) $(HELM) unittest $(CURDIR) $(REPO_ROOT)/test/chart/upgrade-check $(REPO_ROOT)/test/chart/v1-check
 
 .PHONY: helm-unittest
 helm-unittest: ## Install the helm-unittest plugin into bin/helm-plugins at the repository root.

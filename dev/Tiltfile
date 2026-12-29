@@ -420,10 +420,9 @@ docker_build_with_restart(CONTROLLER_TILT_IMAGE,
 k8s_resource(
     workload='openeverest-server',
     objects=[
+    # openeverest-jwt, openeverest-rbac and openeverest-settings aren't
+    # rendered: the server creates them (see the chart's README).
     'openeverest-initial-admin-password:secret:{0}'.format(OPENEVEREST_NAMESPACE),
-    'openeverest-jwt:secret:{0}'.format(OPENEVEREST_NAMESPACE),
-    'openeverest-rbac:configmap:{0}'.format(OPENEVEREST_NAMESPACE),
-    'openeverest-settings:configmap:{0}'.format(OPENEVEREST_NAMESPACE),
     'openeverest-server:role:{0}'.format(OPENEVEREST_NAMESPACE),
     'openeverest-server:clusterrole',
     'openeverest-server:clusterrolebinding',

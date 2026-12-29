@@ -48,6 +48,7 @@ func setupBootstrap(
 	applyBuiltinManifests bool,
 	secretProtection bool,
 	apiServerServiceAccount string,
+	helmRelease string,
 ) error {
 	namespace, err := controllerNamespace(serviceAccountNamespaceFile)
 	if err != nil {
@@ -66,6 +67,7 @@ func setupBootstrap(
 		APIServerServiceAccount: apiServerServiceAccount,
 		ApplyBuiltinManifests:   applyBuiltinManifests,
 		SecretProtection:        secretProtection,
+		HelmRelease:             helmRelease,
 		Retry:                   bootstrap.Retry{First: bootstrapFirstRetry, Most: bootstrapMostRetry},
 		ResyncPeriod:            bootstrapResync,
 	})

@@ -47,7 +47,7 @@ func TestEnsureBootstrapSecrets(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).Build()
 	kube := kubernetes.NewEmpty(zap.NewNop().Sugar(), namespace).WithKubernetesClient(c)
 
-	key, err := ensureBootstrapSecrets(ctx, kube, namespace)
+	key, err := ensureBootstrapSecrets(ctx, kube, namespace, "")
 	require.NoError(t, err)
 
 	jwt := &corev1.Secret{}
@@ -70,7 +70,7 @@ func TestEnsureBootstrapSecrets(t *testing.T) {
 	assert.Empty(t, accountsSecret.Annotations)
 	assert.NotContains(t, string(accountsSecret.Data[common.EverestAccountsFileName]), initial)
 
-	_, err = ensureBootstrapSecrets(ctx, kube, namespace)
+	_, err = ensureBootstrapSecrets(ctx, kube, namespace, "")
 	require.NoError(t, err)
 	after := &corev1.Secret{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(jwt), after))
@@ -198,4 +198,57 @@ func (c *racingSecretClient) GetSecret(context.Context, types.NamespacedName) (*
 
 func (c *racingSecretClient) CreateSecret(_ context.Context, secret *corev1.Secret) (*corev1.Secret, error) {
 	return nil, k8serrors.NewAlreadyExists(schema.GroupResource{Resource: "secrets"}, secret.Name)
+}
+
+func TestEnsureBootstrapSecretsSetsHelmRelease(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const namespace = "oe"
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	kube := kubernetes.NewEmpty(zap.NewNop().Sugar(), namespace).WithKubernetesClient(c)
+
+	_, err := ensureBootstrapSecrets(ctx, kube, namespace, "openeverest")
+	require.NoError(t, err)
+
+	jwt := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestJWTSecretName}, jwt))
+	assert.Equal(t, "Helm", jwt.Labels["app.kubernetes.io/managed-by"], "the release can adopt the key once server.jwtKey sets it")
+	assert.Equal(t, "openeverest", jwt.Annotations["meta.helm.sh/release-name"])
+	assert.Equal(t, namespace, jwt.Annotations["meta.helm.sh/release-namespace"])
+	accountsSecret := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestAccountsSecretName}, accountsSecret))
+	assert.Empty(t, accountsSecret.Labels, "the chart never renders the accounts Secret")
+}
+
+func TestEnsureDefaultConfigMaps(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const namespace = "oe"
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	edited := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: common.EverestRBACConfigMapName},
+		Data:       map[string]string{"enabled": "true", "policy.csv": "g, alice, role:admin\n"},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(edited).Build()
+	kube := kubernetes.NewEmpty(zap.NewNop().Sugar(), namespace).WithKubernetesClient(c)
+
+	require.NoError(t, ensureDefaultConfigMaps(ctx, kube, namespace, "openeverest"))
+
+	rbacCM := &corev1.ConfigMap{}
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(edited), rbacCM))
+	assert.Equal(t, edited.Data, rbacCM.Data, "an existing ConfigMap is left as it is")
+	assert.Empty(t, rbacCM.Labels)
+	settings := &corev1.ConfigMap{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestSettingsConfigMapName}, settings))
+	assert.Empty(t, settings.Data)
+	assert.Equal(t, "openeverest", settings.Annotations["meta.helm.sh/release-name"])
+
+	require.NoError(t, c.Delete(ctx, rbacCM))
+	require.NoError(t, ensureDefaultConfigMaps(ctx, kube, namespace, ""))
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(edited), rbacCM))
+	assert.Equal(t, common.DefaultRBACData(), rbacCM.Data, "a missing ConfigMap is created with the defaults")
+	assert.Empty(t, rbacCM.Annotations, "outside the chart it gets no Helm metadata")
 }
