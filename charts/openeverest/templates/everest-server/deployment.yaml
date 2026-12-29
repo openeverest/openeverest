@@ -21,6 +21,12 @@ spec:
     metadata:
       labels:
         {{- include "openeverest.labels" "server" | nindent 8 }}
+      {{- /* The server reads its signing key and OIDC settings at start:
+      restart it when the values that render them change. */}}
+      {{- if or .Values.server.jwtKey .Values.server.oidc }}
+      annotations:
+        checksum/values-managed: {{ list .Values.server.jwtKey .Values.server.oidc | toJson | sha256sum }}
+      {{- end }}
     spec:
       serviceAccountName: openeverest-server
       automountServiceAccountToken: true
@@ -50,6 +56,9 @@ spec:
       - name: tls-certs
         secret:
           secretName: {{ .Values.server.tls.secret.name }}
+          # Unless cert-manager issues it, the Secret may not exist yet: the
+          # server then creates it, with a self-signed certificate.
+          optional: {{ not .Values.server.tls.certificate.create }}
       {{- end }}
       containers:
       - name: server
@@ -136,7 +145,15 @@ spec:
         {{- if .Values.server.tls.enabled }}
         - name: TLS_CERTS_PATH
           value: {{ $tlsCertsPath | quote }}
+        {{- if not .Values.server.tls.certificate.create }}
+        - name: TLS_SECRET_NAME
+          value: {{ .Values.server.tls.secret.name | quote }}
         {{- end }}
+        {{- end }}
+        - name: SERVICE_NAME
+          value: {{ .Values.server.service.name | quote }}
+        - name: HELM_RELEASE
+          value: {{ .Release.Name | quote }}
         {{- if .Values.server.env }}
         {{- toYaml .Values.server.env | nindent 8 }}
         {{- end }}

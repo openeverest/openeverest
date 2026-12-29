@@ -29,6 +29,9 @@ server:
         release: prometheus
       interval: 30s
   initialAdminPassword: "test-password"
+  oidc:
+    issuerUrl: https://idp.example.com
+    clientId: openeverest
   workloadTokenAudience: "openeverest-workload:test"
   tls:
     enabled: false

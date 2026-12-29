@@ -114,6 +114,21 @@ The chart creates these ServiceAccounts and grants them the following, cluster-w
   ```
   To leave out the Plugin Hub altogether, set `plugins.hub.enabled=false`.
 
+## Objects that values manage only when set
+
+Some settings live in objects that the server and the controller read at runtime. The chart renders each of them only when its values are set, and then on every install and upgrade. When the values are empty, the server or the controller creates the object at startup if it is missing, and the chart leaves it alone:
+
+| Object | Values | When unset |
+|---|---|---|
+| ConfigMap `openeverest-rbac` | `server.rbac.enabled`, `server.rbac.policy` | created with RBAC off; edit it to change the policy |
+| ConfigMap `openeverest-settings` | `server.oidc` | created empty; `openeverest settings oidc configure` writes it |
+| Secret `openeverest-jwt` | `server.jwtKey` | created with a random key; `openeverest accounts reset-jwt-keys` rotates it |
+| Secret `server.tls.secret.name` (`openeverest-server-tls`) | `server.tls.secret.certs` | created with a self-signed certificate when `server.tls.enabled=true` |
+
+Manage each object from values or in the cluster, not both: an upgrade puts the values back over an edit. An object the server or the controller created carries the release's Helm ownership metadata, so setting its values later adopts it on the next `helm upgrade`. When the values are removed again, the release keeps the object as it is (`helm.sh/resource-policy: keep`).
+
+**Upgrading from an earlier 2.0 pre-release.** Earlier charts rendered `openeverest-rbac` and `openeverest-settings` only on install, so you may have edited them in the cluster while their values were still set. Now the values render on every upgrade and win: an upgrade that sets them, again with `--set`, with `--values` or through `--reset-then-reuse-values`, replaces your edits. Before you upgrade, copy a hand-edited policy into `server.rbac.policy` (and `server.rbac.enabled`), and hand-edited settings into the matching `server.oidc` values, or stop setting those values so that the chart leaves the objects alone. If your values file is a copy of an older chart's `values.yaml`, remove its `server.rbac` block, or set your real policy and `enabled: true` there, before upgrading; the same goes for any other block you didn't change on purpose.
+
 ## Configuration
 
 The following table shows the configurable parameters of the OpenEverest chart and their default values.

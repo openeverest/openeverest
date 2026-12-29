@@ -1,15 +1,18 @@
-{{- if .Release.IsInstall }}
+{{- /*
+The chart renders openeverest-settings only when server.oidc is set, and then
+on every install and upgrade. Unset, the controller and the server create it
+empty when it is missing, and the chart leaves it alone, so
+`openeverest settings oidc configure` keeps what it writes.
+*/ -}}
+{{- with .Values.server.oidc }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: openeverest-settings
-  namespace: {{ include  "everest.namespace" . }}
+  namespace: {{ include  "everest.namespace" $ }}
   annotations:
-    helm.sh/resource-policy: keep
+    {{- include "everest.valuesManagedAnnotations" $ | nindent 4 }}
 data:
-  {{- if .Values.server.oidc }}
   oidc.config: |
-    {{- toYaml .Values.server.oidc | nindent 4 }}
-  {{- end }}
+    {{- toYaml . | nindent 4 }}
 {{- end }}
-

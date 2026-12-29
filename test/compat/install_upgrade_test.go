@@ -159,7 +159,7 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 		}},
 		{"CoreRefusesToUpgradeBeforeItsCRDs", func(t *testing.T) {
 			out, err := helm(t, "upgrade", coreReleaseName, thisChart, "--namespace", coreNamespace, "--reuse-values")
-			requireRefused(t, out, err, "Ensure that CRDs are upgraded first")
+			requireRefused(t, out, err, "Upgrade the CRDs first")
 			requirePublishes(t, previous)
 		}},
 		{"CoreRefusesToStartOnOlderCRDs", func(t *testing.T) {

@@ -1,13 +1,20 @@
-{{- if .Release.IsInstall }}
+{{- /*
+The chart renders openeverest-rbac only when values set it, and then on every
+install and upgrade. Unset, the controller and the server create it with RBAC
+off when it is missing, and the chart leaves it alone, so an edit stays.
+*/ -}}
+{{- with .Values.server.rbac }}
+{{- if or (not (kindIs "invalid" .enabled)) .policy }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: openeverest-rbac
-  namespace: {{ include  "everest.namespace" . }}
+  namespace: {{ include  "everest.namespace" $ }}
   annotations:
-    helm.sh/resource-policy: keep
+    {{- include "everest.valuesManagedAnnotations" $ | nindent 4 }}
 data:
-  enabled: {{ .Values.server.rbac.enabled | default "false" | quote }}
+  enabled: {{ .enabled | default false | toString | quote }}
   policy.csv: |
-    {{- .Values.server.rbac.policy | nindent 4 }}
+    {{- .policy | default "g, admin, role:admin" | nindent 4 }}
+{{- end }}
 {{- end }}

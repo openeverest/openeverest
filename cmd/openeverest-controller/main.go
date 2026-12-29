@@ -87,6 +87,7 @@ func main() {
 	var applyBuiltinManifests bool
 	var apiServerServiceAccount string
 	var acknowledgeUnsupportedFrom string
+	var helmRelease string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -120,6 +121,10 @@ func main() {
 		"Start anyway over this OpenEverest release, which the release record names, although this release can't "+
 			"upgrade it in place, or roll back or downgrade from it when it's newer. The chart sets it from "+
 			"upgrade.acknowledgeUnsupportedFrom.")
+	flag.StringVar(&helmRelease, "helm-release", "",
+		"The Helm release that installs OpenEverest: the defaults the controller creates when they are missing "+
+			"(openeverest-rbac, openeverest-settings) get its ownership metadata, so that the release adopts them "+
+			"once its values set them. The chart sets it.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -325,7 +330,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := setupBootstrap(mgr, applyBuiltinManifests, secretProtection, apiServerServiceAccount); err != nil {
+	if err := setupBootstrap(mgr, applyBuiltinManifests, secretProtection, apiServerServiceAccount, helmRelease); err != nil {
 		setupLog.Error(err, "Failed to set up bootstrap")
 		os.Exit(1)
 	}

@@ -117,14 +117,6 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
-{{- define "chart.everestAdminAccount" }}
-admin:
-  passwordHash: {{ randAlphaNum 64 }}
-  enabled: true
-  capabilities:
-    - login
-{{- end}}
-
 {{/*
 "true" when telemetry is on. telemetry is a map; the boolean it used to be is still accepted.
 */}}
@@ -146,17 +138,16 @@ The port of the controller's metrics endpoint, or "" when it is off.
 {{- end -}}
 {{- end }}
 
-{{- define "everest.tlsCerts" -}}
-{{- /* The server Service's default name: until its SANs follow the rendered Service, a renamed Service needs certificates of its own. */}}
-{{- $svcName := printf "openeverest-server" }}
-{{- $svcNameWithNS := ( printf "%s.%s" $svcName (include "everest.namespace" .) ) }}
-{{- $fullName := ( printf "%s.svc" $svcNameWithNS ) }}
-{{- $altNames := list $svcName $svcNameWithNS $fullName }}
-{{- $ca := genCA $svcName 3650 }}
-{{- $cert := genSignedCert $fullName nil $altNames 3650 $ca }}
-{{- $tlsCerts := .Values.server.tls.secret.certs }}
-tls.key: {{ index $tlsCerts "tls.key" | default $cert.Key | b64enc }}
-tls.crt: {{ index $tlsCerts "tls.crt" | default $cert.Cert | b64enc }}
+{{/*
+The annotations of an object the chart renders only while values set it, such
+as openeverest-rbac: the release keeps it when the values stop setting it, and
+so does Argo CD, which ignores helm.sh/resource-policy. Deleted, the server
+and the controller would put a default in its place, which for
+openeverest-rbac turns RBAC off.
+*/}}
+{{- define "everest.valuesManagedAnnotations" -}}
+helm.sh/resource-policy: keep
+argocd.argoproj.io/sync-options: Prune=false
 {{- end }}
 
 {{/*

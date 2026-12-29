@@ -87,6 +87,23 @@ func TestRunCreatesMissingDefaults(t *testing.T) {
 	assert.Empty(t, settings.Data)
 }
 
+func TestRunGivesDefaultsTheHelmRelease(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := newFakeClient(t)
+
+	b := &bootstrap.Bootstrap{Client: c, Namespace: namespace, HelmRelease: "openeverest"}
+	require.NoError(t, b.Run(ctx))
+
+	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
+		cm := &corev1.ConfigMap{}
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm))
+		assert.Equal(t, "Helm", cm.Labels["app.kubernetes.io/managed-by"], name)
+		assert.Equal(t, "openeverest", cm.Annotations["meta.helm.sh/release-name"], name)
+		assert.Equal(t, namespace, cm.Annotations["meta.helm.sh/release-namespace"], name)
+	}
+}
+
 func TestRunNeverChangesExistingDefaults(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
