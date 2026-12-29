@@ -44,13 +44,13 @@ const makeStorageClasses = (
   },
 ];
 
-const makeSections = (): Record<string, Section> => ({
+const makeSections = (path = STORAGE_SIZE_PATH): Record<string, Section> => ({
   resources: {
     label: 'Resources',
     components: {
       diskSize: {
         uiType: FieldType.Number,
-        path: STORAGE_SIZE_PATH,
+        path,
         fieldParams: { label: 'Disk size' },
       },
     },
@@ -75,25 +75,29 @@ describe('applyRuntimeOverrides', () => {
   });
 
   it.each([
-    ['25Gi', undefined],
-    ['10Gi', true],
+    ['engine', '25Gi', '10Gi', undefined],
+    ['engine', '10Gi', '10Gi', true],
+    ['configServer', '25Gi', '10Gi', undefined],
+    ['configServer', '10Gi', '10Gi', true],
+    // It may have no volumes yet.
+    ['configServer', '10Gi', undefined, undefined],
   ])(
-    'without volume expansion, a disk of 10Gi with %s requested has disabled: %s',
-    (requested, disabled) => {
+    'without volume expansion, the %s disk with %s requested and %s provisioned has disabled: %s',
+    (name, requested, provisioned, disabled) => {
       const instance: Instance = {
         spec: {
           providerRef: { name: 'test' },
           components: {
-            engine: { storage: { storageClass: 'standard', size: requested } },
+            [name]: { storage: { storageClass: 'standard', size: requested } },
           },
         },
         status: {
-          components: [{ name: 'engine', storage: { size: '10Gi' } }],
+          components: [{ name, storage: { size: provisioned } }],
         },
       };
 
       const result = applyRuntimeOverrides(
-        makeSections(),
+        makeSections(`spec.components.${name}.storage.size`),
         instance,
         makeStorageClasses('standard', false)
       );

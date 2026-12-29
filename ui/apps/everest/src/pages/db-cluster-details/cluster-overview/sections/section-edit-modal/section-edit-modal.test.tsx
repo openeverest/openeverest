@@ -727,12 +727,13 @@ describe('SectionEditModal dataSource field disabled on edit', () => {
 });
 
 describe('SectionEditModal storage size', () => {
-  const SIZE_PATH = 'spec.components.engine.storage.size';
+  const sizePathOf = (component: string) =>
+    `spec.components.${component}.storage.size`;
   const ERROR = 'Disk size cannot be decreased';
 
-  const quantityDisk: Component = {
+  const makeQuantityDisk = (component: string): Component => ({
     uiType: FieldType.Quantity,
-    path: SIZE_PATH,
+    path: sizePathOf(component),
     fieldParams: { label: 'Disk', unit: 'Gi' },
     validation: {
       required: true,
@@ -740,17 +741,18 @@ describe('SectionEditModal storage size', () => {
         [FormMode.Edit]: {
           celExpressions: [
             {
-              celExpr: `${SIZE_PATH} >= original.${SIZE_PATH}`,
+              celExpr: `${sizePathOf(component)} >= original.${sizePathOf(component)}`,
               message: ERROR,
             },
           ],
         },
       },
     },
-  };
+  });
+  const quantityDisk = makeQuantityDisk('engine');
   const badgedDisk: Component = {
     uiType: FieldType.Number,
-    path: SIZE_PATH,
+    path: sizePathOf('engine'),
     fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
     validation: quantityDisk.validation,
   };
@@ -760,12 +762,14 @@ describe('SectionEditModal storage size', () => {
   ];
 
   const renderModal = ({
-    disk = quantityDisk,
+    component = 'engine',
+    disk = makeQuantityDisk(component),
     requested,
     provisioned,
     storageClass,
     sectionKey = 'resources',
   }: {
+    component?: string;
     disk?: Component;
     requested?: string;
     provisioned?: string;
@@ -796,11 +800,15 @@ describe('SectionEditModal storage size', () => {
       spec: {
         providerRef: { name: 'test' },
         components: {
-          engine: { replicas: 3, storage: { size: requested, storageClass } },
+          engine: { replicas: 3 },
+          [component]: {
+            replicas: 3,
+            storage: { size: requested, storageClass },
+          },
         },
       },
       status: {
-        components: [{ name: 'engine', storage: { size: provisioned } }],
+        components: [{ name: component, storage: { size: provisioned } }],
       },
     };
     render(
@@ -861,20 +869,75 @@ describe('SectionEditModal storage size', () => {
     });
   });
 
-  it('still asks for the size when the provider does not report it', async () => {
-    renderModal({ disk: { ...badgedDisk, validation: { required: true } } });
+  it('lets the user enter another size than the one filled in, but no smaller', async () => {
+    renderModal({ provisioned: '10Gi' });
 
-    expect(screen.getByLabelText('Disk')).toHaveValue(null);
-    expect(screen.queryByText(/no disk size set/)).not.toBeInTheDocument();
-    type('Replicas', '5');
-    expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
+    type('Disk', '9');
+    expect(await screen.findByText(ERROR)).toBeInTheDocument();
 
-    type('Disk', '10');
-    expect((await save()).components.engine).toEqual({
-      replicas: 5,
-      storage: { size: '10Gi' },
-    });
+    type('Disk', '15');
+    expect((await save()).components.engine.storage.size).toBe('15Gi');
   });
+
+  // The rule has no size to compare with: neither saved nor reported.
+  it.each(diskKinds)(
+    'still asks for the %s size when the provider does not report it',
+    async (_kind, disk) => {
+      renderModal({ disk });
+
+      expect(screen.getByLabelText('Disk')).toHaveValue(null);
+      expect(screen.queryByText(/no disk size set/)).not.toBeInTheDocument();
+      type('Replicas', '5');
+      expect(screen.getByTestId('form-dialog-save')).toBeDisabled();
+
+      type('Disk', '10');
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10Gi' },
+      });
+    }
+  );
+
+  it.each([
+    ['the provider does not report it', undefined],
+    ['the volumes have it', '10Gi'],
+  ])(
+    'takes a larger size but no smaller one when %s',
+    async (_case, provisioned) => {
+      renderModal({ requested: '10Gi', provisioned });
+
+      type('Disk', '9');
+      expect(await screen.findByText(ERROR)).toBeInTheDocument();
+
+      type('Disk', '20');
+      expect((await save()).components.engine.storage.size).toBe('20Gi');
+    }
+  );
+
+  it('takes an even larger size after a failed resize', async () => {
+    renderModal({ requested: '25Gi', provisioned: '10Gi' });
+
+    type('Disk', '30');
+
+    expect((await save()).components.engine.storage.size).toBe('30Gi');
+  });
+
+  it.each([
+    ['saved', { requested: '10G', provisioned: '10G' }],
+    ['filled in', { provisioned: '10G' }],
+  ])(
+    'keeps a %s decimal size as it is with an edit of another field',
+    async (_case, sizes) => {
+      renderModal(sizes);
+
+      type('Replicas', '5');
+
+      expect((await save()).components.engine).toEqual({
+        replicas: 5,
+        storage: { size: '10G' },
+      });
+    }
+  );
 
   it.each(diskKinds)(
     'goes back to the %s size the volumes kept after a failed resize, but not below',
@@ -928,6 +991,23 @@ describe('SectionEditModal storage size', () => {
         expect((await save()).components.engine.storage.size).toBe('10Gi');
       }
     );
+
+    it('limits the disk of another component the same way', async () => {
+      renderModal({
+        component: 'configServer',
+        requested: '25Gi',
+        provisioned: '10Gi',
+        storageClass: 'fixed',
+      });
+
+      type('Disk', '30');
+      expect(
+        await screen.findByText(/Enter the current size, 10 Gi/)
+      ).toBeInTheDocument();
+
+      type('Disk', '10');
+      expect((await save()).components.configServer.storage.size).toBe('10Gi');
+    });
 
     it('fills an unset size the user cannot change', async () => {
       renderModal({ provisioned: '10Gi', storageClass: 'fixed' });
