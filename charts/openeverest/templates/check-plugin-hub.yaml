@@ -1,0 +1,32 @@
+{{- /*
+Refuses a render in which the Plugin Hub couldn't reach the API server. A
+parent chart can't template its subchart's values, so the Plugin Hub finds the
+server on its own: plugin-hub.openeverest.url, or else
+http://openeverest-server.<its namespace>.svc:8080, the server's Service with
+the default server.service values in the release namespace, where the Plugin
+Hub runs. Helm merges the subchart's defaults under .Values."plugin-hub", and
+an empty url is unset.
+
+- plugin-hub.everestAPIURL is the Plugin Hub's old name for the URL.
+- With server.tls.enabled, the server serves HTTPS with a certificate no
+  public CA issues, for *.svc names, and the Plugin Hub trusts the system
+  roots only, so it needs a URL with a publicly trusted certificate, such as
+  the Ingress hostname, or to be turned off.
+- Without TLS, a renamed Service or another port needs the URL.
+*/ -}}
+{{- if .Values.plugins.hub.enabled }}
+{{- $hub := index .Values "plugin-hub" | default dict }}
+{{- if dig "everestAPIURL" "" $hub }}
+{{- fail "plugin-hub.everestAPIURL was renamed to plugin-hub.openeverest.url: set that instead, or leave both unset when the server's Service has its default name and port" }}
+{{- end }}
+{{- if not (dig "openeverest" "url" "" $hub) }}
+{{- if .Values.server.tls.enabled }}
+{{- fail "With server.tls.enabled, the Plugin Hub can't verify the server's certificate: it trusts the system roots only, and no public CA issues certificates for in-cluster *.svc names. Set plugin-hub.openeverest.url to a URL of the server with a publicly trusted certificate, such as https://<your Ingress host>, or set plugins.hub.enabled=false" }}
+{{- end }}
+{{- $name := include "openeverest.serverServiceName" . }}
+{{- $port := include "everest.serverServicePort" . | int }}
+{{- if or (ne $name "openeverest-server") (ne $port 8080) }}
+{{- fail (printf "The Plugin Hub looks for the server at http://openeverest-server.%s.svc:8080, but its Service is %s on port %d: set plugin-hub.openeverest.url=http://%s.%s.svc:%d" .Release.Namespace $name $port $name .Release.Namespace $port) }}
+{{- end }}
+{{- end }}
+{{- end }}

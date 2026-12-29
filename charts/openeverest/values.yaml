@@ -325,10 +325,12 @@ plugins:
 # Refer to the upstream chart for the full list of configurable values:
 # https://ghcr.io/openeverest/charts/plugin-hub
 plugin-hub:
-  # -- URL of the server's API, for the Plugin Hub's backend. Without it, the
-  # backend falls back to v1's `everest` Service. Change it when you change
-  # `server.service.name`, the namespace or `server.service.port`.
-  everestAPIURL: "http://openeverest-server.openeverest-system.svc.cluster.local:8080"
+  # The Plugin Hub finds the API server on its own at
+  # http://openeverest-server.<release namespace>.svc:8080, the server's
+  # Service with the default server.service values. When you change
+  # server.service.name or server.service.port, or turn server.tls.enabled
+  # on, set plugin-hub.openeverest.url to the server's URL: the chart refuses
+  # to render until you do, and says what to set (templates/check-plugin-hub.yaml).
   installer:
     # -- One-click install/upgrade/uninstall of plugins and providers from the
     # Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to

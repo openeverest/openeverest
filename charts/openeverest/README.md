@@ -29,6 +29,7 @@ Notes:
 * The chart installs OpenEverest into the namespace given to Helm with `--namespace`. Fresh installs use `openeverest-system`, as above; installs migrated from OpenEverest v1 with `openeverest-v1-to-v2` stay in `everest-system`. Use the same namespace in every command below.
 * The chart refuses to install in a cluster that runs OpenEverest v1, whose operator is the Deployment `everest-operator` in `everest-system`, and to upgrade a v1 release: only `openeverest-v1-to-v2` moves v1 to v2, see [Upgrade from OpenEverest v1](https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/). The controller and the server refuse to start there too, for installs that don't render the chart against the cluster.
 * We currently do not support installation without the use of chart hooks. I.e, the use of `--no-hooks` is not supported during installation.
+* Install OpenEverest once per cluster. Its cluster-scoped objects (ClusterRoles, ClusterRoleBindings, the webhook configuration, admission policies, BackupStorageClasses) have fixed names, so a second release in another namespace fails on them: Helm and Flux refuse objects another release owns. With Argo CD, set the `FailOnSharedResource=true` sync option, as [the example](./docs/application.yaml) does: Argo CD otherwise takes the objects over from the first install. Nothing else stops a second install.
 
 ### 3. Retrieve the admin password
 
@@ -114,6 +115,25 @@ The chart creates these ServiceAccounts and grants them the following, cluster-w
   ```
   To leave out the Plugin Hub altogether, set `plugins.hub.enabled=false`.
 
+## Plugin Hub
+
+The Plugin Hub (the `plugin-hub` sub-chart, `plugins.hub.enabled`) runs in the release namespace and finds the API server on its own at `http://openeverest-server.<release namespace>.svc:8080`, the server's Service with the default `server.service` values. A parent chart can't template its sub-chart's values, so when you change `server.service.name` or `server.service.port`, set `plugin-hub.openeverest.url` to the Service's URL: the chart refuses to render until you do, and its error gives the URL to set.
+
+```sh
+--set plugin-hub.openeverest.url=http://<server.service.name>.<namespace>.svc:<server.service.port>
+```
+
+`plugin-hub.everestAPIURL` was renamed to `plugin-hub.openeverest.url`; the chart refuses the old name.
+
+**Server TLS.** With `server.tls.enabled`, the server serves HTTPS on in-cluster names (`*.svc`), for which no public CA issues certificates, and the Plugin Hub trusts the system roots only: it can't verify the server's self-signed or private-CA certificate. Point it at a URL of the server with a publicly trusted certificate, such as your Ingress hostname, or turn it off; the chart refuses to render otherwise:
+
+```sh
+--set plugin-hub.openeverest.url=https://<your Ingress host>   # or
+--set plugins.hub.enabled=false
+```
+
+Support for a private CA is planned (`openeverest.caBundle` is reserved for it).
+
 ## Objects that values manage only when set
 
 Some settings live in objects that the server and the controller read at runtime. The chart renders each of them only when its values are set, and then on every install and upgrade. When the values are empty, the server or the controller creates the object at startup if it is missing, and the chart leaves it alone:
@@ -189,8 +209,7 @@ The following table shows the configurable parameters of the OpenEverest chart a
 | ingress.ingressClassName | string | `""` | Ingress class name. This is used to specify which ingress controller should handle this ingress. |
 | ingress.tls | list | `[]` | Each entry in the list specifies a TLS certificate and the hosts it applies to. |
 | networkPolicy.enabled | bool | `false` | Creates NetworkPolicies that let traffic into the server and the controller pods only on the ports they serve: the API, the admission webhooks, the metrics and the health checks. It needs a CNI that enforces them. |
-| plugin-hub | object | `{"everestAPIURL":"http://openeverest-server.openeverest-system.svc.cluster.local:8080","installer":{"enabled":true},"plugin":{"apiVersion":"extensions.openeverest.io/v1"}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
-| plugin-hub.everestAPIURL | string | `"http://openeverest-server.openeverest-system.svc.cluster.local:8080"` | URL of the server's API, for the Plugin Hub's backend. Without it, the backend falls back to v1's `everest` Service. Change it when you change `server.service.name`, the namespace or `server.service.port`. |
+| plugin-hub | object | `{"installer":{"enabled":true},"plugin":{"apiVersion":"extensions.openeverest.io/v1"}}` | Values forwarded to the `plugin-hub` sub-chart. Refer to the upstream chart for the full list of configurable values: https://ghcr.io/openeverest/charts/plugin-hub |
 | plugin-hub.installer.enabled | bool | `true` | One-click install/upgrade/uninstall of plugins and providers from the Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to `cluster-admin` so it can install providers' CRDs and cluster roles. Opt out with `--set plugin-hub.installer.enabled=false` to keep the hub browse-only (copy-paste Helm commands). |
 | plugin-hub.plugin.apiVersion | string | `"extensions.openeverest.io/v1"` | API version of the Plugin the sub-chart renders: this chart serves `extensions.openeverest.io/v1`. |
 | plugins | object | `{"hub":{"enabled":true}}` | Configuration for OpenEverest plugins bundled with this chart. |

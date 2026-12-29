@@ -269,6 +269,8 @@ tests:
       - templates/everest-server/deployment.yaml
     set:
       server.tls.enabled: true
+      # The Plugin Hub needs a URL of its own with TLS (check-plugin-hub.yaml).
+      plugins.hub.enabled: false
       server.priorityClassName: high
       server.extraVolumes:
         - name: oidc-ca

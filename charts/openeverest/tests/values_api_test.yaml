@@ -22,6 +22,8 @@ tests:
       - templates/everest-server/service.yaml
     set:
       server.tls.enabled: true
+      # The Plugin Hub needs a URL of its own with TLS (check-plugin-hub.yaml).
+      plugins.hub.enabled: false
     asserts:
       - equal:
           path: spec.ports
@@ -37,6 +39,8 @@ tests:
       - templates/everest-server/ingress.yaml
     set:
       server.tls.enabled: true
+      # The Plugin Hub needs a URL of its own with TLS (check-plugin-hub.yaml).
+      plugins.hub.enabled: false
       server.service.port: 9443
       ingress.enabled: true
     asserts:
@@ -54,6 +58,8 @@ tests:
       - templates/everest-server/deployment.yaml
     set:
       server.tls.enabled: true
+      # The Plugin Hub needs a URL of its own with TLS (check-plugin-hub.yaml).
+      plugins.hub.enabled: false
       server.service.port: 9443
     asserts:
       - equal:

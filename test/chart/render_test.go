@@ -191,6 +191,15 @@ func env(t *testing.T, container corev1.Container, name string) corev1.EnvVar {
 	return corev1.EnvVar{}
 }
 
+// renamedService returns the values that give the server's Service a random
+// name, and the Plugin Hub the URL that the chart then requires.
+func renamedService() map[string]any {
+	return map[string]any{
+		"server.service.name":        randomName("api-"),
+		"plugin-hub.openeverest.url": "http://api.example.svc:8080",
+	}
+}
+
 // dnsNames are the names a certificate for the Service must be valid for.
 func dnsNames(svc *corev1.Service) []string {
 	withNamespace := svc.Name + "." + svc.Namespace
@@ -219,6 +228,8 @@ func TestCertificatesMatchTheServices(t *testing.T) {
 		"server.service.name":    service,
 		"server.tls.enabled":     true,
 		"server.tls.secret.name": secretName,
+		// The Plugin Hub needs a publicly trusted URL with TLS.
+		"plugin-hub.openeverest.url": "https://openeverest.example.com",
 	})
 
 	// The server creates its self-signed certificate at startup, for the
@@ -259,9 +270,10 @@ func TestReferencesNameTheRenderedServices(t *testing.T) {
 	t.Parallel()
 	namespace, service := randomName("oe-"), randomName("api-")
 	m, notes := renderWithNotes(t, namespace, map[string]any{
-		"server.service.name": service,
-		"ingress.enabled":     true,
-		"ingress.hosts":       []any{map[string]any{"host": "oe.example.com", "paths": []any{map[string]any{"path": "/", "pathType": "Prefix"}}}},
+		"server.service.name":        service,
+		"plugin-hub.openeverest.url": fmt.Sprintf("http://%s.%s.svc:8080", service, namespace),
+		"ingress.enabled":            true,
+		"ingress.hosts":              []any{map[string]any{"host": "oe.example.com", "paths": []any{map[string]any{"path": "/", "pathType": "Prefix"}}}},
 	})
 
 	ingress := one[networkingv1.Ingress](t, m, "Ingress", "openeverest-server")
@@ -278,7 +290,7 @@ func TestReferencesNameTheRenderedServices(t *testing.T) {
 // named templates in _helpers.tpl give it, once.
 func TestServiceNamesAreWrittenOnce(t *testing.T) {
 	t.Parallel()
-	m := render(t, randomName("oe-"), map[string]any{"server.service.name": randomName("api-")})
+	m := render(t, randomName("oe-"), renamedService())
 	templates, err := filepath.Glob(filepath.Join(chartDir, "templates", "*"))
 	require.NoError(t, err)
 	nested, err := filepath.Glob(filepath.Join(chartDir, "templates", "*", "*"))
@@ -308,7 +320,7 @@ func TestServiceNamesAreWrittenOnce(t *testing.T) {
 // would land in the OPENEVEREST_ prefix for Services named openeverest-*.
 func TestPodsTurnServiceLinksOff(t *testing.T) {
 	t.Parallel()
-	m := render(t, randomName("oe-"), map[string]any{"server.service.name": randomName("api-")}).ownObjects()
+	m := render(t, randomName("oe-"), renamedService()).ownObjects()
 
 	var pods int
 	for _, obj := range m {

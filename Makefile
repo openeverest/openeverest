@@ -585,7 +585,6 @@ helm-install-dev: dev-chart ## Install the dev chart and image into OPENEVEREST_
 	--set server.image.repository=$(IMAGE_PREFIX)/$(SERVER_DEV_IMAGE_NAME) \
 	--set server.image.tag=$(IMAGE_TAG) \
 	--set telemetry=false \
-	--set plugin-hub.everestAPIURL=http://openeverest-server.$(OPENEVEREST_NAMESPACE).svc.cluster.local:8080 \
 	$(HELM_ARGS)
 	kubectl rollout status deployment/openeverest-server --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
 	kubectl rollout status deployment/openeverest-controller --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
