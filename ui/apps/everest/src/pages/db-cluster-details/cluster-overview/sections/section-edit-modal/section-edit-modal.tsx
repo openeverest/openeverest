@@ -54,6 +54,12 @@ import {
   withStorageSizeCheck,
 } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
+import { INSTANCE_COMPONENT_API_DEFAULTS } from './section-edit-modal.constants';
+import {
+  getSectionEditValidationIssue,
+  SectionEditValidationAlert,
+  type SectionEditValidationIssue,
+} from './section-edit-validation-alert';
 
 const SectionEditModal = ({
   sectionKey,
@@ -68,6 +74,12 @@ const SectionEditModal = ({
   const [instance, setInstance] = useState(currentInstance);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
+  const [validationIssue, setValidationIssue] =
+    useState<SectionEditValidationIssue>();
+  const clearValidationIssue = useCallback(
+    () => setValidationIssue(undefined),
+    []
+  );
   const clusterName = useClusterName();
   const { data: storageClasses } = useStorageClassesList(clusterName);
 
@@ -145,6 +157,7 @@ const SectionEditModal = ({
         formData,
         sections: editSections,
         sectionKey,
+        apiDefaults: INSTANCE_COMPONENT_API_DEFAULTS,
       }) as Instance['spec'],
     }),
     [sizedInstance, editSections, sectionKey]
@@ -178,12 +191,14 @@ const SectionEditModal = ({
       setSubmissionError(error);
     },
     suppressForbiddenNotifications: true,
+    suppressInvalidNotifications: true,
     suppressConflictNotifications: true,
   });
 
   const handleSubmit = (formData: Record<string, unknown>) => {
     setSubmitting(true);
     setSubmissionError(undefined);
+    clearValidationIssue();
 
     // The form writes every field of the section, some of them not as they are
     // stored, so what the user left alone is told by the form as it opened.
@@ -194,11 +209,25 @@ const SectionEditModal = ({
       edited: withFormData(formData),
       latest: instance,
     });
-    mutate(rebased);
+    mutate(rebased, {
+      onError: (error) =>
+        setValidationIssue(
+          getSectionEditValidationIssue({
+            error,
+            instance,
+            submittedSpec: rebased.spec,
+            formData,
+            sections: editSections,
+            sectionKey,
+            provider,
+          })
+        ),
+    });
   };
 
   const handleLoadLatest = (latest: Instance) => {
     setSubmissionError(undefined);
+    clearValidationIssue();
     setInstance(latest);
   };
 
@@ -223,6 +252,10 @@ const SectionEditModal = ({
             error={submissionError}
             fieldPaths={authorizationFieldPaths}
             fieldAliases={authorizationFieldAliases}
+          />
+          <SectionEditValidationAlert
+            issue={validationIssue}
+            onFormChange={clearValidationIssue}
           />
           <InstanceConflictAlert
             error={submissionError}

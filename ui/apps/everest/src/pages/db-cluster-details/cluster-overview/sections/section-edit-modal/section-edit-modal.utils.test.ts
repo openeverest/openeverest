@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { parse } from 'yaml';
+import crdYaml from '@generated/crds-openapi?raw';
 import { applyRuntimeOverrides } from './section-edit-modal.utils';
+import { INSTANCE_COMPONENT_API_DEFAULTS } from './section-edit-modal.constants';
 import type { Instance } from 'shared-types/api.types';
 import type { StorageClass } from 'shared-types/kubernetes.types';
 import {
@@ -55,6 +58,69 @@ const makeSections = (path = STORAGE_SIZE_PATH): Record<string, Section> => ({
       },
     },
   },
+});
+
+const readSchemaValue = (value: unknown, path: string[]): unknown =>
+  path.reduce((current, key) => {
+    if (
+      typeof current !== 'object' ||
+      current === null ||
+      Array.isArray(current)
+    ) {
+      throw new Error(`Expected an object while reading ${path.join('.')}`);
+    }
+    return Reflect.get(current, key);
+  }, value);
+
+const collectSchemaDefaults = (
+  schema: unknown,
+  path: string[]
+): Array<{ path: string; value: unknown }> => {
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) {
+    return [];
+  }
+
+  const defaults: Array<{ path: string; value: unknown }> = [];
+  if ('default' in schema) {
+    defaults.push({
+      path: ['spec', 'components', '*', ...path].join('.'),
+      value: Reflect.get(schema, 'default'),
+    });
+  }
+
+  const properties = Reflect.get(schema, 'properties');
+  if (
+    typeof properties === 'object' &&
+    properties !== null &&
+    !Array.isArray(properties)
+  ) {
+    Object.entries(properties).forEach(([key, child]) => {
+      defaults.push(...collectSchemaDefaults(child, [...path, key]));
+    });
+  }
+
+  return defaults.sort((left, right) => left.path.localeCompare(right.path));
+};
+
+describe('INSTANCE_COMPONENT_API_DEFAULTS', () => {
+  it('matches the defaults generated from the Instance CRD', () => {
+    const crd = parse(crdYaml);
+    const componentSchemaPath = [
+      'components',
+      'schemas',
+      'Instance',
+      'properties',
+      'spec',
+      'properties',
+      'components',
+      'additionalProperties',
+    ];
+    const componentSchema = readSchemaValue(crd, componentSchemaPath);
+
+    expect(INSTANCE_COMPONENT_API_DEFAULTS).toEqual(
+      collectSchemaDefaults(componentSchema, [])
+    );
+  });
 });
 
 describe('applyRuntimeOverrides', () => {

@@ -346,6 +346,9 @@ Read-only and disabled fields keep their value.
     `quantity` fields (they use `unit`, not `badge` / `badgeToApi`).
   - **`getInactiveToggleablePaths`** — returns the `childPaths` of switched-off toggleable groups;
     they are deleted together with the form-only `toggleable-switches` key.
+  - **`mergeSectionEdit(..., apiDefaults)`** — section edit applies those deletes to the saved spec.
+    An object they leave with nothing but `apiDefaults` that no other field writes is removed too.
+    The host passes the defaults, so UI Generator knows no component names.
   - **`removeEmptyFieldValues`** — strip `undefined` / `null` / `""`, and the objects that leaves
     empty. It doesn't look inside the value of a field that owns it whole (`getWholeValuePaths`),
     a map or a list: in a map an empty string is an entry, like a label with an empty value.
@@ -394,12 +397,13 @@ flowchart TD
   ZOD_EDIT --> FORM["FormDialog + UIGenerator"]
   VALUES --> FORM
   FORM --> SUBMIT["submit"]
-  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
+  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>→ remove objects left with only API defaults<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
   MERGE --> CHANGED["rebaseEdits(form as opened → form as submitted,<br/>onto the opened instance):<br/>only what the user changed"]
   CHANGED --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
   UPDATE -->|"409"| LATEST["read the latest instance,<br/>rebaseEdits the change onto it"]
   LATEST -->|"no conflicts"| UPDATE
   LATEST -->|"the same value changed"| REFUSED["InstanceConflictAlert names the fields,<br/>the form stays open"]
+  UPDATE -->|"422"| INVALID["SectionEditValidationAlert shows the API message<br/>and what keeps a switched-off component"]
   REFUSED -->|"Load latest values"| MODAL
   UPDATE -->|"saved"| CLOSED["the form closes"]
 ```
@@ -439,7 +443,8 @@ accepts any size instead of failing on the missing one.
 
 Edits made outside the modal (monitoring, backups) need the size as much, so
 `useUpdateDbInstanceWithConflictRetry`, which saves every edit of an instance, adds it to a storage
-that has none and says so once saved. It has no schema to look at, so a component with no storage
+that has none and says so once saved. A size the edit itself removed, such as with a switched-off
+toggle, isn't put back. The hook has no schema to look at, so a component with no storage
 at all is filled by the modal only, when its field is `required`.
 
 The form shows the instance and no defaults, so `withEmptyFormValues` gives a map or a list the
@@ -448,7 +453,15 @@ in `original` alike.
 
 The update replaces the whole instance and `deepMerge` keeps keys missing from the form, so
 `mergeSectionEdit` deletes the paths of switched-off toggleable groups explicitly, with parents
-left empty. Widget, map and list values are written whole for the same reason: a map entry removed
+left empty or with nothing but API defaults (`INSTANCE_COMPONENT_API_DEFAULTS`, which a test checks
+against the CRD).
+
+A 422 is shown in the form until the user changes it. `getSectionEditValidationIssue` blames a toggle
+only if the API refuses to lose a value this save removed, the value belongs to that toggle, and the
+topology marks the component `optional`. The alert then lists what is left in the component. For any
+other 422 it shows the API message alone.
+
+Widget, map and list values are written whole for the same reason: a map entry removed
 in the form would otherwise survive the merge. The merge gets the same mode-applied sections the
 form was read and rendered with: a field the edit mode hides isn't in the form, so it is neither
 replaced nor deleted.

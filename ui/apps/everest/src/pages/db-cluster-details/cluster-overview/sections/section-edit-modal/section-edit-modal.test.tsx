@@ -29,6 +29,8 @@ import {
   FieldType,
   FormMode,
   GroupType,
+  WIDGET_UI_TYPE,
+  WidgetType,
 } from 'components/ui-generator/ui-generator.types';
 import { keyValueRow } from 'components/ui-generator/test-fixtures/key-value-row.fixture';
 import type { Instance, Provider } from 'shared-types/api.types';
@@ -52,6 +54,7 @@ const { mutate, mutationOptions, storageClasses } = vi.hoisted(() => {
         | {
             onError?: (error: unknown) => void;
             suppressForbiddenNotifications?: boolean;
+            suppressInvalidNotifications?: boolean;
           }
         | undefined,
     },
@@ -465,6 +468,150 @@ describe('SectionEditModal toggleable group', () => {
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     // No `monitoring: {}` left behind either.
     expect(mutate.mock.calls[0][0].spec).toEqual({ other: 'kept' });
+  });
+
+  it('explains a toggle the API refused to switch off, until the form changes', async () => {
+    mutate.mockClear();
+    const provider: Provider = {
+      spec: {
+        topologies: {
+          replicaSet: {
+            components: {
+              hidden: {
+                optional: true,
+                supportedFields: {
+                  openAPIV3Schema: {
+                    properties: {
+                      schedulingPolicy: {
+                        properties: { affinity: {} },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const { sections } = preprocessSchema(
+      {
+        replicaSet: {
+          sections: {
+            resources: {
+              label: 'Resources',
+              components: {
+                hiddenNodes: {
+                  uiType: 'group',
+                  groupType: GroupType.Toggleable,
+                  label: 'Hidden nodes',
+                  components: {
+                    replicas: makeNumber(
+                      'spec.components.hidden.replicas',
+                      'Replicas'
+                    ),
+                    disk: makeNumber(
+                      'spec.components.hidden.storage.size',
+                      'Disk'
+                    ),
+                  },
+                },
+              },
+            },
+            advanced: {
+              label: 'Advanced',
+              components: {
+                scheduling: {
+                  uiType: 'group',
+                  label: 'Pod scheduling policy',
+                  components: {
+                    policy: {
+                      uiType: WIDGET_UI_TYPE,
+                      widgetType: WidgetType.PodSchedulingPolicy,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      provider
+    ).replicaSet;
+    const instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        topology: { type: 'replicaSet' },
+        components: {
+          hidden: {
+            type: 'mongod',
+            replicas: 2,
+            storage: { size: '10Gi', type: 'Persistent' },
+            schedulingPolicy: { affinity: { nodeAffinity: {} } },
+          },
+        },
+      },
+    } as unknown as Instance;
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="resources"
+          sections={sections}
+          instance={instance}
+          provider={provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Enable Hidden nodes' })
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('form-dialog-save')).toBeEnabled()
+    );
+    fireEvent.click(screen.getByTestId('form-dialog-save'));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+
+    const error = new AxiosError('Invalid', '422', undefined, undefined, {
+      data: {
+        reason: 'Invalid',
+        message: 'The instance is invalid.',
+        causes: [
+          {
+            reason: 'FieldValueForbidden',
+            field: 'spec.components[hidden].replicas',
+            message: 'may not be removed once set',
+          },
+        ],
+      },
+      status: 422,
+      statusText: 'Invalid',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+    act(() => mutate.mock.calls[0][1].onError(error));
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveFocus();
+    [
+      "Couldn't switch off Hidden nodes",
+      'Pod scheduling policy (Advanced)',
+      'spec.components.hidden.type (only in the instance YAML)',
+      'delete the whole "hidden" component in the instance YAML',
+      'The instance is invalid.',
+    ].forEach((text) => expect(alert).toHaveTextContent(text));
+    expect(mutationOptions.current?.suppressInvalidNotifications).toBe(true);
+
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Enable Hidden nodes' })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    );
   });
 });
 

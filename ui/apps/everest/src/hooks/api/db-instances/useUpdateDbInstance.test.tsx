@@ -58,10 +58,21 @@ describe('updateDbInstance', () => {
   });
 
   it('suppresses 403 notifications when the form handles the response', async () => {
-    await updateDbInstance('dev', 'orders', instance, true);
+    await updateDbInstance('dev', 'orders', instance, {
+      suppressForbiddenNotifications: true,
+    });
 
     const config = updateDbInstanceFn.mock.calls[0][4];
     expect(config.disableNotifications(forbidden)).toBe(true);
+  });
+
+  it('suppresses 422 notifications when the form handles the response', async () => {
+    await updateDbInstance('dev', 'orders', instance, {
+      suppressInvalidNotifications: true,
+    });
+
+    const config = updateDbInstanceFn.mock.calls[0][4];
+    expect(config.disableNotifications(httpError(422))).toBe(true);
   });
 });
 
@@ -165,5 +176,24 @@ describe('useUpdateDbInstanceWithConflictRetry', () => {
       });
       expect(enqueueSnackbar).not.toHaveBeenCalled();
     });
+  });
+
+  it('does not put back a disk size the edit removed', async () => {
+    const withStorage = (storage: { size?: string }): Instance => ({
+      ...stored,
+      spec: { ...stored.spec, components: { engine: { storage } } },
+      status: { components: [{ name: 'engine', storage: { size: '10Gi' } }] },
+    });
+    const { result } = renderHook(
+      () => useUpdateDbInstanceWithConflictRetry(withStorage({ size: '10Gi' })),
+      { wrapper }
+    );
+    act(() => result.current.mutate(withStorage({})));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(
+      updateDbInstanceFn.mock.calls[0][3].spec.components.engine.storage
+    ).toEqual({});
+    expect(enqueueSnackbar).not.toHaveBeenCalled();
   });
 });

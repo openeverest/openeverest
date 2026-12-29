@@ -43,7 +43,28 @@ const nonShrinkableDisk = {
   },
 };
 
-const buildProviderManifest = (name: string, disk: object) => ({
+const hiddenNodes = {
+  uiType: 'group',
+  groupType: 'toggleable',
+  label: 'Hidden nodes',
+  components: {
+    replicas: {
+      uiType: 'number',
+      path: 'spec.components.hidden.replicas',
+      fieldParams: { label: 'Hidden replicas' },
+    },
+    disk: {
+      uiType: 'number',
+      path: 'spec.components.hidden.storage.size',
+      fieldParams: { label: 'Hidden disk', badge: 'Gi', badgeToApi: true },
+    },
+  },
+};
+
+const buildProviderManifest = (
+  name: string,
+  storageFields: Record<string, object>
+) => ({
   apiVersion: 'core.openeverest.io/v1',
   kind: 'Provider',
   metadata: { name },
@@ -54,8 +75,13 @@ const buildProviderManifest = (name: string, disk: object) => ({
         versions: [{ version: '17.0', image: 'postgres:17.0' }],
       },
     },
-    components: { engine: { type: 'postgresql' } },
-    topologies: { cluster: { components: { engine: {} } } },
+    components: {
+      engine: { type: 'postgresql' },
+      hidden: { type: 'postgresql' },
+    },
+    topologies: {
+      cluster: { components: { engine: {}, hidden: { optional: true } } },
+    },
     uiSchema: {
       cluster: {
         sections: {
@@ -72,7 +98,7 @@ const buildProviderManifest = (name: string, disk: object) => ({
                 path: 'spec.components.engine.resources.limits.memory',
                 fieldParams: { label: 'Memory', unit: 'Gi' },
               },
-              disk,
+              ...storageFields,
             },
           },
         },
@@ -82,13 +108,13 @@ const buildProviderManifest = (name: string, disk: object) => ({
   },
 });
 
-export const providerManifest = buildProviderManifest(
-  PROVIDER_NAME,
-  badgedDisk
-);
+export const providerManifest = buildProviderManifest(PROVIDER_NAME, {
+  disk: badgedDisk,
+  hiddenNodes,
+});
 export const storageProviderManifest = buildProviderManifest(
   STORAGE_PROVIDER_NAME,
-  nonShrinkableDisk
+  { disk: nonShrinkableDisk }
 );
 
 // What a provider reports once it has brought the instance up.

@@ -15,6 +15,7 @@
 import { isAxiosError } from 'axios';
 import type { HttpApi } from '@generated/api-types';
 import { forbiddenCauseSchema } from 'utils/authorization-schemas/authorization-schemas';
+import { normalizeApiErrorPath } from 'utils/api-error-path';
 import type {
   AuthorizationError,
   ForbiddenCause,
@@ -67,9 +68,6 @@ export const parseAuthorizationError = (
   };
 };
 
-const normalizePath = (path: string) =>
-  path.replaceAll(/\.?\[([^\]]+)\]/g, '.$1').replace(/^\./, '');
-
 const isPathWithin = (candidate: string, field: string) =>
   candidate === field || candidate.startsWith(`${field}.`);
 
@@ -80,7 +78,7 @@ export const mapAuthorizationErrorFields = <Field extends string>(
 ): MappedAuthorizationError<Field> => {
   const normalizedFields = fieldPaths.map((field) => ({
     field,
-    normalized: normalizePath(field),
+    normalized: normalizeApiErrorPath(field),
   }));
   const fieldErrors: MappedAuthorizationError<Field>['fieldErrors'] = [];
   const unmappedCauses: ForbiddenCause[] = [];
@@ -94,13 +92,16 @@ export const mapAuthorizationErrorFields = <Field extends string>(
     const causeField = cause.field;
     const alias = Object.entries(aliases)
       .filter(([apiField]) =>
-        isPathWithin(normalizePath(causeField), normalizePath(apiField))
+        isPathWithin(
+          normalizeApiErrorPath(causeField),
+          normalizeApiErrorPath(apiField)
+        )
       )
       .sort(([left], [right]) => right.length - left.length)[0];
     const aliasedField = alias
       ? `${alias[1]}${causeField.slice(alias[0].length)}`
       : causeField;
-    const normalizedCause = normalizePath(aliasedField);
+    const normalizedCause = normalizeApiErrorPath(aliasedField);
     const match = normalizedFields
       .filter(({ normalized }) => isPathWithin(normalizedCause, normalized))
       .sort(

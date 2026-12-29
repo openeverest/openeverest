@@ -19,6 +19,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
+import {
+  getByPath,
+  isEmptyFieldValue,
+} from 'components/ui-generator/utils/object-path';
 import { getDbInstanceFn, updateDbInstanceFn } from 'api/instanceApi';
 import { Instance } from 'shared-types/api.types';
 import { getUnsizedStorages, withSizes } from 'utils/provisioned-storage';
@@ -37,15 +41,21 @@ interface InstanceEdit {
 
 type UpdateError = AxiosError | InstanceConflictError;
 
+// For a form that shows the refusal itself.
+interface SuppressedNotifications {
+  suppressForbiddenNotifications?: boolean;
+  suppressInvalidNotifications?: boolean;
+}
+
 type UpdateMutationOptions = MutateOptions<
   Instance,
   UpdateError,
   InstanceEdit
-> & {
-  suppressForbiddenNotifications?: boolean;
-  // For a form that shows the InstanceConflictError itself.
-  suppressConflictNotifications?: boolean;
-};
+> &
+  SuppressedNotifications & {
+    // For a form that shows the InstanceConflictError itself.
+    suppressConflictNotifications?: boolean;
+  };
 
 // TODO change to global use of cluster name during implementing multicluster feature
 const CLUSTER_NAME = 'main';
@@ -54,16 +64,20 @@ export const updateDbInstance = (
   namespace: string,
   instanceName: string,
   data: Instance,
-  suppressForbiddenNotifications = false
+  {
+    suppressForbiddenNotifications = false,
+    suppressInvalidNotifications = false,
+  }: SuppressedNotifications = {}
 ) =>
   updateDbInstanceFn(CLUSTER_NAME, namespace, instanceName, data, {
-    // A 409 here is a resourceVersion conflict this hook retries with a fresh
-    // copy, so suppress the interceptor's generic error toast for the transient
-    // conflict and let the retry own the UX.
+    // The retry owns 409. Forms that can render structured 403/422 responses
+    // suppress the interceptor's duplicate generic toast.
     disableNotifications: (e) => {
       const status = e.response?.status ?? e.status;
       return (
-        status === 409 || (suppressForbiddenNotifications && status === 403)
+        status === 409 ||
+        (suppressForbiddenNotifications && status === 403) ||
+        (suppressInvalidNotifications && status === 422)
       );
     },
   });
@@ -105,7 +119,8 @@ const saveInstanceEdit = async (
 // over a newer version. A form that stays open must pass the Instance it was
 // opened with, not the polled one its fields no longer match.
 // A storage without a size is saved with the size its volumes have, whatever
-// the edit is about: the provider would apply none of it otherwise.
+// the edit is about: the provider would apply none of it otherwise. A size the
+// edit removed isn't put back: the API answers for that.
 export const useUpdateDbInstanceWithConflictRetry = (
   instance: Instance,
   mutationOptions?: UpdateMutationOptions
@@ -114,6 +129,7 @@ export const useUpdateDbInstanceWithConflictRetry = (
     onSuccess: ownOnSuccess,
     onError: ownOnError,
     suppressForbiddenNotifications = false,
+    suppressInvalidNotifications = false,
     suppressConflictNotifications = false,
     ...restMutationOptions
   } = mutationOptions || {};
@@ -134,12 +150,14 @@ export const useUpdateDbInstanceWithConflictRetry = (
       saveInstanceEdit(
         edit,
         async (toSave) => {
-          const unsizedStorages = getUnsizedStorages(toSave);
+          const unsizedStorages = getUnsizedStorages(toSave).filter(
+            ({ path }) => isEmptyFieldValue(getByPath(edit.base, path))
+          );
           const saved = await updateDbInstance(
             namespace,
             instanceName,
             withSizes(toSave, unsizedStorages),
-            suppressForbiddenNotifications
+            { suppressForbiddenNotifications, suppressInvalidNotifications }
           );
           if (unsizedStorages.length > 0) {
             enqueueSnackbar(Messages.sizesRecorded(unsizedStorages), {
