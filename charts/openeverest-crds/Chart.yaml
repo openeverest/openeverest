@@ -5,11 +5,5 @@ type: application
 version: "2.0.0-dev.2"
 appVersion: "2.0.0-dev.2"
 maintainers:
-  - name: mayankshah1607
-    email: mayank.shah@percona.com
-  - name: oksana-grishchenko
-    email: oksana.grishchenko@percona.com
-  - name: recharte
-    email: diogo.recharte@percona.com
-  - name: maxkondr
-    email: maxim.kondratenko@percona.com
+  - name: OpenEverest Maintainers
+    email: cncf-openeverest-maintainers@lists.cncf.io
