@@ -14,4 +14,20 @@ rules:
   verbs:
   - create
   - get
+- apiGroups:
+  - ""
+  resourceNames:
+  - openeverest-release
+  resources:
+  - configmaps
+  verbs:
+  - update
+- apiGroups:
+  - apps
+  resourceNames:
+  - openeverest-controller
+  resources:
+  - deployments
+  verbs:
+  - get
 {{- end }}

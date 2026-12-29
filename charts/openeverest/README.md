@@ -94,10 +94,25 @@ helm upgrade openeverest openeverest/openeverest --namespace openeverest-system 
 
 Notes:
 * :warning: When specifying values during an upgrade (i.e, using `--set`, `--set-json`, `--values`, etc.), Helm resets all the other values
-to the defaults built into the chart. To preserve the previously set values, you must use the `--reuse-values` flag.
+to the defaults built into the chart. To preserve the previously set values, use the `--reset-then-reuse-values` flag (Helm 3.14 or later):
+it starts from the new chart's defaults and applies the values you set before over them. Don't use `--reuse-values`: it also brings back the
+previous chart's defaults as if you had set them, so they override the new chart's and the objects you manage in the cluster.
 Alternatively, provide the full set of values, including any overrides applied during installation.
 * It is recommended to upgrade 1 minor release at a time, otherwise you may run into unexpected issues.
 * It is recommended to upgrade to the latest patch release first before upgrading to the next minor release.
+
+## Permissions
+
+The chart creates these ServiceAccounts and grants them the following, cluster-wide unless said otherwise:
+
+* `openeverest-server`, the API server: read, write and delete the OpenEverest resources (`core`, `backup`, `monitoring` and `extensions.openeverest.io`), which the API proxies after its own authorization; Secrets and ConfigMaps, because the API creates and deletes the credentials Secrets and ConfigMaps of backup storages and monitoring destinations in database namespaces; read namespaces, nodes, pods and their logs, persistent volumes, storage classes and events. In its own namespace it also updates the Secrets and ConfigMaps that hold its accounts, signing key, RBAC policy and settings.
+* `openeverest-controller`, the controller: the rules its kubebuilder markers list (`templates/everest-controller/clusterrole.yaml`), and in its own namespace the ConfigMaps it creates at startup, its leader election lease and its own Deployment.
+* `plugin-hub-installer`, the Plugin Hub's, when `plugin-hub.installer.enabled=true` (the default): **`cluster-admin`**. The Plugin Hub installs, upgrades and uninstalls providers and plugins from its UI, and their charts ship CRDs, ClusterRoles and bindings, which needs cluster-wide rights: a narrower role would have to allow `escalate` and `bind`, which is cluster-admin in all but name. Only OpenEverest admins, the users allowed to create plugins, can start an install, but anyone who can change the Plugin Hub's image or its index URL gets those rights. To keep the Plugin Hub without them, turn the installer off: the Plugin Hub then only shows the Helm commands to run.
+  ```sh
+  helm upgrade openeverest openeverest/openeverest --namespace openeverest-system --reset-then-reuse-values \
+      --set plugin-hub.installer.enabled=false
+  ```
+  To leave out the Plugin Hub altogether, set `plugins.hub.enabled=false`.
 
 ## Configuration
 

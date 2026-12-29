@@ -249,17 +249,17 @@ func scalar(m *yaml.Node, key string) *yaml.Node {
 type controllerTemplate struct{ suffix, template string }
 
 // controllerTemplates returns the files of config/rbac that the chart
-// ships. The rest of config/rbac (the metrics roles and the admin, editor
-// and viewer roles of each kind) isn't part of the chart, and
-// leaderelection.rolebinding.yaml is written by hand.
+// ships. The rest of config/rbac (the metrics roles, the admin, editor and
+// viewer roles of each kind, and the built-in manifests role, which only a
+// controller that applies the built-in manifests needs: the chart renders
+// them and passes --apply-builtin-manifests=false) isn't part of the
+// chart, and leaderelection.rolebinding.yaml is written by hand.
 func controllerTemplates() []controllerTemplate {
 	return []controllerTemplate{
 		{"_clusterrole_manager-role.yaml", "clusterrole.yaml"},
 		{"_clusterrolebinding_manager-rolebinding.yaml", "clusterrolebinding.yaml"},
 		{"_role_bootstrap-role.yaml", "bootstrap.role.yaml"},
 		{"_rolebinding_bootstrap-rolebinding.yaml", "bootstrap.rolebinding.yaml"},
-		{"_clusterrole_builtin-manifests-role.yaml", "builtin-manifests.clusterrole.yaml"},
-		{"_clusterrolebinding_builtin-manifests-rolebinding.yaml", "builtin-manifests.clusterrolebinding.yaml"},
 		{"_role_leader-election-role.yaml", "leaderelection.role.yaml"},
 		{"_serviceaccount_controller-manager.yaml", "serviceaccount.yaml"},
 	}

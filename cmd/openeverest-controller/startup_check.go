@@ -30,9 +30,11 @@ import (
 // startupCheckTimeout bounds the reads and the write of startupCheck.
 const startupCheckTimeout = time.Minute
 
-// upgrade.CheckV1 reads v1's operator Deployment and its Namespace, by name,
-// and upgrade.RecordOwner the controller's own Deployment.
-// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get,resourceNames=everest-operator;openeverest-controller
+// upgrade.CheckV1 reads v1's operator Deployment and its Namespace, by name.
+// upgrade.RecordOwner reads the controller's own Deployment, in its own
+// namespace: the bootstrap Role (config/rbac/bootstrap_role.yaml) grants
+// that, so the controller gets no cluster-wide rule on its Deployment.
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get,resourceNames=everest-operator
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get,resourceNames=everest-system
 
 // upgrade.CheckCRDs gets the core CRDs by name. The chart's
@@ -42,10 +44,10 @@ const startupCheckTimeout = time.Minute
 // to upgrade.CoreCRDs.
 // +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,verbs=get,resourceNames=backupclasses.backup.openeverest.io;backupimports.backup.openeverest.io;backups.backup.openeverest.io;backupstorageclasses.backup.openeverest.io;backupstorages.backup.openeverest.io;clusterinstancepresets.core.openeverest.io;instancepresets.core.openeverest.io;instances.core.openeverest.io;monitoringbindings.monitoring.openeverest.io;monitoringclasses.monitoring.openeverest.io;monitoringdestinations.monitoring.openeverest.io;plugins.extensions.openeverest.io;providers.core.openeverest.io;restores.backup.openeverest.io
 
-// The release record, contract.ReleaseConfigMap, by name. Creating it is
-// the bootstrap Role's configmaps create, in the controller's namespace:
-// RBAC can't limit create by name.
-// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;update,resourceNames=openeverest-release
+// The release record, contract.ReleaseConfigMap, lives in the
+// controller's namespace, and so do its grants: the bootstrap Role
+// (config/rbac/bootstrap_role.yaml) creates it, which RBAC can't limit by
+// name, and gets and updates it by name.
 
 // startupConfig is what startupCheck needs besides the cluster.
 type startupConfig struct {
