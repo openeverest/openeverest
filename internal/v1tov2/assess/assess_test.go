@@ -266,6 +266,28 @@ func TestChecks(t *testing.T) {
 			want: []found{{installationScope, V1TooOld, Blocker}},
 		},
 		{
+			name: "v1 older than 1.17.0 by appVersion, whatever the chart version",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				r := v1test.NewHelmRelease(v1test.ReleaseName, 1, release.StatusDeployed, "1.18.0")
+				r.Chart.Metadata.AppVersion = "1.16.2"
+				return installation(t).withReleases(t, r)
+			},
+			want:    []found{{installationScope, V1TooOld, Blocker}},
+			message: "OpenEverest v1 1.16.2 is older than 1.17.0",
+		},
+		{
+			name: "a chart with no appVersion",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				r := v1test.NewHelmRelease(v1test.ReleaseName, 1, release.StatusDeployed, "1.18.0")
+				r.Chart.Metadata.AppVersion = ""
+				return installation(t).withReleases(t, r)
+			},
+			want:    []found{{installationScope, V1VersionUnknown, Blocker}},
+			message: "The chart of Helm release " + v1test.ReleaseName + ", everest 1.18.0, has no appVersion",
+		},
+		{
 			name: "v1 1.18.0",
 			objects: func(t *testing.T) objects {
 				t.Helper()

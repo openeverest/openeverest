@@ -662,7 +662,7 @@ func (f *fixture) v1Record(t *testing.T, ns, name, chartName, version string, co
 	rel := &release.Release{
 		Name: name, Namespace: ns, Version: 1, Config: config,
 		Info:  &release.Info{Status: release.StatusDeployed},
-		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version, APIVersion: chart.APIVersionV2}},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version, AppVersion: version, APIVersion: chart.APIVersionV2}},
 	}
 	data, err := helmx.EncodeRecord(rel)
 	require.NoError(t, err)
@@ -707,7 +707,7 @@ func (f *fixture) chart(t *testing.T, name, version, provider string, templates 
 	t.Helper()
 	values := "server:\n  tls:\n    enabled: false\n    secret:\n      name: everest-server-tls\n  service:\n    type: ClusterIP\n"
 	ch := &chart.Chart{
-		Metadata:  &chart.Metadata{APIVersion: chart.APIVersionV2, Name: name, Version: version, Type: "application"},
+		Metadata:  &chart.Metadata{APIVersion: chart.APIVersionV2, Name: name, Version: version, AppVersion: version, Type: "application"},
 		Raw:       []*chart.File{{Name: chartutil.ValuesfileName, Data: []byte(values)}},
 		Templates: templates,
 	}

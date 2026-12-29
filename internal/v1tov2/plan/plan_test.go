@@ -386,7 +386,7 @@ func TestBuildCoreChart(t *testing.T) {
 		in := testInput(t, c, false)
 		in.Core.Path = coreChartDir(t, "1.17.1")
 		_, err := Build(t.Context(), c, in)
-		require.ErrorContains(t, err, "not openeverest 2.x")
+		require.ErrorContains(t, err, "not openeverest with appVersion 2.x")
 	})
 	t.Run("development build", func(t *testing.T) {
 		t.Parallel()

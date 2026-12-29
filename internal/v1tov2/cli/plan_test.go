@@ -148,7 +148,7 @@ func coreChart(t *testing.T) string {
 	dir := filepath.Join(t.TempDir(), helmx.CoreChart)
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"),
-		[]byte("apiVersion: v2\nname: openeverest\nversion: 2.0.0-alpha.2\n"), 0o600,
+		[]byte("apiVersion: v2\nname: openeverest\nversion: 2.0.0-alpha.2\nappVersion: 2.0.0-alpha.2\n"), 0o600,
 	))
 	return dir
 }

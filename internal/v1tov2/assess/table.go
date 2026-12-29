@@ -57,7 +57,7 @@ func (a *Assessment) writeInstallation(w io.Writer) {
 	inv := a.Inventory
 	if rel := inv.Release; rel != nil {
 		fmt.Fprintf(w, "OpenEverest v1 %s: Helm release %s in %s, revision %d, %s.\n",
-			rel.ChartVersion, rel.Name, rel.Namespace, rel.Revision, rel.Status,
+			rel.AppVersion, rel.Name, rel.Namespace, rel.Revision, rel.Status,
 		)
 	} else {
 		fmt.Fprintf(w, "OpenEverest v1: no Helm release found in %s.\n", inv.Namespace)

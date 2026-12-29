@@ -666,6 +666,12 @@ func withChart(r *release.Release, name, version string) *release.Release {
 	return r
 }
 
+// withAppVersion sets the appVersion of r's chart.
+func withAppVersion(r *release.Release, appVersion string) *release.Release {
+	r.Chart.Metadata.AppVersion = appVersion
+	return r
+}
+
 func TestFindRelease(t *testing.T) {
 	t.Parallel()
 
@@ -694,6 +700,21 @@ func TestFindRelease(t *testing.T) {
 			releases: []*release.Release{
 				withChart(v1test.NewHelmRelease("everest-system", 1, release.StatusDeployed, "2.0.0"), "openeverest", "2.0.0"),
 			},
+		},
+		{
+			name: "by appVersion, not chart version",
+			releases: []*release.Release{
+				withAppVersion(withChart(v1test.NewHelmRelease("everest", 1, release.StatusDeployed, "1.17.1"), "openeverest", "2.0.0"), "1.17.1"),
+				withAppVersion(withChart(v1test.NewHelmRelease("everest-system", 1, release.StatusDeployed, "2.0.0"), "openeverest", "1.17.1"), "2.0.0"),
+			},
+			want: "everest",
+		},
+		{
+			name: "no appVersion, which assess refuses",
+			releases: []*release.Release{
+				withAppVersion(withChart(v1test.NewHelmRelease("everest", 1, release.StatusDeployed, "1.17.1"), "openeverest", "1.17.1"), ""),
+			},
+			want: "everest",
 		},
 		{
 			name: "two of v1",

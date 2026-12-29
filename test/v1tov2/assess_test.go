@@ -129,7 +129,7 @@ func TestAssess(t *testing.T) {
 	t.Run("inventory", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		inv := a.Inventory
 		require.NotNil(t, inv.Release, "the v1 Helm release wasn't found")
-		assert.Equal(t, cfg.V1Version, inv.Release.ChartVersion)
+		assert.Equal(t, cfg.V1Version, inv.Release.AppVersion)
 		assert.Equal(t, installation.V1.ReleaseName(), inv.Release.Name)
 		assert.Equal(t, sorted(installation.V1.DBNamespaces()), sorted(inv.DBNamespaces))
 		got := make([]string, 0, len(a.Databases))

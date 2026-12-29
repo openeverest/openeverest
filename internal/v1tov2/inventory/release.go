@@ -57,10 +57,12 @@ type Release struct {
 	Status string `json:"status"`
 	// Chart is the name of the release's chart.
 	Chart string `json:"chart"`
-	// ChartVersion is the version of the chart, which is the v1 version,
-	// e.g. 1.17.1.
+	// ChartVersion is the version of the chart, which Helm needs.
 	ChartVersion string `json:"chartVersion"`
-	AppVersion   string `json:"appVersion,omitempty"`
+	// AppVersion is the chart's appVersion: the v1 version, e.g. 1.17.1.
+	// The tool tells which OpenEverest release a chart carries by it,
+	// never by ChartVersion.
+	AppVersion string `json:"appVersion,omitempty"`
 	// GitOps is the GitOps controller that installs the release with Helm,
 	// as the marks it leaves on the objects of the manifest show.
 	GitOps *gitops.Controller `json:"gitOps,omitempty"`
@@ -175,12 +177,18 @@ const (
 	dbNamespaceChart = "everest-db-namespace"
 )
 
-// isV1Main reports whether r is a release of v1's chart, of version 1.x.
+// isV1Main reports whether r is a release of v1's chart, with appVersion
+// 1.x. A release of that chart with no appVersion counts too, so that
+// assess finds it and refuses it (V1VersionUnknown) rather than report no
+// v1 at all.
 func (r *Release) isV1Main() bool {
 	if r.Chart != coreChart && r.Chart != legacyCoreChart {
 		return false
 	}
-	v, err := goversion.NewVersion(r.ChartVersion)
+	if r.AppVersion == "" {
+		return true
+	}
+	v, err := goversion.NewVersion(r.AppVersion)
 	return err == nil && v.Segments()[0] == 1
 }
 

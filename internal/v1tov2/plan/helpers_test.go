@@ -133,11 +133,20 @@ func percona(t *testing.T, pmm bool) []release {
 // returns it.
 func coreChartDir(t *testing.T, version string) string {
 	t.Helper()
+	return coreChartDirApp(t, version, version)
+}
+
+// coreChartDirApp returns a core chart of version with appVersion
+// appVersion, none when "".
+func coreChartDirApp(t *testing.T, version, appVersion string) string {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "openeverest")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "templates"), 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"),
-		fmt.Appendf(nil, "apiVersion: v2\nname: %s\nversion: %s\n", helmx.CoreChart, version), 0o600,
-	))
+	meta := fmt.Sprintf("apiVersion: v2\nname: %s\nversion: %s\n", helmx.CoreChart, version)
+	if appVersion != "" {
+		meta += fmt.Sprintf("appVersion: %q\n", appVersion)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte(meta), 0o600))
 	return dir
 }
 

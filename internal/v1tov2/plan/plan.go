@@ -718,7 +718,7 @@ func (b *builder) lock(context.Context) error {
 		l.Extensions = []planfile.ChartLock{}
 	}
 	if b.in.Releases != nil {
-		l.V1.Version = b.in.Releases.Main.Version
+		l.V1.Version = b.in.Releases.Main.AppVersion
 		for _, r := range b.in.Releases.All() {
 			l.V1.Releases = append(l.V1.Releases, planfile.V1Release{
 				Name: r.Name, Namespace: r.Namespace, Revision: r.Revision, Chart: r.Chart, Version: r.Version, Record: r.Secret,
