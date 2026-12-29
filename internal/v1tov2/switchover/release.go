@@ -50,10 +50,10 @@ const (
 const discoveryTimeout = 2 * time.Minute
 
 // platformObjects returns the objects of the system namespace that
-// create-platform hands over to v2 rather than switch deleting them: the
-// accounts, the JWT key, the revoked sessions, the settings, the RBAC
-// policy, the server's certificate, and the server's Service, whose
-// address must stay.
+// remove-v1-release keeps: v1's accounts, JWT key, revoked sessions,
+// settings and RBAC policy, which rollback gives back to v1 as they are
+// and finalize deletes, and the server's certificate and Service, whose
+// address must stay, which create-platform hands over to v2.
 func platformObjects(systemNamespace, tlsSecret, serverService string) []kube.ObjRef {
 	ref := func(kind, name string) kube.ObjRef {
 		return kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: systemNamespace, Name: name}
@@ -76,6 +76,19 @@ func deleteReason(r kube.ObjRef) string {
 	return ""
 }
 
+// createdPlatform returns v2's platform objects that create-platform
+// creates from v1's, under their v2 names: the accounts, the initial
+// admin password, the settings and the RBAC policy.
+func createdPlatform(systemNamespace string) []kube.ObjRef {
+	var out []kube.ObjRef
+	for _, r := range names.Platform() {
+		if r.Fate == names.Copied {
+			out = append(out, kube.ObjRef{APIVersion: "v1", Kind: r.Kind, Namespace: systemNamespace, Name: r.V2})
+		}
+	}
+	return out
+}
+
 func isPlatformObject(r kube.ObjRef, platform []kube.ObjRef) bool {
 	return slices.ContainsFunc(platform, func(p kube.ObjRef) bool {
 		return p.Kind == r.Kind && p.Namespace == r.Namespace && p.Name == r.Name
@@ -95,7 +108,8 @@ const (
 	// actionKeepV1Object: finalize deletes v1's objects, orphaning what
 	// they own.
 	actionKeepV1Object
-	// actionKeepPlatform: create-platform hands them over to v2.
+	// actionKeepPlatform: create-platform hands them over to v2, or
+	// leaves them to rollback and finalize.
 	actionKeepPlatform
 	// actionNamespace: decided once every other object is gone.
 	actionNamespace

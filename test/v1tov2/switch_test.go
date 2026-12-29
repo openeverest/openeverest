@@ -34,6 +34,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	yamlv2 "gopkg.in/yaml.v2"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -46,6 +47,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	v2accounts "github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -133,7 +137,7 @@ func testSwitch(t *testing.T, crashAfter []string) {
 		framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
 		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll, switchChanges()...)
-		assert.Equal(t, platform, capturePlatform(ctx, t), "the platform Secrets and the server's Service are kept")
+		assert.Equal(t, platform, capturePlatform(ctx, t), "v1's platform objects are left as they are, and the server's Service is kept")
 		checkOnlyPinned(ctx, t, crs)
 		after, err := framework.TakeSnapshot(ctx, cluster, installation.Databases, installation.Rows)
 		require.NoError(t, err)
@@ -147,11 +151,13 @@ func testSwitch(t *testing.T, crashAfter []string) {
 	})
 
 	t.Run("v1 accounts log in to v2", func(t *testing.T) {
+		checkInitialAdminPassword(ctx, t, platform)
 		require.NoError(t, loginV2(ctx, "admin", framework.AdminPassword), "admin")
 		for _, a := range installation.Accounts {
 			require.NoError(t, loginV2(ctx, a.Username, a.Password), a.Username)
 		}
 		require.Error(t, loginV2(ctx, "admin", "not-"+framework.AdminPassword), "a wrong password is refused")
+		checkRehashed(ctx, t)
 	})
 
 	t.Run("operator one minor ahead", func(t *testing.T) {
@@ -208,9 +214,10 @@ type named struct {
 }
 
 // systemNamespaceChanges are the changes switch makes in the system
-// namespace, object by object. The platform Secrets and the server's
-// Service change only labels and annotations: their data, UIDs and
-// addresses are kept, which capturePlatform checks too.
+// namespace, object by object. v1's platform Secrets and ConfigMaps don't
+// change: v2 gets its own, under v2's names. The server's Service changes
+// only labels and annotations: its UID and addresses are kept, which
+// capturePlatform checks too.
 func systemNamespaceChanges() []framework.Allow {
 	created := []framework.Change{framework.Created}
 	deleted := []framework.Change{framework.Deleted}
@@ -260,18 +267,6 @@ func systemNamespaceChanges() []framework.Allow {
 			Why: "the server's Service, handed over to v2's release, which selects v2's server, " + names.V2(names.ServerDeployment) +
 				"; capturePlatform checks its UID, cluster IPs, ports and address stay",
 		},
-	}
-	for _, name := range []string{names.V1(names.Accounts), names.V1(names.JWT), names.V1(names.Blocklist)} {
-		allow = append(allow, framework.Allow{
-			Kind: "Secret", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations},
-			Why: "a platform Secret, handed over to v2's release",
-		})
-	}
-	for _, name := range []string{names.V1(names.RBAC), names.V1(names.Settings)} {
-		allow = append(allow, framework.Allow{
-			Kind: "ConfigMap", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartSpec},
-			Why: "the RBAC policy and the settings, handed over to v2's release, translated",
-		})
 	}
 	for _, n := range table {
 		for _, name := range n.names {
@@ -406,17 +401,23 @@ func dbNamespaceChanges(ns string) []framework.Allow {
 	return allow
 }
 
-// platformState is what v2 takes over of v1's platform as it is: the
-// platform Secrets' UIDs and data, and the UID, cluster IPs, ports and load
-// balancer address of the server's Service.
+// platformState is what switch must keep of the platform objects: v1's
+// Secrets and ConfigMaps as they are, byte for byte, and the UID, cluster
+// IPs, ports and load balancer address of the server's Service.
 type platformState struct {
-	Secrets map[string]secretState
+	Objects map[string]platformObject
 	Service serviceState
 }
 
-type secretState struct {
-	UID  types.UID
-	Data map[string][]byte
+// platformObject is a platform Secret or ConfigMap, all but what the API
+// server sets: its resourceVersion moves on any change.
+type platformObject struct {
+	UID             types.UID
+	ResourceVersion string
+	Labels          map[string]string
+	Annotations     map[string]string
+	Data            map[string][]byte
+	StringData      map[string]string
 }
 
 type serviceState struct {
@@ -430,21 +431,71 @@ type serviceState struct {
 func capturePlatform(ctx context.Context, t *testing.T) platformState {
 	t.Helper()
 	ns := framework.SystemNamespace
-	out := platformState{Secrets: make(map[string]secretState)}
-	for _, name := range []string{names.V1(names.Accounts), names.V1(names.JWT), names.V1(names.Blocklist)} {
+	out := platformState{Objects: make(map[string]platformObject)}
+	for _, name := range names.V1Platform("Secret") {
 		var s corev1.Secret
 		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
 		if apierrors.IsNotFound(err) {
 			continue
 		}
 		require.NoError(t, err)
-		out.Secrets[name] = secretState{UID: s.UID, Data: s.Data}
+		out.Objects["Secret "+name] = platformObject{
+			UID: s.UID, ResourceVersion: s.ResourceVersion, Labels: s.Labels, Annotations: s.Annotations, Data: s.Data,
+		}
 	}
-	require.Contains(t, out.Secrets, names.V1(names.Accounts))
+	for _, name := range names.V1Platform("ConfigMap") {
+		var cm corev1.ConfigMap
+		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &cm)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		require.NoError(t, err)
+		out.Objects["ConfigMap "+name] = platformObject{
+			UID: cm.UID, ResourceVersion: cm.ResourceVersion, Labels: cm.Labels, Annotations: cm.Annotations, StringData: cm.Data, Data: cm.BinaryData,
+		}
+	}
+	require.Contains(t, out.Objects, "Secret "+names.V1(names.Accounts))
 	var svc corev1.Service
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: "everest"}, &svc))
 	out.Service = serviceState{UID: svc.UID, ClusterIPs: svc.Spec.ClusterIPs, Ports: svc.Spec.Ports, LoadBalancer: svc.Status.LoadBalancer}
 	return out
+}
+
+// checkInitialAdminPassword checks that admin's password, when v1 still
+// kept the generated one in plain text, is in v2's initial admin password
+// Secret, and that v2's accounts hold no plain text.
+func checkInitialAdminPassword(ctx context.Context, t *testing.T, v1 platformState) {
+	t.Helper()
+	ns := framework.SystemNamespace
+	s := &corev1.Secret{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: names.V2(names.Accounts)}, s))
+	for k := range s.Annotations {
+		assert.False(t, strings.HasPrefix(k, inventory.InsecurePasswordAnnotationPrefix), "v2's accounts mark no plain-text password: %s", k)
+	}
+	assert.NotContains(t, string(s.Data[common.EverestAccountsFileName]), framework.AdminPassword, "v2's accounts hold no plain text")
+	if _, plain := v1.Objects["Secret "+names.V1(names.Accounts)].Annotations[inventory.InsecurePasswordAnnotationPrefix+"admin"]; !plain {
+		return
+	}
+	initial := &corev1.Secret{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: names.V2(names.InitialAdminPassword)}, initial))
+	assert.Equal(t, framework.AdminPassword, string(initial.Data[common.InitialAdminPasswordKey]), "admin finds its generated password")
+}
+
+// checkRehashed checks that, once each user logged in to v2, v2 stores
+// every password hash with the current parameters.
+func checkRehashed(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s := &corev1.Secret{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: names.V2(names.Accounts)}, s))
+	users := make(map[string]*v2accounts.Account)
+	require.NoError(t, yamlv2.Unmarshal(s.Data[common.EverestAccountsFileName], users))
+	want := fmt.Sprintf("$pbkdf2-sha256$i=%d$", password.Iterations)
+	for _, a := range accounts() {
+		require.Contains(t, users, a.Username)
+		assert.True(t, strings.HasPrefix(users[a.Username].PasswordHash, want),
+			"%s's hash is stored at %d iterations once it logged in", a.Username, password.Iterations,
+		)
+	}
 }
 
 // perconaCR is the spec of a database's Percona custom resource, and the

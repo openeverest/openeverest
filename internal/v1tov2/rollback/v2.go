@@ -247,12 +247,14 @@ func deleteObjects(ctx context.Context, sc *steps.Context, printed map[types.UID
 }
 
 // isPlatform reports whether o is a platform object of the system
-// namespace, which restore-platform restores rather than deletes.
+// namespace, v1's or v2's, which restore-platform restores or deletes
+// once v2 is uninstalled: v2's server would create its accounts again
+// with a new admin password.
 func (r *rollback) isPlatform(o client.Object) bool {
 	if o.GetNamespace() != r.o.SystemNamespace {
 		return false
 	}
-	if slices.Contains(platformNames(), o.GetName()) {
+	if slices.Contains(platformNames(), o.GetName()) || slices.Contains(v2PlatformNames(kindSecret), o.GetName()) {
 		return true
 	}
 	return slices.ContainsFunc(r.o.Export.Platform, func(u *unstructured.Unstructured) bool {

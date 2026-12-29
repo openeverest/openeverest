@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -518,6 +519,54 @@ func TestRestorePlatformRestoresTheServerService(t *testing.T) {
 	assert.Len(t, f.writes.list(), n, "running again changes nothing")
 }
 
+// TestRestorePlatformDeletesV2s checks that restore-platform deletes v2's
+// platform objects that switch created, or v2 since switch started, and
+// leaves v1's, untouched by switch, as they are.
+func TestRestorePlatformDeletesV2s(t *testing.T) {
+	t.Parallel()
+
+	started := time.Now().Add(-time.Hour).UTC()
+	created := func(name string, at time.Time, annotations map[string]string) *corev1.Secret {
+		s := secret(sysNS, name, types.UID(name+"-uid"), nil)
+		s.CreationTimestamp = metav1.NewTime(at)
+		s.Annotations = annotations
+		return s
+	}
+	ours := map[string]string{state.CreatedByAnnotation: "mig-1"}
+	accounts := created("openeverest-accounts", started.Add(time.Minute), ours)
+	initial := created("openeverest-initial-admin-password", started.Add(time.Minute), ours)
+	jwt := created("openeverest-jwt", started.Add(2*time.Minute), map[string]string{resourcePolicyAnnotation: "keep"})
+	blocklist := created("openeverest-session-blocklist", started.Add(3*time.Minute), nil)
+	before := created("openeverest-auth-tokens", started.Add(-time.Hour), nil)
+	rbac := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "openeverest-rbac", UID: "rbac-uid", Annotations: ours}}
+	settings := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Namespace: sysNS, Name: "openeverest-settings", UID: "settings-uid", CreationTimestamp: metav1.NewTime(started.Add(-time.Hour)),
+	}}
+	v1Accounts := secret(sysNS, "everest-accounts", "v1-uid", map[string]string{managedByLabel: "Helm"})
+	v1Accounts.Annotations = map[string]string{helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: sysNS}
+	v1Accounts.Data = map[string][]byte{"users.yaml": []byte("v1")}
+	exported := obj("v1", "Secret", sysNS, "everest-accounts", "v1-uid")
+	exported.SetLabels(v1Accounts.Labels)
+	exported.SetAnnotations(v1Accounts.Annotations)
+	exported.Object["data"] = map[string]any{"users.yaml": "djE="}
+
+	f := newFixture(t, nil, accounts, initial, jwt, blocklist, before, rbac, settings, v1Accounts)
+	o := (&fakeHelm{}).options(Options{SwitchStarted: started, Export: &Export{Platform: []*unstructured.Unstructured{exported}}})
+	run := stepByID(t, o, StepRestorePlatform)
+	require.NoError(t, run(t.Context(), f))
+
+	for _, s := range []*corev1.Secret{accounts, initial, jwt, blocklist} {
+		assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(s), &corev1.Secret{})), "%s is deleted", s.Name)
+	}
+	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(rbac), &corev1.ConfigMap{})), "switch created it")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(before), &corev1.Secret{}), "it was there before switch")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(settings), &corev1.ConfigMap{}), "it was there before switch")
+	got := &corev1.Secret{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(v1Accounts), got))
+	assert.Equal(t, v1Accounts.ResourceVersion, got.ResourceVersion, "v1's accounts are left as they are")
+	assert.Equal(t, []byte("v1"), got.Data["users.yaml"])
+}
+
 func TestRestoreHelmOwnership(t *testing.T) {
 	t.Parallel()
 
@@ -527,6 +576,7 @@ func TestRestoreHelmOwnership(t *testing.T) {
 	gone := obj("v1", "Namespace", "", "everest-olm", "")
 	gone.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "everest-system"})
 	live := v1test.NewNamespace("db", map[string]string{"other": "x"})
+	live.Annotations = map[string]string{contract.SwitchedAnnotation: "mig-1"}
 
 	f := newFixture(t, nil, live)
 	run := stepByID(t, (&fakeHelm{}).options(Options{Export: &Export{Namespaces: []*unstructured.Unstructured{exp, gone}}}), StepRestoreHelmOwnership)
