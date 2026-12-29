@@ -179,6 +179,12 @@ func (b *builder) charts(ctx context.Context) error {
 				ext.lock.Chart, ext.lock.Version,
 			)
 		}
+		if want, ok := names.ProviderName(string(e)); ok && ext.classes.Provider.Name != want {
+			return fmt.Errorf("chart %s %s installs the Provider %s, not %s, its name in OpenEverest 2: every Instance names its "+
+				"Provider, and adopt would leave the %s databases on a name that GA drops; choose a release of %s that installs %s",
+				ext.lock.Chart, ext.lock.Version, ext.classes.Provider.Name, want, e, ext.lock.Chart, want,
+			)
+		}
 		ext.lock.ProviderName = ext.classes.Provider.Name
 		b.providers[e] = ext
 	}

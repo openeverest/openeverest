@@ -23,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
@@ -357,8 +358,15 @@ func (a *actions) createPlatform() {
 		a.sw(StepCreatePlatform, planfile.VerbCreate, kube.ObjRef{APIVersion: "v1", Kind: r.Kind, Namespace: a.in.SystemNamespace, Name: r.V2}, why)
 	}
 	a.sw(StepCreatePlatform, planfile.VerbPatch, kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: a.in.SystemNamespace},
-		"annotated "+contract.SwitchedAnnotation+" with the migration's ID before v2 is installed in it, which v2's guards against running next to v1 accept",
+		"annotated "+contract.SwitchedAnnotation+" with the migration's ID before v2 is installed in it, which v2's guards against running next to v1 accept, "+
+			"and labelled "+common.OriginLabel+"="+common.OriginV1+", which v2's telemetry reports as install_origin",
 	)
+	for _, ns := range a.in.DBNamespaces {
+		a.sw(StepCreatePlatform, planfile.VerbPatch, kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: ns},
+			"labelled "+names.V2(names.DBNamespaceMarker)+", by which v2 finds the namespaces it manages; v1's "+
+				names.V1(names.DBNamespaceMarker)+" stays until finalize",
+		)
+	}
 }
 
 // keptNamespaces returns the names of the namespaces switch keeps: the

@@ -15,6 +15,7 @@
 package plan
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"strings"
@@ -375,6 +376,24 @@ func TestBuildNoBackupClass(t *testing.T) {
 
 	_, err := Build(t.Context(), c, in)
 	require.ErrorContains(t, err, "installs no BackupClass")
+}
+
+// TestBuildRefusesPreGAProviderName checks that plan refuses a provider
+// release whose Provider isn't named as in OpenEverest 2: adopt would
+// write that name on every Instance of its engine.
+func TestBuildRefusesPreGAProviderName(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+	in := testInput(t, c, false)
+	releases := percona(t, false)
+	pxc := releases[0].chart
+	for _, f := range pxc.Templates {
+		f.Data = bytes.ReplaceAll(f.Data, []byte("name: percona-xtradb-cluster\n"), []byte("name: provider-percona-xtradb-cluster\n"))
+	}
+	in.Selection, in.Charts = testSelection(releases...)
+
+	_, err := Build(t.Context(), c, in)
+	require.ErrorContains(t, err, "installs the Provider provider-percona-xtradb-cluster, not percona-xtradb-cluster")
 }
 
 func TestBuildCoreChart(t *testing.T) {

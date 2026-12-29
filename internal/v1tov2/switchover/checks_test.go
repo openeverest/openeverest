@@ -52,6 +52,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
 // fakeBuilder returns a fake client builder with a scheme of its own: the
@@ -717,6 +718,18 @@ func TestProvidersTimeout(t *testing.T) {
 	o := Options{InstallTimeout: 5 * time.Minute}
 	// Every extension may take its whole install timeout, after the gate.
 	assert.Greater(t, providersTimeout(o), operatorGate+maxExtensions*(o.InstallTimeout+providerWait))
+}
+
+// TestNoV2FinalizerIsV1s fails when detach would strip a finalizer of v2:
+// v1's group, everest.percona.com, means v1 only.
+func TestNoV2FinalizerIsV1s(t *testing.T) {
+	t.Parallel()
+	for _, f := range v1test.V2Finalizers(t) {
+		for _, kind := range []string{"DatabaseCluster", "BackupStorage", "MonitoringConfig", "Instance", "Backup"} {
+			assert.False(t, v1Finalizer(kind, f), "detach would strip v2's finalizer %s from a %s", f, kind)
+		}
+		assert.False(t, backupFinalizer("", f), "detach would strip v2's finalizer %s from a backup", f)
+	}
 }
 
 // TestOwnerChangeFollowsPlan checks that owner-audit removes from a backup

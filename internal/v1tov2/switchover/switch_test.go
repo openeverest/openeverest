@@ -405,6 +405,10 @@ func assertSwitched(t *testing.T, f *fixture) {
 	assert.NotContains(t, rbac.Annotations, helmReleaseNameAnnotation)
 	assert.Equal(t, progress.MigrationID, rbac.Annotations[state.CreatedByAnnotation])
 	assert.Equal(t, progress.MigrationID, sysNS.Annotations[contract.SwitchedAnnotation])
+	assert.Equal(t, common.OriginV1, sysNS.Labels[common.OriginLabel], "telemetry reports a migrated install")
+	dbNS := &corev1.Namespace{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: f.db}, dbNS))
+	assert.Equal(t, common.ManagedNamespaceValue, dbNS.Labels[common.ManagedNamespaceLabel], "v2 manages the DB namespace")
 
 	// v2 is installed with v1's values, without the platform objects, and
 	// with a ClusterIP Service of its own: v1's LoadBalancer is the one

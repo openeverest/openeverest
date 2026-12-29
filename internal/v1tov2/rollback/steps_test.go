@@ -593,7 +593,10 @@ func TestRestoreHelmOwnership(t *testing.T) {
 	exp.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "db", helmReleaseNamespaceAnnotation: "db"})
 	gone := obj("v1", "Namespace", "", "everest-olm", "")
 	gone.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "everest-system"})
-	live := v1test.NewNamespace("db", map[string]string{"other": "x"})
+	// switch marked it as v2's, and the system namespace as migrated.
+	live := v1test.NewNamespace("db", map[string]string{
+		"other": "x", common.ManagedNamespaceLabel: common.ManagedNamespaceValue, common.OriginLabel: common.OriginV1,
+	})
 	live.Annotations = map[string]string{contract.SwitchedAnnotation: "mig-1"}
 
 	f := newFixture(t, nil, live)

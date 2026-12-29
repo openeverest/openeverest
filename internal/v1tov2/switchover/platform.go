@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
@@ -195,7 +196,12 @@ func (s *switcher) checkOurs(ctx context.Context, sc *steps.Context, kind string
 }
 
 // markSwitched annotates the system Namespace with the migration's ID,
-// contract.SwitchedAnnotation, before core is installed in it.
+// contract.SwitchedAnnotation, before core is installed in it, and labels
+// it common.OriginLabel=v1, which core's telemetry reports as
+// install_origin. And it labels each DB namespace with v2's marker,
+// common.ManagedNamespaceLabel, by which v2 finds the namespaces it
+// manages: v1's, app.kubernetes.io/managed-by=everest, stays until
+// finalize, for rollback.
 func (s *switcher) markSwitched(ctx context.Context, sc *steps.Context) error {
 	p, err := sc.Progress.Load(ctx)
 	if err != nil {
@@ -205,16 +211,58 @@ func (s *switcher) markSwitched(ctx context.Context, sc *steps.Context) error {
 	if err := sc.Client.Get(ctx, client.ObjectKey{Name: s.o.SystemNamespace}, ns); err != nil {
 		return fmt.Errorf("read the Namespace %s: %w", s.o.SystemNamespace, err)
 	}
-	if ns.Annotations[contract.SwitchedAnnotation] == p.MigrationID {
+	ref := kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: ns.Name, UID: ns.UID}
+	var ops []op
+	if ns.Annotations[contract.SwitchedAnnotation] != p.MigrationID {
+		ops = append(ops, annotationOp(ns.Annotations, contract.SwitchedAnnotation, p.MigrationID))
+	}
+	if ns.Labels[common.OriginLabel] != common.OriginV1 {
+		ops = append(ops, labelOp(ns.Labels, common.OriginLabel, common.OriginV1))
+	}
+	if len(ops) > 0 {
+		if _, err := patchRecorded(ctx, sc.Client, ref, nil, ops); err != nil {
+			return err
+		}
+		sc.Out.Actionf("annotate the Namespace %s %s=%s and label it %s=%s, for v2 to know it is migrated",
+			ns.Name, contract.SwitchedAnnotation, p.MigrationID, common.OriginLabel, common.OriginV1,
+		)
+	}
+	for _, name := range sc.Lock.V1.DBNamespaces {
+		if err := s.markManaged(ctx, sc, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// markManaged labels the DB namespace name with v2's marker,
+// common.ManagedNamespaceLabel.
+func (s *switcher) markManaged(ctx context.Context, sc *steps.Context, name string) error {
+	ns := &corev1.Namespace{}
+	if err := sc.Client.Get(ctx, client.ObjectKey{Name: name}, ns); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("read the Namespace %s: %w", name, err)
+	}
+	if ns.Labels[common.ManagedNamespaceLabel] == common.ManagedNamespaceValue {
 		return nil
 	}
-	ref := kube.ObjRef{APIVersion: "v1", Kind: "Namespace", Name: ns.Name, UID: ns.UID}
-	value := p.MigrationID
-	if _, err := patchRecorded(ctx, sc.Client, ref, nil, []op{annotationOp(ns.Annotations, contract.SwitchedAnnotation, value)}); err != nil {
+	ref := kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: ns.Name, UID: ns.UID}
+	if _, err := patchRecorded(ctx, sc.Client, ref, nil, []op{labelOp(ns.Labels, common.ManagedNamespaceLabel, common.ManagedNamespaceValue)}); err != nil {
 		return err
 	}
-	sc.Out.Actionf("annotate the Namespace %s %s=%s, for v2 to know it is migrated", ns.Name, contract.SwitchedAnnotation, value)
+	sc.Out.Actionf("label the Namespace %s %s=%s, for v2 to manage it", ns.Name, common.ManagedNamespaceLabel, common.ManagedNamespaceValue)
 	return nil
+}
+
+// labelOp returns the JSON patch operation that sets the label key of an
+// object with labels to value.
+func labelOp(labels map[string]string, key, value string) op {
+	if len(labels) == 0 {
+		return op{Op: opAdd, Path: "/metadata/labels", Value: map[string]string{key: value}}
+	}
+	return op{Op: opAdd, Path: "/metadata/labels/" + pointerEscape(key), Value: value}
 }
 
 // annotationOp returns the JSON patch operation that sets the annotation
@@ -428,6 +476,18 @@ func (s *switcher) verifyPlatform(ctx context.Context, sc *steps.Context) error 
 	}
 	if got := ns.Annotations[contract.SwitchedAnnotation]; got != p.MigrationID {
 		return fmt.Errorf("the Namespace %s has %s=%q, not this migration's ID %s", ns.Name, contract.SwitchedAnnotation, got, p.MigrationID)
+	}
+	if got := ns.Labels[common.OriginLabel]; got != common.OriginV1 {
+		return fmt.Errorf("the Namespace %s has %s=%q, not %s", ns.Name, common.OriginLabel, got, common.OriginV1)
+	}
+	for _, name := range sc.Lock.V1.DBNamespaces {
+		db := &corev1.Namespace{}
+		if err := sc.Client.Get(ctx, client.ObjectKey{Name: name}, db); err != nil {
+			return fmt.Errorf("read the Namespace %s: %w", name, err)
+		}
+		if db.Labels[common.ManagedNamespaceLabel] != common.ManagedNamespaceValue {
+			return fmt.Errorf("the Namespace %s has no %s=%s", name, common.ManagedNamespaceLabel, common.ManagedNamespaceValue)
+		}
 	}
 	return nil
 }
