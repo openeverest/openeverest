@@ -16,7 +16,7 @@ import type { Component, FieldType, Section } from '../ui-generator.types';
 
 export type SecretComponent = Extract<
   Component,
-  { uiType: (typeof FieldType)['Secret'] }
+  { uiType: typeof FieldType.Secret }
 >;
 
 export interface SecretFieldProps {

@@ -85,7 +85,7 @@ describe('extractBadgeMappings', () => {
     // runtime YAML can still carry them after a number → quantity migration.
     const memoryField: Extract<
       Component,
-      { uiType: (typeof FieldType)['Quantity'] }
+      { uiType: typeof FieldType.Quantity }
     > = {
       uiType: FieldType.Quantity,
       path: 'spec.memory',

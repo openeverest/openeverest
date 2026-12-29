@@ -43,7 +43,7 @@ const createQuantitySchema = (
 ): TopologyUISchemas => {
   const testQuantity: Extract<
     Component,
-    { uiType: (typeof FieldType)['Quantity'] }
+    { uiType: typeof FieldType.Quantity }
   > = {
     uiType: FieldType.Quantity,
     path: config.path ?? 'spec.resources.cpu',
