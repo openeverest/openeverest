@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,6 +45,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
@@ -141,6 +143,12 @@ func unplannable(pins map[inventory.Engine]string) []framework.Engine {
 func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inventory.Engine]string, []string) {
 	t.Helper()
 	pins := maps.Clone(wantPinned)
+	for e, provider := range preGAProviders(ctx, t, pins) {
+		t.Logf("the Plugin Hub index's %s installs the Provider %s, not %s, OpenEverest 2's name: plan refuses its releases, "+
+			"so it isn't pinned, and plan blocks on its engine", e, provider, mustProviderName(t, e),
+		)
+		delete(pins, e)
+	}
 	if cfg.LiveIndex() {
 		res, err := tool.Run(ctx, append([]string{"assess", "--json"}, pinArgs(pins)...)...)
 		require.NoError(t, err)
@@ -156,6 +164,37 @@ func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inve
 		}
 	}
 	return pins, pinArgs(pins)
+}
+
+// preGAProviders returns, by engine of pins, the Provider each engine's
+// provider installs, as the Plugin Hub index the tool reads says, when it
+// isn't OpenEverest 2's name for it (names.ProviderName): a release
+// before the provider's rename, which plan refuses, since every Instance
+// names its Provider.
+func preGAProviders(ctx context.Context, t *testing.T, pins map[inventory.Engine]string) map[inventory.Engine]string {
+	t.Helper()
+	idx, err := providers.LoadIndex(ctx, cfg.Index, http.DefaultClient)
+	require.NoError(t, err)
+	out := make(map[inventory.Engine]string)
+	for e := range pins {
+		want := mustProviderName(t, e)
+		for _, ext := range idx.Extensions {
+			if ext.Name == want && ext.Provider != nil && ext.Provider.ProviderName != want {
+				out[e] = ext.Provider.ProviderName
+			}
+		}
+	}
+	return out
+}
+
+// mustProviderName returns OpenEverest 2's name of the Provider of engine
+// e, which is also the name of its provider's entry in the Plugin Hub
+// index.
+func mustProviderName(t *testing.T, e inventory.Engine) string {
+	t.Helper()
+	name, ok := names.ProviderName(string(e))
+	require.True(t, ok, "no Provider name for %s", e)
+	return name
 }
 
 // pinArgs returns the --provider arguments that pin the releases of pins.

@@ -38,8 +38,11 @@ import (
 // values don't give one.
 const defaultServerService = names.DefaultServerService
 
-// kindService is the kind of a Service.
-const kindService = "Service"
+// The kinds of a Service and a Namespace.
+const (
+	kindService   = "Service"
+	kindNamespace = "Namespace"
+)
 
 // serverServiceName returns the name of v1's server's Service, as v1's
 // values give it.

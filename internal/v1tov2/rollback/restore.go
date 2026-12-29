@@ -809,7 +809,9 @@ func (r *rollback) restoreHelmOwnership(ctx context.Context, sc *steps.Context) 
 }
 
 // helmOwnershipMutation sets the Helm ownership metadata of the exported
-// namespace exp.
+// namespace exp, and removes the marks switch gave it that v1 didn't
+// have: contract.SwitchedAnnotation, common.OriginLabel and v2's DB
+// namespace marker, common.ManagedNamespaceLabel.
 func helmOwnershipMutation(exp *unstructured.Unstructured) mutation {
 	return func(u *unstructured.Unstructured) (string, error) {
 		labels, annotations := u.GetLabels(), u.GetAnnotations()
@@ -823,6 +825,15 @@ func helmOwnershipMutation(exp *unstructured.Unstructured) mutation {
 		if _, ok := annotations[contract.SwitchedAnnotation]; ok {
 			delete(annotations, contract.SwitchedAnnotation)
 			set = append(set, "no "+contract.SwitchedAnnotation)
+		}
+		for _, k := range []string{common.OriginLabel, common.ManagedNamespaceLabel} {
+			if _, had := exp.GetLabels()[k]; had {
+				continue
+			}
+			if _, ok := labels[k]; ok {
+				delete(labels, k)
+				set = append(set, "no "+k)
+			}
 		}
 		if v, ok := exp.GetLabels()[managedByLabel]; ok && labels[managedByLabel] != v {
 			labels[managedByLabel] = v

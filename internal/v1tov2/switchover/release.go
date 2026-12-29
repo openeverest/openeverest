@@ -122,7 +122,7 @@ func releaseAction(r kube.ObjRef, platform []kube.ObjRef) releaseObjectAction {
 		return actionKeepCRD
 	case ledger.IsV1Group(gv.Group):
 		return actionKeepV1Object
-	case gv.Group == "" && r.Kind == "Namespace":
+	case gv.Group == "" && r.Kind == kindNamespace:
 		return actionNamespace
 	case isPlatformObject(r, platform):
 		return actionKeepPlatform

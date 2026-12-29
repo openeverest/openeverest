@@ -113,6 +113,13 @@ const (
 	// ServerPort is the port the server listens on, over HTTPS when its
 	// TLS is on.
 	ServerPort = 8080
+	// OriginLabel marks, with the value OriginV1, the system Namespace of
+	// an installation openeverest-v1-to-v2 migrated from OpenEverest v1.
+	// Only telemetry reads it, to report install_origin: no other code may
+	// branch on it.
+	OriginLabel = "migration.openeverest.io/origin"
+	// OriginV1 is the value of OriginLabel.
+	OriginV1 = "v1"
 	// DatabaseClusterNameLabel is the label used to identify resources by DB cluster name.
 	DatabaseClusterNameLabel = "clusterName"
 	// InstanceNameLabel is the label used to identify resources by instance name.

@@ -15,9 +15,11 @@
 package telemetry
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/inventory"
 )
 
@@ -33,6 +35,27 @@ type Installation struct {
 	BuildChannel string
 	Version      string
 	Contract     string
+	// Origin is how the installation came about: OriginV1 or OriginFresh.
+	Origin string
+}
+
+// The values of install_origin.
+const (
+	// OriginV1 is the origin of an installation migrated from OpenEverest
+	// v1 by openeverest-v1-to-v2.
+	OriginV1 = "v1"
+	// OriginFresh is the origin of any other installation.
+	OriginFresh = "fresh"
+)
+
+// OriginOf returns the origin of the installation whose system Namespace
+// has labels: OriginV1 when it carries common.OriginLabel=v1, which
+// openeverest-v1-to-v2 sets at switch, else OriginFresh.
+func OriginOf(labels map[string]string) string {
+	if labels[common.OriginLabel] == common.OriginV1 {
+		return OriginV1
+	}
+	return OriginFresh
 }
 
 // Report is one heartbeat: a flat set of string properties, the shape every
@@ -48,6 +71,7 @@ func NewReport(inst Installation, fleet inventory.Fleet) Report {
 		"build_channel":       inst.BuildChannel,
 		"openeverest_version": inst.Version,
 		"contract_version":    inst.Contract,
+		"install_origin":      cmp.Or(inst.Origin, OriginFresh),
 
 		"clusters_total": itoa(fleet.Clusters),
 		"clusters_stale": itoa(fleet.StaleClusters),

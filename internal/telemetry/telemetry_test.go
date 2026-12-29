@@ -42,6 +42,7 @@ import (
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	oecommon "github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/inventory"
 )
 
@@ -173,6 +174,19 @@ func TestRunnerAddsUpEverySource(t *testing.T) {
 	assert.Equal(t, "1", report["providers_distinct"])
 	assert.Equal(t, "2", report["provider.valkey.instances"])
 	assert.Equal(t, "3", report["provider.custom.instances"])
+	assert.Equal(t, OriginFresh, report["install_origin"], "an installation without an origin is fresh")
+}
+
+// TestInstallOrigin checks that a heartbeat says whether the installation
+// was migrated from v1, by the label openeverest-v1-to-v2 sets on the
+// system Namespace at switch.
+func TestInstallOrigin(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, OriginV1, OriginOf(map[string]string{oecommon.OriginLabel: oecommon.OriginV1}))
+	assert.Equal(t, OriginFresh, OriginOf(map[string]string{oecommon.OriginLabel: "v3"}))
+	assert.Equal(t, OriginFresh, OriginOf(nil))
+	assert.Equal(t, OriginV1, NewReport(Installation{Origin: OriginV1}, inventory.Fleet{})["install_origin"])
+	assert.Equal(t, OriginFresh, NewReport(Installation{Origin: OriginFresh}, inventory.Fleet{})["install_origin"])
 }
 
 func TestRunnerSendsNothingWithoutSummaries(t *testing.T) {
