@@ -1,0 +1,150 @@
+# The extension repositories hack/extensions-rerelease re-pins to a core
+# release and releases again, for the "Re-release extensions" workflow
+# (.github/workflows/extensions-rerelease.yml, openeverest#4230).
+#
+# Repositories run in parallel, except that one waits for every repository
+# in its `after` list to be tagged first. A repository whose dependency
+# failed is not run. Fields, with the defaults of each kind:
+#
+#   name        repository in the openeverest organisation
+#   kind        provider, monitoring or plugin
+#                 provider:   Go; migrate, make generate, make bump VERSION=,
+#                             make build, make test-unit (or make test), and
+#                             provider-sdk verify --release
+#                 monitoring: Go; migrate, make generate, make build,
+#                             make test-unit (the release stamps the chart)
+#                 plugin:     npm: @openeverest/plugin-sdk and plugin-theme at
+#                             the versions core carries at the tag, npm ci,
+#                             npm test, npm run build; each go.mod: go build
+#                             and go test
+#   gaVersion   the version to release at a final core release (2.0.0),
+#               instead of the next minor
+#   after       repositories that must be tagged first
+#   requires    Go modules of another repository of this list to require at
+#               the version that repository is released as
+#   exports     directories holding Go modules of their own, tagged
+#               <dir>/v<version> with the release
+#   release     tag (default): push the commit, then the tag vX.Y.Z, which
+#               starts the repository's own release workflows.
+#               dispatch: push the commit and run the repository's
+#               release.yaml with the input version, which tags.
+#               none: push the commit, never tag.
+#   generate, build, test
+#               commands in place of the kind's, run with sh -c from the
+#               repository root
+#   readmeRow   add the README compatibility row the release workflow
+#               checks for (default true for providers and monitoring)
+#   chart       the chart's name, for the hub formula (default: name)
+#   skip        why the repository is not re-released by this run
+repositories:
+  # monitoring-pmm goes first: the four Percona providers require its api
+  # module, tagged api/vX.Y.Z with each release.
+  - name: monitoring-pmm
+    kind: monitoring
+    exports: [api]
+  - name: monitoring-coroot
+    kind: monitoring
+  - name: monitoring-otel
+    kind: monitoring
+  - name: monitoring-prometheus
+    kind: monitoring
+  - name: monitoring-releem
+    kind: monitoring
+  - name: monitoring-victoriametrics
+    kind: monitoring
+
+  - name: provider-percona-postgresql
+    kind: provider
+    gaVersion: 1.0.0
+    after: [monitoring-pmm]
+    requires:
+      github.com/openeverest/monitoring-pmm/api: monitoring-pmm
+  - name: provider-percona-server-mongodb
+    kind: provider
+    gaVersion: 1.0.0
+    after: [monitoring-pmm]
+    requires:
+      github.com/openeverest/monitoring-pmm/api: monitoring-pmm
+  - name: provider-percona-server-mysql
+    kind: provider
+    gaVersion: 1.0.0
+    after: [monitoring-pmm]
+    requires:
+      github.com/openeverest/monitoring-pmm/api: monitoring-pmm
+  - name: provider-percona-xtradb-cluster
+    kind: provider
+    gaVersion: 1.0.0
+    after: [monitoring-pmm]
+    requires:
+      github.com/openeverest/monitoring-pmm/api: monitoring-pmm
+
+  - name: provider-altinity-clickhouse
+    kind: provider
+  - name: provider-cassandra
+    kind: provider
+  - name: provider-cloudnative-pg
+    kind: provider
+  - name: provider-documentdb
+    kind: provider
+  - name: provider-ducklake
+    kind: provider
+  # The scaffold's reference provider has no release workflow: it is kept
+  # building against the release, and never tagged.
+  - name: provider-example
+    kind: provider
+    release: none
+    readmeRow: false
+  - name: provider-kserve
+    kind: provider
+    readmeRow: false
+  # Released by its release.yaml (workflow_dispatch), which tags.
+  - name: provider-kubeai
+    kind: provider
+    release: dispatch
+    readmeRow: false
+  - name: provider-mariadb
+    kind: provider
+    readmeRow: false
+  - name: provider-milvus
+    kind: provider
+  - name: provider-neo4j
+    kind: provider
+  - name: provider-opensearch
+    kind: provider
+  - name: provider-peat
+    kind: provider
+  - name: provider-seaweedfs
+    kind: provider
+  - name: provider-strimzi-kafka
+    kind: provider
+  - name: provider-tidb
+    kind: provider
+  - name: provider-valkey
+    kind: provider
+    readmeRow: false
+
+  - name: generic-plugin-template
+    kind: plugin
+    chart: my-plugin
+  - name: plugin-bench
+    kind: plugin
+  - name: plugin-duckdb
+    kind: plugin
+    generate: [make generate]
+    test: [make test]
+  - name: plugin-hub
+    kind: plugin
+    skip: >-
+      Plugin Hub is released by hand on its own schedule (openeverest#4144,
+      "Release candidates"): its releases carry no contract stamp, and its
+      1.0.0 ships with the last release candidate.
+  - name: plugin-inspector
+    kind: plugin
+  - name: plugin-metrics
+    kind: plugin
+  - name: plugin-migrations
+    kind: plugin
+  - name: plugin-mongodb-explorer
+    kind: plugin
+  - name: plugin-user-management
+    kind: plugin

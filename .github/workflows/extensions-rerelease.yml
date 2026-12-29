@@ -1,0 +1,170 @@
+---
+# Re-pins every extension repository of the organisation to a core release
+# and releases it again, then opens one draft pull request in openeverest/hub
+# that moves the formulas to those releases (openeverest#4230).
+#
+# A final core release is a fresh install that accepts only extensions built
+# against it, so on the day 2.0.0 is tagged every provider, monitoring
+# integration and plugin releases again, with the code its release
+# candidates tested: the four Percona providers as 1.0.0, every other
+# repository as its next minor. hack/extensions-rerelease does it for the
+# repositories of hack/extensions-rerelease/repos.yaml, in their dependency
+# order (monitoring-pmm, whose api module the Percona providers require,
+# first), and reports per repository what it released and what failed, so a
+# failure is fixed by hand while the announcement waits. Running it again
+# resumes: what is released already is skipped.
+#
+# Run it with dry_run first. A dry run does everything but push, tag,
+# release and open pull requests, and needs no secret: the artifact holds the
+# diff it would push to each repository and the logs.
+#
+# A real run needs the secret EXTENSIONS_RELEASE_TOKEN. GITHUB_TOKEN cannot
+# write to other repositories, and what it pushes starts no workflow, while
+# the tags this run pushes must start each repository's release workflows.
+# It is a token of a bot account, or of a GitHub App installation, with
+# these permissions on openeverest/hub and every repository of repos.yaml:
+#
+#   Contents: read and write        push the release commit to the default
+#                                   branch, and its tags
+#   Workflows: read and write       the commit may change a workflow file:
+#                                   provider-sdk migrate rewrites the CRD
+#                                   lookups workflows share
+#   Pull requests: read and write   open the hub pull request, and one where
+#                                   a default branch refuses the push
+#   Actions: read and write         run provider-kubeai's release workflow
+#   Metadata: read
+#
+# The token's account must be allowed to push to the default branches: where
+# a ruleset refuses the push, the commit goes to a pull request instead, and
+# that repository is released by running again once it is merged. Commits
+# are made and signed off as the token's account; a GitHub App installation
+# token has no user, so set the repository variables
+# EXTENSIONS_RELEASE_GIT_NAME and EXTENSIONS_RELEASE_GIT_EMAIL for it.
+name: Re-release extensions
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_tag:
+        description: "The core release to re-pin the extensions to, such as v2.0.0 or v2.0.0-rc.3"
+        required: true
+      dry_run:
+        description: "Do everything but push, tag, release and open pull requests"
+        type: boolean
+        default: true
+      repositories:
+        description: "Only these repositories of hack/extensions-rerelease/repos.yaml, comma-separated (default: all)"
+        required: false
+        default: ""
+      versions:
+        description: "Versions to release repositories as instead of the computed ones: name=X.Y.Z, comma-separated"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extensions-rerelease
+  cancel-in-progress: false
+
+env:
+  GOCACHE: /mnt/go_cache
+  GOMODCACHE: /mnt/go_mod_cache
+  WORK_DIR: /mnt/extensions-rerelease
+
+jobs:
+  rerelease:
+    name: Re-release the extensions
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      CORE_TAG: ${{ inputs.core_tag }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      REPOSITORIES: ${{ inputs.repositories }}
+      VERSIONS: ${{ inputs.versions }}
+    steps:
+      - name: Validate input
+        run: |
+          if [[ ! $CORE_TAG =~ ^v2\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::core_tag \"$CORE_TAG\" is not a core release tag such as v2.0.0 or v2.0.0-rc.3."
+            exit 1
+          fi
+
+      - name: Enable /mnt (big volume) to be used by runner
+        run: sudo chown -v runner:runner /mnt
+
+      - name: Check out the tool
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: tool
+          persist-credentials: false
+
+      # The npm packages plugins require are read from the tag, and the
+      # versions of the module sets the release kept at an earlier tag from
+      # the tags its history holds, hence the full history.
+      - name: Check out ${{ inputs.core_tag }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/tags/${{ inputs.core_tag }}
+          path: core
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: tool/go.mod
+          cache: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+
+      - name: Re-release
+        working-directory: tool
+        env:
+          GH_TOKEN: ${{ inputs.dry_run && github.token || secrets.EXTENSIONS_RELEASE_TOKEN }}
+          GIT_NAME: ${{ vars.EXTENSIONS_RELEASE_GIT_NAME }}
+          GIT_EMAIL: ${{ vars.EXTENSIONS_RELEASE_GIT_EMAIL }}
+          GOTOOLCHAIN: auto
+        run: |
+          if [[ -z $GH_TOKEN ]]; then
+            echo "::error::A run that is not a dry run needs the secret EXTENSIONS_RELEASE_TOKEN; see the comment at the top of this workflow."
+            exit 1
+          fi
+          if [[ $DRY_RUN == true ]]; then
+            GIT_NAME=${GIT_NAME:-OpenEverest release dry run}
+            GIT_EMAIL=${GIT_EMAIL:-noreply@openeverest.io}
+          elif [[ -z $GIT_NAME || -z $GIT_EMAIL ]]; then
+            if ! user=$(gh api user --jq '"\(.login) \(.id)"'); then
+              echo "::error::The token has no user to sign the commits off as: set the variables EXTENSIONS_RELEASE_GIT_NAME and EXTENSIONS_RELEASE_GIT_EMAIL."
+              exit 1
+            fi
+            read -r login id <<< "$user"
+            GIT_NAME=${GIT_NAME:-$login}
+            GIT_EMAIL=${GIT_EMAIL:-$id+$login@users.noreply.github.com}
+          fi
+          gh auth setup-git
+          go run ./hack/extensions-rerelease \
+            -core-tag "$CORE_TAG" \
+            -core-dir ../core \
+            -dry-run="$DRY_RUN" \
+            -repos "$REPOSITORIES" \
+            -versions "$VERSIONS" \
+            -work-dir "$WORK_DIR" \
+            -summary "$GITHUB_STEP_SUMMARY" \
+            -git-name "$GIT_NAME" \
+            -git-email "$GIT_EMAIL"
+
+      - name: Upload the report, the logs and the diffs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extensions-rerelease-${{ inputs.core_tag }}
+          path: |
+            ${{ env.WORK_DIR }}/report.json
+            ${{ env.WORK_DIR }}/logs
+            ${{ env.WORK_DIR }}/diffs
+          if-no-files-found: ignore
