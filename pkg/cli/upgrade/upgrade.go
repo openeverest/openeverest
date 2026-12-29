@@ -46,6 +46,14 @@ import (
 const (
 	pollInterval = 5 * time.Second
 	pollTimeout  = 10 * time.Minute
+
+	// openEverestV2MigrationDocsURL is the page that explains how to move
+	// from OpenEverest 1 to OpenEverest 2.
+	openEverestV2MigrationDocsURL = "https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/"
+	// openEverestV2Warning tells that OpenEverest 2 isn't reached by upgrading.
+	openEverestV2Warning = "OpenEverest 2 is installed fresh, or migrated from this installation with openeverest-v1-to-v2. " +
+		"It is never reached by running 'helm upgrade' to a 2.x chart: the 2.x chart refuses to upgrade OpenEverest 1.\n" +
+		"See " + openEverestV2MigrationDocsURL
 )
 
 type (
@@ -86,6 +94,9 @@ type (
 		helmReleaseExists bool
 		upgradeToVersion  string
 		helmInstaller     *helm.Installer
+
+		// stdout is where the pretty output goes. Defaults to os.Stdout.
+		stdout io.Writer
 	}
 
 	requirementsCheck struct {
@@ -117,6 +128,9 @@ func NewUpgrade(cfg *Config, l *zap.SugaredLogger) (*Upgrade, error) {
 		if err != nil {
 			return nil, fmt.Errorf("could not create in-cluster kubernetes client: %w", err)
 		}
+		if err := cliutils.CheckNotOpenEverestV2(context.Background(), cli.l, k); err != nil {
+			return nil, err
+		}
 		kubeClient = k
 	}
 	if cfg.KubeconfigPath != "" {
@@ -143,6 +157,9 @@ func (u *Upgrade) Run(ctx context.Context) error {
 	}
 
 	var out io.Writer = os.Stdout
+	if u.stdout != nil {
+		out = u.stdout
+	}
 	if !u.config.Pretty {
 		out = io.Discard
 	}
@@ -151,6 +168,7 @@ func (u *Upgrade) Run(ctx context.Context) error {
 		if errors.Is(err, ErrNoUpdateAvailable) {
 			u.l.Info("You're running the latest version of Everest")
 			_, _ = fmt.Fprintln(out, "\n", output.Rocket("You're running the latest version of Everest"))
+			u.printOpenEverestV2Warning(out)
 			return nil
 		}
 		return err
@@ -183,7 +201,18 @@ func (u *Upgrade) Run(ctx context.Context) error {
 	}
 
 	u.l.Infof("Everest has been upgraded to version %s", u.upgradeToVersion)
-	return u.printPostUpgradeMessage(ctx, out)
+	if err := u.printPostUpgradeMessage(ctx, out); err != nil {
+		return err
+	}
+	u.printOpenEverestV2Warning(out)
+	return nil
+}
+
+// printOpenEverestV2Warning warns that OpenEverest 2 isn't reached by
+// upgrading, so v1 users don't try to get there with helm upgrade.
+func (u *Upgrade) printOpenEverestV2Warning(out io.Writer) {
+	u.l.Warn(openEverestV2Warning)
+	_, _ = fmt.Fprint(out, "\n", output.Warn("%s", openEverestV2Warning))
 }
 
 func (u *Upgrade) setVersionInfo(ctx context.Context, everestVersion *goversion.Version) error {
