@@ -769,10 +769,12 @@ manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and Cust
 	go run ./hack/preset-crds \
 		api/crds/core.openeverest.io_instancepresets.yaml \
 		api/crds/core.openeverest.io_clusterinstancepresets.yaml
-	@# api/crds/kustomization.yaml lists exactly the CRDs controller-gen wrote:
-	@# before the api module, kubebuilder's bases/ entry did that.
+	@# api/crds/Kustomization lists exactly the CRDs controller-gen wrote:
+	@# before the api module, kubebuilder's bases/ entry did that. It is named
+	@# Kustomization, which kustomize reads and kubectl apply -f skips, so that
+	@# kubectl apply -f api/crds applies the CRDs and nothing else.
 	@# One line: make hands a backslash-newline to the shell, and perl would read the backslash.
-	@cd api/crds && perl -i -e 'my %disk = map { $$_ => 1 } grep { $$_ ne "kustomization.yaml" } glob "*.yaml"; my %listed; while (<>) { my ($$f) = /^- (\S+)$$/; my $$keep = !defined $$f || $$disk{$$f}; $$listed{$$f} = 1 if defined $$f && $$keep; print if $$keep; print map { "- $$_\n" } grep { !$$listed{$$_} } sort keys %disk if eof }' kustomization.yaml
+	@cd api/crds && perl -i -e 'my %disk = map { $$_ => 1 } glob "*.yaml"; my %listed; while (<>) { my ($$f) = /^- (\S+)$$/; my $$keep = !defined $$f || $$disk{$$f}; $$listed{$$f} = 1 if defined $$f && $$keep; print if $$keep; print map { "- $$_\n" } grep { !$$listed{$$_} } sort keys %disk if eof }' Kustomization
 	go run ./hack/gen-contract
 
 .PHONY: generate-backupstorageclasses

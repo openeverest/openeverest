@@ -3620,11 +3620,12 @@ rendered, as `generate`'s does (see
 ### `provider-sdk migrate`
 
 Move a provider or integration built against OpenEverest up to v2.0.0-alpha.2 and
-provider-sdk v0 onto the OpenEverest modules (see
+provider-sdk v0 onto the OpenEverest modules and the v1 API versions (see
 [Migrating](#migrating-from-provider-sdk-v0--openeverest-v200-alphax)).
 
 ```bash
-go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version> migrate [--version <version>] [--tidy] [--dir .]
+go get -tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version>
+go tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk migrate [--version <version>] [--module-version <module>@<version>]... [--tidy] [--dir .]
 ```
 
 ---
@@ -3656,20 +3657,34 @@ provider-runtime also dropped two helpers: `(*controller.Context).BackupStorageS
 `backupstorageclasses/v2/s3/client` and `controller.BackupStorageTLSConfig`.
 
 `provider-sdk migrate` does all of this. Run it at the root of the module, with the
-provider-sdk of the release to move to:
+provider-sdk of the release to move to, as a tool of the module. Name it by its full
+path: the provider-sdk v0 tool of the module is called `provider-sdk` too, until the
+migration rewrites it.
 
 ```bash
-go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version> migrate
-go mod tidy
+go get -tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version>
+go tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk migrate --tidy
 go build ./... && go test ./...
 make generate   # restamps the chart with the contract version of the new core
+```
+
+A release of OpenEverest tags `provider-sdk/v2` with `provider-runtime/v2`, and
+`backupstorageclasses/v2`, at its version only when one of them changed; otherwise
+they keep their previous tag. For such a release, install the provider-sdk of that
+tag, and pass the release as `--version` and each kept module as `--module-version`:
+
+```bash
+go tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk migrate --tidy \
+  --version v2.1.0 \
+  --module-version github.com/openeverest/openeverest/provider-sdk/v2@v2.1.0-rc.2 \
+  --module-version github.com/openeverest/openeverest/provider-runtime/v2@v2.1.0-rc.2
 ```
 
 It:
 
 - rewrites the imports of every Go file of the module (not `vendor/`, `testdata/`, or
   directories starting with `_` or `.`; a nested module is migrated on its own), keeping the
-  name the code uses when the package name changed (`bases`, `v1alpha1`);
+  name the code uses when the package name changed (`bases`);
 - rewrites the two labels of `pkg/common` to the contract package;
 - rewrites `c.BackupStorageS3(bs)` to `openeverestcompat.BackupStorageS3(c, bs)` and
   `controller.NewS3Client(...)` to `openeverestcompat.NewS3Client(...)`, and writes those two
@@ -3680,7 +3695,49 @@ It:
   `--version` (by default, the version the provider-sdk binary is released with; a local build
   needs the flag), never lowering one, rewrites the `tool` directives, and turns a `replace`
   of core by a checkout into a `replace` of each new module by its directory;
-- records the migration in `.provider-sdk.yaml`, so a second run reports nothing to do.
+- moves the module onto the `v1` API versions, which replaced `v1alpha1` in place (the
+  migration `openeverest-v1-apis`):
+  - an import of an API package named after `v1alpha1` (`corev1alpha1`, `backupv1alpha1`,
+    or `v1alpha1` itself) takes the name core uses: `oecorev1`, `backupv1`, `monitoringv1`,
+    `commonv1`, `extensionsv1`, or a variant when the file already uses that name, never
+    `corev1`;
+  - `<group>.openeverest.io/v1alpha1`, for the four OpenEverest groups only, becomes
+    `<group>.openeverest.io/v1` in Go strings and comments and in manifests, charts,
+    chainsaw tests, scripts and docs. A group of your own below `openeverest.io` stays;
+  - with the types of the module, which it loads after `go mod tidy` (so pass `--tidy`, or
+    run it again after tidying), it rewrites the fields the API review renamed:
+    `Service.ServiceType` is `Type`, `LoadBalancerService.SourceRanges` is
+    `Service.LoadBalancerSourceRanges`, the operations' `LastObservedGeneration` is
+    `ObservedGeneration`, the bools that became enums (`ConnectionTLS.Required`,
+    `BackupClassSpec.SupportsImport`, `ProviderManagedSpec.SupportsPITR`,
+    `PluginSpec.Enabled`) and presence structs (`SourceRequirements.Metrics`,
+    `Connection`, `Logs`), and the verdict types that moved to `common`. A
+    `ConnectionTLS.Required` set at run time becomes
+    `openeverestcompat.ConnectionTLSMode(...)`, which it writes into
+    `internal/openeverestcompat/tls.go`. What it can't convert, such as a read of
+    `ComponentVersion.Deprecated` or `BackupStatus.Size`, now a `resource.Quantity`, it
+    reports with the replacement. It writes a string literal of the retention and recovery
+    target enums in PascalCase (`"latest"` becomes `"Latest"`), and once it has rewritten
+    the files it loads them again and reports what still fails to build, so that it never
+    reports nothing to fix when the build fails;
+  - in the YAML of OpenEverest objects, in the Instance specs of chart values and in
+    `definition/versions.yaml`, it renames the same fields (`serviceType`,
+    `loadBalancerService.sourceRanges`, `lastObservedGeneration`, `supportsImport`,
+    `supportsPITR`, a Plugin's `enabled`, `tls.required`, a version's `deprecated`, which is
+    `stage: Deprecated`), writes a MonitoringClass's `requires` as objects (`metrics: {}`),
+    and writes the retention and recovery target enums in PascalCase (`Count`, `Latest`). It
+    also renames them in the field paths of UI schemas and conformance tests. What it can't
+    rewrite, and the API server would reject, it reports to fix by hand: a value it can't
+    read (a Helm template), a value the v1 enum doesn't have, a Backup's `status.size` that
+    isn't a quantity, a field the v1 API removed (a Plugin's `cli` and
+    `backend.credentialsSecretRef`, a BackupClass's `instanceConstraints`) and a kind the
+    v1 group doesn't serve, such as `InstalledExtension`. It leaves the properties of JSON
+    schemas alone;
+- rewrites the lines every scaffolded repository shares: the CRD lookups in Makefiles,
+  scripts and workflows read `crds` of `github.com/openeverest/openeverest/api/v2`, a version
+  read from `go.mod` reads the api module's, and gci's prefix in `.golangci.yml` becomes
+  `github.com/openeverest/openeverest`;
+- records the migrations in `.provider-sdk.yaml`, so a second run reports nothing to do.
 
 One change is yours to make before `make generate`: a provider with topologies must set
 `defaultTopology` in `definition/provider.yaml`, also when it has a single one, or `generate`
@@ -3693,8 +3750,20 @@ fix by hand: with an import of a core package left, tidy would require
 file and line and the error the build gives, for example
 `no required module provides package github.com/openeverest/openeverest/v2/pkg/kubernetes`.
 It also lists the strings of Go files, and the lines of Makefiles, scripts and workflows,
-that still name the old modules, such as a `go list -m` of core to read the CRDs from
-`config/crd/bases`: read them from `crds` of the api module, or embed `crds.CRDs`.
+that still name the old modules, such as a test that runs `go list -m` on core to read the
+CRDs from `config/crd/bases`: read `crds.CRDs` of the api module's `crds` package instead. It
+lists the `//go:generate` and `go run` lines of a nested module that run an old command,
+such as an `api` module that runs classgen with `go run`: run `migrate` there too. And it
+lists the legacy names `api/v2/contract` publishes (the finalizers and labels of releases
+before OpenEverest 2) where the module still writes one; it never rewrites them, since
+recognising what an older release left behind is their one use.
+
+Changes in behaviour that no rename covers are yours: the provider runtime no longer takes
+over an object an Instance doesn't control (`Context.ApplyShared`), and enum values that
+reach an error message, such as a retention type, are PascalCase. The entries of
+`api/contract/CHANGES` list every change for extensions. `migrate` works on one Go module:
+the charts of a plugin whose Go backend is a module of its own, in a subdirectory, are yours
+to move.
 
 A dependency that still requires `github.com/openeverest/openeverest/v2` blocks the
 migration: the build links its API types beside those of the api module. Where the two meet,

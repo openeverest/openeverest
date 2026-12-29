@@ -66,14 +66,16 @@ func readConfig(dir string) (*Config, error) {
 	return cfg, nil
 }
 
-// record records the migration to version, and returns the file to write
+// record records the migrations to version, and returns the file to write
 // and whether it changed. It never lowers the version recorded.
-func (c *Config) record(version, migration string) ([]byte, bool) {
+func (c *Config) record(version string, migrations ...string) ([]byte, bool) {
 	if c.Version == "" || semver.Compare(c.Version, version) < 0 {
 		c.Version = version
 	}
-	if !slices.Contains(c.Migrations, migration) {
-		c.Migrations = append(c.Migrations, migration)
+	for _, m := range migrations {
+		if !slices.Contains(c.Migrations, m) {
+			c.Migrations = append(c.Migrations, m)
+		}
 	}
 	var b bytes.Buffer
 	b.WriteString(configHeader)
