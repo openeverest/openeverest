@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,7 +89,11 @@ func TestLogin_Run_Success(t *testing.T) {
 
 	info, err := os.Stat(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	// Windows has no permission bits: Stat reports 0666 for any file
+	// that isn't read-only.
+	if runtime.GOOS != "windows" {
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
 }
 
 func TestLogin_Run_CustomContextName(t *testing.T) {

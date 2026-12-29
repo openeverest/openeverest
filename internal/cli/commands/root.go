@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	"github.com/go-logr/zapr"
-	"github.com/kelseyhightower/envconfig"
 	"github.com/spf13/cobra"
 	ctrlruntimelog "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -33,11 +32,12 @@ type (
 	globalFlags struct {
 		Verbose bool // Enable Verbose mode
 		// Output is set by -o/--output to json or yaml; empty means pretty (unless --verbose).
-		Output cli.OutputFormat `ignored:"true"`
+		Output cli.OutputFormat
 		// If set, we will print the Pretty output.
 		Pretty bool
-		// Path to a kubeconfig
-		KubeconfigPath string `default:"~/.kube/config" envconfig:"KUBECONFIG"`
+		// Path to a kubeconfig. Empty, the kubeconfig is found the way
+		// kubectl finds it: see kubernetes.KubeconfigLoadingRules.
+		KubeconfigPath string
 	}
 )
 
@@ -93,10 +93,8 @@ func init() {
 	rootCmd.PersistentFlags().VarP(&rootCmdFlags.Output, cli.FlagOutput, "o", `Output format. One of: json|yaml`)
 	_ = rootCmd.RegisterFlagCompletionFunc(cli.FlagOutput, cobra.FixedCompletions([]string{"json", "yaml"}, cobra.ShellCompDirectiveNoFileComp))
 
-	// Read KUBECONFIG ENV var first.
-	_ = envconfig.Process("", rootCmdFlags)
-	// if kubeconfig is passed explicitly via CLI - use it instead of ENV var.
-	rootCmd.PersistentFlags().StringVarP(&rootCmdFlags.KubeconfigPath, cli.FlagKubeconfig, "k", rootCmdFlags.KubeconfigPath, "Path to a kubeconfig. If not set, will use KUBECONFIG env var")
+	rootCmd.PersistentFlags().StringVarP(&rootCmdFlags.KubeconfigPath, cli.FlagKubeconfig, "k", "",
+		"Path to a kubeconfig file. Unset, the files KUBECONFIG lists are used, else .kube/config in your home directory, as kubectl does")
 }
 
 func rootPersistentPreRun(_ *cobra.Command, _ []string) {

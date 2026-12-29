@@ -41,6 +41,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       workflows: ${{ steps.filter.outputs.workflows }}
+      cli: ${{ steps.filter.outputs.cli }}
     steps:
       - name: Classify changed files
         id: filter
@@ -52,6 +53,7 @@ jobs:
             echo "backend=true"   >> "$GITHUB_OUTPUT"
             echo "frontend=true"  >> "$GITHUB_OUTPUT"
             echo "workflows=true" >> "$GITHUB_OUTPUT"
+            echo "cli=true"       >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -61,6 +63,7 @@ jobs:
             echo "backend=true"   >> "$GITHUB_OUTPUT"
             echo "frontend=true"  >> "$GITHUB_OUTPUT"
             echo "workflows=true" >> "$GITHUB_OUTPUT"
+            echo "cli=true"       >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -68,15 +71,21 @@ jobs:
             --paginate --jq '.[].filename')
           echo "$FILES"
 
-          backend=false; frontend=false; workflows=false
+          backend=false; frontend=false; workflows=false; cli=false
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
               docs/*|*.md|LICENSE|CODEOWNERS|.github/ISSUE_TEMPLATE/*|.github/labels.yml) ;;
               ui/*) frontend=true ;;
               # The pipeline itself, shared actions, and files both areas build with.
-              .github/workflows/ci.yaml|.github/workflows/dev-fe-browser-tests.yaml|.github/workflows/dev-fe-e2e.yaml|.github/actions/*|Makefile|dev/*)
+              .github/workflows/ci.yaml)
+                backend=true; frontend=true; workflows=true; cli=true ;;
+              .github/workflows/dev-fe-browser-tests.yaml|.github/workflows/dev-fe-e2e.yaml|.github/actions/*|Makefile|dev/*)
                 backend=true; frontend=true; workflows=true ;;
+              # What the CLI is built from, and how it reads a kubeconfig:
+              # the Windows job builds and runs it.
+              cmd/openeverest/*|internal/cli/*|internal/kubernetes/*|go.mod|go.sum)
+                backend=true; cli=true ;;
               # UI schema cases tested by both the Go validator and the UI.
               provider-runtime/uischema/testdata/*) backend=true; frontend=true ;;
               # Other automation: lint it, but don't run the product suites.
@@ -87,7 +96,8 @@ jobs:
           echo "backend=$backend"   >> "$GITHUB_OUTPUT"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
-          echo "backend=$backend frontend=$frontend workflows=$workflows"
+          echo "cli=$cli"           >> "$GITHUB_OUTPUT"
+          echo "backend=$backend frontend=$frontend workflows=$workflows cli=$cli"
 
       # Frontend-only PRs need the images too: FE E2E deploys the server image.
       - name: Check out code
@@ -511,6 +521,44 @@ jobs:
           path: cli-tests/test-report
           overwrite: true
 
+  # The CLI ships a Windows binary, which no other job builds or runs: build
+  # it on Windows, run its unit tests there, and smoke-test the binary.
+  cli_windows:
+    name: CLI on Windows
+    needs: prepare
+    if: needs.prepare.outputs.cli == 'true'
+    timeout-minutes: 30
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      # The version flags of the Makefile's build-cli, which needs make.
+      - name: Build the CLI
+        run: |
+          $commit = git rev-parse HEAD
+          $short = git rev-parse --short HEAD
+          $pkg = 'github.com/openeverest/openeverest/v2/internal/version'
+          go build -ldflags "-X '$pkg.ProjectName=openeverest' -X '$pkg.Version=v0.0.0-$short' -X '$pkg.FullCommit=$commit'" -o openeverest.exe ./cmd/openeverest
+
+      - name: Run the CLI's unit tests
+        timeout-minutes: 20
+        run: go test -timeout=15m ./cmd/openeverest/... ./internal/cli/... ./internal/kubernetes/...
+
+      - name: Smoke-test the binary
+        run: ./hack/cli-windows-smoke.ps1 -Binary ./openeverest.exe
+
   integration_tests_controller:
     name: Controller Integration Tests (${{ matrix.make_target }})
     needs: prepare
@@ -750,6 +798,7 @@ jobs:
       - check
       - integration_tests_api
       - integration_tests_cli
+      - cli_windows
       - integration_tests_controller
       - compat_e2e
       - fe_checks
