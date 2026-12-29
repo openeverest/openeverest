@@ -31,9 +31,9 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/prepare"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -411,29 +411,35 @@ func newMigrationID() (string, error) {
 }
 
 // pullChart fetches the chart c of the lockfile into the work directory,
-// where prepare checks its digest.
+// where prepare checks its digest: from its OCI repository, by the
+// manifest digest plan recorded, for the core chart as for the
+// extensions. A pull whose manifest has another digest fails.
 func pullChart(ctx context.Context, workdir string, c planfile.ChartLock) error {
-	if c.Extension != "" {
-		oci, err := newOCICharts(workdir)
-		if err != nil {
-			return err
-		}
-		_, err = oci.Chart(ctx, c.Chart, c.Version, c.IndexDigest)
-		return err
-	}
 	if path, ok := strings.CutPrefix(c.Chart, "file://"); ok {
 		return fmt.Errorf("the chart of --core-chart, %s, is missing from %s, or changed: run plan again with --core-chart", path,
 			filepath.Join(workdir, planfile.ChartsDir),
 		)
 	}
-	data, digest, err := plan.FetchCoreChart(ctx, nil, strings.TrimSuffix(c.Chart, "/"+helmx.CoreChart), c.Version)
+	oci, err := newOCICharts(workdir)
 	if err != nil {
 		return err
 	}
-	if c.IndexDigest != "" && digest != c.IndexDigest {
-		return fmt.Errorf("%w: the repository's index lists digest %s for chart %s %s, the lockfile %s",
-			planfile.ErrChartDigest, digest, c.Chart, c.Version, c.IndexDigest,
-		)
+	return pullOCIChart(ctx, oci, workdir, c)
+}
+
+// pullOCIChart pulls the chart c of the lockfile with oci, whose CacheDir
+// is the work directory's charts.
+func pullOCIChart(ctx context.Context, oci *providers.OCICharts, workdir string, c planfile.ChartLock) error {
+	if c.Extension != "" {
+		_, err := oci.Chart(ctx, c.Chart, c.Version, c.IndexDigest)
+		return err
+	}
+	data, _, err := oci.Pull(ctx, c.Chart, c.Version, c.IndexDigest)
+	if errors.Is(err, providers.ErrDigest) {
+		return fmt.Errorf("%w: %w", planfile.ErrChartDigest, err)
+	}
+	if err != nil {
+		return err
 	}
 	return state.WriteFile(c.Path(workdir), data)
 }
