@@ -123,10 +123,10 @@ func TestObjectNamesSayOpenEverest(t *testing.T) {
 	}
 }
 
-// A migrated install keeps v1's names on exactly what the closed list of
-// #4189 names: v1's TLS Secret, mounted by the server, in everest-system.
-// v1's everest Service is kept too, but not by the chart (#4212). Everything
-// the chart renders is named as on a fresh install.
+// A migrated install is named as a fresh one, in everest-system: of the
+// closed list of #4189, the chart renders only v1's TLS Secret, which the
+// server mounts. The everest Service is no Helm release's since #4371: the
+// controller keeps it pointed at the server.
 func TestMigratedInstallKeepsOnlyClosedListNames(t *testing.T) {
 	t.Parallel()
 
@@ -144,8 +144,6 @@ func TestMigratedInstallKeepsOnlyClosedListNames(t *testing.T) {
 				kept = append(kept, obj.GetKind()+"/"+obj.GetName())
 			}
 		}
-		// v1's Service, everest, isn't the chart's: switch hands it to the
-		// controller (internal/controller/serverservice).
 		assert.Empty(t, kept, "v1 values %v", v1)
 		assert.Equal(t, kindNames(fresh), kindNames(m), "v1 values %v", v1)
 
