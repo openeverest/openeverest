@@ -17,6 +17,7 @@ package platform
 import (
 	"fmt"
 	"maps"
+	"net"
 	"slices"
 	"strings"
 
@@ -112,18 +113,71 @@ const (
 func pluginHubURLPath() []string { return []string{"plugin-hub", "openeverest", "url"} }
 
 // serverURL returns the in-cluster URL of the server's Service that the v2
-// values name: the chart's default URL for the Plugin Hub names v2's
-// Service, which a migrated install doesn't have.
+// values name, as <name>.<namespace>.svc, which resolves whatever the
+// cluster's domain is: https on 443 with TLS, where v2's chart exposes it
+// (leftValues drops v1's port then), and http on the Service's port
+// otherwise.
 func serverURL(values map[string]any) string {
 	name, _ := lookupValue(values, []string{keyServer, "service", "name"})
-	scheme, port := "http", any(defaultServerPort)
+	host := fmt.Sprintf("%v.%s.svc", name, SystemNamespace)
 	if tlsOn(values) {
-		scheme, port = "https", defaultServerTLSPort
+		return "https://" + host
 	}
+	port := any(defaultServerPort)
 	if p, ok := lookupValue(values, servicePortPath()); ok {
 		port = p
 	}
-	return fmt.Sprintf("%s://%v.%s.svc.cluster.local:%v", scheme, name, SystemNamespace, port)
+	return "http://" + net.JoinHostPort(host, fmt.Sprint(port))
+}
+
+// pluginHubTLSNotice says, for v1 values that turn the server's TLS on, that
+// the Plugin Hub can't verify the server's certificate at the URL CoreValues
+// gives it, and what to set instead; it returns "" without TLS. CoreValues
+// still writes that URL, so that the core chart renders (it refuses server
+// TLS with no Plugin Hub URL) and the Plugin Hub's errors name the value;
+// once the core chart takes a CA bundle, the URL is right as it is.
+func pluginHubTLSNotice(v1 map[string]any) string {
+	if !tlsOn(v1) {
+		return ""
+	}
+	out, _ := CoreValues(v1)
+	example := "https://<your Ingress host>"
+	if host := ingressHost(v1); host != "" {
+		example = "https://" + host + " (v1's Ingress host)"
+	}
+	return fmt.Sprintf("v1's server serves HTTPS, so the Plugin Hub is pointed at %s (%s), but it trusts the system roots only "+
+		"and no public CA issues certificates for in-cluster *.svc names, so it can't verify the server's certificate: "+
+		"after switch, helm upgrade the core release with --reset-then-reuse-values (Helm 3.14 or later) and --set %s=<a URL of the server with a publicly "+
+		"trusted certificate>, such as %s, or with --set plugins.hub.enabled=false",
+		serverURL(out), strings.Join(pluginHubURLPath(), "."), strings.Join(pluginHubURLPath(), "."), example)
+}
+
+// ingressHost returns the first host of v1's Ingress, when v1's values turn
+// it on.
+func ingressHost(v1 map[string]any) string {
+	if on, _ := lookupValue(v1, []string{"ingress", "enabled"}); on != true {
+		return ""
+	}
+	hosts, _ := lookupValue(v1, []string{"ingress", "hosts"})
+	list, _ := hosts.([]any)
+	if len(list) == 0 {
+		return ""
+	}
+	first, _ := asValues(list[0])
+	host, _ := first["host"].(string)
+	return host
+}
+
+// ChangedValues returns a note for each v1 value that the migrated install
+// uses differently, from the values the v1 release named
+// ("<namespace>/<name>") was installed with: with server TLS, the Plugin Hub
+// can't verify the server's certificate (pluginHubTLSNotice).
+func ChangedValues(release string, v1 map[string]any) []Note {
+	notice := pluginHubTLSNotice(v1)
+	if notice == "" {
+		return nil
+	}
+	return []Note{{Object: "Helm release " + release, Field: strings.Join(tlsEnabledPath(), "."), Message: notice}}
 }
 
 // CoreValues returns the values to install the v2 core chart with, from

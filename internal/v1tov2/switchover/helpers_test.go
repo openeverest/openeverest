@@ -116,7 +116,7 @@ func TestCoreValues(t *testing.T) {
 		"telemetry": map[string]any{"enabled": false},
 		// The chart's default names v2's Service, which a migrated install
 		// doesn't have; with TLS, the Service serves HTTPS on 443.
-		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://everest.everest-system.svc.cluster.local:443"}},
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://everest.everest-system.svc"}},
 	}, got,
 	)
 	assert.Equal(t, []string{"dbNamespace.enabled", "olm.install", "server.image"}, dropped)

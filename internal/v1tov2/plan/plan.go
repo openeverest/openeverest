@@ -643,18 +643,19 @@ func (b *builder) platform(ctx context.Context) error {
 	}
 	b.notes = append(b.notes, notes(res.Dropped, "dropped")...)
 	b.notes = append(b.notes, notes(res.Changed, "changed")...)
-	values, err := b.droppedValues(ctx)
+	values, err := b.valueNotes(ctx)
 	if err != nil {
 		return err
 	}
-	b.notes = append(b.notes, notes(values, "dropped")...)
+	b.notes = append(b.notes, values...)
 	return nil
 }
 
-// droppedValues returns a note for each value of the main v1 release that
-// switch doesn't carry over to the core chart, as switch prints them, so
-// that the user hears of them before anything changes.
-func (b *builder) droppedValues(ctx context.Context) ([]platform.Note, error) {
+// valueNotes returns a note for each value of the main v1 release that
+// switch doesn't carry over to the core chart, or that the migrated install
+// uses differently, as switch prints them, so that the user hears of them
+// before anything changes.
+func (b *builder) valueNotes(ctx context.Context) ([]planfile.Note, error) {
 	if b.in.Releases == nil {
 		return nil, nil
 	}
@@ -667,8 +668,9 @@ func (b *builder) droppedValues(ctx context.Context) ([]platform.Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	main := b.in.Releases.Main
-	return platform.DroppedValues(main.Namespace+"/"+main.Name, rel.Config), nil
+	release := b.in.Releases.Main.Namespace + "/" + b.in.Releases.Main.Name
+	return append(notes(platform.DroppedValues(release, rel.Config), "dropped"),
+		notes(platform.ChangedValues(release, rel.Config), "changed")...), nil
 }
 
 // ledger reads the v1 objects the migration acts on, and lists the
