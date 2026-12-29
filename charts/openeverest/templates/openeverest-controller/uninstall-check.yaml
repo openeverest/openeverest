@@ -97,7 +97,7 @@ spec:
       labels:
         {{- include "openeverest.labels" (list $ "controller-uninstall-check") | nindent 8 }}
     spec:
-      {{- include "everest.imagePullSecrets" . | nindent 6 }}
+      {{- include "openeverest.imagePullSecrets" . | nindent 6 }}
       {{- with .Values.controller.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -110,7 +110,7 @@ spec:
       - name: uninstall-check
         # The controller's image, as in deployment.yaml: it carries the
         # uninstall-check subcommand.
-        image: {{ include "everest.image" (list $ .Values.controller.image) }}
+        image: {{ include "openeverest.image" (list $ .Values.controller.image) }}
         imagePullPolicy: {{ .Values.controller.image.pullPolicy | default .Values.server.image.pullPolicy }}
         command:
         - /openeverest-controller
@@ -131,7 +131,7 @@ spec:
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
-        {{- include "everest.podRunAsUser" . | nindent 8 }}
+        {{- include "openeverest.podRunAsUser" . | nindent 8 }}
         seccompProfile:
           type: RuntimeDefault
       serviceAccountName: {{ $hookName }}

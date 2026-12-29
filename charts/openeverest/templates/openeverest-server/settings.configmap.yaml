@@ -13,7 +13,7 @@ metadata:
   name: openeverest-settings
   namespace: {{ $.Release.Namespace }}
   annotations:
-    {{- include "everest.valuesManagedAnnotations" $ | nindent 4 }}
+    {{- include "openeverest.valuesManagedAnnotations" $ | nindent 4 }}
 data:
   oidc.config: |
     {{- toYaml . | nindent 4 }}

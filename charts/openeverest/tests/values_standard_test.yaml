@@ -11,12 +11,12 @@ chart:
 tests:
   - it: labels every object, cluster-scoped ones and Secrets included
     templates:
-      - templates/everest-server/clusterrole.yaml
-      - templates/everest-server/jwt.secret.yaml
-      - templates/everest-controller/admission-policies.yaml
-      - templates/everest-controller/webhook.yaml
-      - templates/everest-controller/serviceaccount.yaml
-      - templates/everest-controller/clusterrolebinding.yaml
+      - templates/openeverest-server/clusterrole.yaml
+      - templates/openeverest-server/jwt.secret.yaml
+      - templates/openeverest-controller/admission-policies.yaml
+      - templates/openeverest-controller/webhook.yaml
+      - templates/openeverest-controller/serviceaccount.yaml
+      - templates/openeverest-controller/clusterrolebinding.yaml
       - templates/backupstorageclasses/s3.yaml
     set:
       server.jwtKey: key
@@ -33,8 +33,8 @@ tests:
 
   - it: drops the labels of config/'s kustomize setup
     templates:
-      - templates/everest-controller/serviceaccount.yaml
-      - templates/everest-controller/leaderelection.role.yaml
+      - templates/openeverest-controller/serviceaccount.yaml
+      - templates/openeverest-controller/leaderelection.role.yaml
     asserts:
       - equal:
           path: metadata.labels["app.kubernetes.io/managed-by"]
@@ -42,59 +42,59 @@ tests:
 
   - it: selects pods by name and component only, so that an upgrade can keep the Deployments
     templates:
-      - templates/everest-server/deployment.yaml
-      - templates/everest-controller/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
+      - templates/openeverest-controller/deployment.yaml
     asserts:
       - equal:
           path: spec.selector.matchLabels
           value:
             app.kubernetes.io/name: openeverest
             app.kubernetes.io/component: server
-        template: templates/everest-server/deployment.yaml
+        template: templates/openeverest-server/deployment.yaml
       - equal:
           path: spec.selector.matchLabels
           value:
             app.kubernetes.io/name: openeverest
             app.kubernetes.io/component: controller
-        template: templates/everest-controller/deployment.yaml
+        template: templates/openeverest-controller/deployment.yaml
 
   - it: runs one server replica, without a PDB, by default
     templates:
-      - templates/everest-server/deployment.yaml
-      - templates/everest-server/poddisruptionbudget.yaml
+      - templates/openeverest-server/deployment.yaml
+      - templates/openeverest-server/poddisruptionbudget.yaml
     asserts:
       - equal:
           path: spec.replicas
           value: 1
-        template: templates/everest-server/deployment.yaml
+        template: templates/openeverest-server/deployment.yaml
       - equal:
           path: spec.revisionHistoryLimit
           value: 1
-        template: templates/everest-server/deployment.yaml
+        template: templates/openeverest-server/deployment.yaml
       - notExists:
           path: spec.template.spec.affinity
-        template: templates/everest-server/deployment.yaml
+        template: templates/openeverest-server/deployment.yaml
       - hasDocuments:
           count: 0
-        template: templates/everest-server/poddisruptionbudget.yaml
+        template: templates/openeverest-server/poddisruptionbudget.yaml
 
   - it: spreads several server replicas and keeps one through a drain
     templates:
-      - templates/everest-server/deployment.yaml
-      - templates/everest-server/poddisruptionbudget.yaml
+      - templates/openeverest-server/deployment.yaml
+      - templates/openeverest-server/poddisruptionbudget.yaml
     set:
       server.replicas: 3
     asserts:
       - equal:
           path: spec.replicas
           value: 3
-        template: templates/everest-server/deployment.yaml
+        template: templates/openeverest-server/deployment.yaml
       - equal:
           path: spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels
           value:
             app.kubernetes.io/name: openeverest
             app.kubernetes.io/component: server
-        template: templates/everest-server/deployment.yaml
+        template: templates/openeverest-server/deployment.yaml
       - equal:
           path: spec
           value:
@@ -103,11 +103,11 @@ tests:
               matchLabels:
                 app.kubernetes.io/name: openeverest
                 app.kubernetes.io/component: server
-        template: templates/everest-server/poddisruptionbudget.yaml
+        template: templates/openeverest-server/poddisruptionbudget.yaml
 
   - it: takes server.affinity over the default spread
     templates:
-      - templates/everest-server/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
     set:
       server.replicas: 2
       server.affinity:
@@ -124,7 +124,7 @@ tests:
 
   - it: gives the server minutes to start, then restarts it within a minute
     templates:
-      - templates/everest-server/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
     asserts:
       - isSubset:
           path: spec.template.spec.containers[0].startupProbe
@@ -141,8 +141,8 @@ tests:
 
   - it: pulls every image with imagePullSecrets
     templates:
-      - templates/everest-server/deployment.yaml
-      - templates/everest-controller/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
+      - templates/openeverest-controller/deployment.yaml
     set:
       imagePullSecrets:
         - name: registry
@@ -154,7 +154,7 @@ tests:
 
   - it: pulls the hook's image with imagePullSecrets too
     templates:
-      - templates/everest-controller/uninstall-check.yaml
+      - templates/openeverest-controller/uninstall-check.yaml
     documentSelector:
       path: kind
       value: Job
@@ -175,8 +175,8 @@ tests:
 
   - it: pins the images by digest
     templates:
-      - templates/everest-server/deployment.yaml
-      - templates/everest-controller/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
+      - templates/openeverest-controller/deployment.yaml
     set:
       server.image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     asserts:
@@ -186,7 +186,7 @@ tests:
 
   - it: leaves the server's digest out of another controller repository
     templates:
-      - templates/everest-controller/deployment.yaml
+      - templates/openeverest-controller/deployment.yaml
     set:
       server.image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       controller.image.repository: registry.example/openeverest
@@ -198,8 +198,8 @@ tests:
 
   - it: tags the images with the app version by default
     templates:
-      - templates/everest-server/deployment.yaml
-      - templates/everest-controller/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
+      - templates/openeverest-controller/deployment.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
@@ -207,7 +207,7 @@ tests:
 
   - it: adds pod labels and annotations, but keeps the chart's labels
     templates:
-      - templates/everest-server/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
     set:
       server.jwtKey: key
       server.podLabels:
@@ -229,7 +229,7 @@ tests:
 
   - it: sets the controller's pod metadata and scheduling
     templates:
-      - templates/everest-controller/deployment.yaml
+      - templates/openeverest-controller/deployment.yaml
     set:
       controller.podLabels:
         team: data
@@ -266,7 +266,7 @@ tests:
 
   - it: mounts extra volumes into the server, next to its certificate
     templates:
-      - templates/everest-server/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
     set:
       server.tls.enabled: true
       # The Plugin Hub needs a URL of its own with TLS (check-plugin-hub.yaml).
@@ -302,7 +302,7 @@ tests:
 
   - it: mounts extra volumes into the server without TLS
     templates:
-      - templates/everest-server/deployment.yaml
+      - templates/openeverest-server/deployment.yaml
     set:
       server.extraVolumes:
         - name: oidc-ca
@@ -326,7 +326,7 @@ tests:
 
   - it: annotates the server's Service
     templates:
-      - templates/everest-server/service.yaml
+      - templates/openeverest-server/service.yaml
     set:
       server.service.annotations:
         service.beta.kubernetes.io/aws-load-balancer-internal: "true"

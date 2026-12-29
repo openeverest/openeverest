@@ -5,7 +5,7 @@
 # the schema and values.yaml declare the same values.
 suite: values schema
 templates:
-  - templates/everest-server/deployment.yaml
+  - templates/openeverest-server/deployment.yaml
 release:
   name: oe
   namespace: oe-system

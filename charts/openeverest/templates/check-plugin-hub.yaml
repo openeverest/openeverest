@@ -24,7 +24,7 @@ an empty url is unset.
 {{- fail "With server.tls.enabled, the Plugin Hub can't verify the server's certificate: it trusts the system roots only, and no public CA issues certificates for in-cluster *.svc names. Set plugin-hub.openeverest.url to a URL of the server with a publicly trusted certificate, such as https://<your Ingress host>, or set plugins.hub.enabled=false" }}
 {{- end }}
 {{- $name := include "openeverest.serverServiceName" . }}
-{{- $port := include "everest.serverServicePort" . | int }}
+{{- $port := include "openeverest.serverServicePort" . | int }}
 {{- if or (ne $name "openeverest-server") (ne $port 8080) }}
 {{- fail (printf "The Plugin Hub looks for the server at http://openeverest-server.%s.svc:8080, but its Service is %s on port %d: set plugin-hub.openeverest.url=http://%s.%s.svc:%d" .Release.Namespace $name $port $name .Release.Namespace $port) }}
 {{- end }}

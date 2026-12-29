@@ -26,7 +26,7 @@
 //     deletes it, and every object of its kind with it. crds/ links to every
 //     one of them.
 //   - the controller's ServiceAccount, Roles and bindings go to
-//     templates/everest-controller, renamed openeverest-controller[-*], in
+//     templates/openeverest-controller, renamed openeverest-controller[-*], in
 //     the release namespace and behind controller.enabled.
 //   - each BackupStorageClass goes to templates/backupstorageclasses.
 //
@@ -305,7 +305,7 @@ func writeControllerRBAC(chart, src string) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(chart, "templates", "everest-controller")
+	dir := filepath.Join(chart, "templates", "openeverest-controller")
 	for _, t := range controllerTemplates() {
 		var file string
 		for _, e := range entries {

@@ -21,7 +21,7 @@ Thank you for installing OpenEverest (v{{ .Chart.AppVersion }})!
 
 {{- if .Release.IsInstall }}
 {{- $pfSrcPort := "8080" }}
-{{- $pfDstPort := include "everest.serverServicePort" . }}
+{{- $pfDstPort := include "openeverest.serverServicePort" . }}
 {{- $pfUrlProto := "http" }}
 {{- if .Values.server.tls.enabled }}
 {{- $pfSrcPort = "8443" }}

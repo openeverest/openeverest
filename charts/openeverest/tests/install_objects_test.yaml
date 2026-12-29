@@ -2,19 +2,19 @@
 # install and upgrade, with nothing generated at render time.
 suite: objects values manage
 templates:
-  - templates/everest-server/rbac.configmap.yaml
-  - templates/everest-server/settings.configmap.yaml
-  - templates/everest-server/jwt.secret.yaml
-  - templates/everest-server/deployment.yaml
+  - templates/openeverest-server/rbac.configmap.yaml
+  - templates/openeverest-server/settings.configmap.yaml
+  - templates/openeverest-server/jwt.secret.yaml
+  - templates/openeverest-server/deployment.yaml
 release:
   name: oe
   namespace: oe-system
 tests:
   - it: renders none of them by default
     templates:
-      - templates/everest-server/rbac.configmap.yaml
-      - templates/everest-server/settings.configmap.yaml
-      - templates/everest-server/jwt.secret.yaml
+      - templates/openeverest-server/rbac.configmap.yaml
+      - templates/openeverest-server/settings.configmap.yaml
+      - templates/openeverest-server/jwt.secret.yaml
     asserts:
       - hasDocuments:
           count: 0
@@ -23,8 +23,8 @@ tests:
     release:
       upgrade: true
     templates:
-      - templates/everest-server/rbac.configmap.yaml
-      - templates/everest-server/jwt.secret.yaml
+      - templates/openeverest-server/rbac.configmap.yaml
+      - templates/openeverest-server/jwt.secret.yaml
     asserts:
       - hasDocuments:
           count: 0
@@ -32,7 +32,7 @@ tests:
   - it: renders openeverest-rbac on upgrade when rbac.enabled is set, false included
     release:
       upgrade: true
-    template: templates/everest-server/rbac.configmap.yaml
+    template: templates/openeverest-server/rbac.configmap.yaml
     set:
       server.rbac.enabled: false
     asserts:
@@ -49,7 +49,7 @@ tests:
             argocd.argoproj.io/sync-options: Prune=false
 
   - it: renders the policy rbac.policy sets
-    template: templates/everest-server/rbac.configmap.yaml
+    template: templates/openeverest-server/rbac.configmap.yaml
     set:
       server.rbac.enabled: true
       server.rbac.policy: "g, alice, role:admin\n"
@@ -64,7 +64,7 @@ tests:
   - it: renders openeverest-settings when server.oidc is set
     release:
       upgrade: true
-    template: templates/everest-server/settings.configmap.yaml
+    template: templates/openeverest-server/settings.configmap.yaml
     set:
       server.oidc:
         issuerUrl: https://idp.example.com
@@ -79,7 +79,7 @@ tests:
   - it: renders openeverest-jwt from server.jwtKey on upgrade
     release:
       upgrade: true
-    template: templates/everest-server/jwt.secret.yaml
+    template: templates/openeverest-server/jwt.secret.yaml
     set:
       server.jwtKey: KEY
     asserts:
@@ -88,7 +88,7 @@ tests:
           value: S0VZ
 
   - it: mounts the TLS Secret optionally, and names it, when the server may create it
-    template: templates/everest-server/deployment.yaml
+    template: templates/openeverest-server/deployment.yaml
     set:
       server.tls.enabled: true
     asserts:
@@ -107,7 +107,7 @@ tests:
             value: oe
 
   - it: waits for the Secret cert-manager issues
-    template: templates/everest-server/deployment.yaml
+    template: templates/openeverest-server/deployment.yaml
     set:
       server.tls.enabled: true
       server.tls.certificate.create: true

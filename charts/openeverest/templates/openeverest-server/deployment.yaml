@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "everest.podLabels" (list $ "server" .Values.server.podLabels) | nindent 8 }}
+        {{- include "openeverest.podLabels" (list $ "server" .Values.server.podLabels) | nindent 8 }}
       {{- /* The server reads its signing key and OIDC settings at start:
       restart it when the values that render them change. */}}
       {{- $annotations := deepCopy (.Values.server.podAnnotations | default dict) }}
@@ -38,14 +38,14 @@ spec:
       # Service in the namespace, into the OPENEVEREST_ prefix too.
       enableServiceLinks: false
       serviceAccountName: openeverest-server
-      {{- include "everest.imagePullSecrets" . | nindent 6 }}
+      {{- include "openeverest.imagePullSecrets" . | nindent 6 }}
       {{- with .Values.server.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
       automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
-        {{- include "everest.podRunAsUser" . | nindent 8 }}
+        {{- include "openeverest.podRunAsUser" . | nindent 8 }}
         seccompProfile:
           type: RuntimeDefault
       {{- with .Values.server.nodeSelector }}
@@ -92,7 +92,7 @@ spec:
       {{- end }}
       containers:
       - name: server
-        image: {{ include "everest.image" (list $ .Values.server.image) }}
+        image: {{ include "openeverest.image" (list $ .Values.server.image) }}
         imagePullPolicy: {{ .Values.server.image.pullPolicy }}
         # A refusal to start, such as next to OpenEverest v1, shows in the
         # pod's status too.
@@ -150,7 +150,7 @@ spec:
         {{- end }}
         {{- end }}
         env:
-        {{- if ne (include "everest.telemetryEnabled" .) "true" }}
+        {{- if ne (include "openeverest.telemetryEnabled" .) "true" }}
         - name: DISABLE_TELEMETRY
           value: "true"
         {{- end }}
