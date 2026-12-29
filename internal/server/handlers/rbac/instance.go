@@ -123,33 +123,32 @@ func (h *rbacHandler) UpdateInstance(ctx context.Context, cluster string, instan
 // PatchInstance patches an instance, gated by RBAC. A patch is authorised as an
 // update on the instance rather than as a permission of its own. The patch is
 // merged onto the stored instance first, so references it introduces get the
-// same checks as an update.
+// same checks as an update. The write is pinned to the version the checks ran
+// against and, when the patch names no version, retried on a conflict; see
+// patchPinned.
 func (h *rbacHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*oecorev1.Instance, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionUpdate, object); err != nil {
 		return nil, err
 	}
-	current, err := h.next.GetInstance(ctx, cluster, namespace, name)
-	if err != nil {
-		return nil, err
-	}
-	patched, err := mergePatchInstance(current, patch)
-	if err != nil {
-		return nil, err
-	}
-	if err := h.ensureInstanceChangeAuthorized(ctx, cluster, patched, current); err != nil {
-		return nil, err
-	}
-	// Same pin as UpdateInstance. patched carries the caller's version if the
-	// patch named one, and the stored one otherwise.
-	pin, err := json.Marshal(map[string]any{"metadata": map[string]any{"resourceVersion": patched.GetResourceVersion()}})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal resource version: %w", err)
-	}
-	if patch, err = jsonpatch.MergePatch(patch, pin); err != nil {
-		return nil, fmt.Errorf("failed to pin resource version: %w", err)
-	}
-	return h.next.PatchInstance(ctx, cluster, namespace, name, patch)
+	return patchPinned(patch, func(version string) (*oecorev1.Instance, error) {
+		current, err := h.next.GetInstance(ctx, cluster, namespace, name)
+		if err != nil {
+			return nil, err
+		}
+		patched, err := mergePatchInstance(current, patch)
+		if err != nil {
+			return nil, err
+		}
+		if err := h.ensureInstanceChangeAuthorized(ctx, cluster, patched, current); err != nil {
+			return nil, err
+		}
+		pinned, err := pinResourceVersion(patch, version, current.GetResourceVersion())
+		if err != nil {
+			return nil, err
+		}
+		return h.next.PatchInstance(ctx, cluster, namespace, name, pinned)
+	})
 }
 
 // ensureInstanceChangeAuthorized checks the caller may use what updated
