@@ -46,13 +46,14 @@ import (
 // Step IDs, in the scope finalize. Those that change something are the
 // ledger's, which lists their actions.
 const (
-	StepStripFinalizers = ledger.StepStripFinalizers
-	StepDeleteObjects   = ledger.StepDeleteV1Objects
-	StepDeleteLeftovers = ledger.StepDeleteV1Leftovers
-	StepDeleteCRDs      = ledger.StepDeleteV1CRDs
-	StepRemoveOLMCRDs   = ledger.StepRemoveOLMCRDs
-	StepVerify          = "verify"
-	StepCleanup         = ledger.StepCleanup
+	StepStripFinalizers  = ledger.StepStripFinalizers
+	StepDeleteObjects    = ledger.StepDeleteV1Objects
+	StepDeleteLeftovers  = ledger.StepDeleteV1Leftovers
+	StepDeleteCRDs       = ledger.StepDeleteV1CRDs
+	StepRemoveOLMCRDs    = ledger.StepRemoveOLMCRDs
+	StepRemoveV1Platform = ledger.StepRemoveV1Platform
+	StepVerify           = "verify"
+	StepCleanup          = ledger.StepCleanup
 )
 
 // Defaults of Options.
