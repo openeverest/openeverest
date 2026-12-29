@@ -164,6 +164,9 @@ func (s *switcher) installCore(ctx context.Context, sc *steps.Context) error {
 	if len(dropped) > 0 {
 		sc.Out.Actionf("v1 values v2 doesn't take: %s", strings.Join(dropped, ", "))
 	}
+	for _, n := range platform.ChangedValues(s.o.SystemNamespace+"/"+s.coreRelease(sc.Lock), v1) {
+		sc.Out.Actionf("note: %s", n.Message)
+	}
 	if certificateCreated(v1) {
 		sc.Out.Actionf("note: v2's chart creates the server's cert-manager Certificate anew; if cert-manager runs with " +
 			"--enable-certificate-owner-ref, v1's went with its TLS Secret, and the server gets a new certificate")

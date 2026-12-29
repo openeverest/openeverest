@@ -47,7 +47,7 @@ func TestCoreValues(t *testing.T) {
 		},
 		"ingress":    map[string]any{"enabled": true},
 		"telemetry":  map[string]any{"enabled": true},
-		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://everest.everest-system.svc.cluster.local:443"}},
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://everest.everest-system.svc"}},
 	}, got,
 	)
 	assert.Equal(t, []string{"operator.affinity", "operator.env", "proxy.noProxy", "server.image", "versionMetadataURL"}, dropped,
@@ -63,7 +63,7 @@ func TestCoreValues(t *testing.T) {
 			"tls":     map[string]any{"secret": map[string]any{"name": names.DefaultServerTLSSecret}},
 			"service": map[string]any{"name": names.DefaultServerService},
 		},
-		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "http://everest.everest-system.svc.cluster.local:8080"}},
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "http://everest.everest-system.svc:8080"}},
 	}, got, "only the names a migrated install keeps, and the URL of its Service")
 	assert.Empty(t, dropped)
 }
@@ -91,7 +91,7 @@ func TestCoreValues_TLS(t *testing.T) {
 				"service": map[string]any{"name": names.DefaultServerService},
 				"tls":     map[string]any{"enabled": true, "secret": map[string]any{"name": names.DefaultServerTLSSecret}},
 			},
-			wantURL:     "https://everest.everest-system.svc.cluster.local:443",
+			wantURL:     "https://everest.everest-system.svc",
 			wantDropped: []string{"server.service.port", "server.tls.secret.certs.tls.crt", "server.tls.secret.certs.tls.key"},
 		},
 		{
@@ -104,7 +104,7 @@ func TestCoreValues_TLS(t *testing.T) {
 				"service": map[string]any{"name": names.DefaultServerService, "port": 9090},
 				"tls":     map[string]any{"secret": map[string]any{"name": "my-tls"}},
 			},
-			wantURL:     "http://everest.everest-system.svc.cluster.local:9090",
+			wantURL:     "http://everest.everest-system.svc:9090",
 			wantDropped: []string{"server.tls.secret.certs.tls.crt", "server.tls.secret.certs.tls.key"},
 		},
 	}
@@ -143,7 +143,7 @@ func TestCoreValues_KeptNames(t *testing.T) {
 			name:        "v1's defaults",
 			wantService: "everest",
 			wantTLS:     "everest-server-tls",
-			wantURL:     "http://everest.everest-system.svc.cluster.local:8080",
+			wantURL:     "http://everest.everest-system.svc:8080",
 		},
 		{
 			name: "named in v1's values",
@@ -153,7 +153,7 @@ func TestCoreValues_KeptNames(t *testing.T) {
 			},
 			wantService: "everest-lb",
 			wantTLS:     "my-tls",
-			wantURL:     "http://everest-lb.everest-system.svc.cluster.local:9090",
+			wantURL:     "http://everest-lb.everest-system.svc:9090",
 		},
 	}
 	for _, tc := range tests {
@@ -196,4 +196,37 @@ func TestDroppedValues(t *testing.T) {
 	}
 	assert.Contains(t, droppedValueReason("olm.install"), "no such value")
 	assert.Empty(t, DroppedValues("everest-system/everest", nil))
+}
+
+// With server TLS, the Plugin Hub can't verify the server's certificate at
+// the in-cluster URL CoreValues gives it, and the migration says what to set
+// instead, naming v1's Ingress host when it has one.
+func TestChangedValues(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, ChangedValues("everest-system/everest", nil), "no TLS, nothing changes")
+	assert.Empty(t, ChangedValues("everest-system/everest", map[string]any{
+		"server": map[string]any{"tls": map[string]any{"enabled": false}},
+	}))
+
+	notes := ChangedValues("everest-system/everest", map[string]any{
+		"server": map[string]any{"tls": map[string]any{"enabled": true}},
+	})
+	require.Len(t, notes, 1)
+	assert.Equal(t, "Helm release everest-system/everest", notes[0].Object)
+	assert.Equal(t, "server.tls.enabled", notes[0].Field)
+	for _, want := range []string{
+		"https://everest.everest-system.svc (plugin-hub.openeverest.url)",
+		"--set plugin-hub.openeverest.url=",
+		"https://<your Ingress host>",
+		"plugins.hub.enabled=false",
+	} {
+		assert.Contains(t, notes[0].Message, want)
+	}
+
+	notes = ChangedValues("everest-system/everest", map[string]any{
+		"server":  map[string]any{"tls": map[string]any{"enabled": true}},
+		"ingress": chartutil.Values{"enabled": true, "hosts": []any{chartutil.Values{"host": "everest.example.com"}}},
+	})
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0].Message, "such as https://everest.example.com (v1's Ingress host)")
 }
