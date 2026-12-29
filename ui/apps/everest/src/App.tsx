@@ -91,7 +91,7 @@ const App = () => {
     '';
 
   const cache = createCache({
-    key: 'percona-css',
+    key: 'openeverest',
     nonce,
     prepend: true,
   });

@@ -37,7 +37,7 @@ const UpgradeEverestReloadDialog = ({
     <Dialog
       open={isOpen}
       onClose={closeModal}
-      data-testid="everest-reload-dialog"
+      data-testid="openeverest-reload-dialog"
       sx={{ '.MuiPaper-root': { minWidth: '640px' } }}
     >
       <DialogTitle onClose={closeModal}>{Messages.headerMessage}</DialogTitle>
@@ -54,7 +54,7 @@ const UpgradeEverestReloadDialog = ({
           onClick={() => {
             window.location.reload();
           }}
-          data-testid="everest-reload-dialog"
+          data-testid="openeverest-reload-dialog"
         >
           {Messages.cancelMessage}
         </Button>
