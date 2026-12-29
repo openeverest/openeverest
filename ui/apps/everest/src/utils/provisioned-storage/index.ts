@@ -17,6 +17,7 @@ export {
   getMissingSizes,
   getProvisionedSizes,
   getUnsizedStorages,
+  withUnknownSizesAsZero,
   withoutSizes,
   withSizes,
 } from './provisioned-storage';

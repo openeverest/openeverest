@@ -417,7 +417,9 @@ change to it until the size is set. So the modal fills it with the size the volu
 (`status.components[].storage.size`, `utils/provisioned-storage/` of the app) when the storage has
 no size or its field is `required`, says so above the fields, and writes it with the edit of any
 section. Any other empty size stays empty: a provider may give it a meaning, such as "the same as
-the engine". When the provider reports no size, nothing is filled.
+the engine". When the provider reports no size, nothing is filled and the user enters it: for a
+`required` size, `withUnknownSizesAsZero` puts zero in CEL's `original`, so that a no-shrink rule
+accepts any size instead of failing on the missing one.
 
 Edits made outside the modal (monitoring, backups) need the size as much, so
 `useUpdateDbInstanceWithConflictRetry`, which saves every edit of an instance, adds it to a storage

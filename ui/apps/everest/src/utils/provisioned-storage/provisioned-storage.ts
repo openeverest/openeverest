@@ -40,6 +40,7 @@ export interface ProvisionedSize {
   size: string;
 }
 
+const STORAGE_SIZE_PATH = /^spec\.components\.[^.]+\.storage\.size$/;
 const BYTES = /^[0-9.]+$/;
 
 // A size in plain bytes would read as an amount in the field's own unit.
@@ -139,5 +140,24 @@ export const withoutSizes = (
 ): Instance => {
   const result = deepClone(instance);
   sizes.forEach(({ path }) => deleteByPath(result, path));
+  return result;
+};
+
+// What a "the disk can't shrink" rule compares with when neither the instance nor
+// its provider tells the size. The rule can't read a missing one, and as the field is
+// required, its author has no reason to expect that. Any size is then accepted.
+export const withUnknownSizesAsZero = (
+  original: Record<string, unknown>,
+  sections: Record<string, Section>
+): Record<string, unknown> => {
+  const result = deepClone(original);
+  getRequiredPaths(sections).forEach((path) => {
+    if (
+      STORAGE_SIZE_PATH.test(path) &&
+      isEmptyFieldValue(getByPath(original, path))
+    ) {
+      setByPath(result, path, 0);
+    }
+  });
   return result;
 };

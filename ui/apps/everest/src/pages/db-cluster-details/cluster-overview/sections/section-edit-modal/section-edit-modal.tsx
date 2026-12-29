@@ -36,6 +36,7 @@ import {
   getMissingSizes,
   withoutSizes,
   withSizes,
+  withUnknownSizesAsZero,
 } from 'utils/provisioned-storage';
 import { rebaseEdits } from 'utils/rebase-edits/rebase-edits';
 import { widgetRegistry } from 'pages/database-form/widget-registry';
@@ -107,9 +108,12 @@ const SectionEditModal = ({
   // strings ("10"), hence the badge strip on top.
   const originalDataForCel = useMemo(
     () =>
-      stripBadgesFromData(
-        deepMerge(sizedInstance, defaultValues),
-        extractBadgeMappingsFromSections(editSections)
+      withUnknownSizesAsZero(
+        stripBadgesFromData(
+          deepMerge(sizedInstance, defaultValues),
+          extractBadgeMappingsFromSections(editSections)
+        ),
+        editSections
       ),
     [sizedInstance, defaultValues, editSections]
   );
