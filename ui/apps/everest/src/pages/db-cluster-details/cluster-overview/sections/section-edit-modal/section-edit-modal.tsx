@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { Alert } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { FormDialog } from 'components/form-dialog/form-dialog';
 import { UIGenerator } from 'components/ui-generator/ui-generator';
@@ -22,10 +23,7 @@ import { extractInstanceValues } from 'components/ui-generator/utils/default-val
 import { withEmptyFormValues } from 'components/ui-generator/utils/field-codecs';
 import { applyModeOverrides } from 'components/ui-generator/utils/preprocess/apply-mode-overrides';
 import { mergeSectionEdit } from 'components/ui-generator/utils/postprocess/merge-section-edit';
-import {
-  deepClone,
-  deepMerge,
-} from 'components/ui-generator/utils/object-path/object-path';
+import { deepMerge } from 'components/ui-generator/utils/object-path/object-path';
 import {
   extractBadgeMappingsFromSections,
   stripBadgesFromData,
@@ -34,24 +32,54 @@ import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/use
 import { useStorageClassesList } from 'hooks/api/storage-classes/useStorageClasses';
 import { useClusterName } from 'hooks/api/useClusterName';
 import type { Instance } from 'shared-types/api.types';
+import {
+  getMissingSizes,
+  withoutSizes,
+  withSizes,
+  withUnknownSizesAsZero,
+} from 'utils/provisioned-storage';
+import { rebaseEdits } from 'utils/rebase-edits/rebase-edits';
 import { widgetRegistry } from 'pages/database-form/widget-registry';
 import { buildSectionTargetFieldMap } from 'components/ui-generator/utils/component-renderer';
 import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
+import { InstanceConflictAlert } from 'components/instance-conflict-alert';
 import type { SectionEditModalProps } from './section-edit-modal.types';
-import { applyRuntimeOverrides } from './section-edit-modal.utils';
+import {
+  applyRuntimeOverrides,
+  canExpandVolumes,
+  getFieldLabels,
+  getPendingResizes,
+  hasEditableField,
+  withProvisionedOriginals,
+  withStorageSizeCheck,
+} from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
+import { INSTANCE_COMPONENT_API_DEFAULTS } from './section-edit-modal.constants';
+import {
+  getSectionEditValidationIssue,
+  SectionEditValidationAlert,
+  type SectionEditValidationIssue,
+} from './section-edit-validation-alert';
 
 const SectionEditModal = ({
   sectionKey,
   sections,
-  instance,
+  instance: currentInstance,
   provider,
   namespace,
   onClose,
   onSuccess,
 }: SectionEditModalProps) => {
+  // The page keeps polling, while the fields keep the values they opened with.
+  const [instance, setInstance] = useState(currentInstance);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
+  const [validationIssue, setValidationIssue] =
+    useState<SectionEditValidationIssue>();
+  const clearValidationIssue = useCallback(
+    () => setValidationIssue(undefined),
+    []
+  );
   const clusterName = useClusterName();
   const { data: storageClasses } = useStorageClassesList(clusterName);
 
@@ -70,14 +98,18 @@ const SectionEditModal = ({
     [authorizationFieldAliases]
   );
 
+  const missingSizes = useMemo(
+    () => getMissingSizes(instance, editSections),
+    [instance, editSections]
+  );
+  const sizedInstance = useMemo(
+    () => withSizes(instance, missingSizes),
+    [instance, missingSizes]
+  );
+
   const instanceValues = useMemo(
-    () =>
-      extractInstanceValues(
-        editSections,
-        instance as unknown as Record<string, unknown>,
-        FormMode.Edit
-      ),
-    [editSections, instance]
+    () => extractInstanceValues(editSections, sizedInstance, FormMode.Edit),
+    [editSections, sizedInstance]
   );
 
   // An edit shows the instance and no defaults, so nothing else gives a map
@@ -92,14 +124,18 @@ const SectionEditModal = ({
   // strings ("10"), hence the badge strip on top.
   const originalDataForCel = useMemo(
     () =>
-      stripBadgesFromData(
-        deepMerge(
-          instance as unknown as Record<string, unknown>,
-          defaultValues
+      withProvisionedOriginals(
+        withUnknownSizesAsZero(
+          stripBadgesFromData(
+            deepMerge(sizedInstance, defaultValues),
+            extractBadgeMappingsFromSections(editSections)
+          ),
+          editSections
         ),
-        extractBadgeMappingsFromSections(editSections)
+        sizedInstance,
+        editSections
       ),
-    [instance, defaultValues, editSections]
+    [sizedInstance, defaultValues, editSections]
   );
 
   const { schema: zodSchema, celDependencyGroups } = useMemo(
@@ -109,6 +145,38 @@ const SectionEditModal = ({
         originalData: originalDataForCel,
       }),
     [sectionKey, editSections, originalDataForCel]
+  );
+
+  // Written with the sections the form was read and rendered with: a field
+  // this mode hides isn't in the form, so it must not be rewritten.
+  const withFormData = useCallback(
+    (formData: Record<string, unknown>): Instance => ({
+      ...sizedInstance,
+      spec: mergeSectionEdit({
+        spec: sizedInstance.spec as unknown as Record<string, unknown>,
+        formData,
+        sections: editSections,
+        sectionKey,
+        apiDefaults: INSTANCE_COMPONENT_API_DEFAULTS,
+      }) as Instance['spec'],
+    }),
+    [sizedInstance, editSections, sectionKey]
+  );
+
+  const checkedSchema = useMemo(
+    () =>
+      withStorageSizeCheck(
+        zodSchema,
+        section,
+        instance,
+        storageClasses,
+        withFormData
+      ),
+    [zodSchema, section, instance, storageClasses, withFormData]
+  );
+
+  const pendingResizes = getPendingResizes(instance).filter(({ path }) =>
+    hasEditableField(section, [path])
   );
 
   const { mutate } = useUpdateDbInstanceWithConflictRetry(instance, {
@@ -123,31 +191,53 @@ const SectionEditModal = ({
       setSubmissionError(error);
     },
     suppressForbiddenNotifications: true,
+    suppressInvalidNotifications: true,
+    suppressConflictNotifications: true,
   });
 
   const handleSubmit = (formData: Record<string, unknown>) => {
     setSubmitting(true);
     setSubmissionError(undefined);
+    clearValidationIssue();
 
-    const updatedInstance = deepClone(instance) as Instance;
-    // Written with the sections the form was read and rendered with: a field
-    // this mode hides isn't in the form, so it must not be rewritten.
-    updatedInstance.spec = mergeSectionEdit({
-      spec: updatedInstance.spec as unknown as Record<string, unknown>,
-      formData,
-      sections: editSections,
-      sectionKey,
-    }) as Instance['spec'];
+    // The form writes every field of the section, some of them not as they are
+    // stored, so what the user left alone is told by the form as it opened.
+    // The sizes it was filled with are an edit too: without them the provider
+    // applies no change, to this section or another.
+    const { rebased } = rebaseEdits({
+      base: withoutSizes(withFormData(defaultValues), missingSizes),
+      edited: withFormData(formData),
+      latest: instance,
+    });
+    mutate(rebased, {
+      onError: (error) =>
+        setValidationIssue(
+          getSectionEditValidationIssue({
+            error,
+            instance,
+            submittedSpec: rebased.spec,
+            formData,
+            sections: editSections,
+            sectionKey,
+            provider,
+          })
+        ),
+    });
+  };
 
-    mutate(updatedInstance);
+  const handleLoadLatest = (latest: Instance) => {
+    setSubmissionError(undefined);
+    clearValidationIssue();
+    setInstance(latest);
   };
 
   return (
     <FormDialog
+      key={instance.metadata?.resourceVersion}
       isOpen
       closeModal={onClose}
       headerMessage={section?.label ?? sectionKey}
-      schema={zodSchema}
+      schema={checkedSchema}
       celDependencyGroups={celDependencyGroups}
       defaultValues={defaultValues}
       onSubmit={handleSubmit}
@@ -163,6 +253,36 @@ const SectionEditModal = ({
             fieldPaths={authorizationFieldPaths}
             fieldAliases={authorizationFieldAliases}
           />
+          <SectionEditValidationAlert
+            issue={validationIssue}
+            onFormChange={clearValidationIssue}
+          />
+          <InstanceConflictAlert
+            error={submissionError}
+            getFieldLabels={(paths) => getFieldLabels(section, paths)}
+            onLoadLatest={handleLoadLatest}
+          />
+          {missingSizes.length > 0 && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {Messages.missingSizes(
+                missingSizes,
+                hasEditableField(
+                  section,
+                  missingSizes.map(({ path }) => path)
+                )
+              )}
+            </Alert>
+          )}
+          {pendingResizes.length > 0 && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {Messages.pendingResizes(
+                pendingResizes,
+                pendingResizes.some(({ componentName }) =>
+                  canExpandVolumes(instance, componentName, storageClasses)
+                )
+              )}
+            </Alert>
+          )}
           <UIGenerator
             sectionKey={sectionKey}
             sections={editSections}

@@ -21,9 +21,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // An item that leaves a keyed param unbound asks about every object in

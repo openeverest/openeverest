@@ -34,18 +34,18 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers/preflight"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
-	"github.com/openeverest/openeverest/v2/pkg/accounts"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 const revisionPath = "/v1/authorization/revision"
@@ -111,7 +111,7 @@ func newRevisionServer(t *testing.T, policy string, opts ...rbac.AuthorizerOptio
 		Build(),
 	)
 	s := &EverestServer{l: log, handler: newHandlerChain(
-		rbachandler.New(log, authorizer), preflight.New(), valhandler.New(log, unreachable), k8shandler.New(log, unreachable, ""),
+		rbachandler.New(log, authorizer), preflight.New(), valhandler.New(log, unreachable), k8shandler.New(log, unreachable),
 	)}
 
 	mgr := &session.Manager{Blocklist: jtiBlocklist{"revoked-jti": true}}
@@ -127,7 +127,7 @@ func newRevisionServer(t *testing.T, policy string, opts ...rbac.AuthorizerOptio
 		requestValidator(swagger),
 		f.withVerifiedToken,
 		blocklist,
-		delegatedTokenMiddleware(log, f.tokens, f.kc),
+		delegatedTokenMiddleware(log, f.tokens, f.kc, "/v1"),
 		pinPolicySnapshot(authorizer, log),
 	)
 	api.RegisterHandlers(v1, s)
@@ -144,7 +144,7 @@ func (s *revisionServer) userToken(t *testing.T, jti string) string {
 // alice, of the session with the ID jti.
 func (s *revisionServer) delegatedToken(t *testing.T, jti string) string {
 	t.Helper()
-	raw, err := s.f.tokens.MintDelegated(sessionClaims(jwt.MapClaims{"jti": jti}), plugintoken.PluginRef{
+	raw, err := s.f.tokens.MintDelegated(userToken(t, s.f, sessionClaims(jwt.MapClaims{"jti": jti})), plugintoken.PluginRef{
 		Cluster: common.LocalClusterName,
 		Name:    "sql-explorer",
 		UID:     "sql-explorer-uid",

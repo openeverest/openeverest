@@ -5,8 +5,10 @@
 # the tool's workdirs and reports, snapshots, memory and disk use, and on
 # failure or cancellation the cluster diagnostics.
 #
-# Called by v1-to-v2-e2e.yml (PR smoke, tier 1, nightly) and by
-# release-e2e.yml (the release gate, which tests the published binary).
+# Called by v1-to-v2-e2e.yml (PR smoke, tier 1, nightly), which passes the
+# core built from the checkout and the Plugin Hub index as artifacts of its
+# run, and by release-e2e.yml (the release gate, which tests the published
+# binary with its own chart).
 #
 # Runner: GitHub-hosted ubuntu-latest. The CNCF nodes load the host's mysqld
 # AppArmor profile, which confines mysqld inside kind so that PXC never reads
@@ -48,7 +50,30 @@ on:
         required: false
         default: ""
       index:
-        description: "Plugin Hub index the tool reads (E2E_INDEX); empty reads the live index"
+        description: "Plugin Hub index the tool reads (E2E_INDEX), a URL or a file; empty reads the live index. index-artifact takes precedence"
+        type: string
+        required: false
+        default: ""
+      index-artifact:
+        description: "Artifact of the calling run with the Plugin Hub index the tool reads, as index.json; empty uses index"
+        type: string
+        required: false
+        default: ""
+      index-live:
+        description: "The index of index-artifact is a copy of the live index, not a pinned one (E2E_INDEX_LIVE)"
+        type: boolean
+        required: false
+        default: false
+      core-artifact:
+        description: >-
+          Artifact of the calling run with the core to migrate into, as make v1-to-v2-e2e-core writes it: images.tar,
+          loaded into the cluster (E2E_CORE_IMAGES), and openeverest-<version>.tgz (E2E_CORE_CHART); empty migrates
+          into the published chart of core-version
+        type: string
+        required: false
+        default: ""
+      core-version:
+        description: "Published OpenEverest chart to migrate into without core-artifact (E2E_CORE_CHART_VERSION); empty: the suite's default"
         type: string
         required: false
         default: ""
@@ -91,7 +116,7 @@ jobs:
       E2E_V1_VERSION: ${{ inputs.v1-version }}
       E2E_PMM: ${{ inputs.pmm && '1' || '0' }}
       E2E_LANE: ${{ inputs.lane }}
-      E2E_INDEX: ${{ inputs.index }}
+      # E2E_INDEX and E2E_CORE_*: see "Point the suite at its inputs".
       E2E_RUN: ${{ inputs.run }}
       # Not a hidden directory: upload-artifact leaves those out.
       E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
@@ -137,10 +162,10 @@ jobs:
           install-kubectl: true
           install-kind: true
 
-      # The suite runs helm; use the version go.mod pins rather than whatever
-      # the runner image carries.
+      # The suite runs helm; use the version hack/tools/go.mod pins rather
+      # than whatever the runner image carries.
       - name: Install helm
-        run: GOBIN="$HOME/.local/bin" go install helm.sh/helm/v3/cmd/helm && helm version
+        run: GOBIN="$HOME/.local/bin" GOWORK=off go install -modfile=hack/tools/go.mod helm.sh/helm/v3/cmd/helm && helm version
 
       # GitHub-hosted images ship MySQL, whose AppArmor profile confines
       # mysqld inside the privileged kind nodes, so PXC never reads
@@ -169,6 +194,47 @@ jobs:
           "$dir/everest-v1-to-v2-linux-amd64" version
           echo "E2E_TOOL=$dir/everest-v1-to-v2-linux-amd64" >> "$GITHUB_ENV"
 
+      - name: Download the Plugin Hub index
+        if: inputs.index-artifact != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ inputs.index-artifact }}
+          path: ${{ runner.temp }}/hub-index
+
+      - name: Download the core
+        if: inputs.core-artifact != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ inputs.core-artifact }}
+          path: ${{ runner.temp }}/core
+
+      # Through GITHUB_ENV alone, so that no job env shadows them.
+      - name: Point the suite at its inputs
+        env:
+          INDEX: ${{ inputs.index }}
+          INDEX_ARTIFACT: ${{ inputs.index-artifact }}
+          INDEX_LIVE: ${{ inputs.index-live }}
+          CORE_ARTIFACT: ${{ inputs.core-artifact }}
+          CORE_VERSION: ${{ inputs.core-version }}
+        run: |
+          index=$INDEX
+          if [ -n "$INDEX_ARTIFACT" ]; then
+            index=$RUNNER_TEMP/hub-index/index.json
+            test -s "$index"
+          fi
+          {
+            echo "E2E_INDEX=$index"
+            if [ "$INDEX_LIVE" = true ]; then echo "E2E_INDEX_LIVE=1"; fi
+            if [ -n "$CORE_ARTIFACT" ]; then
+              chart=$(ls "$RUNNER_TEMP"/core/openeverest-*.tgz)
+              test -s "$RUNNER_TEMP/core/images.tar"
+              echo "E2E_CORE_CHART=$chart"
+              echo "E2E_CORE_IMAGES=$RUNNER_TEMP/core/images.tar"
+            elif [ -n "$CORE_VERSION" ]; then
+              echo "E2E_CORE_CHART_VERSION=$CORE_VERSION"
+            fi
+          } | tee -a "$GITHUB_ENV"
+
       # Samples the runner's memory and disk every 15 seconds, for the
       # summary and the artifacts.
       - name: Watch memory and disk
@@ -195,7 +261,7 @@ jobs:
       - name: Write the job summary
         if: always() && steps.e2e.outcome != 'skipped'
         env:
-          TITLE: "${{ inputs.name }}: v1 ${{ inputs.v1-version }} (${{ inputs.source }}), ${{ inputs.profile }} profile, lane ${{ inputs.lane || 'default' }}"
+          TITLE: "${{ inputs.name }}: v1 ${{ inputs.v1-version }} (${{ inputs.source }}), ${{ inputs.profile }} profile, lane ${{ inputs.lane || 'default' }}, into ${{ inputs.core-artifact != '' && 'the checkout''s core' || inputs.tool-release != '' && 'the release''s core' || format('core {0}', inputs.core-version || 'of the last release') }}"
         run: |
           go run ./test/v1tov2/cmd/e2e-summary -title "$TITLE" < "$E2E_ARTIFACTS/results.json" >> "$GITHUB_STEP_SUMMARY" || true
           if [ -s "$E2E_ARTIFACTS/usage.log" ]; then

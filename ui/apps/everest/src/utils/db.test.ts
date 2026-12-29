@@ -26,7 +26,7 @@ import {
   insertAffinityRuleToExistingPolicy,
   removeRuleInExistingPolicy,
 } from './db';
-import { DbEngineType } from '@percona/types';
+import { DbEngineType } from '@openeverest/types';
 
 describe('affinityRulesToDbPayload', () => {
   const tests: [string, AffinityRule[], Affinity][] = [

@@ -141,6 +141,9 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
           } else if (errorStatus === 429) {
             errorMsg =
               "Looks like you've made too many attempts. Try again later.";
+          } else if (errorStatus === 503) {
+            errorMsg =
+              'The server is busy logging other users in. Try again in a few seconds.';
           }
           enqueueSnackbar(errorMsg, {
             variant: 'error',
@@ -237,22 +240,24 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
   // or null if renewal is no longer possible. Also used by the 401 handler (see api.ts).
   const refreshEverestToken = useCallback(async (): Promise<string | null> => {
     const lifecycleVersion = getAuthorizationLifecycleVersion();
-    const tokenBeforeLock = localStorage.getItem('everestToken');
+    const tokenBeforeLock = localStorage.getItem('openeverestToken');
     return withSsoRenewLock(async () => {
       if (!isAuthorizationLifecycleCurrent(lifecycleVersion)) {
         return null;
       }
       // Another tab may have renewed while this one waited for the lock.
-      const currentToken = localStorage.getItem('everestToken');
+      const currentToken = localStorage.getItem('openeverestToken');
       if (currentToken !== tokenBeforeLock && isReusableToken(currentToken)) {
         return currentToken;
       }
       try {
         const newLoggedUser = await userManager.signinSilent();
         if (newLoggedUser?.id_token) {
-          const everestToken = await exchangeSsoToken(newLoggedUser.id_token);
-          return commitSsoAccessToken(everestToken, lifecycleVersion)
-            ? everestToken
+          const openeverestToken = await exchangeSsoToken(
+            newLoggedUser.id_token
+          );
+          return commitSsoAccessToken(openeverestToken, lifecycleVersion)
+            ? openeverestToken
             : null;
         }
         return null;
@@ -265,11 +270,14 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
 
   const silentlyRenewToken = useCallback(async () => {
     const lifecycleVersion = getAuthorizationLifecycleVersion();
-    const everestToken = await renewSession();
-    if (!everestToken && isAuthorizationLifecycleCurrent(lifecycleVersion)) {
+    const openeverestToken = await renewSession();
+    if (
+      !openeverestToken &&
+      isAuthorizationLifecycleCurrent(lifecycleVersion)
+    ) {
       await setLogoutStatus();
     }
-    return everestToken;
+    return openeverestToken;
   }, [setLogoutStatus]);
 
   useEffect(() => {
@@ -294,7 +302,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     };
 
     const handleStorageEvent = async (event: StorageEvent) => {
-      if (event.key === 'everestToken') {
+      if (event.key === 'openeverestToken') {
         getAuthorizationSessionGeneration();
         refreshAuthorizationRevisionSnapshot();
         return;
@@ -431,7 +439,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         }
       }
 
-      const savedToken = localStorage.getItem('everestToken');
+      const savedToken = localStorage.getItem('openeverestToken');
 
       if (!savedToken) {
         setLogoutStatus();

@@ -218,6 +218,26 @@ test.describe.parallel('Backup Storage V2 tests', () => {
           expect(response.status(), `patch ${JSON.stringify(patch)}`).toBe(400)
         }
       });
+
+      await test.step('concurrent patches without a resourceVersion all succeed', async () => {
+        // Each patch is pinned to the version its RBAC check read; a patch that
+        // names no version is unconditional, so losing that pin to another
+        // writer must be retried rather than answered with 409. Four writers
+        // cause each other at most three conflicts, which leaves one of the
+        // server's five attempts for a status write landing in between.
+        const writers = [0, 1, 2, 3],
+          responses = await Promise.all(writers.map((i) => th.patchBackupStorageRaw(request, name, {
+            metadata: {annotations: {[`api-tests.example.com/writer-${i}`]: 'set'}},
+          })))
+
+        for (const response of responses) {
+          expect(response.status(), String(await response.text())).toBe(200)
+        }
+
+        expect((await th.getBackupStorage(request, name)).metadata.annotations).toMatchObject(
+          Object.fromEntries(writers.map((i) => [`api-tests.example.com/writer-${i}`, 'set'])),
+        )
+      });
     } finally {
       await th.deleteBackupStorage(request, name)
       await th.deleteSecret(request, rotatedSecret)

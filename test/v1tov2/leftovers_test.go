@@ -33,8 +33,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
 

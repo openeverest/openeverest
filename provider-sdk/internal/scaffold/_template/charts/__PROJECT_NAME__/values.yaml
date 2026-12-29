@@ -1,0 +1,215 @@
+# Default values for [[ .ProjectName ]].
+
+# -- Number of replicas for the provider deployment
+replicaCount: 1
+
+image:
+  # -- Container image repository
+  repository: ghcr.io/openeverest/[[ .ProjectName ]]
+  # -- Image pull policy
+  pullPolicy: IfNotPresent
+  # -- Overrides the image tag whose default is the chart appVersion
+  tag: ""
+
+# -- Image pull secrets for private registries
+imagePullSecrets: []
+
+# -- Override the name of the chart
+nameOverride: ""
+# -- Override the full name of the chart
+fullnameOverride: ""
+
+serviceAccount:
+  # -- Specifies whether a service account should be created
+  create: true
+  # -- Annotations to add to the service account
+  annotations: {}
+  # -- Automount API credentials for the service account
+  automountServiceAccountToken: true
+  # -- The name of the service account to use. If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+rbac:
+  # -- Specifies whether RBAC resources should be created
+  create: true
+
+# -- Annotations to add to the deployment pods
+podAnnotations: {}
+
+# -- Labels to add to the deployment pods
+podLabels: {}
+
+podSecurityContext:
+  # -- Run as non-root. The image sets USER 65532; no runAsUser or fsGroup here, so
+  # OpenShift's restricted-v2 SCC can assign IDs from the namespace range.
+  runAsNonRoot: true
+  # -- Seccomp profile, required by the restricted Pod Security Standard
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  # -- Disallow privilege escalation
+  allowPrivilegeEscalation: false
+  # -- Drop all capabilities
+  capabilities:
+    drop:
+      - ALL
+  # -- Read-only root filesystem
+  readOnlyRootFilesystem: true
+  # -- Run as non-root user
+  runAsNonRoot: true
+
+service:
+  # -- Service type
+  type: ClusterIP
+  # -- Service port for the HTTP server (health endpoints)
+  port: 8082
+  # -- The address the metrics endpoint binds to. Use "0" to disable.
+  metricsBindAddress: ":8081"
+
+# -- Resource limits and requests
+resources:
+  limits:
+    cpu: 500m
+    memory: 256Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 20
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+
+# -- Deployment update strategy
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 25%
+    maxSurge: 25%
+
+# -- Number of old ReplicaSets to retain
+revisionHistoryLimit: 1
+
+# -- Termination grace period in seconds
+terminationGracePeriodSeconds: 10
+
+# -- Topology spread constraints for pod scheduling
+topologySpreadConstraints: []
+
+# -- Node selector for pod scheduling
+nodeSelector: {}
+
+# -- Tolerations for pod scheduling
+tolerations: []
+
+# -- Affinity rules for pod scheduling
+affinity: {}
+
+provider:
+  # -- The name to register for the Provider custom resource.
+  # Must match `name` in definition/provider.yaml and common.ProviderName.
+  name: [[ .ProviderName ]]
+  # -- Short identifier for the provider, used in resource names
+  # This appears in preset names (e.g., '<shortName>-replicaset') and can be
+  # used in other contexts where a short concise provider identifier is needed.
+  shortName: [[ .ProviderShortName ]]
+
+# Where OpenEverest is, and how its objects are annotated. Keep this block
+# open to keys the chart doesn't know (no additionalProperties: false in a
+# values schema): installers such as Plugin Hub set openeverest.* values, and
+# may add more in later releases. openeverest.caBundle is reserved.
+openeverest:
+  # -- In-cluster base URL of the OpenEverest API server, scheme included,
+  # passed to the provider as OPENEVEREST_URL. Empty: the provider uses
+  # http://openeverest-server.<namespace>.svc:8080, where <namespace> is
+  # openeverest.namespace, or else this release's namespace.
+  url: ""
+  # -- The namespace OpenEverest runs in, passed to the provider as
+  # OPENEVEREST_NAMESPACE. Empty: OpenEverest runs in this release's
+  # namespace.
+  namespace: ""
+  # -- Annotations to add to the objects of this chart that OpenEverest
+  # interprets: the Provider, the BackupClasses, the presets, and any
+  # BackupStorageClass or MonitoringClass the chart applies. Keys under
+  # openeverest.io/ belong to the chart and to OpenEverest, and are refused.
+  annotations: {}
+    # For example, to have Argo CD apply these objects before the provider's
+    # Deployment:
+    # argocd.argoproj.io/sync-wave: "-1"
+
+# -- Default cluster instance presets configuration
+# Each preset must have 'name', 'enabled', and 'spec' fields.
+# The 'spec' field contains the full ClusterInstancePresetSpec.
+# Note: The provider shortName will be automatically added to each preset name.
+presets: []
+  # Example preset structure:
+  # - name: standalone
+  #   enabled: true
+  #   spec:
+  #     provider: [[ .ProviderName ]]
+  #     version: 1.0.0
+  #     topology:
+  #       type: standalone
+  #     components:
+  #       engine:
+  #         replicas: 1
+  #         resources:
+  #           limits:
+  #             cpu: "1"
+  #             memory: 2Gi
+  #         storage:
+  #           size: 10Gi
+
+# -- Additional environment variables to set on the provider container
+extraEnv: []
+# - name: MY_VAR
+#   value: "my-value"
+
+# -- Additional volume mounts to add to the provider container
+extraVolumeMounts: []
+
+# -- Additional volumes to add to the pod
+extraVolumes: []
+
+admission:
+  # -- PEM serving certificate for the Instance admission webhook. Left empty,
+  # the chart generates one and keeps it across upgrades.
+  certs:
+    tls.crt: ""
+    tls.key: ""
+    ca.crt: ""
+  certManager:
+    # -- Issue the serving certificate with cert-manager, which must be installed.
+    enabled: false
+
+compatibility:
+  acknowledge:
+    # -- Install even though the OpenEverest in the cluster does not serve the
+    # OpenEverest this chart is built for, which the install otherwise refuses.
+    # Set it to the version of OpenEverest the cluster runs, which the error
+    # names. It holds on that release and the later ones that keep its
+    # contract, such as its patch releases, and expires with the first
+    # OpenEverest release that changes the contract, which is checked again.
+    # Set ahead of an upgrade, it does nothing until that release is installed.
+    coreVersion: ""
+
+# -- Leader election configuration
+leaderElection:
+  # -- Enable leader election (recommended for HA deployments)
+  enabled: true
+
+# TODO: Add values for your operator subchart dependency, e.g.:
+# my-operator:
+#   replicaCount: 1
+#   rbac:
+#     create: true

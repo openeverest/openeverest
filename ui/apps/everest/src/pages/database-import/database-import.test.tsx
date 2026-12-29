@@ -40,7 +40,7 @@ const CLASSES: BackupClass[] = [
       executionMode: 'ProviderManaged',
       providerManaged: { providerRef: { name: 'psmdb' } },
       backupStorageClasses: [],
-      supportsImport: true,
+      backupImport: 'Supported',
     },
   },
   {
@@ -50,7 +50,7 @@ const CLASSES: BackupClass[] = [
       executionMode: 'ProviderManaged',
       providerManaged: { providerRef: { name: 'psmdb' } },
       backupStorageClasses: [],
-      supportsImport: true,
+      backupImport: 'Supported',
     },
   },
 ];
@@ -116,9 +116,6 @@ vi.mock('react-router-dom', async (importOriginal) => ({
 vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
 vi.mock('hooks/api/providers/useProviders', () => ({
   useProviders: () => ({ data: PROVIDERS }),
-}));
-vi.mock('hooks/api/extension-catalog', () => ({
-  useExtensionCatalog: () => ({ getProviderMeta: () => undefined }),
 }));
 vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
   useImportBackupClasses: () => ({ data: CLASSES, isLoading: false }),

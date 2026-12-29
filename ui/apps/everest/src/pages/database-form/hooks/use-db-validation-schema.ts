@@ -20,15 +20,17 @@ import { ZodTypeAny } from 'zod';
 export const useDbValidationSchema = (
   dbInstances: DbInstanceName[],
   openApiValidationSchema?: ZodTypeAny,
-  stepsValidationSchema?: ZodTypeAny
+  stepsValidationSchema?: ZodTypeAny,
+  topologies?: string[]
 ) => {
   const schema = useMemo(() => {
     return getDBWizardSchema(
       dbInstances,
       openApiValidationSchema,
-      stepsValidationSchema
+      stepsValidationSchema,
+      topologies
     );
-  }, [dbInstances, openApiValidationSchema, stepsValidationSchema]);
+  }, [dbInstances, openApiValidationSchema, stepsValidationSchema, topologies]);
 
   return schema;
 };

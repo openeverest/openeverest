@@ -1,0 +1,57 @@
+{{- /*
+Lets traffic into the server and the controller only on the ports they
+serve, from anywhere: the API, from the UI, the CLI and ingress
+controllers; the admission webhooks, from the Kubernetes API server, whose
+address no policy can name portably; and the metrics, which authenticate
+their scrapers unless server.metrics.secure is off; and the controller's
+health port, for the kubelet's probes on CNIs that subject them to policies.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openeverest-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "server" | nindent 6 }}
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - port: 8080
+      protocol: TCP
+    {{- if .Values.server.metrics.enabled }}
+    - port: {{ .Values.server.metrics.port }}
+      protocol: TCP
+    {{- end }}
+{{- if .Values.controller.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openeverest-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "controller" | nindent 6 }}
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - port: 9443
+      protocol: TCP
+    - port: 8081
+      protocol: TCP
+    {{- if .Values.controller.metrics.enabled }}
+    - port: {{ .Values.controller.metrics.port }}
+      protocol: TCP
+    {{- end }}
+{{- end }}
+{{- end }}

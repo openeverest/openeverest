@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -65,14 +65,14 @@ func TestV1BackupPath(t *testing.T) {
 	t.Parallel()
 
 	const uid = "8c5ee3a8-5e2e-4bb8-9ea4-6a4f4b0d1b51"
-	root := backupv1alpha1.ObjectStoreLocation{Bucket: "bucket-1"}
+	root := backupv1.ObjectStoreLocation{Bucket: "bucket-1"}
 	// A v1 bucket with a path, "bucket-2/team", is the bucket with that
 	// prefix in v2: the importer's keys are relative to it.
-	prefixed := backupv1alpha1.ObjectStoreLocation{Bucket: "bucket-2", Prefix: "team"}
+	prefixed := backupv1.ObjectStoreLocation{Bucket: "bucket-2", Prefix: "team"}
 	for _, tc := range []struct {
 		name   string
 		engine inventory.Engine
-		loc    backupv1alpha1.ObjectStoreLocation
+		loc    backupv1.ObjectStoreLocation
 		// destination is the DatabaseClusterBackup's status.destination,
 		// label the PerconaPGBackup's status.backupName, and key the
 		// object the importer finds the backup by.
@@ -130,7 +130,7 @@ func TestV1BackupPath(t *testing.T) {
 func TestV1BackupPathRefusesWhatIsntInTheStorage(t *testing.T) {
 	t.Parallel()
 
-	loc := backupv1alpha1.ObjectStoreLocation{Bucket: "bucket-1", Prefix: "team"}
+	loc := backupv1.ObjectStoreLocation{Bucket: "bucket-1", Prefix: "team"}
 	for _, tc := range []struct {
 		name, destination, want string
 		engine                  inventory.Engine
@@ -260,7 +260,7 @@ func TestConvertBackups(t *testing.T) {
 	all, err := kube.List(t.Context(), c, backupGVK, testNS)
 	require.NoError(t, err)
 	assert.Len(t, all, 2, "nothing but the database's backups that succeeded in s3-main")
-	imports, err := kube.List(t.Context(), c, backupv1alpha1.GroupVersion.WithKind("BackupImport"), "")
+	imports, err := kube.List(t.Context(), c, backupv1.GroupVersion.WithKind("BackupImport"), "")
 	require.NoError(t, err)
 	assert.Empty(t, imports, "adopt imports nothing")
 

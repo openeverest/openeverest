@@ -40,6 +40,9 @@ export const Messages = {
       tooLong: errorMessages.tooLong('instance'),
       duplicate: errorMessages.duplicate('instance'),
     },
+    topology: {
+      noForm: "This topology can't be set up here.",
+    },
     sharding: {
       invalid: 'Please fill in valid values for sharding',
       min: (val: number) => `The value cannot be less than ${val}`,

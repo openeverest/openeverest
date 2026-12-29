@@ -13,10 +13,21 @@
 #   * Drift     — daily: the newest v1 release against the provider releases
 #                 the tool would choose from the live Plugin Hub index.
 #
+# Every lane migrates into the core this checkout builds: the Build the
+# core job builds the server and controller image and packages
+# charts/openeverest to run it (make v1-to-v2-e2e-core), once per run, and
+# each lane loads them into its cluster. The tool is built from the same
+# checkout, so it is tested against the CRDs it ships with, not those of the
+# last release. A dispatch with core=release migrates into a published chart
+# instead; the release gate (below) tests a published tool with its own.
+#
 # Pull requests read the Plugin Hub index pinned below, so that a Hub
 # publication or outage can't turn an unrelated pull request red; the
 # nightly and drift read the live one, which is what they watch. Bump the
-# pin deliberately, with the expectations of the tests.
+# pin deliberately, with the expectations of the tests. Either way Prepare
+# downloads it once, with retries, and every lane reads that copy: GitHub's
+# raw host fails often enough that lanes fetching it themselves failed at
+# random.
 #
 # A failed nightly opens, or comments on, an issue titled NIGHTLY_ISSUE.
 #
@@ -41,13 +52,25 @@ on:
         type: choice
         options: [smoke, tier1, drift, all]
         default: all
+      core:
+        description: "Core to migrate into: the checkout's, built in the run, or a published chart"
+        type: choice
+        options: [checkout, release]
+        default: checkout
+      core-version:
+        description: "Published chart, with core=release; empty: the suite's default (framework.DefaultCoreChartVersion)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 env:
-  # openeverest/hub at 2026-12-20.
-  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/ca2db00d48aadb48364c317f203c2c0e23f3a685/index/index.json
+  # openeverest/hub at 2026-12-24: monitoring-pmm 0.1.2, the first release
+  # that takes v1's PMM 3 monitoring over.
+  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/1e6fb74218d347673e78566e8c808707e1eca8b9/index/index.json
+  # The live index: the tool's providers.DefaultIndexURL.
+  LIVE_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/main/index/index.json
   NIGHTLY_ISSUE: "everest-v1-to-v2 nightly e2e is failing"
 
 concurrency:
@@ -61,12 +84,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides which lanes run, and the index they read. Smoke runs on the
-  # label or on the paths, which are checked here: the labeler, which applies
-  # `v1-to-v2-e2e` to pull requests touching the tool, fails to start
-  # (#4003), and a label it adds with the workflow token would trigger no run
-  # anyway. Not a `paths` filter on the trigger, which would also stop the
-  # label and tier-1 runs on pull requests outside these paths.
+  # Decides which lanes run and the core they migrate into, and downloads
+  # the index they read. Smoke runs on the label or on the paths, which are
+  # checked here: the labeler, which applies `v1-to-v2-e2e` to pull requests
+  # touching the tool, fails to start (#4003), and a label it adds with the
+  # workflow token would trigger no run anyway. Not a `paths` filter on the
+  # trigger, which would also stop the label and tier-1 runs on pull
+  # requests outside these paths.
   prepare:
     name: Prepare
     runs-on: ubuntu-latest
@@ -78,7 +102,9 @@ jobs:
       smoke: ${{ steps.lanes.outputs.smoke }}
       tier1: ${{ steps.lanes.outputs.tier1 }}
       drift: ${{ steps.lanes.outputs.drift }}
-      index: ${{ steps.lanes.outputs.index }}
+      core: ${{ steps.lanes.outputs.core }}
+      core-version: ${{ steps.lanes.outputs.core-version }}
+      index-live: ${{ steps.lanes.outputs.index-live }}
     steps:
       - name: Choose the lanes
         id: lanes
@@ -88,16 +114,23 @@ jobs:
           ACTION: ${{ github.event.action }}
           LABEL: ${{ github.event.label.name }}
           LANES: ${{ inputs.lanes }}
+          CORE: ${{ inputs.core }}
+          CORE_VERSION: ${{ inputs.core-version }}
           PR: ${{ github.event.pull_request.number }}
           DRAFT: ${{ github.event.pull_request.draft }}
           SMOKE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'v1-to-v2-e2e') }}
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'v1-to-v2-e2e-full') }}
         run: |
-          smoke=false; tier1=false; drift=false; index=""
+          smoke=false; tier1=false; drift=false; index=$LIVE_HUB_INDEX; index_live=true
+          # The nightly too: main's tool emits main's API, which no
+          # release takes until the next one (#4158).
+          core=checkout; core_version=""
           case "$EVENT" in
             schedule)
               tier1=true; drift=true ;;
             workflow_dispatch)
+              core=${CORE:-checkout}
+              [ "$core" = release ] && core_version=$CORE_VERSION
               case "$LANES" in
                 all) smoke=true; tier1=true; drift=true ;;
                 smoke) smoke=true ;;
@@ -105,7 +138,7 @@ jobs:
                 drift) drift=true ;;
               esac ;;
             pull_request)
-              index=$PINNED_HUB_INDEX
+              index=$PINNED_HUB_INDEX; index_live=false
               # Drift doesn't run here: it reports on the releases out
               # there, not on the pull request.
               if [ "$ACTION" = labeled ] && [[ "$LABEL" != v1-to-v2-e2e* ]]; then
@@ -119,24 +152,87 @@ jobs:
                 files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
                 # The tool, the suite, and what they build with: the packages
                 # they import (go list -deps), the module, the make targets
-                # and the dev manifests the suite applies.
-                if grep -qE '^(cmd/everest-v1-to-v2/|internal/v1tov2/|test/v1tov2/|contract/|pkg/|dev/|go\.mod$|go\.sum$|Makefile$|\.github/workflows/v1-to-v2-e2e)' <<< "$files"; then
+                # and the dev manifests the suite applies; and the core it
+                # migrates into, the chart and its image.
+                if grep -qE '^(cmd/openeverest-v1-to-v2/|internal/|test/v1tov2/|api/|dev/|charts/openeverest/|build/package/server/|go\.mod$|go\.sum$|Makefile$|\.github/workflows/v1-to-v2-e2e)' <<< "$files"; then
                   smoke=true
                 fi
               fi ;;
           esac
-          echo "smoke=$smoke tier1=$tier1 drift=$drift index=${index:-live}"
+          echo "smoke=$smoke tier1=$tier1 drift=$drift core=$core${core_version:+ $core_version} index=$index"
           {
             echo "smoke=$smoke"
             echo "tier1=$tier1"
             echo "drift=$drift"
+            echo "core=$core"
+            echo "core-version=$core_version"
             echo "index=$index"
+            echo "index-live=$index_live"
           } >> "$GITHUB_OUTPUT"
 
+      # Once for every lane, with retries: GitHub's raw host answers 503
+      # for minutes at a time.
+      - name: Download the Plugin Hub index
+        if: steps.lanes.outputs.smoke == 'true' || steps.lanes.outputs.tier1 == 'true' || steps.lanes.outputs.drift == 'true'
+        env:
+          INDEX: ${{ steps.lanes.outputs.index }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/hub-index"
+          curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 60 \
+            -H 'Accept: application/json' -o "$RUNNER_TEMP/hub-index/index.json" "$INDEX"
+          jq -e '.extensions | length > 0' "$RUNNER_TEMP/hub-index/index.json" > /dev/null
+          echo "Read $INDEX: $(wc -c < "$RUNNER_TEMP/hub-index/index.json") bytes, sha256 $(sha256sum "$RUNNER_TEMP/hub-index/index.json" | cut -d' ' -f1)"
+
+      - name: Share the Plugin Hub index
+        if: steps.lanes.outputs.smoke == 'true' || steps.lanes.outputs.tier1 == 'true' || steps.lanes.outputs.drift == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v1-to-v2-e2e-hub-index
+          path: ${{ runner.temp }}/hub-index/index.json
+          retention-days: 14
+          if-no-files-found: error
+
+  # The core the lanes migrate into, built once: the server and controller
+  # image and the chart to run it (make v1-to-v2-e2e-core).
+  core:
+    name: Build the core
+    needs: prepare
+    if: >-
+      needs.prepare.outputs.core == 'checkout' &&
+      (needs.prepare.outputs.smoke == 'true' || needs.prepare.outputs.tier1 == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out openeverest
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      - name: Build the image and the chart
+        run: make v1-to-v2-e2e-core V1_TO_V2_E2E_CORE_DIR="$RUNNER_TEMP/core"
+
+      - name: Share them with the lanes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v1-to-v2-e2e-core
+          path: ${{ runner.temp }}/core
+          retention-days: 3
+          if-no-files-found: error
+
+  # The lanes wait for the core, which is skipped when they migrate into a
+  # published chart.
   smoke:
     name: PR smoke
-    needs: prepare
-    if: needs.prepare.outputs.smoke == 'true'
+    needs: [prepare, core]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.smoke == 'true' &&
+      (needs.core.result == 'success' || needs.core.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
@@ -154,13 +250,18 @@ jobs:
       source: everestctl
       v1-version: "1.17.1"
       pmm: false
-      index: ${{ needs.prepare.outputs.index }}
+      core-artifact: ${{ needs.prepare.outputs.core == 'checkout' && 'v1-to-v2-e2e-core' || '' }}
+      core-version: ${{ needs.prepare.outputs.core-version }}
+      index-artifact: v1-to-v2-e2e-hub-index
+      index-live: ${{ needs.prepare.outputs.index-live == 'true' }}
       timeout-minutes: ${{ matrix.timeout || 60 }}
 
   tier1:
     name: Tier 1
-    needs: prepare
-    if: needs.prepare.outputs.tier1 == 'true'
+    needs: [prepare, core]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tier1 == 'true' &&
+      (needs.core.result == 'success' || needs.core.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
@@ -184,7 +285,10 @@ jobs:
       source: ${{ matrix.source }}
       v1-version: ${{ matrix.v1-version }}
       lane: ${{ matrix.lane }}
-      index: ${{ needs.prepare.outputs.index }}
+      core-artifact: ${{ needs.prepare.outputs.core == 'checkout' && 'v1-to-v2-e2e-core' || '' }}
+      core-version: ${{ needs.prepare.outputs.core-version }}
+      index-artifact: v1-to-v2-e2e-hub-index
+      index-live: ${{ needs.prepare.outputs.index-live == 'true' }}
       timeout-minutes: ${{ matrix.timeout || 120 }}
 
   drift:
@@ -205,11 +309,19 @@ jobs:
           go-version-file: "go.mod"
           cache: true
 
+      - name: Download the Plugin Hub index
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: v1-to-v2-e2e-hub-index
+          path: ${{ runner.temp }}/hub-index
+
       - name: Compare the newest v1 release with the Hub
         id: drift
         env:
           # Raises GitHub's rate limit for the list of v1 releases.
           GITHUB_TOKEN: ${{ github.token }}
+          # The live index, as Prepare downloaded it.
+          E2E_INDEX: ${{ runner.temp }}/hub-index/index.json
         run: |
           set -o pipefail
           go test -tags drift -count=1 -json ./test/v1tov2/drift \

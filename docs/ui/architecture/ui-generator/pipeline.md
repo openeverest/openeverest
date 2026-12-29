@@ -256,7 +256,7 @@ flowchart TD
   registered field view; consumers that only navigate to a step use the step view.
 - **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
   while the switch is on; turning it on focuses the first field without validating untouched ones.
-- **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
+- **`UIComponent`** — maps `uiType` to a concrete input (`@openeverest/ui-lib`: SelectInput / TextInput /
   SwitchInput …). `quantity` reuses the number TextInput; the adornment is `unitLabel ?? unit`,
   and omitting `step` applies HTML `step="any"`.
 
@@ -346,6 +346,9 @@ Read-only and disabled fields keep their value.
     `quantity` fields (they use `unit`, not `badge` / `badgeToApi`).
   - **`getInactiveToggleablePaths`** — returns the `childPaths` of switched-off toggleable groups;
     they are deleted together with the form-only `toggleable-switches` key.
+  - **`mergeSectionEdit(..., apiDefaults)`** — section edit applies those deletes to the saved spec.
+    An object they leave with nothing but `apiDefaults` that no other field writes is removed too.
+    The host passes the defaults, so UI Generator knows no component names.
   - **`removeEmptyFieldValues`** — strip `undefined` / `null` / `""`, and the objects that leaves
     empty. It doesn't look inside the value of a field that owns it whole (`getWholeValuePaths`),
     a map or a list: in a map an empty string is an entry, like a label with an empty value.
@@ -383,18 +386,26 @@ an entry count that opens a table in a dialog, with a key column only when the e
 
 ```mermaid
 flowchart TD
-  OVERVIEW["Overview page"] --> EDITABLE["isSectionEditable(section, Edit)"]
-  EDITABLE --> MODAL["SectionEditModal"]
+  OVERVIEW["Overview page<br/>(polls the instance)"] --> EDITABLE["isSectionEditable(section, Edit)"]
+  EDITABLE --> MODAL["SectionEditModal<br/>keeps the instance it opened with"]
   MODAL --> MODE["applyModeOverrides(sections, Edit)"]
-  MODE --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
-  VALUES --> ORIGINAL["originalDataForCel =<br/>stripBadges(deepMerge(instance, defaultValues))"]
+  MODE --> SIZES["getMissingSizes + withSizes:<br/>unset storage sizes from the status"]
+  SIZES --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
+  VALUES --> ORIGINAL["originalDataForCel =<br/>withProvisionedOriginals(<br/>stripBadges(deepMerge(instance, defaultValues)))"]
   ORIGINAL --> ZOD_EDIT["buildSectionZodSchema(…, { originalData })"]
   MODE --> ZOD_EDIT
   ZOD_EDIT --> FORM["FormDialog + UIGenerator"]
   VALUES --> FORM
   FORM --> SUBMIT["submit"]
-  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
-  MERGE --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
+  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>→ remove objects left with only API defaults<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
+  MERGE --> CHANGED["rebaseEdits(form as opened → form as submitted,<br/>onto the opened instance):<br/>only what the user changed"]
+  CHANGED --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
+  UPDATE -->|"409"| LATEST["read the latest instance,<br/>rebaseEdits the change onto it"]
+  LATEST -->|"no conflicts"| UPDATE
+  LATEST -->|"the same value changed"| REFUSED["InstanceConflictAlert names the fields,<br/>the form stays open"]
+  UPDATE -->|"422"| INVALID["SectionEditValidationAlert shows the API message<br/>and what keeps a switched-off component"]
+  REFUSED -->|"Load latest values"| MODAL
+  UPDATE -->|"saved"| CLOSED["the form closes"]
 ```
 
 The edit modal reuses the same `UIGenerator` but validates only the target section via
@@ -405,24 +416,93 @@ CEL's `original` is built from the same read as the form (`extractInstanceValues
 `quantity` disk rule like `size >= original.size` compares numbers (`10 >= 10`), not
 `10 >= "10240Mi"`. Legacy `badgeToApi` fields are still stripped on top.
 
+A storage size is the exception: `withProvisionedOriginals` lowers `original` to the size the
+volumes have when they are smaller than the spec asks for. After an expansion that failed, the
+user can then go back to the size the volumes kept, and a provider's no-shrink rule needs no
+change for it. A volume larger than requested keeps the requested size as `original`, so an
+untouched field stays valid.
+
+When a component's storage class doesn't expand volumes, `applyRuntimeOverrides` locks its size
+field: always for the engine, and for another component once the provider reports its size, since
+until then it may have no volumes.
+
+While the volumes are smaller than requested, the modal shows both sizes above the fields. When the
+storage class doesn't expand volumes, the field stays editable and `withStorageSizeCheck` accepts
+only the size the volumes have, or the requested one left as it is, so that the user can still save
+the other fields. It checks what the form would write rather than the schema, so a provider has
+nothing to declare.
+
+An instance stored before `storage.size` was required may have none, and the provider applies no
+change to it until the size is set. So the modal fills it with the size the volumes have
+(`status.components[].storage.size`, `utils/provisioned-storage/` of the app) when the storage has
+no size or its field is `required`, says so above the fields, and writes it with the edit of any
+section. Any other empty size stays empty: a provider may give it a meaning, such as "the same as
+the engine". When the provider reports no size, nothing is filled and the user enters it: for a
+`required` size, `withUnknownSizesAsZero` puts zero in CEL's `original`, so that a no-shrink rule
+accepts any size instead of failing on the missing one.
+
+Edits made outside the modal (monitoring, backups) need the size as much, so
+`useUpdateDbInstanceWithConflictRetry`, which saves every edit of an instance, adds it to a storage
+that has none and says so once saved. A size the edit itself removed, such as with a switched-off
+toggle, isn't put back. The hook has no schema to look at, so a component with no storage
+at all is filled by the modal only, when its field is `required`.
+
 The form shows the instance and no defaults, so `withEmptyFormValues` gives a map or a list the
 instance has no value for its one empty row. A rule reads such a field as unset, in the form and
 in `original` alike.
 
 The update replaces the whole instance and `deepMerge` keeps keys missing from the form, so
 `mergeSectionEdit` deletes the paths of switched-off toggleable groups explicitly, with parents
-left empty. Widget, map and list values are written whole for the same reason: a map entry removed
+left empty or with nothing but API defaults (`INSTANCE_COMPONENT_API_DEFAULTS`, which a test checks
+against the CRD).
+
+A 422 is shown in the form until the user changes it. `getSectionEditValidationIssue` blames a toggle
+only if the API refuses to lose a value this save removed, the value belongs to that toggle, and the
+topology marks the component `optional`. The alert then lists what is left in the component. For any
+other 422 it shows the API message alone.
+
+Widget, map and list values are written whole for the same reason: a map entry removed
 in the form would otherwise survive the merge. The merge gets the same mode-applied sections the
 form was read and rendered with: a field the edit mode hides isn't in the form, so it is neither
 replaced nor deleted.
 
+The page keeps polling while the form is open, but the fields keep the values they opened with. So
+the modal holds on to the instance it opened with and saves against that one: against the polled
+one, a value somebody else changed in the meantime would look like the user's own edit and be
+reverted.
+
+The form writes every field of the section, some not as they are stored (a quantity in another
+unit, one field that writes two paths). `rebaseEdits` therefore compares the form as submitted with
+the form as opened, both merged into the same instance, and keeps only the difference.
+
+The API server answers 409 to an update made from an older `resourceVersion`, also when only the
+status moved on. `useUpdateDbInstanceWithConflictRetry` then reads the latest instance, puts the
+user's change on it with the same `rebaseEdits` and sends it again, for up to 5 seconds. It gives up
+at once when a path the user changed has another new value in the latest instance. A list is one
+value here, so changes to different entries of the same list conflict. Nothing is saved then: the
+hook fails with an `InstanceConflictError`, and the form stays open with what the user typed.
+
+Saving again from the same instance would be refused again, so the form shows an
+`InstanceConflictAlert` with the labels of the changed fields. Its "Load latest values" makes the
+latest instance the one the form starts from, and the form is built anew with its values. When the
+5 seconds run out without such a path, the form shows only a toast: the same edit can go through on
+the next try.
+
 How a value converts for the API (a quantity's unit, a badge, a number) depends on those sections
 alone, so an instance that leaves out the optional `spec.topology.type` converts like any other.
 
-Which sections those are does depend on the topology. When the instance names none and its provider
-has one, that one is used. When the provider has several, nothing says which one the instance runs,
-so the overview shows its values with the first topology's sections, offers no edit and says why
+Which sections those are does depend on the topology. When the instance names none, it runs the
+provider's `spec.defaultTopology` (`getInstanceTopology`), and the overview edits it with that
+form, without writing the topology into the instance. If the topology it runs has no form, no
+sections are shown and the page says why. When the provider declares no default but has one topology,
+that one is used. When it has several, nothing says which one the instance runs, so the overview
+shows its values with the first topology's sections, offers no edit and says why
 (`getPossibleTopologies`).
+
+The create wizard starts with the same `spec.defaultTopology`, or with the first topology of the
+schema when none is declared (`getDefaultTopology`). A default without a form is kept and marked
+invalid (`getDBWizardSchema`), so the user has to pick a topology that has one: the topology can't be
+changed later, so another one is never picked for them.
 
 ## Section forms
 
@@ -496,7 +576,8 @@ Left to the server:
 **Files:** `utils/field-overrides/`
 
 Runtime field behaviour comes from what the consumer knows, not from the schema. For example, the
-disk size can't change when the storage class doesn't expand volumes. The consumer computes
+disk size can't change when the storage class doesn't expand volumes, unless the volumes are smaller
+than the spec asks for: the user may then go back to their size only. The consumer computes
 `FieldOverrides` (`{ [path]: { disabled?, tooltip? } }`, keyed by the field's path, by the first one
 when a field writes several). **`applyFieldOverrides(sections, overrides)`** merges them into the
 fields' `fieldParams` of the preprocessed sections. Render internals never check paths
@@ -588,4 +669,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-23
+- Last updated: 2026-12-29

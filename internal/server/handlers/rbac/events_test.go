@@ -29,21 +29,21 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/lifecycleevents"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func lifecycleEvent(namespace, object string) eventsv1.Event {
 	return eventsv1.Event{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: object + ".created"},
 		Regarding: corev1.ObjectReference{
-			APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Instance", Namespace: namespace, Name: object,
+			APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Namespace: namespace, Name: object,
 		},
 	}
 }
@@ -102,14 +102,14 @@ var eventPolicyCases = []struct {
 func allLifecycleEvents() []eventsv1.Event {
 	provider := lifecycleEvent("", "my-provider")
 	provider.Namespace = "default"
-	provider.Regarding.APIVersion = corev1alpha1.GroupVersion.String()
+	provider.Regarding.APIVersion = oecorev1.GroupVersion.String()
 	provider.Regarding.Kind = "Provider"
 	provider.Regarding.Namespace = ""
 	return []eventsv1.Event{
 		lifecycleEvent("team-a", "db1"),
 		lifecycleEvent("team-b", "db2"),
 		provider,
-		lifecycleEvent("everest-system", "my-plugin"),
+		lifecycleEvent("openeverest-system", "my-plugin"),
 	}
 }
 
@@ -121,13 +121,13 @@ func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 		{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "prod-provider.created"},
 			Regarding: corev1.ObjectReference{
-				APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Provider", Name: "prod-provider",
+				APIVersion: oecorev1.GroupVersion.String(), Kind: "Provider", Name: "prod-provider",
 			},
 		},
 		{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "prod-plugin.created"},
 			Regarding: corev1.ObjectReference{
-				APIVersion: extensionsv1alpha1.GroupVersion.String(), Kind: "Plugin", Name: "prod-plugin",
+				APIVersion: extensionsv1.GroupVersion.String(), Kind: "Plugin", Name: "prod-plugin",
 			},
 		},
 		{
@@ -135,8 +135,8 @@ func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 			Regarding:  corev1.ObjectReference{APIVersion: "v1", Kind: "Namespace", Name: "team-a"},
 		},
 		{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "everest-system", Name: "alice.login"},
-			Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "everest-system", Name: "alice"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "openeverest-system", Name: "alice.login"},
+			Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "openeverest-system", Name: "alice"},
 		},
 		{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "widget.created"},
@@ -219,7 +219,7 @@ func backupEvent(kind, name, instance, storage string) eventsv1.Event {
 			Namespace: "team-a", Name: name + "." + strings.ToLower(kind), Annotations: annotations,
 		},
 		Regarding: corev1.ObjectReference{
-			APIVersion: backupv1alpha1.GroupVersion.String(), Kind: kind, Namespace: "team-a", Name: name,
+			APIVersion: backupv1.GroupVersion.String(), Kind: kind, Namespace: "team-a", Name: name,
 		},
 	}
 }

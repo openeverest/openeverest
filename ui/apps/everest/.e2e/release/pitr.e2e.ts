@@ -105,8 +105,8 @@ function getBackupStorage(): string {
   );
 
   if (
-    process.env.EVEREST_S3_ACCESS_KEY &&
-    process.env.EVEREST_S3_SECRET_KEY &&
+    process.env.OPENEVEREST_S3_ACCESS_KEY &&
+    process.env.OPENEVEREST_S3_SECRET_KEY &&
     hasEverestTesting
   ) {
     return 'everest-testing';
@@ -174,7 +174,7 @@ test.describe.serial(
       try {
         const cleanupToken = await getCITokenFromLocalStorage();
         const ctx = await apiRequest.newContext({
-          baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+          baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
         });
         await ctx.delete(
           `/v1/clusters/main/namespaces/${namespace}/instances/${clusterName}`,
@@ -548,8 +548,8 @@ test.describe.serial(
         timeout: 5000,
       });
 
-      // v2: choose the date target; the picker appears only for 'date'.
-      await page.getByTestId('radio-option-date').click({ timeout: 5000 });
+      // v2: choose the date target; the picker appears only for 'Date'.
+      await page.getByTestId('radio-option-Date').click({ timeout: 5000 });
       await expect(page.getByPlaceholder('DD/MM/YYYY at hh:mm:ss')).toBeVisible(
         { timeout: 5000 }
       );
@@ -653,8 +653,8 @@ test.describe.serial(
         timeout: 10000,
       });
 
-      // 'latest' is the default recovery target and needs no date input.
-      await expect(page.getByTestId('radio-option-latest')).toBeChecked({
+      // 'Latest' is the default recovery target and needs no date input.
+      await expect(page.getByTestId('radio-option-Latest')).toBeChecked({
         timeout: 10000,
       });
 
@@ -680,8 +680,8 @@ test.describe.serial(
     // dedicated seed PR.
     // When reviving for v2: replace the v1 restore interaction
     // (radio-option-fromPITR → CalendarIcon → OK) with the v2 recoveryTarget
-    // controls used in the in-place golden above (radio-option-latest /
-    // radio-option-date + date-time-picker-point-in-time-date), and collapse
+    // controls used in the in-place golden above (radio-option-Latest /
+    // radio-option-Date + date-time-picker-point-in-time-date), and collapse
     // the per-engine branches to the PXC reference.
     //
     // test(`PITR restore to new cluster [${db} size ${size}]`, async ({

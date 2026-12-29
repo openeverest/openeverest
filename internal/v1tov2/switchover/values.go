@@ -27,8 +27,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -129,7 +129,7 @@ func serverTLS(v1 map[string]any) (bool, string) {
 	name := lookup(v1, []string{keyServer, keyTLS, "secret", "name"})
 	s, _ := name.(string)
 	if s == "" {
-		s = platform.DefaultServerTLSSecretName
+		s = names.DefaultServerTLSSecret
 	}
 	return on, s
 }

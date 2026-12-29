@@ -1,5 +1,5 @@
 # Basic instance preset for testing
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: ClusterInstancePreset
 metadata:
   name: test-preset

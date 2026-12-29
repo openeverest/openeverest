@@ -17,7 +17,10 @@ package tokenregistry
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,10 +30,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 )
 
 const testNamespace = "test-ns"
@@ -64,7 +68,7 @@ func TestRegistry_MintAndValidate(t *testing.T) {
 
 	plaintext, rec, err := r.Mint(ctx, "alice", TypeRefresh, time.Hour)
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(plaintext, "everest_rt_"))
+	assert.True(t, strings.HasPrefix(plaintext, "openeverest_rt_"))
 	assert.Equal(t, "alice", rec.OwnerSubject)
 	assert.Equal(t, TypeRefresh, rec.Type)
 	require.NotNil(t, rec.ExpiresAt)
@@ -103,7 +107,9 @@ func TestRegistry_ValidateFailures(t *testing.T) {
 	})
 
 	t.Run("missing record", func(t *testing.T) {
-		_, err := r.Validate(ctx, "everest_rt_0123456789abcdef0123456789abcdef_secret")
+		unknown, _, _, err := newPlaintext(TypeRefresh)
+		require.NoError(t, err)
+		_, err = r.Validate(ctx, unknown)
 		assert.ErrorIs(t, err, ErrInvalidToken)
 	})
 
@@ -113,7 +119,7 @@ func TestRegistry_ValidateFailures(t *testing.T) {
 	})
 
 	t.Run("wrong type prefix", func(t *testing.T) {
-		tampered := strings.Replace(plaintext, "everest_rt_", "everest_pat_", 1)
+		tampered := strings.Replace(plaintext, "openeverest_rt_", "openeverest_pat_", 1)
 		_, err := r.Validate(ctx, tampered)
 		assert.ErrorIs(t, err, ErrInvalidToken)
 	})
@@ -238,31 +244,48 @@ func TestRegistry_ConcurrentMints(t *testing.T) {
 	assert.Len(t, secret.Data, n)
 }
 
-func TestParsePlaintext(t *testing.T) {
+// countingSecretsClient counts the reads of the registry Secret.
+type countingSecretsClient struct {
+	SecretsClient
+
+	gets atomic.Int32
+}
+
+func (c *countingSecretsClient) GetSecret(ctx context.Context, key ctrlclient.ObjectKey) (*corev1.Secret, error) {
+	c.gets.Add(1)
+	return c.SecretsClient.GetSecret(ctx, key)
+}
+
+func TestRegistry_ValidateRejectsBadChecksumBeforeLookup(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
+	r := newTestRegistry(t)
+	client := &countingSecretsClient{SecretsClient: r.client}
+	r.client = client
 
-	t.Run("refresh token", func(t *testing.T) {
-		plaintext, id, err := newPlaintext(TypeRefresh)
-		require.NoError(t, err)
-		gotType, gotID, err := parsePlaintext(plaintext)
-		require.NoError(t, err)
-		assert.Equal(t, TypeRefresh, gotType)
-		assert.Equal(t, id, gotID)
-	})
+	plaintext, _, err := r.Mint(ctx, "alice", TypeRefresh, time.Hour)
+	require.NoError(t, err)
 
-	t.Run("pat token", func(t *testing.T) {
-		plaintext, id, err := newPlaintext(TypePAT)
-		require.NoError(t, err)
-		gotType, gotID, err := parsePlaintext(plaintext)
-		require.NoError(t, err)
-		assert.Equal(t, TypePAT, gotType)
-		assert.Equal(t, id, gotID)
-	})
+	_, err = r.Validate(ctx, flipLastChar(plaintext))
+	require.ErrorIs(t, err, ErrInvalidToken)
+	assert.Zero(t, client.gets.Load(), "a token with a bad checksum must not reach the registry")
 
-	t.Run("invalid", func(t *testing.T) {
-		for _, tok := range []string{"", "everest_rt_", "everest_rt_no-secret", "bogus_prefix_id_secret"} {
-			_, _, err := parsePlaintext(tok)
-			assert.ErrorIs(t, err, ErrInvalidToken, "token: %q", tok)
-		}
-	})
+	_, err = r.Validate(ctx, plaintext)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), client.gets.Load())
+}
+
+func TestRegistry_HashExcludesPrefix(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newTestRegistry(t)
+
+	plaintext, rec, err := r.Mint(ctx, "alice", TypePAT, time.Hour)
+	require.NoError(t, err)
+
+	body := strings.TrimPrefix(plaintext, patTokenPrefix)
+	body = body[:len(body)-checksumLength]
+	sum := sha256.Sum256([]byte(body))
+	assert.Equal(t, hex.EncodeToString(sum[:]), rec.Hash)
+	assert.Equal(t, rec.ID+"_", body[:len(rec.ID)+1])
 }

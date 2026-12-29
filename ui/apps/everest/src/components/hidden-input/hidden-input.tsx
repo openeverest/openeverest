@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useState } from 'react';
-import { TextInput } from '@percona/ui-lib';
+import { TextInput } from '@openeverest/ui-lib';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { HiddenInputProps } from './hidden-input.types';

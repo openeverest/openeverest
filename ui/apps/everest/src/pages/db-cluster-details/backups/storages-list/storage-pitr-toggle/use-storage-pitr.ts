@@ -17,17 +17,19 @@ import {
   useActiveBackupClass,
   useBackupClassUiSchema,
 } from 'hooks/api/backup-classes/useBackupClasses';
+import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
-import { PitrParameters } from 'components/pitr-config-modal/pitr-config-modal.types';
+import { cleanUpStorages } from '../../backups.utils';
 import {
   buildPitrPayload,
   countPitrEnabledStorages,
   getPitrBlockReason,
   setStoragePitr,
+  withStoragePitr,
 } from '../../pitr.utils';
 import { Messages } from './storage-pitr-toggle.messages';
 
@@ -53,7 +55,7 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
 
   const storages = instance.spec?.backup?.storages ?? [];
   const enabled = storage.pitr?.enabled ?? false;
-  const supported = providerManaged?.supportsPITR ?? false;
+  const supported = providerManaged?.pitr === 'Supported';
 
   const maxPitrStorages = providerManaged?.limits?.maxPITREnabledStorages;
 
@@ -74,29 +76,32 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
   const { mutate: updateInstance, isPending } =
     useUpdateDbInstanceWithConflictRetry(instance);
 
-  const patchPitr = (pitr: InstanceBackupStorage['pitr']) => {
-    const backup = instance.spec?.backup;
-    if (!backup) {
-      return;
-    }
+  const { data: backups } = useBackupsList(
+    cluster,
+    instance.metadata?.namespace ?? '',
+    instance.metadata?.name ?? ''
+  );
+  const { updatedInstance: disabledInstance, removedStorageNames } =
+    cleanUpStorages(
+      instance,
+      setStoragePitr(
+        storages,
+        storage.storageRef.name,
+        buildPitrPayload(storage.pitr, { enabled: false })
+      ),
+      backups
+    );
 
-    updateInstance({
-      ...instance,
-      spec: {
-        ...instance.spec,
-        backup: {
-          ...backup,
-          storages: setStoragePitr(storages, storage.storageRef.name, pitr),
-        },
-      },
-    });
-  };
+  const enable = () =>
+    updateInstance(
+      withStoragePitr(
+        instance,
+        storage.storageRef.name,
+        buildPitrPayload(storage.pitr, { enabled: true })
+      )
+    );
 
-  const setEnabled = (next: boolean) =>
-    patchPitr(buildPitrPayload(storage.pitr, { enabled: next }));
-
-  const setParameters = (parameters: PitrParameters | undefined) =>
-    patchPitr(buildPitrPayload(storage.pitr, { enabled: true, parameters }));
+  const disable = () => updateInstance(disabledInstance);
 
   return {
     visible: supported,
@@ -106,10 +111,8 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
     showConfig: hasSchema,
     configDisabled: !enabled || !canUpdate,
     activeClass,
-    currentParameters: storage.pitr?.parameters,
-    namespace: instance.metadata?.namespace,
-    isPending,
-    setEnabled,
-    setParameters,
+    removedStorageNames,
+    enable,
+    disable,
   };
 };

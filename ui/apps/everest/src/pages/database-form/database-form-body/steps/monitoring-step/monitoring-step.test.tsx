@@ -92,7 +92,11 @@ vi.mock('hooks/api/monitoring-classes', () => {
       },
       status: {
         providers: [
-          { name: 'percona-server-mongodb', mode: 'ProviderManaged' },
+          {
+            name: 'percona-server-mongodb',
+            compatibility: 'Compatible',
+            mode: 'ProviderManaged',
+          },
         ],
       },
     },
@@ -115,7 +119,11 @@ vi.mock('hooks/api/monitoring-classes', () => {
       },
       status: {
         providers: [
-          { name: 'percona-server-mongodb', mode: 'ExtensionManaged' },
+          {
+            name: 'percona-server-mongodb',
+            compatibility: 'Compatible',
+            mode: 'ExtensionManaged',
+          },
         ],
       },
     },
@@ -128,7 +136,11 @@ vi.mock('hooks/api/monitoring-classes', () => {
       status: {
         conditions: [{ type: 'Accepted', status: 'True' }],
         providers: [
-          { name: 'percona-server-mongodb', mode: 'ExtensionManaged' },
+          {
+            name: 'percona-server-mongodb',
+            compatibility: 'Compatible',
+            mode: 'ExtensionManaged',
+          },
         ],
       },
     },

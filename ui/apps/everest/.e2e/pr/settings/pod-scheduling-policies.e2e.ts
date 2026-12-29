@@ -26,7 +26,7 @@ import {
   getDbClusterAPI,
 } from '@e2e/utils/db-cluster';
 import { getCITokenFromLocalStorage } from '@e2e/utils/localStorage';
-import { DbEngineType, DbType } from '@percona/types';
+import { DbEngineType, DbType } from '@openeverest/types';
 import { deletePodSchedulingPolicy } from '@e2e/utils/policies';
 
 const PG_DEFAULT_PSP_NAME = 'everest-default-postgresql';

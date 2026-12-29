@@ -21,35 +21,35 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // targetSpec returns a target ProviderSpec modeled on a PSMDB upgrade:
 // provider release 0.3 where mongod 6.0.19-16 is removed and 7.0.18-11 is
 // deprecated with a runway.
-func targetSpec() *v1alpha1.ProviderSpec {
-	return &v1alpha1.ProviderSpec{
-		Release: &v1alpha1.Release{
+func targetSpec() *oecorev1.ProviderSpec {
+	return &oecorev1.ProviderSpec{
+		Release: &oecorev1.Release{
 			Version:           "0.3",
 			MinUpgradableFrom: "0.2",
 		},
-		Components: map[string]v1alpha1.Component{
+		Components: map[string]oecorev1.Component{
 			"engine": {Type: "mongod"},
 			"proxy":  {Type: "mongos"},
 		},
-		ComponentTypes: map[string]v1alpha1.ComponentType{
-			"mongod": {DefaultVersion: "8.0.12-4", Versions: []v1alpha1.ComponentVersion{
-				{Version: "6.0.19-16", Deprecated: true, RemovedInVersion: "0.3"},
-				{Version: "7.0.18-11", Deprecated: true, RemovedInVersion: "0.5"},
+		ComponentTypes: map[string]oecorev1.ComponentType{
+			"mongod": {DefaultVersion: "8.0.12-4", Versions: []oecorev1.ComponentVersion{
+				{Version: "6.0.19-16", Stage: oecorev1.ComponentVersionStageDeprecated, RemovedInVersion: "0.3"},
+				{Version: "7.0.18-11", Stage: oecorev1.ComponentVersionStageDeprecated, RemovedInVersion: "0.5"},
 				{Version: "7.5.0-1", RemovedInVersion: "0.5"},
 				{Version: "8.0.12-4"},
 			}},
-			"mongos": {DefaultVersion: "8.0.12-4", Versions: []v1alpha1.ComponentVersion{
+			"mongos": {DefaultVersion: "8.0.12-4", Versions: []oecorev1.ComponentVersion{
 				{Version: "8.0.12-4"},
 			}},
 		},
 		DefaultVersion: "8.0.12",
-		Versions: []v1alpha1.VersionBundle{
+		Versions: []oecorev1.VersionBundle{
 			{Name: "6.0.19", Components: map[string]string{"engine": "6.0.19-16"}},
 			{Name: "7.0.18", Components: map[string]string{"engine": "7.0.18-11"}},
 			{Name: "8.0.12", Components: map[string]string{"engine": "8.0.12-4", "proxy": "8.0.12-4"}},
@@ -57,11 +57,11 @@ func targetSpec() *v1alpha1.ProviderSpec {
 	}
 }
 
-func instance(name string, mutate func(*v1alpha1.Instance)) v1alpha1.Instance {
-	in := v1alpha1.Instance{
+func instance(name string, mutate func(*oecorev1.Instance)) oecorev1.Instance {
+	in := oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "db"},
-		Spec: v1alpha1.InstanceSpec{
-			Components: map[string]v1alpha1.ComponentSpec{
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				"engine": {},
 			},
 		},
@@ -75,14 +75,14 @@ func instance(name string, mutate func(*v1alpha1.Instance)) v1alpha1.Instance {
 func TestCheckUpgradePath(t *testing.T) {
 	t.Parallel()
 
-	release := func(version string) *v1alpha1.ProviderSpec {
-		return &v1alpha1.ProviderSpec{Release: &v1alpha1.Release{Version: version}}
+	release := func(version string) *oecorev1.ProviderSpec {
+		return &oecorev1.ProviderSpec{Release: &oecorev1.Release{Version: version}}
 	}
 
 	tests := []struct {
 		name         string
-		current      *v1alpha1.ProviderSpec
-		target       *v1alpha1.ProviderSpec
+		current      *oecorev1.ProviderSpec
+		target       *oecorev1.ProviderSpec
 		wantSeverity UpgradeSeverity
 		wantReason   string
 	}{
@@ -110,7 +110,7 @@ func TestCheckUpgradePath(t *testing.T) {
 		},
 		{
 			name:         "no installed release version warns",
-			current:      &v1alpha1.ProviderSpec{},
+			current:      &oecorev1.ProviderSpec{},
 			target:       targetSpec(),
 			wantSeverity: UpgradeWarning,
 			wantReason:   UpgradeReasonPathUnverified,
@@ -132,8 +132,8 @@ func TestCheckUpgradePath(t *testing.T) {
 		{
 			name:    "unparseable floor warns",
 			current: release("0.2"),
-			target: &v1alpha1.ProviderSpec{
-				Release: &v1alpha1.Release{Version: "0.3", MinUpgradableFrom: "not-a-version"},
+			target: &oecorev1.ProviderSpec{
+				Release: &oecorev1.Release{Version: "0.3", MinUpgradableFrom: "not-a-version"},
 			},
 			wantSeverity: UpgradeWarning,
 			wantReason:   UpgradeReasonPathUnverified,
@@ -162,44 +162,44 @@ func TestPreflightUpgrade_ComponentVersions(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		in           v1alpha1.Instance
+		in           oecorev1.Instance
 		wantSeverity UpgradeSeverity
 		wantReason   string
 	}{
 		{
 			name: "supported explicit version passes",
-			in: instance("mongo-prod", func(in *v1alpha1.Instance) {
-				in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "8.0.12-4"}
+			in: instance("mongo-prod", func(in *oecorev1.Instance) {
+				in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "8.0.12-4"}
 			}),
 		},
 		{
 			name: "version absent from catalog blocks",
-			in: instance("mongo-old", func(in *v1alpha1.Instance) {
-				in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "5.0.1-1"}
+			in: instance("mongo-old", func(in *oecorev1.Instance) {
+				in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "5.0.1-1"}
 			}),
 			wantSeverity: UpgradeError,
 			wantReason:   UpgradeReasonVersionRemoved,
 		},
 		{
 			name: "version removed in target release blocks even when still listed",
-			in: instance("mongo-legacy", func(in *v1alpha1.Instance) {
-				in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "6.0.19-16"}
+			in: instance("mongo-legacy", func(in *oecorev1.Instance) {
+				in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "6.0.19-16"}
 			}),
 			wantSeverity: UpgradeError,
 			wantReason:   UpgradeReasonVersionRemoved,
 		},
 		{
 			name: "deprecated with future removal warns",
-			in: instance("mongo-mid", func(in *v1alpha1.Instance) {
-				in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "7.0.18-11"}
+			in: instance("mongo-mid", func(in *oecorev1.Instance) {
+				in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "7.0.18-11"}
 			}),
 			wantSeverity: UpgradeWarning,
 			wantReason:   UpgradeReasonVersionDeprecated,
 		},
 		{
 			name: "component unknown to target blocks",
-			in: instance("mongo-extra", func(in *v1alpha1.Instance) {
-				in.Spec.Components["analytics"] = v1alpha1.ComponentSpec{Version: "1.0.0"}
+			in: instance("mongo-extra", func(in *oecorev1.Instance) {
+				in.Spec.Components["analytics"] = oecorev1.ComponentSpec{Version: "1.0.0"}
 				delete(in.Spec.Components, "engine")
 			}),
 			wantSeverity: UpgradeError,
@@ -207,8 +207,8 @@ func TestPreflightUpgrade_ComponentVersions(t *testing.T) {
 		},
 		{
 			name: "component unknown to target blocks even without a pinned version",
-			in: instance("mongo-extra-unpinned", func(in *v1alpha1.Instance) {
-				in.Spec.Components["analytics"] = v1alpha1.ComponentSpec{}
+			in: instance("mongo-extra-unpinned", func(in *oecorev1.Instance) {
+				in.Spec.Components["analytics"] = oecorev1.ComponentSpec{}
 				delete(in.Spec.Components, "engine")
 			}),
 			wantSeverity: UpgradeError,
@@ -216,8 +216,8 @@ func TestPreflightUpgrade_ComponentVersions(t *testing.T) {
 		},
 		{
 			name: "removal scheduled without a deprecation flag still warns",
-			in: instance("mongo-undep", func(in *v1alpha1.Instance) {
-				in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "7.5.0-1"}
+			in: instance("mongo-undep", func(in *oecorev1.Instance) {
+				in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "7.5.0-1"}
 			}),
 			wantSeverity: UpgradeWarning,
 			wantReason:   UpgradeReasonVersionDeprecated,
@@ -228,7 +228,7 @@ func TestPreflightUpgrade_ComponentVersions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			issues := PreflightUpgrade(targetSpec(), []v1alpha1.Instance{tt.in})
+			issues := PreflightUpgrade(targetSpec(), []oecorev1.Instance{tt.in})
 
 			if tt.wantSeverity == "" {
 				assert.Empty(t, issues)
@@ -251,11 +251,11 @@ func TestPreflightUpgrade_BundleResolution(t *testing.T) {
 
 		// status.version frozen to a bundle whose engine version is removed
 		// in the target: must block, mirroring the reconciler's resolution.
-		in := instance("mongo-frozen", func(in *v1alpha1.Instance) {
+		in := instance("mongo-frozen", func(in *oecorev1.Instance) {
 			in.Status.Version = "6.0.19"
 		})
 
-		issues := PreflightUpgrade(targetSpec(), []v1alpha1.Instance{in})
+		issues := PreflightUpgrade(targetSpec(), []oecorev1.Instance{in})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, UpgradeError, issues[0].Severity)
@@ -266,12 +266,12 @@ func TestPreflightUpgrade_BundleResolution(t *testing.T) {
 	t.Run("explicit spec version takes precedence over frozen bundle", func(t *testing.T) {
 		t.Parallel()
 
-		in := instance("mongo-explicit", func(in *v1alpha1.Instance) {
+		in := instance("mongo-explicit", func(in *oecorev1.Instance) {
 			in.Spec.Version = "8.0.12"
 			in.Status.Version = "6.0.19"
 		})
 
-		issues := PreflightUpgrade(targetSpec(), []v1alpha1.Instance{in})
+		issues := PreflightUpgrade(targetSpec(), []oecorev1.Instance{in})
 
 		assert.Empty(t, issues)
 	})
@@ -279,11 +279,11 @@ func TestPreflightUpgrade_BundleResolution(t *testing.T) {
 	t.Run("bundle missing from target catalog blocks", func(t *testing.T) {
 		t.Parallel()
 
-		in := instance("mongo-gone", func(in *v1alpha1.Instance) {
+		in := instance("mongo-gone", func(in *oecorev1.Instance) {
 			in.Status.Version = "4.4.0"
 		})
 
-		issues := PreflightUpgrade(targetSpec(), []v1alpha1.Instance{in})
+		issues := PreflightUpgrade(targetSpec(), []oecorev1.Instance{in})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, UpgradeError, issues[0].Severity)
@@ -296,7 +296,7 @@ func TestPreflightUpgrade_BundleResolution(t *testing.T) {
 
 		in := instance("mongo-new", nil)
 
-		issues := PreflightUpgrade(targetSpec(), []v1alpha1.Instance{in})
+		issues := PreflightUpgrade(targetSpec(), []oecorev1.Instance{in})
 
 		assert.Empty(t, issues)
 	})
@@ -305,12 +305,12 @@ func TestPreflightUpgrade_BundleResolution(t *testing.T) {
 		t.Parallel()
 
 		now := metav1.Now()
-		in := instance("mongo-deleting", func(in *v1alpha1.Instance) {
+		in := instance("mongo-deleting", func(in *oecorev1.Instance) {
 			in.DeletionTimestamp = &now
-			in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "6.0.19-16"}
+			in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "6.0.19-16"}
 		})
 
-		issues := PreflightUpgrade(targetSpec(), []v1alpha1.Instance{in})
+		issues := PreflightUpgrade(targetSpec(), []oecorev1.Instance{in})
 
 		assert.Empty(t, issues)
 	})
@@ -319,15 +319,15 @@ func TestPreflightUpgrade_BundleResolution(t *testing.T) {
 func TestPreflightUpgrade_MultipleInstancesAndComponents(t *testing.T) {
 	t.Parallel()
 
-	legacy := instance("mongo-legacy", func(in *v1alpha1.Instance) {
-		in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "6.0.19-16"}
-		in.Spec.Components["proxy"] = v1alpha1.ComponentSpec{Version: "8.0.12-4"}
+	legacy := instance("mongo-legacy", func(in *oecorev1.Instance) {
+		in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "6.0.19-16"}
+		in.Spec.Components["proxy"] = oecorev1.ComponentSpec{Version: "8.0.12-4"}
 	})
-	prod := instance("mongo-prod", func(in *v1alpha1.Instance) {
-		in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "8.0.12-4"}
+	prod := instance("mongo-prod", func(in *oecorev1.Instance) {
+		in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "8.0.12-4"}
 	})
 
-	issues := PreflightUpgrade(targetSpec(), []v1alpha1.Instance{legacy, prod})
+	issues := PreflightUpgrade(targetSpec(), []oecorev1.Instance{legacy, prod})
 
 	require.Len(t, issues, 1)
 	assert.Equal(t, "mongo-legacy", issues[0].InstanceName)
@@ -346,7 +346,7 @@ func TestHasBlockingIssues(t *testing.T) {
 func TestPreflightUpgrade_NilTargetBlocks(t *testing.T) {
 	t.Parallel()
 
-	issues := PreflightUpgrade(nil, []v1alpha1.Instance{instance("mongo-1", nil)})
+	issues := PreflightUpgrade(nil, []oecorev1.Instance{instance("mongo-1", nil)})
 
 	require.Len(t, issues, 1)
 	assert.Equal(t, UpgradeError, issues[0].Severity)
@@ -357,13 +357,13 @@ func TestPreflightUpgrade_UnparseableRemovedInVersionWarns(t *testing.T) {
 
 	target := targetSpec()
 	mongod := target.ComponentTypes["mongod"]
-	mongod.Versions = append(mongod.Versions, v1alpha1.ComponentVersion{Version: "9.0.0-1", RemovedInVersion: "garbage"})
+	mongod.Versions = append(mongod.Versions, oecorev1.ComponentVersion{Version: "9.0.0-1", RemovedInVersion: "garbage"})
 	target.ComponentTypes["mongod"] = mongod
-	in := instance("mongo-garbage", func(in *v1alpha1.Instance) {
-		in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "9.0.0-1"}
+	in := instance("mongo-garbage", func(in *oecorev1.Instance) {
+		in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "9.0.0-1"}
 	})
 
-	issues := PreflightUpgrade(target, []v1alpha1.Instance{in})
+	issues := PreflightUpgrade(target, []oecorev1.Instance{in})
 
 	require.Len(t, issues, 1)
 	assert.Equal(t, UpgradeWarning, issues[0].Severity, "a malformed removedInVersion is a definition bug, not a block")
@@ -384,7 +384,7 @@ func (p *upgradeCheckingProvider) Validate(ValidationInput) ValidationResult {
 func (p *upgradeCheckingProvider) Sync(*Context) error             { return nil }
 func (p *upgradeCheckingProvider) Status(*Context) (Status, error) { return Status{}, nil }
 func (p *upgradeCheckingProvider) Cleanup(*Context) error          { return nil }
-func (p *upgradeCheckingProvider) CheckUpgrade(*HookContext, *v1alpha1.ProviderSpec, []v1alpha1.Instance) []UpgradeIssue {
+func (p *upgradeCheckingProvider) CheckUpgrade(*HookContext, *oecorev1.ProviderSpec, []oecorev1.Instance) []UpgradeIssue {
 	return p.issues
 }
 
@@ -402,10 +402,10 @@ func TestRunUpgradePreflight(t *testing.T) {
 	t.Parallel()
 
 	target := targetSpec()
-	current := &v1alpha1.ProviderSpec{Release: &v1alpha1.Release{Version: "0.1"}}
-	instances := []v1alpha1.Instance{
-		instance("mongo-legacy", func(in *v1alpha1.Instance) {
-			in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Version: "6.0.19-16"}
+	current := &oecorev1.ProviderSpec{Release: &oecorev1.Release{Version: "0.1"}}
+	instances := []oecorev1.Instance{
+		instance("mongo-legacy", func(in *oecorev1.Instance) {
+			in.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "6.0.19-16"}
 		}),
 	}
 

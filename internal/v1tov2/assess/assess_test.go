@@ -35,9 +35,30 @@ import (
 // objects are the objects of a v1 installation, which a test changes.
 type objects []client.Object
 
+// installation returns the objects of the fixtures' installation, with the
+// memory of its PXC database raised to fit its buffer pool (fitBufferPool).
 func installation(t *testing.T) objects {
 	t.Helper()
-	return v1test.Installation(t)
+	objs := v1test.Installation(t)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok {
+			fitBufferPool(t, u)
+		}
+	}
+	return objs
+}
+
+// fitBufferPool gives u, if a PerconaXtraDBCluster of the fixtures, the 2G
+// memory limit its buffer pool fits. The fixtures' PXC database has 1G and
+// the buffer pool v1 gives a cluster below 8G, which warns
+// BufferPoolExceedsMemory: TestCheckBufferPool checks that, and the tests of
+// the other checks don't see it. checkBufferPool reads the custom resource
+// only, so the DatabaseCluster, which the inventory reports, keeps its 1G.
+func fitBufferPool(t *testing.T, u *unstructured.Unstructured) {
+	t.Helper()
+	if u.GetKind() == "PerconaXtraDBCluster" {
+		require.NoError(t, unstructured.SetNestedField(u.Object, "2G", "spec", "pxc", "resources", "limits", "memory"))
+	}
 }
 
 // find returns the object of kind named name, the first of the namespaces.
@@ -87,6 +108,7 @@ func copyOf(t *testing.T, file, namespace, name string) *unstructured.Unstructur
 	u.SetNamespace(namespace)
 	u.SetName(name)
 	u.SetOwnerReferences(nil)
+	fitBufferPool(t, u)
 	return u
 }
 

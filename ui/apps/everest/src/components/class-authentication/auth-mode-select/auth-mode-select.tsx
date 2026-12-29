@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { MenuItem } from '@mui/material';
-import { SelectInput } from '@percona/ui-lib';
+import { SelectInput } from '@openeverest/ui-lib';
 import { ClassContract } from 'utils/class-contract';
 import { AuthenticationFormFields } from '../class-authentication.constants';
 import { Messages } from '../class-authentication.messages';

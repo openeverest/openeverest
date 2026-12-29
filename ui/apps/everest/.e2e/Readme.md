@@ -10,7 +10,7 @@
 
 **in `everest/ui/apps/everest/.e2e`**
 
-- `make ci-init` - it will install tests dependencies and install an additional stuff into everest deployment (additional DB namespaces, SeaweedFS, PMM helm chart, ...)
+- `make ci-init` - it will install tests dependencies and install an additional stuff into everest deployment (SeaweedFS, PMM helm chart, ...)
 
 - `make test` - run UI e2e tests
 
@@ -40,7 +40,7 @@ Generates (or overwrites) all `.png` baseline files in `pr/visual/visual-baselin
 
 ```bash
 cd .e2e
-EVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
+OPENEVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
   npx playwright test --project=pr:visual --update-snapshots --workers=1
 ```
 
@@ -50,7 +50,7 @@ Compares current UI against existing baselines. Fails if any screenshot differs 
 
 ```bash
 cd .e2e
-EVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
+OPENEVEREST_URL=http://localhost:3000 CI_USER=admin CI_PASSWORD=admin \
   npx playwright test --project=pr:visual --workers=1
 ```
 

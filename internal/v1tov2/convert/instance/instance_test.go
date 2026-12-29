@@ -17,6 +17,7 @@ package instance
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,9 +27,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // pgAdoptionChanges are the fields of the PostgreSQL clusters the provider
@@ -50,7 +52,7 @@ func TestConvert(t *testing.T) {
 		provider string
 		version  string
 		topology string
-		check    func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec)
+		check    func(t *testing.T, in Input, spec oecorev1.InstanceSpec)
 		copies   []SecretCopy
 		dropped  []string
 		changed  []string
@@ -64,14 +66,14 @@ func TestConvert(t *testing.T) {
 			provider: "percona-xtradb-cluster",
 			version:  "8.4.8",
 			topology: topologyCluster,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "the cluster uses the operator's certificates")
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(1), *engine.Replicas)
 				assert.Equal(t, resources("600m", "1G", "600m", "1G"), engine.Resources)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
-				assert.Equal(t, &corev1alpha1.Service{ServiceType: corev1.ServiceTypeClusterIP}, engine.Service)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Service{Type: corev1.ServiceTypeClusterIP}, engine.Service)
 				assert.Equal(t, liveString(t, in, "spec", "pxc", "configuration"), configurationOf(t, engine))
 				assert.Empty(t, engine.Image, "the bundle's image is the running one")
 
@@ -92,7 +94,7 @@ func TestConvert(t *testing.T) {
 			provider: "percona-server-mongodb",
 			version:  "7.0.43",
 			topology: topologyReplicaSet,
-			check: func(t *testing.T, _ Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, _ Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "v1 sets the default internal certificate name, which the provider uses too")
 				assert.Nil(t, spec.Topology.Parameters)
@@ -100,9 +102,9 @@ func TestConvert(t *testing.T) {
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(1), *engine.Replicas)
 				assert.Equal(t, resources("600m", "1G", "", ""), engine.Resources, "raised from 500m in v1")
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
 				assert.Equal(t, psmdbDefaultConfiguration, configurationOf(t, engine))
-				assert.Equal(t, corev1.ServiceTypeClusterIP, engine.Service.ServiceType)
+				assert.Equal(t, corev1.ServiceTypeClusterIP, engine.Service.Type)
 				assert.Empty(t, engine.Image)
 				assert.Equal(t, resources("300m", "1G", "", ""), spec.Components[componentBackupAgent].Resources)
 			},
@@ -110,10 +112,10 @@ func TestConvert(t *testing.T) {
 		{
 			name:     "exported PostgreSQL",
 			fixture:  exportedPG,
-			provider: "provider-percona-postgresql",
+			provider: "percona-postgresql",
 			version:  "17.11.1-3",
 			topology: topologyCluster,
-			check: func(t *testing.T, _ Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, _ Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(1), *engine.Replicas)
@@ -142,31 +144,31 @@ func TestConvert(t *testing.T) {
 			provider: "percona-xtradb-cluster",
 			version:  "8.0.42",
 			topology: topologyCluster,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.JSONEq(t, `{"tls":{"certificateSecretName":"pxc-sql-tls","internalCertificateSecretName":"pxc-sql-tls-internal"}}`,
 					string(spec.Parameters.Raw),
 				)
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(3), *engine.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("10Gi"), StorageClass: new("fast")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("10Gi"), StorageClass: new("fast")}, engine.Storage)
 				assert.Equal(t, policyAffinity(t, in, "pxc", "engine"), engine.SchedulingPolicy.Affinity)
 
 				proxy := spec.Components[componentProxy]
 				assert.Equal(t, pxcProxySQL, proxy.Type)
 				assert.Equal(t, int32(2), *proxy.Replicas)
 				assert.Equal(t, resources("600m", "1G", "600m", "1G"), proxy.Resources)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi"), StorageClass: new("fast")}, proxy.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("2Gi"), StorageClass: new("fast")}, proxy.Storage)
 				assert.Equal(t, policyAffinity(t, in, "pxc", "proxy"), proxy.SchedulingPolicy.Affinity)
 				// The annotations as v1 rendered the config's template for
 				// the cluster.
-				want := &corev1alpha1.Service{
-					ServiceType: corev1.ServiceTypeLoadBalancer,
+				want := &oecorev1.Service{
+					Type: corev1.ServiceTypeLoadBalancer,
 					Annotations: map[string]string{
 						"external-dns.alpha.kubernetes.io/hostname":             "pxc-sql.db.example.com",
 						"service.beta.kubernetes.io/aws-load-balancer-internal": "true",
 					},
-					LoadBalancerService: &corev1alpha1.LoadBalancerService{SourceRanges: []string{"10.0.0.0/8", "192.168.1.10/32"}},
+					LoadBalancerSourceRanges: []string{"10.0.0.0/8", "192.168.1.10/32"},
 				}
 				assert.Equal(t, want, proxy.Service)
 			},
@@ -182,20 +184,20 @@ func TestConvert(t *testing.T) {
 			provider: "percona-server-mongodb",
 			version:  "8.0.32",
 			topology: topologySharded,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.JSONEq(t, `{"numShards":2}`, string(spec.Topology.Parameters.Raw))
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(3), *engine.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, engine.Storage)
 				assert.Equal(t, resources("1", "2G", "", ""), engine.Resources)
 				assert.Equal(t, policyAffinity(t, in, "psmdb", "engine"), engine.SchedulingPolicy.Affinity)
 				assert.Nil(t, engine.Service, "clients reach the shards through mongos")
 
 				cfg := spec.Components[componentConfigServer]
 				assert.Equal(t, int32(3), *cfg.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, cfg.Storage)
-				assert.Nil(t, cfg.Resources)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, cfg.Storage)
+				assert.Equal(t, &corev1.ResourceRequirements{}, cfg.Resources, "v1 leaves the config servers without limits, which {} keeps")
 				assert.Nil(t, cfg.Parameters)
 				assert.Equal(t, policyAffinity(t, in, "psmdb", "configServer"), cfg.SchedulingPolicy.Affinity)
 
@@ -203,9 +205,9 @@ func TestConvert(t *testing.T) {
 				assert.Equal(t, int32(2), *mongos.Replicas)
 				assert.Equal(t, resources("600m", "1G", "", ""), mongos.Resources)
 				assert.Nil(t, mongos.SchedulingPolicy)
-				assert.Equal(t, corev1.ServiceTypeLoadBalancer, mongos.Service.ServiceType)
+				assert.Equal(t, corev1.ServiceTypeLoadBalancer, mongos.Service.Type)
 				assert.Equal(t, "mongo-shard.db.example.com", mongos.Service.Annotations["external-dns.alpha.kubernetes.io/hostname"])
-				assert.Equal(t, corev1alpha1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerService.SourceRanges)
+				assert.Equal(t, oecorev1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerSourceRanges)
 			},
 			copies: []SecretCopy{{Namespace: "team-b", Source: "mongo-shard-creds", Target: "everest-secrets-mongo-shard", Holds: holdsUsers}},
 			changed: []string{
@@ -219,14 +221,14 @@ func TestConvert(t *testing.T) {
 		{
 			name:     "tuned PostgreSQL with a load balancer and a scheduling policy",
 			fixture:  tunedPG,
-			provider: "provider-percona-postgresql",
+			provider: "percona-postgresql",
 			version:  "16.13-1",
 			topology: topologyCluster,
-			check: func(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(3), *engine.Replicas)
-				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("50Gi"), StorageClass: new("fast")}, engine.Storage)
+				assert.Equal(t, &oecorev1.Storage{Size: resource.MustParse("50Gi"), StorageClass: new("fast")}, engine.Storage)
 				assert.Equal(t, policyAffinity(t, in, "postgresql", "engine"), engine.SchedulingPolicy.Affinity)
 				want := `archive_timeout: 0
 jit: "off"
@@ -247,7 +249,7 @@ wal_level: logical
 				assert.Equal(t, "max_client_conn: \"1000\"\npool_mode: transaction\nserver_reset_query_always: \"1\"\n",
 					configurationOf(t, proxy),
 				)
-				assert.Equal(t, corev1.ServiceTypeLoadBalancer, proxy.Service.ServiceType)
+				assert.Equal(t, corev1.ServiceTypeLoadBalancer, proxy.Service.Type)
 			},
 			changed: []string{
 				"DatabaseCluster team-c/pg-tuned spec.podSchedulingPolicyName",
@@ -281,6 +283,7 @@ wal_level: logical
 			assert.Nil(t, inst.Spec.Backup, "backups are converted by #3914")
 			assert.Nil(t, inst.Spec.Monitoring, "monitoring is converted by convert/monitoring")
 			tt.check(t, in, inst.Spec)
+			assertExplicitSizing(t, in, inst.Spec)
 
 			assert.Equal(t, tt.copies, res.SecretCopies)
 			assert.Equal(t, tt.dropped, noteFields(res.Dropped), "dropped")
@@ -289,6 +292,299 @@ wal_level: logical
 			admit(t, inst, in.Provider)
 			rendersLive(t, in, res, tt.skip...)
 		})
+	}
+}
+
+// TestConvertWithoutV1Resources converts clusters whose DatabaseCluster sets
+// no resources, with the custom resource v1 renders for them: the v1
+// operator's own values where it has some, and no limits where it has none.
+// The Instance carries either explicitly, no limits as {}. The comparison
+// with want is what pins {}: the providers render {} and unset alike, so
+// rendersLive only checks that adopting changes nothing.
+func TestConvertWithoutV1Resources(t *testing.T) {
+	t.Parallel()
+
+	// v1 1.17's operator renders these (internal/controller/everest/providers):
+	// pxc/applier.go defaultSpec, pxc/haproxy_configs.go for a small engine,
+	// and pg/applier.go defaultSpec.
+	pxcEngine := map[string]any{
+		"limits":   map[string]any{"cpu": "600m", "memory": "1G"},
+		"requests": map[string]any{"cpu": "600m", "memory": "1G"},
+	}
+	smallHAProxy := map[string]any{
+		"limits":   map[string]any{"cpu": "200m", "memory": "204Mi"},
+		"requests": map[string]any{"cpu": "190m", "memory": "195Mi"},
+	}
+	proxySQL := map[string]any{"limits": map[string]any{"cpu": "600m", "memory": "1G"}}
+	pgBouncer := map[string]any{"limits": map[string]any{"cpu": "200m", "memory": "128Mi"}}
+	noLimits := map[string]any{"limits": make(map[string]any)}
+
+	tests := []struct {
+		name    string
+		fixture fixture
+		// cr are the resources v1 renders, by field of the custom resource.
+		cr   map[string]any
+		want map[string]*corev1.ResourceRequirements
+		skip []string
+	}{
+		{
+			name:    "PXC with HAProxy",
+			fixture: exportedPXC,
+			cr:      map[string]any{"spec.pxc.resources": pxcEngine, "spec.haproxy.resources": smallHAProxy},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine: resources("600m", "1G", "600m", "1G"),
+				componentProxy: {
+					Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("204Mi")},
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("190m"), corev1.ResourceMemory: resource.MustParse("195Mi")},
+				},
+			},
+			skip: []string{"haproxy.affinity"},
+		},
+		{
+			name:    "PXC with ProxySQL",
+			fixture: proxySQLPXC,
+			cr:      map[string]any{"spec.pxc.resources": pxcEngine, "spec.proxysql.resources": proxySQL},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine: resources("600m", "1G", "600m", "1G"),
+				componentProxy:  resources("600m", "1G", "", ""),
+			},
+		},
+		{
+			// The engine keeps its limits: provider percona-server-mongodb
+			// refuses a replica set without them (TestConvertRefuses).
+			name:    "sharded PSMDB",
+			fixture: shardedPSMDB,
+			cr:      map[string]any{"spec.sharding.mongos.resources": noLimits},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine:       resources("1", "2G", "", ""),
+				componentConfigServer: {},
+				componentProxy:        {},
+				componentBackupAgent:  resources("300m", "1G", "", ""),
+			},
+			skip: []string{"sharding.configsvrReplSet.configuration", "sharding.mongos.affinity"},
+		},
+		{
+			name:    "PostgreSQL",
+			fixture: exportedPG,
+			cr:      map[string]any{"spec.instances[0].resources": noLimits, "spec.proxy.pgBouncer.resources": pgBouncer},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine: {},
+				componentProxy:  {Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("128Mi")}},
+			},
+			skip: pgAdoptionChanges,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := tt.fixture.input(t)
+			dc := in.Database.Object.Object
+			unstructured.RemoveNestedField(dc, "spec", "engine", "resources")
+			unstructured.RemoveNestedField(dc, "spec", "proxy", "resources")
+			for path, value := range tt.cr {
+				set(in.Database.Percona.Object.Object, path, value)
+			}
+
+			res, err := Convert(in)
+			require.NoError(t, err)
+			spec := res.Instance.Spec
+			got := make(map[string]*corev1.ResourceRequirements, len(spec.Components))
+			for name, component := range spec.Components {
+				got[name] = component.Resources
+			}
+			assert.Equal(t, tt.want, got)
+			assertExplicitSizing(t, in, spec)
+
+			admit(t, res.Instance, in.Provider)
+			rendersLive(t, in, res, tt.skip...)
+		})
+	}
+}
+
+// TestConvertBackupAgentWithoutResources converts a MongoDB cluster whose
+// backup agent has no CPU or memory limits. The Instance carries the ones v1
+// renders for an agent, and the conversion reports the change only when the
+// agent runs.
+func TestConvertBackupAgentWithoutResources(t *testing.T) {
+	t.Parallel()
+
+	const field = "PerconaServerMongoDB everest/mig-psmdb spec.backup.resources"
+	for _, tt := range []struct {
+		name      string
+		resources any
+		disabled  bool
+		changed   []string
+		dropped   []string
+	}{
+		{name: "unset", changed: []string{field}},
+		{name: "empty", resources: make(map[string]any), changed: []string{field}},
+		{
+			name:      "only a resource the provider doesn't set",
+			resources: map[string]any{"limits": map[string]any{"ephemeral-storage": "1Gi"}},
+			changed:   []string{field},
+			dropped:   []string{field + ".limits.ephemeral-storage"},
+		},
+		{name: "backups disabled, so no agent runs", disabled: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := exportedPSMDB.input(t)
+			set(in.Database.Percona.Object.Object, "spec.backup.resources", tt.resources)
+			if tt.disabled {
+				set(in.Database.Percona.Object.Object, "spec.backup.enabled", false)
+			}
+			res, err := Convert(in)
+			require.NoError(t, err)
+
+			agent := res.Instance.Spec.Components[componentBackupAgent]
+			assert.Equal(t, resources("300m", "1G", "", ""), agent.Resources)
+			assert.Equal(t, tt.changed, noteFields(res.Changed))
+			assert.Equal(t, tt.dropped, noteFields(res.Dropped))
+			assertExplicitSizing(t, in, res.Instance.Spec)
+			admit(t, res.Instance, in.Provider)
+			rendersLive(t, in, res, "backup.resources")
+		})
+	}
+}
+
+// TestConvertRaisesProxySQLMemory converts ProxySQL clusters below the 1G of
+// memory the PXC provider admits, which the Instance raises, checking the
+// limit or, without one, the request.
+func TestConvertRaisesProxySQLMemory(t *testing.T) {
+	t.Parallel()
+
+	const field = "PerconaXtraDBCluster team-a/pxc-sql spec.proxysql.resources"
+	list := func(cpu, memory string) map[string]any { return map[string]any{"cpu": cpu, "memory": memory} }
+	for _, tt := range []struct {
+		name      string
+		resources map[string]any
+		want      *corev1.ResourceRequirements
+		changed   string
+	}{
+		{
+			name:      "a limit below 1G",
+			resources: map[string]any{"limits": list("600m", "512M"), "requests": list("600m", "512M")},
+			want: &corev1.ResourceRequirements{
+				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("600m"), corev1.ResourceMemory: resource.MustParse("1G")},
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("600m"), corev1.ResourceMemory: resource.MustParse("512M")},
+			},
+			changed: field + ".limits.memory",
+		},
+		{
+			name:      "a request below 1G without a limit",
+			resources: map[string]any{"requests": list("100m", "256Mi")},
+			want:      &corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("1G")}},
+			changed:   field + ".requests.memory",
+		},
+		{
+			name:      "a limit of 1G and a smaller request",
+			resources: map[string]any{"limits": list("600m", "1G"), "requests": list("100m", "256Mi")},
+			want:      resources("600m", "1G", "100m", "256Mi"),
+		},
+		{name: "no CPU floor", resources: map[string]any{"limits": list("100m", "2G")}, want: resources("100m", "2G", "", "")},
+		{name: "no resources", resources: nil, want: &corev1.ResourceRequirements{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := proxySQLPXC.input(t)
+			set(in.Database.Percona.Object.Object, "spec.proxysql.resources", tt.resources)
+			res, err := Convert(in)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, res.Instance.Spec.Components[componentProxy].Resources)
+			var raised []string
+			for _, f := range noteFields(res.Changed) {
+				if strings.HasPrefix(f, field) {
+					raised = append(raised, f)
+				}
+			}
+			if tt.changed == "" {
+				assert.Empty(t, raised)
+				rendersLive(t, in, res)
+				return
+			}
+			assert.Equal(t, []string{tt.changed}, raised)
+			rendersLive(t, in, res, "proxysql.resources")
+		})
+	}
+}
+
+// TestConvertPostgreSQLRequestsEqualToLimits converts PostgreSQL clusters
+// whose requests equal their limits. The Instance leaves those requests out,
+// since the provider sets them to the limits, and keeps the others.
+func TestConvertPostgreSQLRequestsEqualToLimits(t *testing.T) {
+	t.Parallel()
+
+	in := tunedPG.input(t)
+	cr := in.Database.Percona.Object.Object
+	set(cr, "spec.instances[0].resources", map[string]any{
+		"limits":   map[string]any{"cpu": "2", "memory": "4G"},
+		"requests": map[string]any{"cpu": "1", "memory": "4G"},
+	})
+	set(cr, "spec.proxy.pgBouncer.resources", map[string]any{
+		"limits":   map[string]any{"cpu": "500m", "memory": "256M"},
+		"requests": map[string]any{"cpu": "500m", "memory": "256M"},
+	})
+	res, err := Convert(in)
+	require.NoError(t, err)
+
+	components := res.Instance.Spec.Components
+	engine := &corev1.ResourceRequirements{
+		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4G")},
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+	}
+	assert.Equal(t, engine, components[componentEngine].Resources)
+	assert.Equal(t, resources("500m", "256M", "", ""), components[componentProxy].Resources)
+	assert.NotContains(t, noteFields(res.Changed), "PerconaPGCluster team-c/pg-tuned spec.instances[0].resources.requests",
+		"the cluster sets every request",
+	)
+	assert.NotContains(t, noteFields(res.Changed), "PerconaPGCluster team-c/pg-tuned spec.proxy.pgBouncer.resources.requests")
+	rendersLive(t, in, res, "backups.pgbackrest.image")
+}
+
+// assertExplicitSizing asserts the Instance carries every sizing value
+// itself, as spec 015 §4.9 requires of the conversion, so it says what the
+// cluster runs whatever a provider does with a value left out: {} for no
+// limits, and the storage size the providers require.
+func assertExplicitSizing(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
+	t.Helper()
+	withoutReplicas := []string{"backupAgent"}
+	assert.NotContains(t, spec.Components, "hidden", "v1 has no hidden members")
+	for name, component := range spec.Components {
+		if !slices.Contains(withoutReplicas, name) {
+			assert.NotNilf(t, component.Replicas, "components[%s].replicas", name)
+		}
+		assert.NotNilf(t, component.Resources, "components[%s].resources", name)
+	}
+	for _, name := range []string{componentEngine, componentConfigServer} {
+		component, ok := spec.Components[name]
+		if !ok {
+			continue
+		}
+		if assert.NotNilf(t, component.Storage, "components[%s].storage", name) {
+			assert.Falsef(t, component.Storage.Size.IsZero(), "components[%s].storage.size", name)
+		}
+	}
+	require.Contains(t, spec.Components, componentEngine)
+	if in.Database.Engine == inventory.EnginePXC {
+		assert.NotEmpty(t, spec.Components[componentProxy].Type, "components[proxy].type: the PXC provider has two")
+	}
+	if spec.Topology.Type == topologySharded {
+		require.NotNil(t, spec.Topology.Parameters)
+		var params map[string]any
+		require.NoError(t, json.Unmarshal(spec.Topology.Parameters.Raw, &params))
+		assert.Positive(t, params["numShards"], "topology.parameters.numShards")
+		assert.Contains(t, spec.Components, componentConfigServer)
+		assert.Contains(t, spec.Components, componentProxy)
+	}
+	exposed := componentProxy
+	if spec.Topology.Type == topologyReplicaSet {
+		exposed = componentEngine
+	}
+	if want := in.Database.Proxy.ExposeType; want != "" {
+		if svc := spec.Components[exposed].Service; assert.NotNilf(t, svc, "components[%s].service", exposed) {
+			assert.Equalf(t, corev1.ServiceType(want), svc.Type, "components[%s].service.type", exposed)
+		}
 	}
 }
 
@@ -391,10 +687,22 @@ func TestConvertRefuses(t *testing.T) {
 			err: "provider percona-server-mongodb 0.7.0 admits a name of at most 22 characters, and a-mongodb-name-too-long has 23: restore a backup of the database into one with a shorter name in v1 first",
 		},
 		{
+			name:    "a name the Instance CRD refuses",
+			fixture: exportedPXC,
+			mutate:  func(_ *testing.T, in *Input) { in.Database.Name = "db.prod" },
+			err:     "an Instance name must be an RFC 1035 label of at most 63 characters, and db.prod isn't one: restore a backup of the database into one with such a name in v1 first",
+		},
+		{
 			name:    "a volume that isn't a persistent volume claim",
 			fixture: exportedPXC,
 			mutate:  setCR("spec.pxc.volumeSpec", map[string]any{"emptyDir": make(map[string]any)}),
 			err:     "spec.pxc.volumeSpec.persistentVolumeClaim is not set: the provider gives the engine a persistent volume claim",
+		},
+		{
+			name:    "a config server volume without a size",
+			fixture: shardedPSMDB,
+			mutate:  setCR("spec.sharding.configsvrReplSet.volumeSpec.persistentVolumeClaim.resources", make(map[string]any)),
+			err:     "spec.sharding.configsvrReplSet.volumeSpec.persistentVolumeClaim.resources.requests.storage is not set",
 		},
 		{
 			name:    "no proxy",
@@ -446,13 +754,13 @@ func TestConvertRefuses(t *testing.T) {
 				sets := list(in.Database.Percona.Object.Object, "spec", "instances")
 				set(in.Database.Percona.Object.Object, "spec.instances", append(sets, map[string]any{"name": "instance2"}))
 			},
-			err: "spec.instances has 2 instance sets, and provider provider-percona-postgresql renders one, instance1",
+			err: "spec.instances has 2 instance sets, and provider percona-postgresql renders one, instance1",
 		},
 		{
 			name:    "a PostgreSQL major the bundle doesn't have",
 			fixture: exportedPG,
 			mutate:  setCR("spec.postgresVersion", int64(16)),
-			err:     `spec.postgresVersion is 16, and provider provider-percona-postgresql derives "17" from engine 17.11.1-3`,
+			err:     `spec.postgresVersion is 16, and provider percona-postgresql derives "17" from engine 17.11.1-3`,
 		},
 		{
 			name:    "no custom resource",
@@ -772,12 +1080,12 @@ func TestPrune(t *testing.T) {
 
 	in := exportedPXC.input(t)
 	topology := in.Provider.Spec.Topologies[topologyCluster]
-	component := corev1alpha1.ComponentSpec{
+	component := oecorev1.ComponentSpec{
 		Type:      pxcHAProxy,
 		Replicas:  new(int32(2)),
 		Resources: resources("1", "1G", "", ""),
-		Storage:   &corev1alpha1.Storage{Size: resource.MustParse("1Gi")},
-		SchedulingPolicy: &commonv1alpha1.SchedulingPolicy{
+		Storage:   &oecorev1.Storage{Size: resource.MustParse("1Gi")},
+		SchedulingPolicy: &commonv1.SchedulingPolicy{
 			NodeSelector: map[string]string{"disk": "ssd"},
 			Tolerations:  []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpExists}},
 		},
@@ -796,7 +1104,7 @@ func TestConvertProxySQLStorage(t *testing.T) {
 	tests := []struct {
 		name    string
 		volume  map[string]any
-		want    *corev1alpha1.Storage
+		want    *oecorev1.Storage
 		changed []string
 	}{
 		{
@@ -807,7 +1115,7 @@ func TestConvertProxySQLStorage(t *testing.T) {
 				"resources":        map[string]any{"requests": map[string]any{"storage": "1Gi"}},
 				"storageClassName": "slow",
 			}},
-			want: &corev1alpha1.Storage{Size: resource.MustParse("1Gi"), StorageClass: new("slow")},
+			want: &oecorev1.Storage{Size: resource.MustParse("1Gi"), StorageClass: new("slow")},
 		},
 		{
 			name:    "an emptyDir",
@@ -920,4 +1228,74 @@ func qualified(in Input, fields []string) []string {
 		out = append(out, objectRef(in.Database.Percona.Object.GetKind(), in.Database.Namespace, in.Database.Name)+" "+f)
 	}
 	return out
+}
+
+// TestResourceRuleErrors checks what the conversion says of resources a
+// provider release refuses on any component. No released provider enforces
+// those rules yet (providers.ResourceRulesAt), so the conversion is run
+// first, and the rules applied to what it built.
+func TestResourceRuleErrors(t *testing.T) {
+	t.Parallel()
+
+	rules := providers.ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}
+	for _, tt := range []struct {
+		name    string
+		fixture fixture
+		mutate  func(t *testing.T, in *Input)
+		err     []string
+	}{
+		{
+			name:    "an engine with requests and no memory limit",
+			fixture: exportedPG,
+			mutate:  setCR("spec.instances[0].resources", map[string]any{"requests": map[string]any{"cpu": "1", "memory": "2G"}}),
+			err: []string{
+				"spec.instances[0].resources sets resources without a memory limit, and provider percona-postgresql 0.8.0 admits the engine's resources only with one: set a memory limit on the engine in v1 first",
+			},
+		},
+		{
+			name:    "a config server with a CPU limit only",
+			fixture: shardedPSMDB,
+			mutate:  setCR("spec.sharding.configsvrReplSet.resources", map[string]any{"limits": map[string]any{"cpu": "1"}}),
+			err:     []string{"spec.sharding.configsvrReplSet.resources sets resources without a memory limit"},
+		},
+		{
+			name:    "a request above its limit",
+			fixture: exportedPXC,
+			mutate: setCR("spec.pxc.resources", map[string]any{
+				"limits":   map[string]any{"cpu": "600m", "memory": "1G"},
+				"requests": map[string]any{"cpu": "600m", "memory": "2G"},
+			}),
+			err: []string{"spec.pxc.resources.requests.memory is above spec.pxc.resources.limits.memory, which provider percona-xtradb-cluster 0.6.0 refuses: lower the engine's request or raise its limit in v1 first"},
+		},
+		{
+			name:    "a proxy with requests and no memory limit",
+			fixture: exportedPG,
+			mutate:  setCR("spec.proxy.pgBouncer.resources", map[string]any{"requests": map[string]any{"memory": "128Mi"}}),
+		},
+		{
+			name:    "no limits",
+			fixture: shardedPSMDB,
+			mutate:  setCR("spec.sharding.mongos.resources", nil),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := tt.fixture.input(t)
+			tt.mutate(t, &in)
+			_, err := Convert(in)
+			require.NoError(t, err, "no released provider enforces the rules")
+
+			c, err := newConverter(in)
+			require.NoError(t, err)
+			require.NoError(t, c.convert())
+			err = c.resourceRuleErrors(rules)
+			if len(tt.err) == 0 {
+				assert.NoError(t, err)
+				return
+			}
+			for _, want := range tt.err {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
 }

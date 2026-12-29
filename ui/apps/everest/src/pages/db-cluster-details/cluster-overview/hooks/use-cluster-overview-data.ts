@@ -34,7 +34,9 @@ import {
   formatDisplayValue,
 } from 'components/ui-generator/utils/object-path/object-path';
 import { collectAllSchemaPaths } from 'components/ui-generator/utils/schema-walker';
+import { getInstanceTopology } from 'utils/default-topology';
 import { hasConnectionDetails } from 'utils/instance-gating';
+import { getProvisionedSizes } from 'utils/provisioned-storage';
 
 export interface SchemaSectionCard {
   key: string;
@@ -81,6 +83,8 @@ export const useClusterOverviewData = () => {
     [instance?.spec?.providerRef?.name, providers]
   );
 
+  const topologyType = getInstanceTopology(instance, provider);
+
   const { sections, sectionsOrder } = useMemo(() => {
     const empty = {
       sections: {} as Record<string, Section>,
@@ -92,9 +96,9 @@ export const useClusterOverviewData = () => {
       provider.spec.uiSchema as TopologyUISchemas,
       provider
     );
-    const topologyType = instance?.spec?.topology?.type;
-    // Without a type this is the only topology, or a stand-in to show values
-    // with: possibleTopologies keeps the latter from being edited.
+    // An unknown topology is the only one, or a stand-in to show values with:
+    // possibleTopologies keeps the latter from being edited. A known one that
+    // has no form gets no stand-in, which would edit it as another topology.
     const topology = topologyType
       ? schema[topologyType]
       : Object.values(schema)[0];
@@ -105,13 +109,19 @@ export const useClusterOverviewData = () => {
       sections: topology.sections,
       sectionsOrder: topology.sectionsOrder ?? Object.keys(topology.sections),
     };
-  }, [provider, instance?.spec?.topology?.type]);
+  }, [provider, topologyType]);
+
+  const topologyWithoutForm =
+    provider && topologyType && !provider.spec?.uiSchema?.[topologyType]
+      ? topologyType
+      : undefined;
 
   // Schema-driven section cards
   const instanceAsRecord = instance as unknown as Record<string, unknown>;
 
   const schemaSectionCards: SchemaSectionCard[] = useMemo(() => {
     if (!instance || !sections) return [];
+    const provisionedSizes = getProvisionedSizes(instance);
 
     return sectionsOrder
       .map((sectionKey) => {
@@ -125,7 +135,8 @@ export const useClusterOverviewData = () => {
             section.components,
             instanceAsRecord,
             section.componentsOrder,
-            widgetSummaryRegistry
+            widgetSummaryRegistry,
+            provisionedSizes
           ),
         };
       })
@@ -161,6 +172,7 @@ export const useClusterOverviewData = () => {
     provider,
     sections,
     possibleTopologies: getPossibleTopologies(instance, provider),
+    topologyWithoutForm,
     backupsSupported,
     selectedTopology: instance?.spec?.topology?.type,
   };

@@ -31,7 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -72,7 +72,7 @@ func adoptScope(p *state.Progress, name string, steps ...state.StepProgress) {
 func instance(name string, controlled, ready bool) []client.Object {
 	uid := types.UID("uid-" + name)
 	inst := &unstructured.Unstructured{}
-	inst.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind("Instance"))
+	inst.SetGroupVersionKind(oecorev1.GroupVersion.WithKind("Instance"))
 	inst.SetNamespace("db-a")
 	inst.SetName(name)
 	inst.SetUID(uid)
@@ -91,7 +91,7 @@ func instance(name string, controlled, ready bool) []client.Object {
 	cr.SetName(name)
 	if controlled {
 		cr.SetOwnerReferences([]metav1.OwnerReference{{
-			APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Instance", Name: name, UID: uid, Controller: new(true),
+			APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: name, UID: uid, Controller: new(true),
 		}})
 	}
 	return []client.Object{inst, cr}

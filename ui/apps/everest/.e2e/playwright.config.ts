@@ -26,6 +26,7 @@ import 'dotenv/config';
 import { instanceDetailsProject } from './pr/instance-details/project.config';
 import { settingsProject } from './pr/settings/project.config';
 import { ssoProject } from './pr/sso/project.config';
+import { offlineProject } from './pr/offline/project.config';
 import { visualProject } from './pr/visual/project.config';
 import { releaseProject } from './release/project.config';
 // import { rbacProject } from './pr/rbac/project.config';
@@ -62,7 +63,7 @@ export default defineConfig({
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('/')`. */
-    baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+    baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
     headless: true,
     extraHTTPHeaders: {
       Accept: 'application/json',
@@ -116,6 +117,7 @@ export default defineConfig({
     ...instanceDetailsProject,
     ...settingsProject,
     ...ssoProject,
+    ...offlineProject,
     // ...rbacProject,
     ...visualProject,
     ...releaseProject,
@@ -210,18 +212,6 @@ export default defineConfig({
     //       ? []
     //       : ['release-rbac', 'release-rbac-teardown']),
     //   ],
-    // },
-
-    // Upgrade project
-    // {
-    //   name: 'upgrade',
-    //   use: {
-    //     storageState: STORAGE_STATE_FILE,
-    //     video: 'retain-on-failure',
-    //     actionTimeout: 10000,
-    //   },
-    //   testDir: 'upgrade',
-    //   dependencies: ['setup'],
     // },
   ],
 });

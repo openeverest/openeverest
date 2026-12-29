@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { FormControlLabel } from '@mui/material';
-import { CheckboxInput } from '@percona/ui-lib';
+import { CheckboxInput } from '@openeverest/ui-lib';
 import { useEffect } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { Messages } from '../../../instance-maintenance.messages';

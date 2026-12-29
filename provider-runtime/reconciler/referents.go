@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // blocker names an object an Instance or an operation refers to that is
@@ -40,14 +40,14 @@ type blocker struct {
 
 // missingReferent returns a blocker when the Provider or the user Secret the
 // Instance names does not exist.
-func missingReferent(ctx context.Context, c client.Reader, in *v1alpha1.Instance) (blocker, error) {
+func missingReferent(ctx context.Context, c client.Reader, in *oecorev1.Instance) (blocker, error) {
 	providerName := in.Spec.ProviderRef.Name
-	if err := c.Get(ctx, client.ObjectKey{Name: providerName}, &v1alpha1.Provider{}); err != nil {
+	if err := c.Get(ctx, client.ObjectKey{Name: providerName}, &oecorev1.Provider{}); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return blocker{}, fmt.Errorf("get provider %s: %w", providerName, err)
 		}
 		return blocker{
-			reason:  v1alpha1.ReasonProviderNotFound,
+			reason:  oecorev1.ReasonProviderNotFound,
 			message: fmt.Sprintf("provider %s not found", providerName),
 		}, nil
 	}
@@ -60,7 +60,7 @@ func missingReferent(ctx context.Context, c client.Reader, in *v1alpha1.Instance
 				return blocker{}, fmt.Errorf("get secret %s: %w", ref.Name, err)
 			}
 			return blocker{
-				reason:  v1alpha1.ReasonUserSecretNotFound,
+				reason:  oecorev1.ReasonUserSecretNotFound,
 				message: fmt.Sprintf("secret %s named by spec.userSecretRef not found in %s", ref.Name, in.Namespace),
 			}, nil
 		}
@@ -80,13 +80,13 @@ func existenceChanged() predicate.Funcs {
 // instancesForProvider enqueues every Instance of this provider when its
 // Provider is created, deleted or changes generation.
 func (r *ProviderReconciler) instancesForProvider(ctx context.Context, _ client.Object) []reconcile.Request {
-	return r.instancesMatching(ctx, "", func(*v1alpha1.Instance) bool { return true })
+	return r.instancesMatching(ctx, "", func(*oecorev1.Instance) bool { return true })
 }
 
 // instancesForSecret enqueues the Instances of this provider whose
 // spec.userSecretRef names the Secret.
 func (r *ProviderReconciler) instancesForSecret(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.instancesMatching(ctx, obj.GetNamespace(), func(in *v1alpha1.Instance) bool {
+	return r.instancesMatching(ctx, obj.GetNamespace(), func(in *oecorev1.Instance) bool {
 		return in.Spec.UserSecretRef != nil && in.Spec.UserSecretRef.Name == obj.GetName()
 	})
 }
@@ -99,7 +99,7 @@ func (r *ProviderReconciler) instancesForBackupStorageSecret(ctx context.Context
 	if len(storages) == 0 {
 		return nil
 	}
-	return r.instancesMatching(ctx, obj.GetNamespace(), func(in *v1alpha1.Instance) bool {
+	return r.instancesMatching(ctx, obj.GetNamespace(), func(in *oecorev1.Instance) bool {
 		for _, name := range backupStorageNames(in) {
 			if slices.Contains(storages, name) {
 				return true
@@ -114,9 +114,9 @@ func (r *ProviderReconciler) instancesForBackupStorageSecret(ctx context.Context
 func (r *ProviderReconciler) instancesMatching(
 	ctx context.Context,
 	namespace string,
-	keep func(*v1alpha1.Instance) bool,
+	keep func(*oecorev1.Instance) bool,
 ) []reconcile.Request {
-	list := &v1alpha1.InstanceList{}
+	list := &oecorev1.InstanceList{}
 	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
 		log.FromContext(ctx).Error(err, "Listing instances to enqueue failed")
 		return nil

@@ -82,7 +82,7 @@ export const test = base.extend<AuthOptions, AuthWorkerFixtures>({
         await new Promise((r) => setTimeout(r, id * WORKER_STAGGER_MS));
       }
 
-      const baseURL = process.env.EVEREST_URL || 'http://localhost:8080';
+      const baseURL = process.env.OPENEVEREST_URL || 'http://localhost:8080';
       const context = await browser.newContext({ baseURL });
       const page = await context.newPage();
 
@@ -129,7 +129,7 @@ export const test = base.extend<AuthOptions, AuthWorkerFixtures>({
       // Verify that the refresh token cookie was set.
       const cookies = (await context.storageState()).cookies;
       expect(
-        cookies.find((c) => c.name === 'everest_refresh_token')
+        cookies.find((c) => c.name === 'openeverest_refresh_token')
       ).not.toBeUndefined();
 
       await context.storageState({ path: stateFile });

@@ -28,6 +28,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/apihealth"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
@@ -85,6 +86,9 @@ type Assessment struct {
 	PMMServers map[string]PMMServer `json:"pmmServers,omitempty"`
 	// APIHealth is what of the cluster's API was broken already.
 	APIHealth *apihealth.Report `json:"apiHealth,omitempty"`
+	// Names are the names that change, and those that stay, for this
+	// installation: the rows of names.Table that apply to it.
+	Names []names.Row `json:"names"`
 	// Inventory is the installation, as read.
 	Inventory *inventory.Inventory `json:"inventory"`
 }
@@ -159,6 +163,10 @@ type Input struct {
 	// APIHealth is what of the cluster's API is broken already; nil when it
 	// wasn't checked.
 	APIHealth *apihealth.Report
+	// BufferPoolRules are the provider releases that refuse a PXC engine
+	// whose buffer pool doesn't fit its memory. Nil gets
+	// providers.DefaultBufferPoolRules.
+	BufferPoolRules map[providers.Extension][]providers.BufferPoolRule
 }
 
 // PMMServer is what a PMM server answered when asked its version.
@@ -213,6 +221,7 @@ func databaseChecks() []databaseCheck {
 		checkProviderClusterProblems,
 		checkResourceMinimums,
 		checkProviderAdmission,
+		checkBufferPool,
 		checkMonitoringRelease,
 	}
 }
@@ -227,6 +236,7 @@ func Assess(in *Input) *Assessment {
 		Providers:  in.Providers,
 		PMMServers: in.PMMServers,
 		APIHealth:  in.APIHealth,
+		Names:      names.For(namesOf(inv)),
 		Inventory:  inv,
 	}
 	for _, c := range installationChecks() {

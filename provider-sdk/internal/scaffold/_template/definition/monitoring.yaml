@@ -1,0 +1,39 @@
+# Monitoring contract: what OpenEverest monitoring can collect from this
+# provider's Instances. `provider-sdk generate` publishes it as
+# Provider.spec.monitoring. Optional: while every line stays commented out (or
+# the file is deleted), the provider declares no monitoring support.
+#
+# integrations: operator-native monitoring integrations this provider renders
+# itself in Sync (ProviderManaged), keyed by integration name, a DNS label such
+# as pmm. agentVersions is the semver range of agent versions it can render,
+# e.g. ">=3.0.0 <4.0.0"; omit it to accept any version. authModes (required)
+# lists the authentication modes of the class it renders, e.g.
+# ServiceAccountToken for PMM. contractModule names the Go module of the
+# integration's contract (github.com/openeverest/monitoring-pmm/api for pmm),
+# which go.mod must require; generate publishes the destination and instance
+# parameter schemas of that version.
+#
+# componentTypes: keyed by a component type from provider.yaml (the software,
+# not the component name), one entry per type that exposes monitoring signals
+# to ExtensionManaged classes. Each type listed here must declare its kind in
+# provider.yaml (componentTypes.<type>.kind).
+#   metrics      Native (the process serves OpenMetrics itself), Exporter (the
+#                provider can run an exporter for it on demand) or None.
+#   connection   Supported (agents can connect to each pod over the native
+#                protocol with the monitor credential) or None.
+#   podMetadata  Supported (the provider renders the pod annotations classes
+#                request, Context.MonitoringPodAnnotations, into the type's
+#                pods) or None.
+#
+# Declaring something means implementing it: see "Implement it" in
+# github.com/openeverest/openeverest/blob/main/provider-sdk/PROVIDER_DEVELOPMENT.md.
+#
+# Example:
+#
+# integrations:
+#   pmm:
+#     agentVersions: ">=3.0.0 <4.0.0"
+#     authModes: [ServiceAccountToken]
+# componentTypes:
+#   mydb:
+#     metrics: None

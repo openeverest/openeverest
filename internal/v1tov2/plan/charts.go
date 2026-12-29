@@ -37,17 +37,19 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
-// DefaultCoreRepository is the Helm repository of OpenEverest's chart.
-const DefaultCoreRepository = "https://openeverest.github.io/helm-charts/"
+// DefaultCoreRepository is the Helm repository of OpenEverest's chart: the
+// Release workflow publishes the 2.x chart on the GitHub release of each
+// core release, which this repository lists once the release is published.
+const DefaultCoreRepository = "https://openeverest.io/openeverest"
 
 // CoreChart is where the OpenEverest chart the migration installs comes
 // from.
@@ -269,9 +271,9 @@ func writeChart(p string, ch *chart.Chart) error {
 // classes are what a provider or monitoring chart installs that the
 // conversion reads: its Provider, BackupClasses and MonitoringClasses.
 type classes struct {
-	Provider          *corev1alpha1.Provider
-	BackupClasses     []*backupv1alpha1.BackupClass
-	MonitoringClasses []*monitoringv1alpha1.MonitoringClass
+	Provider          *oecorev1.Provider
+	BackupClasses     []*backupv1.BackupClass
+	MonitoringClasses []*monitoringv1.MonitoringClass
 }
 
 // renderClasses renders ch with its default values, as release in
@@ -316,15 +318,15 @@ func (c *classes) add(o *unstructured.Unstructured) error {
 	gvk := o.GroupVersionKind()
 	var into any
 	switch {
-	case gvk.Group == corev1alpha1.GroupVersion.Group && gvk.Kind == "Provider":
-		c.Provider = &corev1alpha1.Provider{}
+	case gvk.Group == oecorev1.GroupVersion.Group && gvk.Kind == "Provider":
+		c.Provider = &oecorev1.Provider{}
 		into = c.Provider
-	case gvk.Group == backupv1alpha1.GroupVersion.Group && gvk.Kind == "BackupClass":
-		bc := &backupv1alpha1.BackupClass{}
+	case gvk.Group == backupv1.GroupVersion.Group && gvk.Kind == "BackupClass":
+		bc := &backupv1.BackupClass{}
 		c.BackupClasses = append(c.BackupClasses, bc)
 		into = bc
-	case gvk.Group == monitoringv1alpha1.GroupVersion.Group && gvk.Kind == "MonitoringClass":
-		mc := &monitoringv1alpha1.MonitoringClass{}
+	case gvk.Group == monitoringv1.GroupVersion.Group && gvk.Kind == "MonitoringClass":
+		mc := &monitoringv1.MonitoringClass{}
 		c.MonitoringClasses = append(c.MonitoringClasses, mc)
 		into = mc
 	default:

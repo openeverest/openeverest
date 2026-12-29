@@ -33,7 +33,7 @@ const (
 
 // WriteTable writes a for people: the v1 installation, a table of its
 // engines, the provider releases chosen and why, a table of its databases,
-// each finding with its remedy, and the result.
+// the names that change, each finding with its remedy, and the result.
 func (a *Assessment) WriteTable(w io.Writer) error {
 	a.writeInstallation(w)
 	if err := a.writeEngines(w); err != nil {
@@ -43,6 +43,9 @@ func (a *Assessment) WriteTable(w io.Writer) error {
 		return err
 	}
 	if err := a.writeDatabases(w); err != nil {
+		return err
+	}
+	if err := a.writeNames(w); err != nil {
 		return err
 	}
 	a.writeFindings(w)

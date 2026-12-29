@@ -22,7 +22,7 @@ const isStringOrUndefined = (value: unknown): value is string | undefined =>
 
 // Build the Restore CRD dataSource from an FE input. storageRef is always sent
 // (the BE never infers it); date is included only for a date target and omitted
-// for 'latest' (the schema forbids it there). instanceRef is set only when
+// for 'Latest' (the schema forbids it there). instanceRef is set only when
 // cloning (sourceInstanceName present); an in-place restore omits it so the BE
 // defaults to the target instance's own stream.
 export const buildRestoreDataSource = (
@@ -45,7 +45,7 @@ export const buildRestoreDataSource = (
           ? { instanceRef: { name: input.sourceInstanceName } }
           : {}),
       },
-      ...(input.recoveryTarget === 'date' ? { date: input.date } : {}),
+      ...(input.recoveryTarget === 'Date' ? { date: input.date } : {}),
     },
   };
 };
@@ -80,12 +80,12 @@ export const isRestoreDataSourceInput = (
     }
 
     const recoveryTarget = Reflect.get(value, 'recoveryTarget');
-    if (recoveryTarget === 'latest') {
+    if (recoveryTarget === 'Latest') {
       return true;
     }
 
     return (
-      recoveryTarget === 'date' &&
+      recoveryTarget === 'Date' &&
       typeof Reflect.get(value, 'date') === 'string'
     );
   }
