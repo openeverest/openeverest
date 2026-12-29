@@ -341,7 +341,8 @@ Edit `definition/provider.yaml`:
 # The name of the Provider CR. See Step 1.
 name: my-database
 
-# Optional: the topology an Instance gets when it sets none.
+# The topology the provider runs for an Instance that names none.
+# See "Define topologies".
 defaultTopology: replicaSet
 
 components:
@@ -516,6 +517,19 @@ and how they're configured.
 provider-sdk add topology --name replicaSet
 provider-sdk add topology --name sharded
 ```
+
+### Default topology
+
+A provider with topologies must set `defaultTopology` in `definition/provider.yaml` to the one it
+runs for an Instance that sets no `spec.topology.type`, and your `Sync` must fall back to the same
+one. `provider-sdk add topology` sets it to the first topology you add.
+
+The UI pre-selects it when a user creates an Instance, whose topology can't be changed later, and
+edits an Instance that names no topology with its form. So `provider-sdk generate` fails when:
+
+- `defaultTopology` is not set, also with a single topology;
+- it names a topology that does not exist;
+- it has no form (`ui.sections` in its `topology.yaml`), unless none of the topologies has one.
 
 ### Topology YAML Structure
 
@@ -3656,6 +3670,11 @@ It:
   needs the flag), never lowering one, rewrites the `tool` directives, and turns a `replace`
   of core by a checkout into a `replace` of each new module by its directory;
 - records the migration in `.provider-sdk.yaml`, so a second run reports nothing to do.
+
+One change is yours to make before `make generate`: a provider with topologies must set
+`defaultTopology` in `definition/provider.yaml`, also when it has a single one, or `generate`
+fails. Set it to the topology your `Sync` falls back to when an Instance names none; `migrate`
+can't tell which one that is. See [Default topology](#default-topology).
 
 It does not run `go mod tidy` unless you pass `--tidy`, and then only when nothing is left to
 fix by hand: with an import of a core package left, tidy would require
