@@ -820,6 +820,7 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		checkNeverRejected(ctx, t, d)
 		checkNoV2Imports(ctx, t, []*framework.Database{d})
 		checkConnectionDetails(ctx, t, d, in)
+		checkCredentialsCopied(ctx, t, d)
 		if d.Engine == framework.PostgreSQL {
 			expectFailure(t, pgSchemaIssue, errSchema, func() error { return checkPGSchema(ctx, d) })
 		}
@@ -868,6 +869,42 @@ func checkConverted(ctx context.Context, t *testing.T, d *framework.Database, r 
 		if c.Storage == d.BackupStorage {
 			assert.Len(t, c.Converted, c.Succeeded, "%s: adopt converted %v of the %d v1 backups that succeeded", d.Key(), c.Converted, c.Succeeded)
 		}
+	}
+}
+
+// checkCredentialsCopied checks that v1's users Secret of the adopted
+// database d is copied to v2's name, which its cluster reads once its
+// provider names it: by adopt for MySQL and MongoDB, with the same
+// credentials, and by the operator for PostgreSQL, with the same password.
+// The PMM token may differ: the provider removes it from the Secret its
+// cluster reads when the database is unmonitored under v2.
+func checkCredentialsCopied(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	target := names.CredentialsSecret(string(d.Engine), d.Name)
+	reads, err := d.ReadUsersSecret(ctx, cluster.Client)
+	require.NoError(t, err, d.Key())
+	if reads != target {
+		t.Logf("%s: its cluster reads %s, as its provider names it, not v2's %s", d.Key(), reads, target)
+	}
+	v1 := &corev1.Secret{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, v1), d.Key())
+	v2 := &corev1.Secret{}
+	err = cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: target}, v2)
+	if d.Engine == framework.PostgreSQL {
+		if reads != target {
+			return // the operator copies the password once the cluster reads it
+		}
+		require.NoError(t, err, d.Key())
+		assert.Equal(t, string(v1.Data["password"]), string(v2.Data["password"]), "%s: the postgres user's password in %s isn't v1's", d.Key(), target)
+		return
+	}
+	require.NoError(t, err, "%s: adopt copies v1's %s to %s", d.Key(), d.UsersSecret(), target)
+	assert.Equal(t, d.UsersSecret(), v2.Annotations[adopt.CopiedFromAnnotation], d.Key())
+	for _, k := range slices.Sorted(maps.Keys(v1.Data)) {
+		if slices.Contains(pmmTokenKeys, k) {
+			continue
+		}
+		assert.Equal(t, string(v1.Data[k]), string(v2.Data[k]), "%s: key %s of %s isn't v1's", d.Key(), k, target)
 	}
 }
 
@@ -1072,8 +1109,8 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 // openeverest.io/definition=user, with the database users of d: those of
 // its v1 backups.
 func restoreUsers(ctx context.Context, d *framework.Database, name string) (*corev1.Secret, error) {
-	src := &corev1.Secret{}
-	if err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, src); err != nil {
+	data, err := (&framework.Workload{Cluster: cluster}).Credentials(ctx, d)
+	if err != nil {
 		return nil, fmt.Errorf("read the users of %s: %w", d.Key(), err)
 	}
 	users := &corev1.Secret{
@@ -1084,7 +1121,7 @@ func restoreUsers(ctx context.Context, d *framework.Database, name string) (*cor
 		},
 		Data: make(map[string][]byte),
 	}
-	for k, v := range src.Data {
+	for k, v := range data {
 		if strings.HasPrefix(k, "MONGODB_") {
 			users.Data[k] = v
 		}
@@ -1211,6 +1248,9 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 		v1 := slices.ContainsFunc(v1ChartPrefixes, func(p string) bool { return strings.HasPrefix(r.Chart, p) })
 		assert.False(t, v1, "the v1 Helm release %s/%s (%s) remains", r.Namespace, r.Name, r.Chart)
 	}
+	for _, d := range installation.Databases {
+		checkV1CredentialsGone(ctx, t, d)
+	}
 	ns := &corev1.Namespace{}
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: framework.SystemNamespace}, ns))
 	assert.Equal(t, baselineSystemNamespaceUID, ns.UID, "the system namespace was re-created")
@@ -1231,6 +1271,23 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: name}, ns))
 		assert.Equal(t, common.ManagedNamespaceValue, ns.Labels[common.ManagedNamespaceLabel], "v2 manages the DB namespace %s", name)
 	}
+}
+
+// checkV1CredentialsGone checks finalize deleted v1's users Secret of d,
+// everest-secrets-<db>, once its cluster reads v2's, and kept it while
+// its cluster still reads it.
+func checkV1CredentialsGone(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	v1 := names.V1CredentialsSecret(d.Name)
+	reads, err := d.ReadUsersSecret(ctx, cluster.Client)
+	require.NoError(t, err, d.Key())
+	err = cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: v1}, &corev1.Secret{})
+	if reads == v1 {
+		require.NoError(t, err, "%s: finalize deleted %s, which its cluster reads", d.Key(), v1)
+		t.Logf("%s: kept %s: its provider still names it", d.Key(), v1)
+		return
+	}
+	assert.True(t, apierrors.IsNotFound(err), "%s: v1's %s remains, while its cluster reads %s", d.Key(), v1, reads)
 }
 
 // v1ChartPrefixes are the charts of v1 releases, with their version as

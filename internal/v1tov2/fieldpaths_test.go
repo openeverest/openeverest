@@ -175,6 +175,7 @@ var scopes = map[string][]string{
 
 	"finalize.Check":                   {dcCRD},
 	"finalize.instanceReady":           {instanceCRD},
+	"finalize.readsCredentials":        engineCRDs,
 	"helmx.SetSubscriptionStartingCSV": {subscriptionCRD},
 	"inventory.CollectorFailing":       {pxcCRD},
 	"inventory.Database.setPercona":    engineCRDs,

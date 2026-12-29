@@ -25,6 +25,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 // psmdbDefaultUsersSecret is the users Secret of the Percona Operator for
@@ -271,7 +273,7 @@ func (c *converter) psmdbTLS() error {
 func (c *converter) psmdbSecrets() {
 	secrets := object(c.cr, "spec", "secrets")
 	name := c.db.Name
-	c.copySecret(cmp.Or(str(secrets, "users"), psmdbDefaultUsersSecret), usersSecretName(name), holdsUsers)
+	c.copyUsers(names.EnginePSMDB, cmp.Or(str(secrets, "users"), psmdbDefaultUsersSecret))
 	if key := str(secrets, "encryptionKey"); key != "" {
 		c.copySecret(key, name+"-mongodb-encryption-key", "the key the data is encrypted with")
 	}

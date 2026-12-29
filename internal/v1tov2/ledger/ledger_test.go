@@ -170,6 +170,9 @@ func TestActions(t *testing.T) {
 		"v1's platform Secret is left as it is until finalize",
 	)
 	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
+	assert.Equal(t, "finalize/remove-v1-credentials delete", all("Secret everest/everest-secrets-mig-pxc"),
+		"v1's credentials of a database are deleted at finalize, once its cluster reads v2's",
+	)
 	for _, a := range actions {
 		if a.Phase == state.PhaseSwitch {
 			assert.NotEqual(t, "Secret everest-system/everest-blocklist", a.Object.Kind+" "+a.Object.Key(),

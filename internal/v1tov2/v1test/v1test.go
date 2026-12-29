@@ -168,6 +168,19 @@ func Installation(t *testing.T) []client.Object {
 	return append(objs, Platform()...)
 }
 
+// UsersSecrets returns the Secrets with the system users of the fixtures'
+// PXC and PSMDB databases, everest-secrets-<db>, which their custom
+// resources name and adopt copies, with placeholder passwords. Installation
+// leaves them out: they would change what the inventory finds of PMM.
+func UsersSecrets() []client.Object {
+	return []client.Object{
+		NewSecret(DBNamespace, "everest-secrets-mig-pxc", "root", "operator", "monitor", "xtrabackup", "replication", "proxyadmin"),
+		NewSecret(DBNamespace, "everest-secrets-mig-psmdb",
+			"MONGODB_DATABASE_ADMIN_USER", "MONGODB_DATABASE_ADMIN_PASSWORD", "MONGODB_CLUSTER_ADMIN_USER", "MONGODB_CLUSTER_ADMIN_PASSWORD",
+		),
+	}
+}
+
 // InitialAdminPassword is admin's generated password in the fixtures'
 // accounts Secret, where v1 keeps it in plain text.
 const InitialAdminPassword = "not-a-real-password"

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -139,13 +140,16 @@ func renderedDifferences(t *testing.T, in Input, res *Result, skip ...string) ([
 	live, rendered = normalized(t, live), normalized(t, rendered)
 	effective(live, inst.Name)
 	effective(rendered, inst.Name)
-	copies := make(map[string]string)
+	// A Secret may be copied to more names than the provider renders: v1's
+	// users to v2's name and to v1's, for releases before v2's name.
+	copies := make(map[string][]string)
 	for _, c := range res.SecretCopies {
-		copies[c.Source] = c.Target
+		copies[c.Source] = append(copies[c.Source], c.Target)
 	}
 	for _, path := range secrets {
-		if v, ok := lookup(live, path).(string); ok && copies[v] != "" {
-			set(live, path, copies[v])
+		v, ok := lookup(live, path).(string)
+		if r, _ := lookup(rendered, path).(string); ok && slices.Contains(copies[v], r) {
+			set(live, path, r)
 		}
 	}
 
@@ -253,7 +257,7 @@ func renderPXC(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider, live m
 			expose:          exposeOf(proxy.Service),
 			"affinity":      perconaAffinityOf(proxy.SchedulingPolicy, affinityOff),
 		},
-		"secretsName":           usersSecretName(in.Name),
+		"secretsName":           usersSecretName(string(inventory.EnginePXC), in.Name),
 		"sslSecretName":         tls.CertificateSecretName,
 		"sslInternalSecretName": cmp.Or(tls.InternalCertificateSecretName, in.Name+"-ssl-internal"),
 		"tls":                   map[string]any{"enabled": enabled, "issuerConf": issuer, "SANs": names},
@@ -432,7 +436,7 @@ func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[
 			"resources": backupResources,
 		},
 		"secrets": map[string]any{
-			"users":         usersSecretName(in.Name),
+			"users":         usersSecretName(string(inventory.EnginePSMDB), in.Name),
 			"encryptionKey": in.Name + "-mongodb-encryption-key",
 			"ssl":           tls.CertificateSecretName,
 			"sslInternal":   cmp.Or(tls.InternalCertificateSecretName, in.Name+"-ssl-internal"),
