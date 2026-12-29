@@ -94,9 +94,10 @@ test.describe('Section edit', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByLabel('CPU')).toHaveValue('0.5');
     await expect(dialog.getByLabel('Memory')).toHaveValue('1');
-    await expect(dialog.getByLabel('Disk')).toHaveValue('10');
+    const disk = dialog.getByLabel('Disk', { exact: true });
+    await expect(disk).toHaveValue('10');
     await dialog.getByLabel('Memory').fill('2');
-    await dialog.getByLabel('Disk').fill('20');
+    await disk.fill('20');
 
     const saved = page.waitForResponse(
       (response) =>
