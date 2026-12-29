@@ -29,10 +29,10 @@ import (
 )
 
 const (
-	versionFile    = "contract/VERSION"
-	minVersionFile = "contract/MIN_VERSION"
+	versionFile    = contractDir + "/VERSION"
+	minVersionFile = contractDir + "/MIN_VERSION"
 	outputFile     = "zz_generated.version.go"
-	outputPath     = "contract/" + outputFile
+	outputPath     = contractDir + "/" + outputFile
 	headerFile     = "hack/boilerplate.go.txt"
 )
 

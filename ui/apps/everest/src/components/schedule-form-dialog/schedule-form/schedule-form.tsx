@@ -20,7 +20,7 @@ import {
   RadioGroup,
   SelectInput,
   TextInput,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import { TimeSelection } from '../../time-selection/time-selection';
 import { BackupConfigFields } from 'components/backup-config-fields';
 import { FormMode } from 'components/ui-generator/ui-generator.types';

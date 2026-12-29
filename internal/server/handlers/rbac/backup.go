@@ -17,14 +17,14 @@ package rbac
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // backupClassReadable is a hook of createBackup: the caller must read the
 // BackupClass a backup runs, since the class's job permissions become the
 // ServiceAccount the backup job runs as.
-func (h *rbacHandler) backupClassReadable(ctx context.Context, cluster, _ string, backup *backupv1alpha1.Backup) error {
+func (h *rbacHandler) backupClassReadable(ctx context.Context, cluster, _ string, backup *backupv1.Backup) error {
 	class := rbac.ClusterObjectName(cluster, backup.Spec.ClassRef.Name)
 	return h.requireRef(ctx, "spec.classRef.name", rbac.ResourceBackupClasses, rbac.ActionRead, class)
 }

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Stack, Typography } from '@mui/material';
-import { ShowMoreDialog } from '@percona/ui-lib';
+import { ShowMoreDialog } from '@openeverest/ui-lib';
 import { WidgetComponent } from 'components/ui-generator/ui-generator.types';
 import { WidgetSummary } from 'components/ui-generator/widget-summary-registry';
 import { PreviewContentText } from '../../preview-section';

@@ -24,14 +24,14 @@
 // touches a contract-adjacent path, as listed between
 // "# BEGIN contract-adjacent" and "# END contract-adjacent" in
 // .github/CODEOWNERS, needs exactly one of the labels contract-change and
-// no-contract-change, and the label must agree with contract/VERSION:
+// no-contract-change, and the label must agree with api/contract/VERSION:
 // contract-change needs the development value there, which recording the
-// change in contract/CHANGES produces when no artifact shows it, and
+// change in api/contract/CHANGES produces when no artifact shows it, and
 // no-contract-change needs the release value still. Markdown files never
 // count as touched: documentation is not part of the contract.
 //
 // Only a v1 branch predates the contract. A v2 branch without
-// contract/VERSION or contract/releases fails, rather than skip the
+// api/contract/VERSION or api/contract/releases fails, rather than skip the
 // decision, unless the pull request is the one that brings them to it.
 //
 // It imports only the standard library, so CI runs it without downloading
@@ -87,10 +87,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer, actions bool) int {
 	fs.SetOutput(stdout)
 	codeowners := fs.String("codeowners", ".github/CODEOWNERS", "CODEOWNERS file holding the contract-adjacent block")
 	baseRef := fs.String("base-ref", "", "the base branch, such as main or release-2.0")
-	baseVersion := fs.String("base-version", "", "content of contract/VERSION on the base branch; empty when it has none")
-	baseRecords := fs.Bool("base-records", false, "whether the base branch has contract/releases")
-	headVersion := fs.String("head-version", "", "content of contract/VERSION in the pull request; empty when it has none")
-	headRecords := fs.Bool("head-records", false, "whether the pull request has contract/releases")
+	baseVersion := fs.String("base-version", "", "content of api/contract/VERSION on the base branch; empty when it has none")
+	baseRecords := fs.Bool("base-records", false, "whether the base branch has api/contract/releases")
+	headVersion := fs.String("head-version", "", "content of api/contract/VERSION in the pull request; empty when it has none")
+	headRecords := fs.Bool("head-records", false, "whether the pull request has api/contract/releases")
 	files := fs.String("files", "-", "file listing the paths the pull request changes, one per line; - for standard input")
 	allAdjacent := fs.Bool("all-adjacent", false, "treat the pull request as touching contract-adjacent paths, when its paths cannot be listed")
 	var prLabels labels
@@ -254,15 +254,15 @@ func matcher(pattern string) (*regexp.Regexp, error) {
 type input struct {
 	// baseRef is the base branch.
 	baseRef string
-	// baseVersion is contract/VERSION on the base branch, empty when the
+	// baseVersion is api/contract/VERSION on the base branch, empty when the
 	// base branch has none.
 	baseVersion string
-	// baseRecords is whether the base branch has contract/releases.
+	// baseRecords is whether the base branch has api/contract/releases.
 	baseRecords bool
-	// headVersion is contract/VERSION in the pull request, empty when it
+	// headVersion is api/contract/VERSION in the pull request, empty when it
 	// has none.
 	headVersion string
-	// headRecords is whether the pull request has contract/releases.
+	// headRecords is whether the pull request has api/contract/releases.
 	headRecords bool
 	// patterns are the contract-adjacent patterns.
 	patterns []string
@@ -296,7 +296,7 @@ func whereTheContractIs(in input) (decision, bool) {
 		)}}, true
 	case len(baseMissing) > 0:
 		return decision{failure: fmt.Sprintf(
-			"The base branch %s is a v2 branch, which carries the contract, but it has no %s. %s. See contract/MAINTAINING.md.",
+			"The base branch %s is a v2 branch, which carries the contract, but it has no %s. %s. See api/contract/MAINTAINING.md.",
 			branchName(in.baseRef), strings.Join(baseMissing, " or "), fixMissingContract(in.baseRef, len(baseMissing)),
 		)}, true
 	case len(headMissing) > 0:
@@ -315,7 +315,7 @@ func decide(in input) decision {
 	}
 	if isDevelopment(in.baseVersion) {
 		return decision{notices: []string{fmt.Sprintf(
-			"The contract has changed since the last release already (contract/VERSION is %s on the base branch), so no decision is needed.",
+			"The contract has changed since the last release already (api/contract/VERSION is %s on the base branch), so no decision is needed.",
 			in.baseVersion,
 		)}}
 	}
@@ -345,21 +345,21 @@ func decide(in input) decision {
 	case len(chosen) != 1:
 		return decision{failure: fmt.Sprintf(
 			"This pull request touches contract-adjacent paths (%s), and the contract is unchanged since the last release "+
-				"(contract/VERSION is %s on the base branch). Add exactly one label: %s if an extension built against the "+
+				"(api/contract/VERSION is %s on the base branch). Add exactly one label: %s if an extension built against the "+
 				"base branch could break or need to change, even though no CRD or API schema changes; %s otherwise. "+
-				"See contract/MAINTAINING.md.",
+				"See api/contract/MAINTAINING.md.",
 			touched, in.baseVersion, labelChange, labelNoChange,
 		)}
 	case chosen[0] == labelChange && !isDevelopment(in.headVersion):
 		return decision{failure: fmt.Sprintf(
-			"This pull request is labelled %s, but contract/VERSION is still %s. Record the change in contract/CHANGES, "+
-				"then run make gen-contract, which moves contract/VERSION to the development value.",
+			"This pull request is labelled %s, but api/contract/VERSION is still %s. Record the change in api/contract/CHANGES, "+
+				"then run make generate-contract, which moves api/contract/VERSION to the development value.",
 			labelChange, in.headVersion,
 		)}
 	case chosen[0] == labelNoChange && isDevelopment(in.headVersion):
 		return decision{failure: fmt.Sprintf(
-			"This pull request is labelled %s, but it changes the contract: a contract artifact or contract/CHANGES "+
-				"changed, so contract/VERSION moves to %s. Label it %s instead.",
+			"This pull request is labelled %s, but it changes the contract: a contract artifact or api/contract/CHANGES "+
+				"changed, so api/contract/VERSION moves to %s. Label it %s instead.",
 			labelNoChange, in.headVersion, labelChange,
 		)}
 	}
@@ -425,14 +425,14 @@ func isV1Branch(branch string) bool {
 }
 
 // missingContract returns the paths of the contract a tree lacks, given
-// its contract/VERSION and whether it has contract/releases.
+// its api/contract/VERSION and whether it has api/contract/releases.
 func missingContract(version string, records bool) []string {
 	var missing []string
 	if version == "" {
-		missing = append(missing, "contract/VERSION")
+		missing = append(missing, "api/contract/VERSION")
 	}
 	if !records {
-		missing = append(missing, "contract/releases")
+		missing = append(missing, "api/contract/releases")
 	}
 	return missing
 }

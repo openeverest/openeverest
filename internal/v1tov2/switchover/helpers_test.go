@@ -107,11 +107,14 @@ func TestCoreValues(t *testing.T) {
 	got, dropped := platform.CoreValues(v1)
 	assert.Equal(t, map[string]any{
 		"server": map[string]any{
-			"tls":     map[string]any{"enabled": true, "secret": map[string]any{"name": "my-tls"}},
-			"service": map[string]any{"type": "LoadBalancer"},
+			"tls": map[string]any{"enabled": true, "secret": map[string]any{"name": "my-tls"}},
+			// v1's default, which v2's chart doesn't share: the Service is handed over in place.
+			"service": map[string]any{"type": "LoadBalancer", "name": platform.DefaultServerServiceName},
 		},
 		"ingress":   map[string]any{"enabled": true},
 		"telemetry": map[string]any{"enabled": false},
+		// The chart's default names v2's Service, which a migrated install doesn't have.
+		"plugin-hub": map[string]any{"everestAPIURL": "http://everest.everest-system.svc.cluster.local:8080"},
 	}, got,
 	)
 	assert.Equal(t, []string{"dbNamespace.enabled", "olm.install", "server.image"}, dropped)

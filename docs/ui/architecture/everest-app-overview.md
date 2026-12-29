@@ -105,7 +105,7 @@ sequenceDiagram
    Schema-driven engine that renders forms, wizards, detail views, and dialogs
    from JSON schema + UI schema. Schemas are authored by provider developers
    in their provider repos (`definition/topologies/<name>/topology.yaml`,
-   scaffolded by [provider-sdk](https://github.com/openeverest/provider-sdk))
+   scaffolded by [provider-sdk](../../../provider-sdk))
    and delivered to the UI via the Provider CR's `spec.uiSchema`.
    Used across most data-driven pages.
 
@@ -124,7 +124,7 @@ sequenceDiagram
    in [RBAC in the Everest UI](./rbac.md).
 
 8. **Shared types + utils** —
-   Workspace packages `@percona/types` and `@percona/utils`.
+   Workspace packages `@openeverest/types` and `@openeverest/utils`.
    Shared TypeScript interfaces (API response shapes, enums) and pure utility
    functions consumed by both the app and library packages.
 

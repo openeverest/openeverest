@@ -18,35 +18,30 @@ import {
   ProviderIdentity,
   resolveProviderDisplay,
 } from 'components/provider-identity';
-import { useExtensionCatalog } from 'hooks/api/extension-catalog';
 import { usePrefetchPresets } from 'hooks/api/instance-presets';
 import type { DrawerBodyProps } from './drawer-body.types';
 import { listSx, rowSx } from './drawer-body.constants';
 
 export const DrawerBody = ({ providers, onClose }: DrawerBodyProps) => {
-  const { getProviderMeta } = useExtensionCatalog();
   const prefetchPresets = usePrefetchPresets();
 
   return (
     <Box role="list" sx={listSx}>
       {providers.map((provider) => {
-        const { name, label, meta } = resolveProviderDisplay(
-          provider,
-          getProviderMeta
-        );
+        const { name, label, icon } = resolveProviderDisplay(provider);
         return (
           <Box role="listitem" key={name}>
             <Box
               data-testid={`add-db-cluster-button-${name}`}
               component={Link}
-              to="/databases/new"
+              to="/instances/new"
               state={{ selectedDbProvider: provider }}
               onClick={onClose}
               onMouseEnter={() => prefetchPresets(provider)}
               onFocus={() => prefetchPresets(provider)}
               sx={rowSx}
             >
-              <ProviderIdentity label={label} meta={meta} ellipsis />
+              <ProviderIdentity label={label} icon={icon} ellipsis />
             </Box>
           </Box>
         );

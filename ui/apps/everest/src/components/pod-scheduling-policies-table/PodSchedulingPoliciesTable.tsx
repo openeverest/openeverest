@@ -14,7 +14,7 @@
 
 import { useMemo } from 'react';
 import { MRT_ColumnDef } from 'material-react-table';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import {
   AffinityComponent,
   AffinityPriority,
@@ -22,7 +22,7 @@ import {
   AffinityType,
 } from 'shared-types/affinity.types';
 import { getAffinityComponentLabel, getAffinityRuleTypeLabel } from 'utils/db';
-import { DbEngineType } from '@percona/types';
+import { DbEngineType } from '@openeverest/types';
 import { Button, IconButton, Stack, Typography } from '@mui/material';
 import EmptyState from 'components/empty-state';
 import Add from '@mui/icons-material/Add';

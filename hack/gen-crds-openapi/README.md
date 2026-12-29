@@ -11,12 +11,12 @@ It uses the official Kubernetes `CustomResourceDefinition` type from `k8s.io/api
 go run hack/gen-crds-openapi/main.go
 
 # Specify custom CRD directory and output file
-go run hack/gen-crds-openapi/main.go -crd-dir=config/crd/bases -output=api/openapi/crds.gen.yaml
+go run hack/gen-crds-openapi/main.go -crd-dir=api/crds -output=api/openapi/crds.gen.yaml
 ```
 
 ## Flags
 
-- `-crd-dir` - Directory containing CRD YAML manifests (default: `config/crd/bases`)
+- `-crd-dir` - Directory containing CRD YAML manifests (default: `api/crds`)
 - `-output` - Output OpenAPI YAML file (default: `api/openapi/crds.gen.yaml`)
 
 ## How it works

@@ -29,10 +29,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // v1's RBAC resources, from pkg/rbac on the v1.x branch.
@@ -733,7 +733,7 @@ func credentials(g grant, kind string) ([]addition, []grant) {
 // convertRBAC converts the RBAC ConfigMap: its keys are copied, and its
 // policy translated and validated as v2 validates it.
 func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap, error) {
-	object := "ConfigMap " + in.Namespace + "/" + common.EverestRBACConfigMapName
+	object := "ConfigMap " + in.Namespace + "/" + V1RBACConfigMapName
 	policy, ok := in.RBAC.Data[PolicyKey]
 	if !ok {
 		return nil, fmt.Errorf("the %s has no key %s, which v1 requires", object, PolicyKey)
@@ -742,7 +742,7 @@ func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap,
 	if err != nil {
 		return nil, fmt.Errorf("v1 rejects the RBAC policy in the %s, so it enforces an earlier one or none: fix it in v1 first: %w", object, err)
 	}
-	cm := newConfigMap(in.Namespace, common.EverestRBACConfigMapName)
+	cm := newConfigMap(in.Namespace, V1RBACConfigMapName)
 	cm.Data = maps.Clone(in.RBAC.Data)
 	cm.Data[PolicyKey] = t.text
 	validation, err := validateV2(ctx, cm)
@@ -778,7 +778,10 @@ func validateV2(ctx context.Context, cm *corev1.ConfigMap) (rbac.Validation, err
 	if cm.Namespace == "" {
 		return rbac.Validation{}, errors.New("the RBAC ConfigMap has no namespace")
 	}
-	c := fake.NewClientBuilder().WithObjects(cm.DeepCopy()).Build()
+	// v2 reads its policy from a ConfigMap of its own name.
+	v2 := cm.DeepCopy()
+	v2.Name = common.EverestRBACConfigMapName
+	c := fake.NewClientBuilder().WithObjects(v2).Build()
 	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), cm.Namespace).WithKubernetesClient(c)
 	return rbac.ValidatePolicy(ctx, k, "")
 }

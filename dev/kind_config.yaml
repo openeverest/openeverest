@@ -17,6 +17,9 @@ nodes:
     extraPortMappings:
       - containerPort: 30080
         hostPort: 8080
+      # Dex, the OIDC provider of the SSO e2e test (dev/resources/dex.yaml).
+      - containerPort: 30556
+        hostPort: 5556
   - role: worker
     image: *node
   - role: worker

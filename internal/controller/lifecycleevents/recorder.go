@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package lifecycleevents records lifecycle events (see pkg/events) for the objects
+// Package lifecycleevents records lifecycle events (see internal/events) for the objects
 // OpenEverest manages, however they were changed: through the OpenEverest API, kubectl or
 // a GitOps tool.
 package lifecycleevents
@@ -32,8 +32,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/events"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/events"
 )
 
 // DefaultLookback is how far back the Recorder looks, when it starts, for objects created
@@ -260,7 +260,7 @@ func (r *Recorder) providerOf(ctx context.Context, namespace, name string) strin
 	if r.reader == nil {
 		return ""
 	}
-	var instance corev1alpha1.Instance
+	var instance oecorev1.Instance
 	if err := r.reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &instance); err != nil {
 		if !apierrors.IsNotFound(err) {
 			r.log.Error(err, "Failed to read the Instance of a lifecycle event", "instance", name, "namespace", namespace)

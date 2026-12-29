@@ -159,6 +159,10 @@ type Input struct {
 	// APIHealth is what of the cluster's API is broken already; nil when it
 	// wasn't checked.
 	APIHealth *apihealth.Report
+	// BufferPoolRules are the provider releases that refuse a PXC engine
+	// whose buffer pool doesn't fit its memory. Nil gets
+	// providers.DefaultBufferPoolRules.
+	BufferPoolRules map[providers.Extension][]providers.BufferPoolRule
 }
 
 // PMMServer is what a PMM server answered when asked its version.
@@ -213,6 +217,7 @@ func databaseChecks() []databaseCheck {
 		checkProviderClusterProblems,
 		checkResourceMinimums,
 		checkProviderAdmission,
+		checkBufferPool,
 		checkMonitoringRelease,
 	}
 }

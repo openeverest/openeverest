@@ -57,7 +57,7 @@ describe('mapRestore', () => {
           dataSource: {
             type: 'PointInTime',
             pointInTime: {
-              recoveryTarget: 'latest',
+              recoveryTarget: 'Latest',
               source: { storageRef: { name: 's3-main' } },
             },
           },

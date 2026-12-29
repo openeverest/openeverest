@@ -148,7 +148,7 @@ const binding = (instance: string) => ({
 const inUse = new AxiosError('in use', '409', undefined, undefined, {
   status: 409,
   statusText: 'Conflict',
-  data: { reason: 'InUse', message: 'in use by 1 databases' },
+  data: { reason: 'InUse', message: 'in use by 1 instance' },
   headers: {},
   config: { headers: new AxiosHeaders() },
 });

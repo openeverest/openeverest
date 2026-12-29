@@ -46,14 +46,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
+	v1platform "github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
 
@@ -90,7 +90,7 @@ func testSwitch(t *testing.T, crashAfter []string) {
 	t.Helper()
 	ctx := context.Background()
 	tool := newTool(t)
-	ignore := prepareMigration(ctx, t, tool)
+	prepareMigration(ctx, t, tool)
 	lock, _, err := planfile.ReadLock(tool.Workdir)
 	require.NoError(t, err)
 
@@ -104,13 +104,13 @@ func testSwitch(t *testing.T, crashAfter []string) {
 	switched := t.Run("switch", func(t *testing.T) {
 		for _, id := range crashAfter {
 			res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:switch/" + id)},
-				append([]string{"switch", "--yes", "--break-lock"}, ignore...)...,
+				"switch", "--yes", "--break-lock",
 			)
 			require.NoError(t, err)
 			writeArtifact(t, "switch-"+id+".txt", res.Stdout+res.Stderr)
 			require.Equal(t, 137, res.ExitCode, "crash after %s: %s", id, res.String())
 		}
-		res, err := tool.Run(ctx, append([]string{"switch", "--yes", "--break-lock"}, ignore...)...)
+		res, err := tool.Run(ctx, "switch", "--yes", "--break-lock")
 		require.NoError(t, err)
 		writeArtifact(t, "switch.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())
@@ -160,17 +160,10 @@ func testSwitch(t *testing.T, crashAfter []string) {
 }
 
 // prepareMigration plans and prepares the migration of the installation,
-// leaving out the databases no provider release takes over yet, and
-// returns the arguments that ignore the blockers the suite can't lift.
-func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) []string {
+// leaving out the databases no provider release takes over yet.
+func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
-	var ignore []string
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
 	// PostgreSQL migrates on a release pinned below the adoption floor
 	// (wantPinned), as a user may, until provider-percona-postgresql#152.
 	pins, pinned := planPins(ctx, t, tool)
@@ -178,16 +171,15 @@ func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) [
 		removeDatabases(ctx, t, engines)
 	}
 	require.NotEmpty(t, installation.Databases)
-	coreArgs, _ := coreChartArgs(ctx, t, t.TempDir())
-	res, err := tool.Run(ctx, slices.Concat([]string{"plan"}, coreArgs, pinned, ignore)...)
+	coreArgs, _ := coreChartArgs(ctx, t)
+	res, err := tool.Run(ctx, slices.Concat([]string{"plan"}, coreArgs, pinned)...)
 	require.NoError(t, err)
 	writeArtifact(t, "plan.txt", res.Stdout+res.Stderr)
 	require.Equal(t, 0, res.ExitCode, res.String())
-	res, err = tool.Run(ctx, append([]string{"prepare", "--take-backups", "--backup-timeout", "20m"}, ignore...)...)
+	res, err = tool.Run(ctx, "prepare", "--take-backups", "--backup-timeout", "20m")
 	require.NoError(t, err)
 	writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 	require.Equal(t, 0, res.ExitCode, res.String())
-	return ignore
 }
 
 // v1Namespaces are the namespaces v1's release renders besides the system
@@ -223,7 +215,7 @@ func systemNamespaceChanges() []framework.Allow {
 	created := []framework.Change{framework.Created}
 	deleted := []framework.Change{framework.Deleted}
 	replaced := []framework.Change{framework.Replaced}
-	v2 := []string{"everest-controller*", "*-plugin-hub*", "provider-*"}
+	v2 := []string{"everest-controller*", "*-plugin-hub*", "provider-*", "monitoring-pmm*"}
 	table := []named{
 		{
 			kind: "Secret", names: []string{"sh.helm.release.v1.*"},
@@ -239,22 +231,22 @@ func systemNamespaceChanges() []framework.Allow {
 		{kind: "ConfigMap", names: []string{state.ProgressName}, changes: []framework.Change{framework.Changed}, why: "the progress"},
 		{
 			kind: "Service", names: append([]string{"percona-xtradb-cluster-operator"}, v2...), changes: created,
-			why: "v2's controller and plugin hub, the providers and their operators",
+			why: "v2's controller and plugin hub, the providers and their operators, and monitoring-pmm",
 		},
 		{kind: "Service", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "ServiceAccount", names: v2, changes: created, why: "v2's and the providers'"},
 		{kind: "ServiceAccount", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "ServiceAccount", names: []string{"everest-admin"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
-		{kind: "Deployment", names: v2, changes: created, why: "v2's controller and plugin hub, the providers and their operators"},
+		{kind: "Deployment", names: v2, changes: created, why: "v2's controller and plugin hub, the providers and their operators, and monitoring-pmm's controller"},
 		{kind: "Deployment", names: []string{"everest-operator"}, changes: deleted, why: "v1's operator"},
 		{kind: "Deployment", names: []string{"everest-server"}, changes: replaced, why: "v1's server goes, v2's comes"},
 		{kind: "ReplicaSet", names: append([]string{"everest-server-*"}, v2...), changes: created, why: "of v2's Deployments"},
 		{kind: "ReplicaSet", names: []string{"everest-operator-*", "everest-server-*"}, changes: deleted, why: "of v1's Deployments"},
 		{kind: "PodDisruptionBudget", names: v2, changes: created, why: "v2's controller's"},
-		{kind: "Role", names: v2, changes: created, why: "v2's controller's"},
+		{kind: "Role", names: v2, changes: created, why: "v2's controller's, and monitoring-pmm's leader election"},
 		{kind: "Role", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "Role", names: []string{"everest-admin-role"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
-		{kind: "RoleBinding", names: v2, changes: created, why: "v2's controller's"},
+		{kind: "RoleBinding", names: v2, changes: created, why: "v2's controller's, and monitoring-pmm's leader election"},
 		{kind: "RoleBinding", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "RoleBinding", names: []string{"everest-admin-role-binding"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
 	}
@@ -265,13 +257,13 @@ func systemNamespaceChanges() []framework.Allow {
 			Why: "the server's Service, handed over to v2's release",
 		},
 	}
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName} {
+	for _, name := range []string{v1platform.V1AccountsSecretName, v1platform.V1JWTSecretName, v1platform.V1BlocklistSecretName} {
 		allow = append(allow, framework.Allow{
 			Kind: "Secret", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations},
 			Why: "a platform Secret, handed over to v2's release",
 		})
 	}
-	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
+	for _, name := range []string{v1platform.V1RBACConfigMapName, v1platform.V1SettingsConfigMapName} {
 		allow = append(allow, framework.Allow{
 			Kind: "ConfigMap", Namespace: sys, Name: name, Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartSpec},
 			Why: "the RBAC policy and the settings, handed over to v2's release, translated",
@@ -349,6 +341,7 @@ func clusterChanges() []framework.Allow {
 		"provider-*", "service-account-provider-*", "percona-*", // the providers' and the Percona operators'
 		"aggregate-olm-*", "olm.og.*", "olm-*", "packageserver-*", "system:controller:operator-lifecycle-manager", // OLM's
 		"kube-state-metrics", "vm-operator*", // v1's monitoring's
+		"monitoring-pmm*", // monitoring-pmm's controller's
 	}
 	allow := make([]framework.Allow, 0, 4+len(names))
 	allow = append(allow, []framework.Allow{
@@ -358,7 +351,7 @@ func clusterChanges() []framework.Allow {
 		{Group: admission, Name: "percona-xtradbcluster-webhook", Changes: created, Why: "the PXC provider's operator's webhook"},
 	}...)
 	for _, name := range names {
-		allow = append(allow, framework.Allow{Group: rbac, Kind: "ClusterRole*", Name: name, Why: "v1's, OLM's and v1's monitoring's go; v2's and the providers' come"})
+		allow = append(allow, framework.Allow{Group: rbac, Kind: "ClusterRole*", Name: name, Why: "v1's, OLM's and v1's monitoring's go; v2's, the providers' and monitoring-pmm's come"})
 	}
 	return allow
 }
@@ -366,12 +359,16 @@ func clusterChanges() []framework.Allow {
 // dbNamespaceChanges are the changes switch makes in the DB namespace ns.
 func dbNamespaceChanges(ns string) []framework.Allow {
 	kinds := []string{"Deployment", "ReplicaSet", "Service", "ServiceAccount", "Role", "RoleBinding"}
-	allow := make([]framework.Allow, 0, 3+len(kinds)+(2+len(perconaClusterKinds))*len(perconaGroups))
+	allow := make([]framework.Allow, 0, 4+len(kinds)+(2+len(perconaClusterKinds))*len(perconaGroups))
 	allow = append(allow, []framework.Allow{
 		{Kind: "Namespace", Name: ns, Parts: []string{framework.PartLabels, framework.PartAnnotations}, Why: "disowned from v1's release"},
 		{
 			Kind: "Secret", Namespace: ns, Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartOwnerReferences},
 			Why: "owner-audit: the credentials get v2's labels and annotations, and lose their owner references to v1's objects",
+		},
+		{
+			Kind: "Secret", Namespace: ns, Name: monitoring.TokenSecretName("*"), Changes: []framework.Change{framework.Created},
+			Why: "the PMM tokens of v1's MonitoringConfigs, copied for the MonitoringDestinations converted from them",
 		},
 		{
 			Kind: "Secret", Namespace: ns, Name: "sh.helm.release.v1.*", Changes: []framework.Change{framework.Deleted},
@@ -430,7 +427,7 @@ func capturePlatform(ctx context.Context, t *testing.T) platformState {
 	t.Helper()
 	ns := framework.SystemNamespace
 	out := platformState{Secrets: make(map[string]secretState)}
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName} {
+	for _, name := range []string{v1platform.V1AccountsSecretName, v1platform.V1JWTSecretName, v1platform.V1BlocklistSecretName} {
 		var s corev1.Secret
 		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
 		if apierrors.IsNotFound(err) {
@@ -439,7 +436,7 @@ func capturePlatform(ctx context.Context, t *testing.T) platformState {
 		require.NoError(t, err)
 		out.Secrets[name] = secretState{UID: s.UID, Data: s.Data}
 	}
-	require.Contains(t, out.Secrets, common.EverestAccountsSecretName)
+	require.Contains(t, out.Secrets, v1platform.V1AccountsSecretName)
 	var svc corev1.Service
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: "everest"}, &svc))
 	out.Service = serviceState{UID: svc.UID, ClusterIPs: svc.Spec.ClusterIPs, Ports: svc.Spec.Ports, LoadBalancer: svc.Status.LoadBalancer}
@@ -507,6 +504,7 @@ func checkV2Runs(ctx context.Context, t *testing.T, lock *planfile.Lock) {
 		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, d))
 		assert.Positive(t, d.Status.AvailableReplicas, name)
 	}
+	checkCoreImages(ctx, t)
 	for _, c := range lock.Extensions {
 		if c.ProviderName == "" {
 			continue
@@ -520,7 +518,29 @@ func checkV2Runs(ctx context.Context, t *testing.T, lock *planfile.Lock) {
 	}
 }
 
-var providerGVK = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Provider"} //nolint:gochecknoglobals // read-only
+// checkCoreImages checks, when the run loaded the core's images
+// (E2E_CORE_IMAGES), that v2's server and controller run them: the core
+// built from the checkout, whose images no registry has, so that a
+// Deployment available with them runs what the run loaded.
+func checkCoreImages(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if cfg.CoreImages == "" {
+		return
+	}
+	want, err := framework.ArchiveImages(cfg.CoreImages)
+	require.NoError(t, err)
+	for _, name := range []string{"everest-server", "everest-controller"} {
+		d := &appsv1.Deployment{}
+		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: name}, d))
+		for _, c := range d.Spec.Template.Spec.Containers {
+			assert.Contains(t, want, c.Image, "%s, container %s, runs the core built from the checkout", name, c.Name)
+			t.Logf("v2's %s, container %s, runs %s", name, c.Name, c.Image)
+		}
+		assert.Positive(t, d.Status.AvailableReplicas, name)
+	}
+}
+
+var providerGVK = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Provider"} //nolint:gochecknoglobals // read-only
 
 // loginV2 logs in to the v2 API as user, with the password grant, through
 // the server's Service that switch kept.

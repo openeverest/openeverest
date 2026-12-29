@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -54,14 +55,8 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'flows',
-      testDir: './tests/flow',
-      retries: process.env.CI ? 0 : 0,
-    },
-    {
       name: 'cli',
       testDir: './tests',
-      testIgnore: '**\/flow/**',
     }
   ]
 });

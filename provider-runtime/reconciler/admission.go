@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,11 +30,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/backupclass"
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
 
 const (
@@ -82,9 +84,11 @@ type instanceAdmission struct {
 // fits the BackupClass it names. An error the stored Instance already had does
 // not block an update, so an Instance written under an older provider release
 // stays editable. Problems with the other objects the Instance names come back
-// as warnings: those objects may be created after the Instance.
+// as warnings: those objects may be created after the Instance. So does the
+// removal of a component's resources or schedulingPolicy, which the
+// provider's default then replaces.
 func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) admission.Response {
-	in := &v1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	if err := a.decoder.DecodeRaw(req.Object, in); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -93,7 +97,7 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 	}
 	logger := log.FromContext(ctx)
 
-	provider := &v1alpha1.Provider{}
+	provider := &oecorev1.Provider{}
 	if err := a.client.Get(ctx, client.ObjectKey{Name: in.Spec.ProviderRef.Name}, provider); err != nil {
 		logger.Info("Admitting an Instance without validation", "reason", err.Error())
 		if apierrors.IsNotFound(err) {
@@ -102,9 +106,9 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 		return admission.Allowed("")
 	}
 
-	var old *v1alpha1.Instance
+	var old *oecorev1.Instance
 	if req.Operation == admissionv1.Update && len(req.OldObject.Raw) > 0 {
-		old = &v1alpha1.Instance{}
+		old = &oecorev1.Instance{}
 		if err := a.decoder.DecodeRaw(req.OldObject, old); err != nil {
 			return admission.Errored(http.StatusBadRequest, err)
 		}
@@ -116,15 +120,17 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 		previous, _, err = a.check(ctx, old, nil, provider, false)
 		errs = ratchet(errs, previous)
 	}
+	removed := removalWarnings(in, old)
 	if err != nil {
 		logger.Info("Admitting an Instance without validation", "reason", err.Error())
-		return admission.Allowed("")
+		return admission.Allowed("").WithWarnings(removed...)
 	}
+	warnings = append(warnings, removed...)
 	if len(errs) == 0 {
 		return admission.Allowed("").WithWarnings(append(warnings, a.referenceWarnings(ctx, in)...)...)
 	}
 
-	status := apierrors.NewInvalid(v1alpha1.GroupVersion.WithKind("Instance").GroupKind(), in.Name, errs).ErrStatus
+	status := apierrors.NewInvalid(oecorev1.GroupVersion.WithKind("Instance").GroupKind(), in.Name, errs).ErrStatus
 	return admission.Response{AdmissionResponse: admissionv1.AdmissionResponse{
 		Allowed:  false,
 		Result:   &status,
@@ -139,8 +145,8 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 // class does not support.
 func (a *instanceAdmission) check(
 	ctx context.Context,
-	in, old *v1alpha1.Instance,
-	provider *v1alpha1.Provider,
+	in, old *oecorev1.Instance,
+	provider *oecorev1.Provider,
 	admission bool,
 ) (field.ErrorList, []string, error) {
 	input := controller.ValidationInput{Instance: in, Old: old, Provider: provider}
@@ -156,7 +162,7 @@ func (a *instanceAdmission) check(
 	}
 
 	name := in.Spec.Backup.ClassRef.Name
-	class := &backupv1alpha1.BackupClass{}
+	class := &backupv1.BackupClass{}
 	if err := a.client.Get(ctx, client.ObjectKey{Name: name}, class); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return nil, nil, fmt.Errorf("get backup class %s: %w", name, err)
@@ -164,12 +170,12 @@ func (a *instanceAdmission) check(
 		return errs, append(warnings, fmt.Sprintf("backup class %s not found", name)), nil
 	}
 	v := backupclass.ProviderVerdict(class, a.provider.Name())
-	if v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
+	if v.Compatibility == common.CompatibilityIncompatible {
 		return append(errs, field.Invalid(field.NewPath("spec", "backup", "classRef", "name"), name,
 			fmt.Sprintf("is incompatible with provider %s: %s", a.provider.Name(), backupclass.VerdictDetail(v)),
 		)), warnings, nil
 	}
-	if v.Compatibility == backupv1alpha1.CompatibilityPending {
+	if v.Compatibility == common.CompatibilityPending {
 		warnings = append(warnings, fmt.Sprintf("backup class %s is pending for provider %s, which holds the instance until it is compatible: %s",
 			name, a.provider.Name(), backupclass.VerdictDetail(v),
 		))
@@ -186,7 +192,7 @@ func (a *instanceAdmission) check(
 // referenceWarnings reports what the reconciler would find wrong with the
 // objects in names: a missing one, or one whose contents the provider's
 // ValidateReferences rejects.
-func (a *instanceAdmission) referenceWarnings(ctx context.Context, in *v1alpha1.Instance) []string {
+func (a *instanceAdmission) referenceWarnings(ctx context.Context, in *oecorev1.Instance) []string {
 	logger := log.FromContext(ctx)
 	var missing []string
 	b, err := missingReferent(ctx, a.client, in)
@@ -222,6 +228,33 @@ func (a *instanceAdmission) referenceWarnings(ctx context.Context, in *v1alpha1.
 	warnings := make([]string, 0, len(errs))
 	for _, err := range errs {
 		warnings = append(warnings, err.Error())
+	}
+	return warnings
+}
+
+// removalWarnings warns about every component that keeps its entry but
+// loses resources or schedulingPolicy it had in old. Without resources the
+// component runs with no requests or limits; without schedulingPolicy the
+// provider's documented default placement applies. An empty value is not a
+// removal.
+func removalWarnings(in, old *oecorev1.Instance) []string {
+	if old == nil {
+		return nil
+	}
+	var warnings []string
+	for _, name := range slices.Sorted(maps.Keys(in.Spec.Components)) {
+		was, ok := old.Spec.Components[name]
+		if !ok {
+			continue
+		}
+		now := in.Spec.Components[name]
+		path := field.NewPath("spec", "components").Key(name)
+		if was.Resources != nil && now.Resources == nil {
+			warnings = append(warnings, fmt.Sprintf("%s was removed, so the component runs with no requests or limits", path.Child("resources")))
+		}
+		if was.SchedulingPolicy != nil && now.SchedulingPolicy == nil {
+			warnings = append(warnings, fmt.Sprintf("%s was removed, so the provider's default placement applies", path.Child("schedulingPolicy")))
+		}
 	}
 	return warnings
 }

@@ -74,6 +74,9 @@ type Ledger struct {
 	StrippedFinalizers []FinalizerRecord `json:"strippedFinalizers,omitempty"`
 	AddedLabels        []LabelRecord     `json:"addedLabels,omitempty"`
 	Pins               []PinRecord       `json:"pins,omitempty"`
+	// RemovedMarks are the marks adopt removed from the Percona
+	// operators' backups of the databases, before their handover.
+	RemovedMarks []MarkRecord `json:"removedMarks,omitempty"`
 	// SwitchSnapshot is the pods of the DB namespaces when switch started:
 	// taken again by each run of switch until freeze-v1 is done, then kept.
 	SwitchSnapshot *PodSnapshot `json:"switchSnapshot,omitempty"`
@@ -114,6 +117,16 @@ type OLMRecord struct {
 	OperatorGroups []kube.ObjRef     `json:"operatorGroups,omitempty"`
 	// Deployments are the Deployments OLM owns (label olm.owner).
 	Deployments []kube.ObjRef `json:"deployments,omitempty"`
+	// Leftovers are what v1's operators created in the namespace at run
+	// time, which nothing deletes with them and v2 doesn't use: their
+	// leader-election Leases and the PXC operator's webhook certificate.
+	// Finalize deletes them.
+	Leftovers []kube.ObjRef `json:"leftovers,omitempty"`
+	// Operators are the cluster-scoped OLM Operator objects, named
+	// <package>.<namespace>, that OLM made for the Subscriptions of the
+	// namespace. Nothing deletes them with the Subscriptions; finalize
+	// --remove-olm-crds does, before OLM's CRDs.
+	Operators []kube.ObjRef `json:"operators,omitempty"`
 }
 
 // SubscriptionRecord is an OLM Subscription.
@@ -150,6 +163,17 @@ type FinalizerRecord struct {
 type LabelRecord struct {
 	Object kube.ObjRef       `json:"object"`
 	Labels map[string]string `json:"labels"`
+}
+
+// MarkRecord is what adopt removed from a Percona operator's backup so
+// that v2's provider doesn't mirror it to a Backup, and the operator's
+// schedule doesn't count it in the backups it keeps: the labels, with
+// their values, and generateName and schedulerName, "" when not removed.
+type MarkRecord struct {
+	Object        kube.ObjRef       `json:"object"`
+	Labels        map[string]string `json:"labels,omitempty"`
+	GenerateName  string            `json:"generateName,omitempty"`
+	SchedulerName string            `json:"schedulerName,omitempty"`
 }
 
 // PinRecord is an init image switch pinned on a Percona custom resource.
@@ -273,6 +297,33 @@ func (l *Ledger) AddLabels(obj kube.ObjRef, labels map[string]string) {
 		i = len(l.AddedLabels) - 1
 	}
 	maps.Copy(l.AddedLabels[i].Labels, labels)
+}
+
+// AddRemovedMarks records that the marks of rec are removed from its
+// object, merging by object UID: the first value recorded of a mark is
+// kept, the one the object had before adopt.
+func (l *Ledger) AddRemovedMarks(rec MarkRecord) {
+	i := slices.IndexFunc(l.RemovedMarks, func(r MarkRecord) bool { return r.Object.UID == rec.Object.UID })
+	if i < 0 {
+		l.RemovedMarks = append(l.RemovedMarks, MarkRecord{Object: rec.Object})
+		i = len(l.RemovedMarks) - 1
+	}
+	have := &l.RemovedMarks[i]
+	for k, v := range rec.Labels {
+		if _, ok := have.Labels[k]; ok {
+			continue
+		}
+		if have.Labels == nil {
+			have.Labels = make(map[string]string)
+		}
+		have.Labels[k] = v
+	}
+	if have.GenerateName == "" {
+		have.GenerateName = rec.GenerateName
+	}
+	if have.SchedulerName == "" {
+		have.SchedulerName = rec.SchedulerName
+	}
 }
 
 // AddPin records a pin, merging by (object UID, field): the first record of

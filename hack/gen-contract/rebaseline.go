@@ -76,7 +76,7 @@ func runRebaseline(root string, args []string) (string, error) {
 		return "", fmt.Errorf("%s holds %s, which scheme %s does not compute from %s: "+
 			"comparisons under %s would skip %s, so a change to %s would go unnoticed. "+
 			"A new scheme must still find every input at the tags of earlier releases: "+
-			"when a file moves, name its new path next to the old one. See contract/MAINTAINING.md",
+			"when a file moves, name its new path next to the old one. See api/contract/MAINTAINING.md",
 			recordPath(*version), strings.Join(dropped, ", "), scheme, *tag, scheme,
 			plural(len(dropped), "it", "them"), plural(len(dropped), "it", "them"),
 		)
@@ -230,7 +230,7 @@ func runVerify(root string, args []string, notices io.Writer) (string, error) {
 		return "", fmt.Errorf("the fingerprint scheme changed: bump it and run rebaseline. "+
 			"This generator computes from %s digests that differ from those the record of release %s holds under scheme %s, for %s, "+
 			"so a change to the generator, its dependencies or Go changed how an unchanged contract hashes. "+
-			"Name a new scheme in hack/gen-contract, then run go run ./hack/gen-contract rebaseline -version %s. See contract/MAINTAINING.md",
+			"Name a new scheme in hack/gen-contract, then run go run ./hack/gen-contract rebaseline -version %s. See api/contract/MAINTAINING.md",
 			*tag, latest.Version, scheme, strings.Join(differentInputs(recorded, fps), ", "), latest.Version,
 		)
 	}

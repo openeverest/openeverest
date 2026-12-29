@@ -18,7 +18,7 @@
 // generated class manifest. Core ships the class; every executor that writes
 // to an s3 storage decodes it with this package.
 //
-// The class's parametersSchema is generated from these types (make gen writes
+// The class's parametersSchema is generated from these types (make generate writes
 // class.yaml here and config/backupstorageclasses/s3.yaml), so the schema a
 // storage is validated against and the decoder executors read it with cannot
 // drift. Every field of Parameters is a connection parameter and carries the

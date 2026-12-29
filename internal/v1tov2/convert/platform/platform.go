@@ -54,8 +54,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 const (
@@ -71,8 +71,23 @@ const (
 	// when it is "true".
 	EnabledKey = "enabled"
 	// DefaultServerTLSSecretName is the name of the server's TLS Secret
-	// when the chart's server.tls.secret.name isn't set.
+	// when v1's chart's server.tls.secret.name isn't set.
 	DefaultServerTLSSecretName = "everest-server-tls"
+	// DefaultServerServiceName is the name of the server's Service when
+	// v1's chart's server.service.name isn't set.
+	DefaultServerServiceName = "everest"
+
+	// V1AccountsSecretName is the name of v1's accounts Secret in its
+	// system namespace; v2 names its own openeverest-accounts.
+	V1AccountsSecretName = "everest-accounts"
+	// V1JWTSecretName is the name of v1's JWT key Secret.
+	V1JWTSecretName = "everest-jwt"
+	// V1BlocklistSecretName is the name of v1's session blocklist Secret.
+	V1BlocklistSecretName = "everest-blocklist"
+	// V1RBACConfigMapName is the name of v1's RBAC policy ConfigMap.
+	V1RBACConfigMapName = "everest-rbac"
+	// V1SettingsConfigMapName is the name of v1's settings ConfigMap.
+	V1SettingsConfigMapName = "everest-settings"
 
 	// resourcePolicyAnnotation tells Helm to keep an object when the
 	// release that created it no longer renders it. v2's chart sets it on
@@ -83,7 +98,9 @@ const (
 	// issues, the Certificate it is issued for.
 	certManagerCertificateAnnotation = "cert-manager.io/certificate-name"
 	// insecurePasswordAnnotationPrefix marks, on the accounts Secret, the
-	// users whose password is still the generated one.
+	// users whose password is still the generated one, stored in plain
+	// text. v2 verifies such a password once, then stores a hash of it and
+	// removes the annotation.
 	insecurePasswordAnnotationPrefix = "insecure-password/"
 )
 
@@ -159,9 +176,9 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 		in       *corev1.Secret
 		required string
 	}{
-		{name: common.EverestAccountsSecretName, in: in.Accounts, required: common.EverestAccountsFileName},
-		{name: common.EverestBlocklistSecretName, in: in.Blocklist},
-		{name: common.EverestJWTSecretName, in: in.JWT, required: JWTKeyFile},
+		{name: V1AccountsSecretName, in: in.Accounts, required: common.EverestAccountsFileName},
+		{name: V1BlocklistSecretName, in: in.Blocklist},
+		{name: V1JWTSecretName, in: in.JWT, required: JWTKeyFile},
 	}
 	for _, s := range secrets {
 		if s.in == nil {
@@ -183,7 +200,7 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 	slices.SortFunc(res.Secrets, func(a, b *corev1.Secret) int { return strings.Compare(a.Name, b.Name) })
 
 	if in.RBAC != nil {
-		if err := checkSource(in.Namespace, common.EverestRBACConfigMapName, "ConfigMap", in.RBAC.ObjectMeta); err != nil {
+		if err := checkSource(in.Namespace, V1RBACConfigMapName, "ConfigMap", in.RBAC.ObjectMeta); err != nil {
 			return nil, err
 		}
 		cm, err := convertRBAC(ctx, in, res)
@@ -193,10 +210,10 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 		res.ConfigMaps = append(res.ConfigMaps, cm)
 	}
 	if in.Settings != nil {
-		if err := checkSource(in.Namespace, common.EverestSettingsConfigMapName, "ConfigMap", in.Settings.ObjectMeta); err != nil {
+		if err := checkSource(in.Namespace, V1SettingsConfigMapName, "ConfigMap", in.Settings.ObjectMeta); err != nil {
 			return nil, err
 		}
-		cm := newConfigMap(in.Namespace, common.EverestSettingsConfigMapName)
+		cm := newConfigMap(in.Namespace, V1SettingsConfigMapName)
 		cm.Data = maps.Clone(in.Settings.Data)
 		cm.BinaryData = cloneBytes(in.Settings.BinaryData)
 		res.ConfigMaps = append(res.ConfigMaps, cm)
@@ -261,7 +278,7 @@ func copySecret(namespace string, s *corev1.Secret) *corev1.Secret {
 		Type: s.Type,
 		Data: cloneBytes(s.Data),
 	}
-	if s.Name == common.EverestAccountsSecretName {
+	if s.Name == V1AccountsSecretName {
 		for k, v := range s.Annotations {
 			if strings.HasPrefix(k, insecurePasswordAnnotationPrefix) {
 				out.Annotations[k] = v

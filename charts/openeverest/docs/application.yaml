@@ -1,0 +1,52 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openeverest
+  namespace: argocd
+spec:
+  destination:
+    namespace: openeverest-system
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+  # If `server.jwtKey` is not set, the Secret will be updated with
+  # a new random key on every sync.
+  - group: ""
+    jsonPointers:
+    - /data
+    kind: Secret
+    name: openeverest-jwt
+    namespace: openeverest-system
+  # Unless `controller.webhook.certs` is set, the webhook certificate and
+  # its CA are regenerated on every sync. Ignore the Secret and the
+  # webhooks' caBundle together (see argocd.md).
+  - group: ""
+    jsonPointers:
+    - /data
+    kind: Secret
+    name: openeverest-controller-webhook-tls
+    namespace: openeverest-system
+  - group: admissionregistration.k8s.io
+    jqPathExpressions:
+    - .webhooks[]?.clientConfig.caBundle
+    kind: ValidatingWebhookConfiguration
+    name: openeverest-controller-webhook
+  # If `server.tls.enabled=true` without `server.tls.secret.certs` or
+  # `server.tls.certificate.create`, the server certificate is
+  # regenerated on every sync.
+  - group: ""
+    jsonPointers:
+    - /data
+    kind: Secret
+    name: openeverest-server-tls
+    namespace: openeverest-system
+  project: default
+  source:
+    chart: everest
+    repoURL: https://openeverest.github.io/helm-charts/
+    targetRevision: 1.3.0
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    # Keeps the sync from overwriting the fields in ignoreDifferences.
+    - RespectIgnoreDifferences=true
+    - ServerSideApply=true

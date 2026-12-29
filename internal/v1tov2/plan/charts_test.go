@@ -59,12 +59,12 @@ func chartWithDependencies() *chart.Chart {
 {{- $operator := "" }}
 {{- range .Chart.Dependencies }}{{ if eq .Name "operator" }}{{ $operator = .Version }}{{ end }}{{ end }}
 {{- if not $operator }}{{ fail "operator dependency not found in .Chart.Dependencies" }}{{ end }}
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: provider-test
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: provider-test
@@ -159,4 +159,37 @@ func TestCoreChartFromRepository(t *testing.T) {
 		_, _, err = FetchCoreChart(t.Context(), nil, repoURL, version)
 		require.ErrorIs(t, err, planfile.ErrChartDigest)
 	})
+}
+
+func TestFetchCoreChartRetriesAGatewayTimeout(t *testing.T) {
+	t.Parallel()
+	const version = "2.0.0"
+	archive := coreArchive(t, version)
+	repoURL, downloads := coreRepository(t, version, archive, archive)
+	// GitHub's release downloads answer 504 at times: the 2 first requests
+	// fail so.
+	var failures atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failures.Add(1) <= 2 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		http.Redirect(w, r, repoURL+r.URL.Path, http.StatusFound) //nolint:gosec // to the test's own server.
+	}))
+	t.Cleanup(srv.Close)
+	// Not the default client: each test's server, closing, closes the idle
+	// connections of http.DefaultTransport, which can break a request
+	// whose 504 is on its way.
+	c := srv.Client()
+
+	data, _, err := FetchCoreChart(t.Context(), c, srv.URL, version)
+	require.NoError(t, err)
+	assert.Equal(t, archive, data)
+	assert.Equal(t, int32(1), downloads.Load())
+
+	requests := failures.Load()
+	_, _, err = FetchCoreChart(t.Context(), c, srv.URL, "9.9.9")
+	require.ErrorContains(t, err, "has no chart openeverest 9.9.9")
+	assert.Equal(t, requests+1, failures.Load(), "a missing version is read from the index once")
 }

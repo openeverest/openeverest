@@ -48,7 +48,7 @@ const (
 )
 
 func providerGVK() schema.GroupVersionKind {
-	return schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Provider"}
+	return schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Provider"}
 }
 
 // coreRelease returns the name of the core release: the lockfile's, or

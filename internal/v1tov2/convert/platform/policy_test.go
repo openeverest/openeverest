@@ -26,8 +26,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 //nolint:gochecknoglobals // a test flag
@@ -39,7 +39,7 @@ func testProviders() map[inventory.Engine]string {
 	return map[inventory.Engine]string{
 		inventory.EnginePXC:        "percona-xtradb-cluster",
 		inventory.EnginePSMDB:      "percona-server-mongodb",
-		inventory.EnginePostgreSQL: "provider-percona-postgresql",
+		inventory.EnginePostgreSQL: "percona-postgresql",
 	}
 }
 
@@ -266,15 +266,15 @@ func TestTranslatePolicy(t *testing.T) {
 		{
 			name:    "an engine is its provider, in every namespace",
 			v1:      "p, alice, database-engines, read, dev/percona-postgresql-operator",
-			want:    []string{"p, alice, providers, read, main/provider-percona-postgresql"},
-			changed: []string{"providers aren't namespaced in v2", "the engine percona-postgresql-operator is the provider provider-percona-postgresql in v2"},
+			want:    []string{"p, alice, providers, read, main/percona-postgresql"},
+			changed: []string{"providers aren't namespaced in v2", "the engine percona-postgresql-operator is the provider percona-postgresql in v2"},
 		},
 		{
 			name: "an engine pattern is the providers it matched",
 			v1:   "p, alice, database-engines, read, */percona-*-operator",
 			want: []string{
 				"p, alice, providers, read, main/percona-xtradb-cluster",
-				"p, alice, providers, read, main/provider-percona-postgresql",
+				"p, alice, providers, read, main/percona-postgresql",
 			},
 			changed: []string{"no v2 provider takes over percona-server-mongodb-operator, so the rule doesn't cover it"},
 		},
@@ -351,7 +351,7 @@ func TestTranslatePolicy(t *testing.T) {
 			t.Parallel()
 			got, err := translatePolicy(tt.v1, map[inventory.Engine]string{
 				inventory.EnginePXC:        "percona-xtradb-cluster",
-				inventory.EnginePostgreSQL: "provider-percona-postgresql",
+				inventory.EnginePostgreSQL: "percona-postgresql",
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, strings.Split(got.text, "\n"))

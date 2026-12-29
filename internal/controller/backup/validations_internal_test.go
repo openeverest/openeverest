@@ -23,15 +23,15 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 )
 
 // azureClass is a third-party class with its own validations.
-func azureClass(validations ...common.ClassValidation) *backupv1alpha1.BackupStorageClass {
-	return &backupv1alpha1.BackupStorageClass{
+func azureClass(validations ...common.ClassValidation) *backupv1.BackupStorageClass {
+	return &backupv1.BackupStorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "azure-blob.example.com", UID: "uid-azure", Generation: 1},
-		Spec: backupv1alpha1.BackupStorageClassSpec{
+		Spec: backupv1.BackupStorageClassSpec{
 			ParametersSchema: common.ParametersSchema{OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 				Type:       "object",
 				Properties: map[string]apiextensionsv1.JSONSchemaProps{"account": {Type: "string"}},
@@ -44,7 +44,7 @@ func azureClass(validations ...common.ClassValidation) *backupv1alpha1.BackupSto
 
 func azureInput(container, account string) AcceptInput {
 	return AcceptInput{
-		Location:       backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: container}},
+		Location:       backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: container}},
 		Parameters:     &runtime.RawExtension{Raw: []byte(`{"account":"` + account + `"}`)},
 		Authentication: common.Authentication{Mode: common.AuthModeWorkloadIdentity},
 	}
@@ -54,31 +54,31 @@ func TestAcceptValidations(t *testing.T) {
 	t.Parallel()
 
 	rules := []common.ClassValidation{
-		{Expression: "self.location.objectStore.bucket.size() <= 24", Message: "a container name is at most 24 characters", Reason: backupv1alpha1.ReasonInvalidLocation},
-		{Expression: "self.parameters.account.startsWith('acct')", Message: "the account must start with acct", Reason: backupv1alpha1.ReasonInvalidParameters},
+		{Expression: "self.location.objectStore.bucket.size() <= 24", Message: "a container name is at most 24 characters", Reason: backupv1.ReasonInvalidLocation},
+		{Expression: "self.parameters.account.startsWith('acct')", Message: "the account must start with acct", Reason: backupv1.ReasonInvalidParameters},
 	}
 	tests := []struct {
 		name        string
-		class       *backupv1alpha1.BackupStorageClass
+		class       *backupv1.BackupStorageClass
 		in          AcceptInput
 		wantReason  string
 		wantMessage string
 	}{
-		{name: "valid", class: azureClass(rules...), in: azureInput("backups", "acct1"), wantReason: backupv1alpha1.ReasonAccepted},
+		{name: "valid", class: azureClass(rules...), in: azureInput("backups", "acct1"), wantReason: backupv1.ReasonAccepted},
 		{
 			name: "location rule", class: azureClass(rules...), in: azureInput("a-container-name-that-is-too-long", "acct1"),
-			wantReason: backupv1alpha1.ReasonInvalidLocation, wantMessage: "a container name is at most 24 characters",
+			wantReason: backupv1.ReasonInvalidLocation, wantMessage: "a container name is at most 24 characters",
 		},
 		{
 			name: "parameters rule", class: azureClass(rules...), in: azureInput("backups", "other"),
-			wantReason: backupv1alpha1.ReasonInvalidParameters, wantMessage: "the account must start with acct",
+			wantReason: backupv1.ReasonInvalidParameters, wantMessage: "the account must start with acct",
 		},
-		{name: "no validations", class: azureClass(), in: azureInput("a-container-name-that-is-too-long", "other"), wantReason: backupv1alpha1.ReasonAccepted},
+		{name: "no validations", class: azureClass(), in: azureInput("a-container-name-that-is-too-long", "other"), wantReason: backupv1.ReasonAccepted},
 		{
 			name:       "validations that do not compile",
-			class:      azureClass(common.ClassValidation{Expression: "self.parameters.region == 'x'", Message: "m", Reason: backupv1alpha1.ReasonInvalidParameters}),
+			class:      azureClass(common.ClassValidation{Expression: "self.parameters.region == 'x'", Message: "m", Reason: backupv1.ReasonInvalidParameters}),
 			in:         azureInput("backups", "acct1"),
-			wantReason: backupv1alpha1.ReasonInvalidClass, wantMessage: "has invalid validations",
+			wantReason: backupv1.ReasonInvalidClass, wantMessage: "has invalid validations",
 		},
 	}
 	for _, tt := range tests {
@@ -96,7 +96,7 @@ func TestValidationCache(t *testing.T) {
 	t.Parallel()
 
 	var cache validationCache
-	class := azureClass(common.ClassValidation{Expression: "self.parameters.account != ''", Message: "m", Reason: backupv1alpha1.ReasonInvalidParameters})
+	class := azureClass(common.ClassValidation{Expression: "self.parameters.account != ''", Message: "m", Reason: backupv1.ReasonInvalidParameters})
 	first, err := cache.rules(class)
 	require.NoError(t, err)
 	again, err := cache.rules(class)

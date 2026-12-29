@@ -15,12 +15,17 @@
 package ledger
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
@@ -301,4 +306,103 @@ func TestBuildRecordsCSVPhases(t *testing.T) {
 	require.Len(t, l.OLM, 1)
 	assert.Equal(t, "everest", l.OLM[0].Namespace)
 	assert.Equal(t, phases, l.OLM[0].CSVPhases)
+}
+
+func TestOperatorLeftovers(t *testing.T) {
+	t.Parallel()
+	ns := v1test.DBNamespace
+	operator := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+		Namespace: ns, Name: pxcOperatorDeployment, UID: "pxc-operator", Labels: map[string]string{olmOwnerLabel: "percona-xtradb-cluster-operator.v1.20.0"},
+	}}
+	lease := func(name, holder string) *coordinationv1.Lease {
+		return &coordinationv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID("lease-" + name)},
+			Spec:       coordinationv1.LeaseSpec{HolderIdentity: &holder},
+		}
+	}
+	webhookCert := v1test.NewSecret(ns, pxcWebhookSecret, "tls.crt")
+	webhookCert.UID = "pxc-webhook-ssl"
+	objs := append(v1test.Rendered(t),
+		operator,
+		lease("08db0feb.percona.com", "percona-xtradb-cluster-operator-6d4f8b9c7-x2kqz_0b7c6e1e-2f43-4a7e-9a35-6b1f1e1c2d3e"),
+		lease("my-app.example.com", "my-app-5b9d7c6f4-abcde_c1d2"),
+		webhookCert,
+	)
+	s := survey(t, objs...)
+	var leftovers []kube.ObjRef
+	for _, rec := range s.Ledger.OLM {
+		leftovers = append(leftovers, rec.Leftovers...)
+	}
+	assert.Equal(t, []string{"Lease everest/08db0feb.percona.com", "Secret everest/pxc-webhook-ssl"}, names(leftovers),
+		"the Lease the operator's pod holds and its webhook certificate, not another application's Lease",
+	)
+	for _, r := range leftovers {
+		assert.NotEmpty(t, r.UID, "%s is recorded by UID", r.Key())
+	}
+
+	s.OLMInstalledByV1 = true
+	actions := Actions(ActionsInput{Survey: s, SystemNamespace: v1test.SystemNamespace, DBNamespaces: []string{ns}})
+	got := make(map[string]string)
+	for _, a := range actions {
+		if a.Phase == state.PhaseFinalize {
+			got[a.Object.Kind+" "+a.Object.Key()] = a.Step + " " + string(a.Verb)
+		}
+	}
+	assert.Equal(t, StepDeleteV1Leftovers+" delete", got["Lease everest/08db0feb.percona.com"])
+	assert.Equal(t, StepDeleteV1Leftovers+" delete", got["Secret everest/pxc-webhook-ssl"])
+	assert.Equal(t, StepRemoveOLMCRDs+" delete", got["ClusterRole *"], "OLM's ClusterRoles, by their rule")
+	assert.Equal(t, StepRemoveOLMCRDs+" delete", got["CustomResourceDefinition *.operators.coreos.com"])
+}
+
+func TestOperatorLeftoversWithoutOLM(t *testing.T) {
+	t.Parallel()
+	holder := "percona-xtradb-cluster-operator-6d4f8b9c7-x2kqz_0b7c"
+	webhookCert := v1test.NewSecret(v1test.DBNamespace, pxcWebhookSecret, "tls.crt")
+	objs := append(v1test.Rendered(t),
+		&coordinationv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Namespace: v1test.DBNamespace, Name: "08db0feb.percona.com"},
+			Spec:       coordinationv1.LeaseSpec{HolderIdentity: &holder},
+		},
+		webhookCert,
+	)
+	s := survey(t, objs...)
+	for _, rec := range s.Ledger.OLM {
+		assert.Empty(t, rec.Leftovers, "without an operator OLM ran in %s, nothing there is v1's operator's", rec.Namespace)
+	}
+}
+
+func TestOLMOperators(t *testing.T) {
+	t.Parallel()
+	ns := v1test.DBNamespace
+	sub := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"name": "percona-xtradb-cluster-operator"}}}
+	sub.SetGroupVersionKind(SubscriptionGVK)
+	sub.SetNamespace(ns)
+	sub.SetName("percona-xtradb-cluster-operator")
+	operator := func(name string) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
+		u.SetGroupVersionKind(OperatorGVK)
+		u.SetName(name)
+		u.SetUID(types.UID("op-" + name))
+		return u
+	}
+	objs := append(v1test.Rendered(t), sub,
+		operator("percona-xtradb-cluster-operator."+ns),
+		// Another OLM's, for a namespace v1 doesn't use.
+		operator("my-operator.elsewhere"),
+	)
+	s := survey(t, objs...)
+	var ops []kube.ObjRef
+	for _, rec := range s.Ledger.OLM {
+		ops = append(ops, rec.Operators...)
+	}
+	require.Len(t, ops, 1)
+	assert.Equal(t, "percona-xtradb-cluster-operator."+ns, ops[0].Name)
+	assert.Equal(t, types.UID("op-percona-xtradb-cluster-operator."+ns), ops[0].UID)
+
+	s.OLMInstalledByV1 = true
+	actions := Actions(ActionsInput{Survey: s, SystemNamespace: v1test.SystemNamespace, DBNamespaces: []string{ns}})
+	listed := slices.ContainsFunc(actions, func(a planfile.Action) bool {
+		return a.Step == StepRemoveOLMCRDs && a.Object.Kind == "Operator" && a.Object.Name == ops[0].Name
+	})
+	assert.True(t, listed, "the plan lists the Operator's deletion")
 }

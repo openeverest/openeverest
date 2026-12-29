@@ -22,13 +22,13 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListMonitoringBindings rejects a destination filter that is not a valid
 // label value, since it becomes a label selector, then proxies to the next handler.
-func (h *validateHandler) ListMonitoringBindings(ctx context.Context, cluster, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error) {
+func (h *validateHandler) ListMonitoringBindings(ctx context.Context, cluster, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1.MonitoringBindingList, error) {
 	if params != nil && params.Destination != nil {
 		if errs := validation.IsValidLabelValue(*params.Destination); len(errs) > 0 {
 			return nil, errors.Join(ErrInvalidRequest, fmt.Errorf("invalid destination %q: %s", *params.Destination, strings.Join(errs, "; ")))
@@ -38,6 +38,6 @@ func (h *validateHandler) ListMonitoringBindings(ctx context.Context, cluster, n
 }
 
 // GetMonitoringBinding proxies the request to the next handler.
-func (h *validateHandler) GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringBinding, error) {
+func (h *validateHandler) GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1.MonitoringBinding, error) {
 	return h.next.GetMonitoringBinding(ctx, cluster, namespace, name)
 }

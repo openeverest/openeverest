@@ -64,19 +64,20 @@ helm repo update
 2. **Install the OpenEverest Helm Chart:**
 
 ```bash
-helm install everest-core openeverest/openeverest \
---namespace everest-system \
+helm install openeverest openeverest/openeverest \
+--namespace openeverest-system \
 --create-namespace
 ```
 
 3. **Retrieve Admin Credentials:**
 
 ```bash
-kubectl get secret everest-accounts -n everest-system -o jsonpath='{.data.users\.yaml}' | base64 --decode | yq '.admin.passwordHash'
+kubectl get secret openeverest-initial-admin-password -n openeverest-system -o jsonpath='{.data.password}' | base64 -d
 ```
 
 - Default username: **admin**
-- You can set a different default admin password by using the server.initialAdminPassword parameter during installation.
+- The server generates the initial admin password when it first starts. You can set it instead with the server.initialAdminPassword parameter during installation.
+- Passwords are stored only as hashes. The initial admin password stays in the `openeverest-initial-admin-password` Secret until you change it with `openeverest accounts set-password --username admin`, which deletes that Secret.
 
 4. **Access the OpenEverest UI:**
 
@@ -85,12 +86,12 @@ kubectl get secret everest-accounts -n everest-system -o jsonpath='{.data.users\
 - Port Forwarding:
 
 ```bash
-kubectl port-forward svc/everest 8080:8080 -n everest-system
+kubectl port-forward svc/openeverest-server 8080:8080 -n openeverest-system
 ```
 
 Access the UI at http://127.0.0.1:8080.
 
-For more information about our Helm charts, visit the official [OpenEverest Helm Charts repository](https://github.com/openeverest/helm-charts/tree/main/charts/everest).
+For more information about the Helm chart, see its [README](charts/openeverest/README.md).
 
 ## Install OpenEverest using CLI
 
@@ -178,12 +179,12 @@ Starting from version **1.4.0**, `everestctl` uses the Helm chart to install Ope
 
 5. **Access the OpenEverest UI:**
 
-   Use one of the following methods to access the UI:
+   `everestctl install` installs OpenEverest into `everest-system`. Use one of the following methods to access the UI:
 
 - Port Forwarding:
 
   ```bash
-  kubectl port-forward svc/everest 8080:8080 -n everest-system
+  kubectl port-forward svc/openeverest-server 8080:8080 -n everest-system
   ```
 
   Open the UI at http://127.0.0.1:8080.
@@ -191,7 +192,7 @@ Starting from version **1.4.0**, `everestctl` uses the Helm chart to install Ope
 - LoadBalancer (Optional):
 
   ```bash
-  kubectl patch svc/everest -n everest-system -p '{"spec": {"type": "LoadBalancer"}}'
+  kubectl patch svc/openeverest-server -n everest-system -p '{"spec": {"type": "LoadBalancer"}}'
   ```
 
 # Need help?
