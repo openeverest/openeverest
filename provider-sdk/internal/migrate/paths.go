@@ -107,6 +107,9 @@ const controllerPackage = RuntimeModule + "/controller"
 var tools = map[string]string{
 	OldSDKModule: SDKModule + "/cmd/provider-sdk",
 	OldCoreModule + "/pkg/classgen/cmd/classgen": SDKModule + "/cmd/classgen",
+	// The command of classgen before it moved to cmd/classgen, which an
+	// integration ran with go run.
+	OldCoreModule + "/pkg/classgen/cmd": SDKModule + "/cmd/classgen",
 }
 
 // within reports whether pkg is prefix or a package below it.
@@ -162,4 +165,14 @@ func defaultName(pkg string) string {
 		name = elems[len(elems)-2]
 	}
 	return name
+}
+
+// isNewModule reports whether path is one of the new modules.
+func isNewModule(path string) bool {
+	for _, m := range newModules {
+		if m.path == path {
+			return true
+		}
+	}
+	return false
 }

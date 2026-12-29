@@ -134,6 +134,10 @@ import _ "github.com/openeverest/openeverest/v2/pkg/common"
 version: v2.1.0
 migrations:
   - openeverest-modules
+  - openeverest-v1-apis
+-- want/Makefile --
+install-crds:
+	kubectl apply -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/api/v2)/crds"
 -- want/gen.go --
 // Package provider generates the chart.
 package provider
@@ -300,7 +304,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	bases "github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
@@ -317,7 +321,7 @@ var labels = map[string]string{
 }
 
 // Sync calls the helpers OpenEverest removed after v2.0.0-alpha.2.
-func Sync(ctx context.Context, c *controller.Context, cl client.Client, bs *backupv1alpha1.BackupStorage) error {
+func Sync(ctx context.Context, c *controller.Context, cl client.Client, bs *backupv1.BackupStorage) error {
 	params, _, err := openeverestcompat.BackupStorageS3(c, bs)
 	if err != nil {
 		return err

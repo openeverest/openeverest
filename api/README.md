@@ -15,7 +15,7 @@ The CRDs live here instead of kubebuilder's `config/crd/bases` because a Go `emb
 
 `kubebuilder create api` works. Run it with `--resource --controller=false`: controllers are written by hand in `internal/controller/` and run from `cmd/controller`, and kubebuilder's controller scaffold would edit `cmd/main.go`, which is the API server.
 
-Kubebuilder then runs `make generate` (run it yourself if you passed `--make=false`). It lists every CRD it writes in `api/crds/kustomization.yaml`, and its first step, `generate-kubebuilder-fixups`, undoes the two things kubebuilder gets wrong about this layout:
+Kubebuilder then runs `make generate` (run it yourself if you passed `--make=false`). It lists every CRD it writes in `api/crds/Kustomization` (named so that `kubectl apply -f api/crds` applies the CRDs and nothing else), and its first step, `generate-kubebuilder-fixups`, undoes the two things kubebuilder gets wrong about this layout:
 
 - the `- bases/<group>.openeverest.io_<plural>.yaml` line added to `config/crd/kustomization.yaml`, which loads every CRD from `../../api/crds`;
 - the new resource's `path` in `PROJECT`, which kubebuilder builds from `PROJECT`'s `repo`, the core module, as `github.com/openeverest/openeverest/v2/api/...` instead of `github.com/openeverest/openeverest/api/v2/...`.

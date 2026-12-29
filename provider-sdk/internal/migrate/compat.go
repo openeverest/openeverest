@@ -117,8 +117,29 @@ func NewS3Client(ctx context.Context, c client.Client, storage *backupv1.BackupS
 }
 `
 
+// compatTLS is the compat file the migration writes when the provider sets
+// ConnectionTLS.Required to a value only known at run time.
+const compatTLS = compatHeader + `
+package openeverestcompat
+
+import oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+
+// ConnectionTLSMode returns the mode of a ConnectionTLS that refuses plain
+// connections when required is true, and no mode, which means
+// ConnectionTLSOptional, when it is false, as an unset Required was. It
+// replaces ConnectionTLS.Required, which the v1 API made the enum
+// ConnectionTLS.Mode.
+func ConnectionTLSMode(required bool) oecorev1.ConnectionTLSMode {
+	if required {
+		return oecorev1.ConnectionTLSRequired
+	}
+	return ""
+}
+`
+
 // The files of the compat package, in compatDir.
 const (
 	compatStorageFile  = "storage.go"
 	compatS3ClientFile = "s3client.go"
+	compatTLSFile      = "tls.go"
 )

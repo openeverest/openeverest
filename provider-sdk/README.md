@@ -51,7 +51,7 @@ provider-sdk init
 | `provider-sdk add backup` | Add backup and restore implementation stubs |
 | `provider-sdk add backupclass` | Add a BackupClass definition |
 | `provider-sdk generate` | Build the Provider CR spec from `definition/` and stamp the chart with the OpenEverest it is built against |
-| `provider-sdk migrate` | Move a provider or integration built against OpenEverest up to v2.0.0-alpha.2 and provider-sdk v0 onto these modules; see [Migrating](PROVIDER_DEVELOPMENT.md#migrating-from-provider-sdk-v0--openeverest-v200-alphax) |
+| `provider-sdk migrate` | Move a provider or integration built against OpenEverest up to v2.0.0-alpha.2 and provider-sdk v0 onto these modules and the v1 API versions; see [Migrating](PROVIDER_DEVELOPMENT.md#migrating-from-provider-sdk-v0--openeverest-v200-alphax) |
 | `provider-sdk verify` | Check the chart is stamped and grants what the provider needs to start, and that the provider release agrees in the chart and the binary; with `--release`, that it is built against a released OpenEverest; with `--version`, that it is that release; with `--image`, that the image the chart deploys is built against the same OpenEverest |
 
 Each command prints its own flags with `--help`. `generate` and `verify` are normally invoked
