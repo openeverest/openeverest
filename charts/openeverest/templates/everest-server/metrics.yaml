@@ -8,6 +8,8 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
   name: openeverest-server-metrics-auth
 rules:
 - apiGroups:
@@ -26,6 +28,8 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
   name: openeverest-server-metrics-auth
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -43,7 +47,7 @@ metadata:
   name: openeverest-server-metrics
   namespace: {{ $.Release.Namespace }}
   labels:
-    {{- include "openeverest.labels" "server-metrics" | nindent 4 }}
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
 spec:
   selector:
     {{- include "openeverest.selectorLabels" "server" | nindent 4 }}
@@ -61,7 +65,7 @@ metadata:
   name: openeverest-server
   namespace: {{ $.Release.Namespace }}
   labels:
-    {{- include "openeverest.labels" "server-metrics" | nindent 4 }}
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
     {{- with .labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

@@ -3,14 +3,14 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    {{- include "openeverest.labels" "controller-webhook" | nindent 4 }}
+    {{- include "openeverest.labels" (list $ "controller-webhook") | nindent 4 }}
   name: openeverest-controller-webhook
   namespace: {{ .Release.Namespace }}
 spec:
   ports:
   - port: 443
     protocol: TCP
-    targetPort: 9443
+    targetPort: webhook
   selector:
     {{- include "openeverest.selectorLabels" "controller" | nindent 4 }}
 {{- end }}

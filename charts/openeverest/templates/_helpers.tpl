@@ -1,12 +1,4 @@
 {{/*
-Expand the name of the chart.
-*/}}
-{{- define "chart.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
-{{- end }}
-
-
-{{/*
 Whether the target cluster is OpenShift: forced by compatibility.openshift,
 otherwise detected from the SecurityContextConstraints API.
 */}}
@@ -28,56 +20,17 @@ runAsUser: 65532
 {{- end }}
 
 {{/*
-Create a default fully qualified app name.
-We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
-If release name contains chart name it will be used as a full name.
-*/}}
-{{- define "chart.fullname" -}}
-{{- if .Values.fullnameOverride }}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- $name := default .Chart.Name .Values.nameOverride }}
-{{- if contains $name .Release.Name }}
-{{- .Release.Name | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
-{{- end }}
-{{- end }}
-{{- end }}
+The labels of the chart's objects. Their names are fixed,
+openeverest-<component>[-<purpose>], whatever the release is called.
 
-{{/*
-Create chart name and version as used by the chart label.
-*/}}
-{{- define "chart.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
-{{- end }}
+openeverest.selectorLabels, given the component (server, controller or one of
+their parts), are the ones the Deployments, Services and PDBs select pods by,
+which can't change once a Deployment exists: they name no release or
+version.
 
-{{/*
-Common labels
-*/}}
-{{- define "chart.labels" -}}
-helm.sh/chart: {{ include "chart.chart" . }}
-{{ include "chart.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-{{- end }}
-app.kubernetes.io/managed-by: {{ .Release.Service }}
-{{- end }}
-
-{{/*
-Selector labels
-*/}}
-{{- define "chart.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "chart.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
-{{- end }}
-
-{{/*
-The labels of the server's and the controller's objects, given the
-component: server, controller or one of their parts. Their names are
-fixed, openeverest-<component>[-<purpose>], whatever the release is called.
-openeverest.selectorLabels are the ones the Deployments select their pods
-by, which can't change once a Deployment exists.
+openeverest.labels, given a list of the root context and the component, are
+the recommended labels (https://helm.sh/docs/chart_best_practices/labels/),
+which every object of the chart carries.
 */}}
 {{- define "openeverest.selectorLabels" -}}
 app.kubernetes.io/name: openeverest
@@ -85,19 +38,13 @@ app.kubernetes.io/component: {{ . }}
 {{- end }}
 
 {{- define "openeverest.labels" -}}
-{{ include "openeverest.selectorLabels" . }}
+{{- $root := index . 0 -}}
+{{ include "openeverest.selectorLabels" (index . 1) }}
 app.kubernetes.io/part-of: openeverest
-{{- end }}
-
-{{/*
-Create the name of the service account to use
-*/}}
-{{- define "chart.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "chart.fullname" .) .Values.serviceAccount.name }}
-{{- else }}
-{{- default "default" .Values.serviceAccount.name }}
-{{- end }}
+app.kubernetes.io/instance: {{ $root.Release.Name }}
+app.kubernetes.io/version: {{ $root.Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ $root.Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" $root.Chart.Name $root.Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
@@ -158,5 +105,45 @@ ca.crt: {{ index $currentSecret.data "ca.crt" }}
 tls.key: {{ $cert.Key | b64enc }}
 tls.crt: {{ $cert.Cert | b64enc }}
 ca.crt: {{ $ca.Cert | b64enc }}
+{{- end }}
+{{- end }}
+
+{{/*
+The image of a container, given a list of the root context and the image
+values: server.image, or controller.image, which defaults to the server's.
+A digest, when set, pins the image instead of the tag.
+*/}}
+{{- define "everest.image" -}}
+{{- $root := index . 0 -}}
+{{- $image := index . 1 -}}
+{{- $server := $root.Values.server.image -}}
+{{- $repository := $image.repository | default $server.repository -}}
+{{- /* The server's digest names the server's repository only. */ -}}
+{{- $digest := $image.digest | default (ternary $server.digest "" (empty $image.repository)) -}}
+{{- if $digest -}}
+{{ $repository }}@{{ $digest }}
+{{- else -}}
+{{ $repository }}:{{ $image.tag | default $server.tag | default $root.Chart.AppVersion }}
+{{- end -}}
+{{- end }}
+
+{{/*
+The labels of a component's pods, given a list of the root context, the
+component and the extra labels its podLabels value sets: the chart's labels
+win over the extra ones, so that the Deployment still selects its pods.
+*/}}
+{{- define "everest.podLabels" -}}
+{{- $labels := include "openeverest.labels" (list (index . 0) (index . 1)) | fromYaml -}}
+{{- toYaml (merge $labels (index . 2 | default dict)) -}}
+{{- end }}
+
+{{/*
+The pod spec fields that the server, the controller and the controller's
+hook share, given the root context: the image pull secrets.
+*/}}
+{{- define "everest.imagePullSecrets" -}}
+{{- with .Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end }}

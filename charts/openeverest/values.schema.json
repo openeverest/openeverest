@@ -13,6 +13,20 @@
         }
       }
     },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "telemetry": {
       "type": [
         "boolean",
@@ -38,6 +52,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 0
+        },
         "image": {
           "type": "object",
           "additionalProperties": false,
@@ -47,6 +65,10 @@
             },
             "tag": {
               "type": "string"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(sha256:[a-f0-9]{64})?$"
             },
             "pullPolicy": {
               "type": "string",
@@ -75,6 +97,12 @@
                 "NodePort",
                 "LoadBalancer"
               ]
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             },
             "port": {
               "type": [
@@ -313,6 +341,33 @@
           "items": {
             "type": "object"
           }
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "extraVolumes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "extraVolumeMounts": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       }
     },
@@ -332,6 +387,10 @@
             },
             "tag": {
               "type": "string"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(sha256:[a-f0-9]{64})?$"
             },
             "pullPolicy": {
               "type": "string",
@@ -401,6 +460,39 @@
         "affinity": {
           "type": "object"
         },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "topologySpreadConstraints": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "webhook": {
           "type": "object",
           "additionalProperties": false,
@@ -436,6 +528,15 @@
         },
         "acknowledgeUnsupportedFrom": {
           "type": "string"
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       }
     },

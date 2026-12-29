@@ -1,0 +1,16 @@
+{{- if gt (int .Values.server.replicas) 1 }}
+# Keeps a replica serving the API during voluntary disruptions, such as a
+# node drain. A single replica gets none, which would block the drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: openeverest-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "server" | nindent 6 }}
+{{- end }}

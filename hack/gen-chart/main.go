@@ -324,7 +324,7 @@ func writeControllerRBAC(chart, src string) error {
 		var out strings.Builder
 		out.WriteString("{{- if .Values.controller.enabled }}\n")
 		out.WriteString(generatedHeader("config/rbac/"))
-		for line := range strings.Lines(inReleaseNamespace(string(data))) {
+		for line := range strings.Lines(withChartLabels(inReleaseNamespace(string(data)))) {
 			out.WriteString(renameLine(line))
 		}
 		out.WriteString("{{- end }}\n")
@@ -357,11 +357,59 @@ func inReleaseNamespace(data string) string {
 			return data
 		}
 	}
-	before, after, ok := strings.Cut(data, "\nmetadata:\n")
+	before, after, ok := cutMetadata(data)
 	if !ok {
 		return data
 	}
-	return before + "\nmetadata:\n  namespace: system\n" + after
+	return before + "metadata:\n  namespace: system\n" + after
+}
+
+// chartLabels are the labels of every object generated from config/, the
+// chart's own (openeverest.labels in _helpers.tpl), of the controller.
+const chartLabels = "  labels:\n    {{- include \"openeverest.labels\" (list $ \"controller\") | nindent 4 }}\n"
+
+// withChartLabels returns the manifest of one object, data, with
+// chartLabels in place of the labels config/ gives it, such as
+// app.kubernetes.io/managed-by: kustomize, which Helm's objects shouldn't
+// carry.
+func withChartLabels(data string) string {
+	before, after, ok := cutMetadata(data)
+	if !ok {
+		return data
+	}
+	var meta strings.Builder
+	inLabels := false
+	rest := after
+	for line := range strings.Lines(after) {
+		if !strings.HasPrefix(line, "  ") {
+			break // the end of metadata
+		}
+		rest = rest[len(line):]
+		switch {
+		case line == "  labels:\n":
+			inLabels = true
+			continue
+		case inLabels && strings.HasPrefix(line, "    "):
+			continue
+		}
+		inLabels = false
+		meta.WriteString(line)
+	}
+	return before + "metadata:\n" + chartLabels + meta.String() + rest
+}
+
+// cutMetadata cuts the manifest of one object, data, around its top-level
+// "metadata:" line, like strings.Cut: the text before it keeps the newline
+// ending the line before.
+func cutMetadata(data string) (string, string, bool) {
+	before, after, ok := strings.Cut("\n"+data, "\nmetadata:\n")
+	if !ok {
+		return data, "", false
+	}
+	if before != "" {
+		before = before[1:] + "\n"
+	}
+	return before, after, true
 }
 
 // renameLine applies rename to line, which may end in a newline.
@@ -401,7 +449,7 @@ func writeBackupStorageClasses(chart, src string) error {
 		}
 		_, name, _ := strings.Cut(filepath.Base(file), "_backupstorageclass_")
 		written[name] = true
-		out := append([]byte(generatedHeader("config/backupstorageclasses/")), data...)
+		out := []byte(generatedHeader("config/backupstorageclasses/") + withChartLabels(string(data)))
 		if err := writeFile(filepath.Join(dir, name), out); err != nil {
 			return err
 		}

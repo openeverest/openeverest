@@ -15,6 +15,8 @@
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: monitoringdestination-in-use.monitoring.openeverest.io
 spec:
   failurePolicy: Fail
@@ -43,6 +45,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: monitoringdestination-in-use.monitoring.openeverest.io
 spec:
   policyName: monitoringdestination-in-use.monitoring.openeverest.io
@@ -67,6 +71,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: secret-in-use.openeverest.io
 spec:
   failurePolicy: Fail
@@ -102,6 +108,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: secret-in-use.openeverest.io
 spec:
   policyName: secret-in-use.openeverest.io
@@ -132,6 +140,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: secret-reference.openeverest.io
 spec:
   failurePolicy: Fail
@@ -168,6 +178,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: secret-reference.openeverest.io
 spec:
   policyName: secret-reference.openeverest.io
@@ -178,6 +190,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: lifecycle-event-authoring.openeverest.io
 spec:
   failurePolicy: Fail
@@ -200,6 +214,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: lifecycle-event-authoring.openeverest.io
 spec:
   policyName: lifecycle-event-authoring.openeverest.io
@@ -210,6 +226,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: lifecycle-actor-authoring.openeverest.io
 spec:
   failurePolicy: Fail
@@ -240,6 +258,8 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   name: lifecycle-actor-authoring.openeverest.io
 spec:
   policyName: lifecycle-actor-authoring.openeverest.io

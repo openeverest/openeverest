@@ -4,7 +4,11 @@ metadata:
   name: {{ .Values.server.service.name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "openeverest.labels" "server" | nindent 4 }}
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
+  {{- with .Values.server.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   selector:
     {{- include "openeverest.selectorLabels" "server" | nindent 4 }}

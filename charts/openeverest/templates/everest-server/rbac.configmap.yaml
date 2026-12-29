@@ -8,6 +8,8 @@ off when it is missing, and the chart leaves it alone, so an edit stays.
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
   name: openeverest-rbac
   namespace: {{ $.Release.Namespace }}
   annotations:

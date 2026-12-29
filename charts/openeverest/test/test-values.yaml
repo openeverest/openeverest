@@ -2,7 +2,29 @@
 
 telemetry: false
 
+imagePullSecrets:
+  - name: registry
+
+networkPolicy:
+  enabled: true
+
 server:
+  replicas: 2
+  image:
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  podAnnotations:
+    example.com/team: data
+  podLabels:
+    team: data
+  priorityClassName: system-cluster-critical
+  extraVolumes:
+    - name: oidc-ca
+      configMap:
+        name: oidc-ca
+  extraVolumeMounts:
+    - name: oidc-ca
+      mountPath: /etc/oidc-ca
+      readOnly: true
   resources:
     limits:
       cpu: 400m
@@ -13,6 +35,8 @@ server:
   service:
     type: ClusterIP
     port: 8080
+    annotations:
+      example.com/internal: "true"
   rbac:
     enabled: true
     policy: |
@@ -64,6 +88,24 @@ server:
 
 controller:
   replicas: 3
+  podLabels:
+    team: data
+  priorityClassName: system-cluster-critical
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - key: dedicated
+      operator: Equal
+      value: everest
+      effect: NoSchedule
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: openeverest
+          app.kubernetes.io/component: controller
   affinity:
     podAntiAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:

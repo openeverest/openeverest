@@ -4,10 +4,9 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  namespace: {{ .Release.Namespace }}
   labels:
-    app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: openeverest
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
+  namespace: {{ .Release.Namespace }}
   name: openeverest-controller-leader-election
 rules:
 - apiGroups:

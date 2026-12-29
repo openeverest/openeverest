@@ -8,6 +8,8 @@ empty when it is missing, and the chart leaves it alone, so
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
   name: openeverest-settings
   namespace: {{ $.Release.Namespace }}
   annotations:
