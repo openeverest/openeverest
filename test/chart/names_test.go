@@ -124,8 +124,9 @@ func TestObjectNamesSayOpenEverest(t *testing.T) {
 }
 
 // A migrated install keeps v1's names on exactly what the closed list of
-// #4189 names: the everest Service and v1's TLS Secret, in everest-system.
-// Everything else the chart renders is named as on a fresh install.
+// #4189 names: v1's TLS Secret, mounted by the server, in everest-system.
+// v1's everest Service is kept too, but not by the chart (#4212). Everything
+// the chart renders is named as on a fresh install.
 func TestMigratedInstallKeepsOnlyClosedListNames(t *testing.T) {
 	t.Parallel()
 
@@ -143,12 +144,10 @@ func TestMigratedInstallKeepsOnlyClosedListNames(t *testing.T) {
 				kept = append(kept, obj.GetKind()+"/"+obj.GetName())
 			}
 		}
-		assert.Equal(t, []string{"Service/everest"}, kept, "v1 values %v", v1)
-
-		// Only the server's Service is renamed.
-		want := slices.DeleteFunc(kindNames(fresh), func(s string) bool { return s == "Service/openeverest-server" })
-		got := slices.DeleteFunc(kindNames(m), func(s string) bool { return s == "Service/everest" })
-		assert.Equal(t, want, got, "v1 values %v", v1)
+		// v1's Service, everest, isn't the chart's: switch hands it to the
+		// controller (internal/controller/serverservice).
+		assert.Empty(t, kept, "v1 values %v", v1)
+		assert.Equal(t, kindNames(fresh), kindNames(m), "v1 values %v", v1)
 
 		if !tlsEnabled(values) {
 			continue
