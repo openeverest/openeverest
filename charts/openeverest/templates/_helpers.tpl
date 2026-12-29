@@ -2,7 +2,7 @@
 Whether the target cluster is OpenShift: forced by compatibility.openshift,
 otherwise detected from the SecurityContextConstraints API.
 */}}
-{{- define "everest.isOpenShift" -}}
+{{- define "openeverest.isOpenShift" -}}
 {{- if or (dig "compatibility" "openshift" false .Values.AsMap) (.Capabilities.APIVersions.Has "security.openshift.io/v1/SecurityContextConstraints") -}}
 true
 {{- end -}}
@@ -13,8 +13,8 @@ Pod runAsUser for the scratch-based Everest image, which declares no USER.
 Omitted on OpenShift: its restricted-v2 SCC assigns a UID from the namespace
 range and rejects any other.
 */}}
-{{- define "everest.podRunAsUser" -}}
-{{- if not (include "everest.isOpenShift" .) }}
+{{- define "openeverest.podRunAsUser" -}}
+{{- if not (include "openeverest.isOpenShift" .) }}
 runAsUser: 65532
 {{- end }}
 {{- end }}
@@ -50,7 +50,7 @@ helm.sh/chart: {{ printf "%s-%s" $root.Chart.Name $root.Chart.Version | replace 
 {{/*
 "true" when telemetry is on. telemetry is a map; the boolean it used to be is still accepted.
 */}}
-{{- define "everest.telemetryEnabled" -}}
+{{- define "openeverest.telemetryEnabled" -}}
 {{- if kindIs "bool" .Values.telemetry -}}
 {{- .Values.telemetry -}}
 {{- else -}}
@@ -82,7 +82,7 @@ and "namespace": what a certificate for it must be valid for.
 {{/*
 The port of the server's Service: server.service.port, or 8080, 443 with TLS.
 */}}
-{{- define "everest.serverServicePort" -}}
+{{- define "openeverest.serverServicePort" -}}
 {{- .Values.server.service.port | default (ternary 443 8080 .Values.server.tls.enabled) -}}
 {{- end }}
 
@@ -93,7 +93,7 @@ so does Argo CD, which ignores helm.sh/resource-policy. Deleted, the server
 and the controller would put a default in its place, which for
 openeverest-rbac turns RBAC off.
 */}}
-{{- define "everest.valuesManagedAnnotations" -}}
+{{- define "openeverest.valuesManagedAnnotations" -}}
 helm.sh/resource-policy: keep
 argocd.argoproj.io/sync-options: Prune=false
 {{- end }}
@@ -102,7 +102,7 @@ argocd.argoproj.io/sync-options: Prune=false
 TLS certs for the controller's webhooks
 */}}
 
-{{- define "everestController.tlsCerts" -}}
+{{- define "openeverest.controllerTLSCerts" -}}
 {{- $currentSecret := lookup "v1" "Secret" .Release.Namespace "openeverest-controller-webhook-tls" -}}
 {{- $tlsCerts := .Values.controller.webhook.certs }}
 
@@ -132,7 +132,7 @@ The image of a container, given a list of the root context and the image
 values: server.image, or controller.image, which defaults to the server's.
 A digest, when set, pins the image instead of the tag.
 */}}
-{{- define "everest.image" -}}
+{{- define "openeverest.image" -}}
 {{- $root := index . 0 -}}
 {{- $image := index . 1 -}}
 {{- $server := $root.Values.server.image -}}
@@ -151,7 +151,7 @@ The labels of a component's pods, given a list of the root context, the
 component and the extra labels its podLabels value sets: the chart's labels
 win over the extra ones, so that the Deployment still selects its pods.
 */}}
-{{- define "everest.podLabels" -}}
+{{- define "openeverest.podLabels" -}}
 {{- $labels := include "openeverest.labels" (list (index . 0) (index . 1)) | fromYaml -}}
 {{- toYaml (merge $labels (index . 2 | default dict)) -}}
 {{- end }}
@@ -160,7 +160,7 @@ win over the extra ones, so that the Deployment still selects its pods.
 The pod spec fields that the server, the controller and the controller's
 hook share, given the root context: the image pull secrets.
 */}}
-{{- define "everest.imagePullSecrets" -}}
+{{- define "openeverest.imagePullSecrets" -}}
 {{- with .Values.imagePullSecrets }}
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}

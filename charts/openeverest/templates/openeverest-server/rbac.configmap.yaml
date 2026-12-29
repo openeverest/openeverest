@@ -13,7 +13,7 @@ metadata:
   name: openeverest-rbac
   namespace: {{ $.Release.Namespace }}
   annotations:
-    {{- include "everest.valuesManagedAnnotations" $ | nindent 4 }}
+    {{- include "openeverest.valuesManagedAnnotations" $ | nindent 4 }}
 data:
   enabled: {{ .enabled | default false | toString | quote }}
   policy.csv: |

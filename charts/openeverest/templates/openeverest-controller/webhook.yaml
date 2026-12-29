@@ -1,5 +1,5 @@
 {{- if .Values.controller.enabled }}
-{{ $tls := fromYaml (include "everestController.tlsCerts" .) }}
+{{ $tls := fromYaml (include "openeverest.controllerTLSCerts" .) }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration

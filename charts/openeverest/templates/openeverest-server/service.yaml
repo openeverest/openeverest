@@ -20,5 +20,5 @@ spec:
     - protocol: TCP
       {{- $scheme := ternary "https" "http" .Values.server.tls.enabled }}
       name: {{ $scheme }}
-      port: {{ include "everest.serverServicePort" . }}
+      port: {{ include "openeverest.serverServicePort" . }}
       targetPort: {{ $scheme }}

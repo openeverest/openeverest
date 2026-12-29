@@ -24,13 +24,13 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "everest.podLabels" (list $ "controller" .Values.controller.podLabels) | nindent 8 }}
+        {{- include "openeverest.podLabels" (list $ "controller" .Values.controller.podLabels) | nindent 8 }}
       {{- with .Values.controller.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      {{- include "everest.imagePullSecrets" . | nindent 6 }}
+      {{- include "openeverest.imagePullSecrets" . | nindent 6 }}
       {{- with .Values.controller.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
@@ -64,7 +64,7 @@ spec:
       {{- end }}
       containers:
       - name: controller
-        image: {{ include "everest.image" (list $ .Values.controller.image) }}
+        image: {{ include "openeverest.image" (list $ .Values.controller.image) }}
         imagePullPolicy: {{ .Values.controller.image.pullPolicy | default .Values.server.image.pullPolicy }}
         # A refusal to start, such as next to OpenEverest v1, shows in the
         # pod's status too.
@@ -146,7 +146,7 @@ spec:
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
-        {{- include "everest.podRunAsUser" . | nindent 8 }}
+        {{- include "openeverest.podRunAsUser" . | nindent 8 }}
         seccompProfile:
           type: RuntimeDefault
       serviceAccountName: openeverest-controller

@@ -248,7 +248,7 @@ true
 {{/*
 Whether the target cluster is OpenShift: forced by compatibility.openshift,
 otherwise detected from the SecurityContextConstraints API. A copy of the
-openeverest chart's everest.isOpenShift.
+openeverest chart's openeverest.isOpenShift.
 */}}
 {{- define "openeverest-crds.isOpenShift" -}}
 {{- if or (dig "compatibility" "openshift" false .Values.AsMap) (.Capabilities.APIVersions.Has "security.openshift.io/v1/SecurityContextConstraints") -}}
@@ -260,7 +260,7 @@ true
 Pod runAsUser for the scratch-based OpenEverest image, which declares no USER.
 Omitted on OpenShift: its restricted-v2 SCC assigns a UID from the namespace
 range and rejects any other. A copy of the openeverest chart's
-everest.podRunAsUser.
+openeverest.podRunAsUser.
 */}}
 {{- define "openeverest-crds.podRunAsUser" -}}
 {{- if not (include "openeverest-crds.isOpenShift" .) -}}

@@ -121,7 +121,7 @@ func TestRun(t *testing.T) {
 	assert.Equal(t, "{{- if .Values.controller.enabled }}\n"+generatedHeader("config/rbac/")+
 		"metadata:\n  labels:\n    {{- include \"openeverest.labels\" (list $ \"controller\") | nindent 4 }}\n"+
 		"  name: openeverest-controller\n  namespace: {{ .Release.Namespace }}\n{{- end }}\n",
-		read(t, filepath.Join(chart, "templates", "everest-controller", "serviceaccount.yaml")))
+		read(t, filepath.Join(chart, "templates", "openeverest-controller", "serviceaccount.yaml")))
 
 	assert.Equal(t, generatedHeader("config/backupstorageclasses/")+"kind: BackupStorageClass\n",
 		read(t, filepath.Join(chart, "templates", "backupstorageclasses", "s3.yaml")))
