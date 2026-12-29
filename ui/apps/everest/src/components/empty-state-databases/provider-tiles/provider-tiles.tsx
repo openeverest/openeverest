@@ -18,27 +18,13 @@ import type { ProviderPickerProps } from '../provider-picker.types';
 import { gridSx } from './provider-tiles.constants';
 import { ProviderTile } from './provider-tile';
 
-export const ProviderTiles = ({
-  providers,
-  getProviderMeta,
-}: ProviderPickerProps) => {
-  return (
-    <Box sx={gridSx}>
-      {providers.map((provider) => {
-        const { name, label, meta } = resolveProviderDisplay(
-          provider,
-          getProviderMeta
-        );
-        return (
-          <ProviderTile
-            key={name}
-            provider={provider}
-            name={name}
-            label={label}
-            meta={meta}
-          />
-        );
-      })}
-    </Box>
-  );
-};
+export const ProviderTiles = ({ providers }: ProviderPickerProps) => (
+  <Box sx={gridSx}>
+    {providers.map((provider) => {
+      const display = resolveProviderDisplay(provider);
+      return (
+        <ProviderTile key={display.name} provider={provider} {...display} />
+      );
+    })}
+  </Box>
+);

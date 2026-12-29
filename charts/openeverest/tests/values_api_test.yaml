@@ -1,0 +1,188 @@
+# The shapes of the values that configure the server's and the
+# controller's ports, metrics and certificates.
+suite: values API
+release:
+  name: oe
+  namespace: oe-system
+tests:
+  - it: exposes the server on 8080 over HTTP
+    templates:
+      - templates/everest-server/service.yaml
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - protocol: TCP
+              name: http
+              port: 8080
+              targetPort: http
+
+  - it: exposes the server on 443 over HTTPS with TLS
+    templates:
+      - templates/everest-server/service.yaml
+    set:
+      server.tls.enabled: true
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - protocol: TCP
+              name: https
+              port: 443
+              targetPort: https
+
+  - it: exposes the server on server.service.port, with TLS too
+    templates:
+      - templates/everest-server/service.yaml
+      - templates/everest-server/ingress.yaml
+    set:
+      server.tls.enabled: true
+      server.service.port: 9443
+      ingress.enabled: true
+    asserts:
+      - equal:
+          path: spec.ports[0].port
+          value: 9443
+        template: templates/everest-server/service.yaml
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service.port.number
+          value: 9443
+        template: templates/everest-server/ingress.yaml
+
+  - it: runs the server on port 8080 whatever the Service's port
+    templates:
+      - templates/everest-server/deployment.yaml
+    set:
+      server.tls.enabled: true
+      server.service.port: 9443
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0]
+          value:
+            containerPort: 8080
+            name: https
+            protocol: TCP
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /healthz
+            port: https
+            scheme: HTTPS
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORT
+            value: "8080"
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value:
+            - /openeverest-server
+
+  - it: gives the controller its namespace from the downward API, before controller.env
+    templates:
+      - templates/everest-controller/deployment.yaml
+    set:
+      controller.env:
+        - name: EXTRA
+          value: "1"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: EXTRA
+              value: "1"
+
+  - it: serves the controller's metrics on controller.metrics.port
+    templates:
+      - templates/everest-controller/deployment.yaml
+      - templates/everest-controller/metrics.yaml
+    set:
+      controller.metrics.port: 9443
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --metrics-bind-address=:9443
+        template: templates/everest-controller/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            containerPort: 9443
+            name: metrics
+            protocol: TCP
+        template: templates/everest-controller/deployment.yaml
+      - equal:
+          path: spec.ports[0].port
+          value: 9443
+        template: templates/everest-controller/metrics.yaml
+        documentSelector:
+          path: kind
+          value: Service
+
+  - it: turns the controller's metrics off with controller.metrics.enabled=false
+    templates:
+      - templates/everest-controller/deployment.yaml
+      - templates/everest-controller/metrics.yaml
+    set:
+      controller.metrics.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --metrics-bind-address=0
+        template: templates/everest-controller/deployment.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            containerPort: 8443
+            name: metrics
+            protocol: TCP
+        template: templates/everest-controller/deployment.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/everest-controller/metrics.yaml
+
+  - it: takes the webhook's certificates in PEM, like the server's
+    templates:
+      - templates/everest-controller/webhook.yaml
+    set:
+      controller.webhook.certs:
+        tls.crt: CRT
+        tls.key: KEY
+        ca.crt: CA
+    asserts:
+      - equal:
+          path: data
+          value:
+            tls.crt: Q1JU
+            tls.key: S0VZ
+            ca.crt: Q0E=
+        documentSelector:
+          path: kind
+          value: Secret
+      - equal:
+          path: webhooks[0].clientConfig.caBundle
+          value: Q0E=
+        documentSelector:
+          path: kind
+          value: ValidatingWebhookConfiguration
+
+  - it: warns that a pre-release isn't for production
+    templates:
+      - templates/NOTES.txt
+    chart:
+      appVersion: 2.1.0-rc.1
+    asserts:
+      - matchRegexRaw:
+          pattern: OPENEVEREST PRE-RELEASE
+
+  - it: doesn't warn on a release
+    templates:
+      - templates/NOTES.txt
+    chart:
+      appVersion: 2.1.0
+    asserts:
+      - notMatchRegexRaw:
+          pattern: PRE-RELEASE

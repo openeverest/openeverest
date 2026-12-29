@@ -24,7 +24,7 @@ import (
 )
 
 // manifest is the s3 BackupStorageClass, generated from the types of this
-// package by make gen.
+// package by make generate.
 //
 //go:embed class.yaml
 var manifest []byte
@@ -50,7 +50,7 @@ func ParametersSchema() *apiextensionsv1.JSONSchemaProps {
 		err = errors.New("no spec.parametersSchema.openAPIV3Schema")
 	}
 	if err != nil {
-		panic(fmt.Sprintf("the embedded s3 class manifest is invalid, run make gen: %v", err))
+		panic(fmt.Sprintf("the embedded s3 class manifest is invalid, run make generate: %v", err))
 	}
 	return class.Spec.ParametersSchema.OpenAPIV3Schema
 }

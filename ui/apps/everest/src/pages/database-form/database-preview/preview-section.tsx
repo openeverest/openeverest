@@ -20,7 +20,7 @@ import {
   PreviewContentTextProps,
   PreviewSectionProps,
 } from './database-preview.types';
-import { kebabize } from '@percona/utils';
+import { kebabize } from '@openeverest/utils';
 
 export const PreviewSection = ({
   title,

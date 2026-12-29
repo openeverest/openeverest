@@ -1,0 +1,35 @@
+{{- /*
+On helm upgrade, refuses the upgrade while a CRD this chart ships is missing
+from the cluster or carries an older contract version than the chart's copy
+(the openeverest.io/contract-version annotation): the CRDs are upgraded first,
+with the openeverest-crds chart. An equal or newer version passes, so a
+values-only upgrade, or one whose CRDs went a patch ahead, passes. The
+controller and the server apply the same rule at startup
+(internal/upgrade.CheckCRDs), which also covers what renders without the
+cluster: helm template, Argo CD, --dry-run.
+*/ -}}
+{{- if and .Release.IsUpgrade .Values.upgrade.crdChecks }}
+{{- $problems := list }}
+{{- $required := "" }}
+{{- range $path, $_ := .Files.Glob "crds/*.yaml" }}
+{{- $crd := $.Files.Get $path | fromYaml }}
+{{- $want := dig "metadata" "annotations" "openeverest.io/contract-version" "" $crd }}
+{{- if $want }}
+{{- $required = $want }}
+{{- $live := lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" $crd.metadata.name }}
+{{- if not $live }}
+{{- $problems = append $problems (printf "missing: %s" $crd.metadata.name) }}
+{{- else }}
+{{- $have := dig "metadata" "annotations" "openeverest.io/contract-version" "" $live }}
+{{- if not $have }}
+{{- $problems = append $problems (printf "%s carries no contract version" $crd.metadata.name) }}
+{{- else if lt ((semver $have).Compare (semver $want)) 0 }}
+{{- $problems = append $problems (printf "%s carries %s" $crd.metadata.name $have) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $problems }}
+{{- fail (printf "OpenEverest needs its CRDs at contract version %s or newer (%s). Upgrade the CRDs first: helm upgrade --install openeverest-crds oci://ghcr.io/openeverest/charts/openeverest-crds --version %s --namespace %s --take-ownership. See https://openeverest.io/docs/current/upgrade/upgrade_with_helm/" $required (join "; " $problems) .Chart.Version .Release.Namespace) }}
+{{- end }}
+{{- end }}

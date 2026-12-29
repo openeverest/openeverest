@@ -48,11 +48,11 @@ Backend PITR infrastructure is complete — **no blocker**.
 
 | Capability                   | Source                                                                                                                   | Status |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------ |
-| Per-storage PITR config      | `InstanceBackupStoragePITR{Enabled, Parameters}` — `api/core/v1alpha1/instance_types.go:206`                             | ✅     |
-| Restore PITR target          | `DataSourcePITR{Type: date\|latest, Date}` — `api/backup/v1alpha1/restore_types.go:58`                                   | ✅     |
-| Provider flags/limits        | `SupportsPITR`, `Limits.MaxPITREnabledStorages`, `PITRParametersSchema` — `api/backup/v1alpha1/backupclass_types.go:130` | ✅     |
+| Per-storage PITR config      | `InstanceBackupStoragePITR{Enabled, Parameters}` — `api/core/v1/instance_types.go:206`                             | ✅     |
+| Restore PITR target          | `DataSourcePITR{Type: date\|latest, Date}` — `api/backup/v1/restore_types.go:58`                                   | ✅     |
+| Provider flags/limits        | `SupportsPITR`, `Limits.MaxPITREnabledStorages`, `PITRParametersSchema` — `api/backup/v1/backupclass_types.go:130` | ✅     |
 | Server-side validation       | `provider-runtime/controller/backup_validation.go` (`ValidateRestorePITR`, limit enforcement)                            | ✅     |
-| Restore window (upper bound) | `Instance.status.backup.storages[].latestRestorableTime` — `api/core/v1alpha1/instance_types.go:444`                     | ✅     |
+| Restore window (upper bound) | `Instance.status.backup.storages[].latestRestorableTime` — `api/core/v1/instance_types.go:444`                     | ✅     |
 
 **FE generated types already contain all PITR fields** (`ui/api/crds.gen.types.ts`):
 `providerManaged.supportsPITR` (L430), `limits.maxPITREnabledStorages` (L399),

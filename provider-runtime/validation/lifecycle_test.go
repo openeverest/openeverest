@@ -19,15 +19,15 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
-func stopped(in *v1alpha1.Instance) {
-	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+func stopped(in *oecorev1.Instance) {
+	in.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{RunPolicy: oecorev1.InstanceLifecycleRunPolicyStopped}
 }
 
-func scaled(in *v1alpha1.Instance) {
+func scaled(in *oecorev1.Instance) {
 	engine := in.Spec.Components["engine"]
 	engine.Replicas = new(int32(5))
 	in.Spec.Components["engine"] = engine
@@ -39,8 +39,8 @@ func TestRunStop(t *testing.T) {
 	tests := []struct {
 		name        string
 		unsupported bool
-		old         *v1alpha1.Instance
-		instance    *v1alpha1.Instance
+		old         *oecorev1.Instance
+		instance    *oecorev1.Instance
 		want        []string
 	}{
 		{
@@ -62,8 +62,8 @@ func TestRunStop(t *testing.T) {
 		{
 			name:        "stopped false needs no support",
 			unsupported: true,
-			instance: replicaSet(func(in *v1alpha1.Instance) {
-				in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{}
+			instance: replicaSet(func(in *oecorev1.Instance) {
+				in.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{}
 			}),
 		},
 		{
@@ -79,7 +79,7 @@ func TestRunStop(t *testing.T) {
 		{
 			name:     "metadata changes while stopped",
 			old:      replicaSet(stopped),
-			instance: replicaSet(func(in *v1alpha1.Instance) { stopped(in); in.Labels = map[string]string{"team": "a"} }),
+			instance: replicaSet(func(in *oecorev1.Instance) { stopped(in); in.Labels = map[string]string{"team": "a"} }),
 		},
 		{
 			name:     "changes while running",
@@ -89,10 +89,10 @@ func TestRunStop(t *testing.T) {
 		{
 			name: "changes while stopped",
 			old:  replicaSet(stopped),
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				stopped(in)
 				scaled(in)
-				in.Spec.Maintenance = &v1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
+				in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
 			}),
 			want: []string{
 				"spec.components: Forbidden: cannot change while the instance is stopped; start it first",
@@ -102,7 +102,7 @@ func TestRunStop(t *testing.T) {
 		{
 			name:     "changes in the update that stops",
 			old:      replicaSet(nil),
-			instance: replicaSet(func(in *v1alpha1.Instance) { stopped(in); scaled(in) }),
+			instance: replicaSet(func(in *oecorev1.Instance) { stopped(in); scaled(in) }),
 			want: []string{
 				"spec.components: Forbidden: cannot change in the update that stops the instance",
 			},
@@ -110,16 +110,16 @@ func TestRunStop(t *testing.T) {
 		{
 			name: "changes in the update that starts",
 			old:  replicaSet(stopped),
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				in.Spec.Version = "7.0"
 			}),
 		},
 		{
 			name: "deletion policy before deleting a stopped instance",
 			old:  replicaSet(stopped),
-			instance: replicaSet(func(in *v1alpha1.Instance) {
+			instance: replicaSet(func(in *oecorev1.Instance) {
 				stopped(in)
-				in.Spec.DeletionPolicy = v1alpha1.InstanceDeletionPolicyOrphan
+				in.Spec.DeletionPolicy = oecorev1.InstanceDeletionPolicyOrphan
 			}),
 		},
 	}
@@ -128,11 +128,11 @@ func TestRunStop(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			provider := testProvider(t)
-			provider.Spec.Lifecycle = &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}}
+			provider.Spec.Lifecycle = &oecorev1.ProviderLifecycle{Stop: &oecorev1.ProviderLifecycleStop{}}
 			if tc.unsupported {
 				provider.Spec.Lifecycle = nil
 			}
-			for _, in := range []*v1alpha1.Instance{tc.old, tc.instance} {
+			for _, in := range []*oecorev1.Instance{tc.old, tc.instance} {
 				if in != nil {
 					in.Spec.ProviderRef.Name = "psmdb"
 				}

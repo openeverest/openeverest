@@ -1,0 +1,19 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  annotations:
+    olm.operatorGroup: everest-databases
+    olm.operatorNamespace: everest
+    olm.targetNamespaces: everest
+  labels:
+    operators.coreos.com/percona-server-mongodb-operator.everest: ""
+  name: percona-server-mongodb-operator.v1.23.1
+  namespace: everest
+spec:
+  displayName: Percona Operator for MongoDB
+  provider:
+    name: Percona
+  version: 1.23.1
+status:
+  phase: Succeeded
+  reason: InstallSucceeded

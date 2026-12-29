@@ -1,0 +1,19 @@
+# TruffleHog custom detectors for OpenEverest API tokens.
+#
+#   trufflehog git file://. --config trufflehog.yaml
+#
+# The detectors have no verification endpoint: findings are reported as
+# unverified. See README.md for the token format and how to check a token's
+# checksum offline. internal/tokenregistry/scanner_rules_test.go tests these
+# detectors against generated tokens.
+detectors:
+  - name: OpenEverestPersonalAccessToken
+    keywords:
+      - openeverest_pat_
+    regex:
+      token: '\b(openeverest_pat_[0-9a-f]{32}_[0-9A-Za-z]{49})\b'
+  - name: OpenEverestRefreshToken
+    keywords:
+      - openeverest_rt_
+    regex:
+      token: '\b(openeverest_rt_[0-9a-f]{32}_[0-9A-Za-z]{49})\b'

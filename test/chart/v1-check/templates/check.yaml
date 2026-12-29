@@ -1,0 +1,5 @@
+{{- include "openeverest.v1Check" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: passed

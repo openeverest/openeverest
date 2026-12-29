@@ -1,6 +1,7 @@
 {
-  "name": "@percona/design",
+  "name": "@openeverest/design",
   "version": "1.1.0",
+  "private": true,
   "description": "",
   "scripts": {
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --fix",
@@ -9,10 +10,6 @@
     "format-check": "prettier . --check",
     "rm-build-dir": "rm -rf dist",
     "build": "rollup -c"
-  },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
   },
   "keywords": [],
   "author": "",
@@ -24,7 +21,7 @@
   "files": [
     "dist"
   ],
-  "prettier": "@percona/prettier-config",
+  "prettier": "@openeverest/prettier-config",
   "dependencies": {
     "@fontsource/poppins": "^5.0.8",
     "@fontsource/roboto": "^5.0.8",
@@ -32,9 +29,9 @@
     "@mui/utils": "^7.0.0"
   },
   "devDependencies": {
-    "@percona/eslint-config-react": "workspace:*",
-    "@percona/prettier-config": "workspace:*",
-    "@percona/tsconfig": "workspace:*",
+    "@openeverest/eslint-config-react": "workspace:*",
+    "@openeverest/prettier-config": "workspace:*",
+    "@openeverest/tsconfig": "workspace:*",
     "@rollup/plugin-commonjs": "^25.0.7",
     "@rollup/plugin-node-resolve": "^16.0.1",
     "@rollup/plugin-terser": "^0.4.4",

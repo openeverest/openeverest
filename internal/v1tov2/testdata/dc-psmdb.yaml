@@ -1,0 +1,97 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DatabaseCluster
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"everest.percona.com/v1alpha1","kind":"DatabaseCluster","metadata":{"annotations":{},"name":"mig-psmdb","namespace":"everest"},"spec":{"engine":{"replicas":1,"resources":{"cpu":"500m","memory":"1G"},"storage":{"size":"2Gi"},"type":"psmdb","version":"7.0.43-23"},"proxy":{"expose":{"type":"ClusterIP"},"type":"mongos"}}}
+  creationTimestamp: "2026-12-01T11:15:26Z"
+  finalizers:
+  - everest.percona.com/dbb-cleanup
+  - everest.percona.com/upstream-cluster-cleanup
+  generation: 3
+  name: mig-psmdb
+  namespace: everest
+  resourceVersion: "3018"
+  uid: 64efcc2b-8d80-40b1-ac30-52e1805e8e27
+spec:
+  backup:
+    pitr:
+      enabled: false
+  engine:
+    replicas: 1
+    resources:
+      cpu: 500m
+      memory: 1G
+    storage:
+      size: 2Gi
+    type: psmdb
+    userSecretsName: everest-secrets-mig-psmdb
+    version: 7.0.43-23
+  proxy:
+    expose:
+      type: ClusterIP
+    resources:
+      cpu: "0"
+      memory: "0"
+    type: mongos
+status:
+  crVersion: 1.23.1
+  details: |
+    state: ready
+    mongoversion: 7.0.43-23
+    mongoimage: percona/percona-server-mongodb:7.0.43-23
+    message: ""
+    conditions:
+        - status: "False"
+          type: sharding
+          lasttransitiontime: "2026-12-01T11:15:27Z"
+          reason: ""
+          message: ""
+        - status: "True"
+          type: TLSSecretsReady
+          lasttransitiontime: "2026-12-01T11:15:27Z"
+          reason: ""
+          message: ""
+        - status: "True"
+          type: initializing
+          lasttransitiontime: "2026-12-01T11:15:27Z"
+          reason: ""
+          message: ""
+        - status: "True"
+          type: ready
+          lasttransitiontime: "2026-12-01T11:16:34Z"
+          reason: ""
+          message: ""
+    replsets:
+        rs0:
+            members:
+                mig-psmdb-rs0-0:
+                    name: mig-psmdb-rs0-0.mig-psmdb-rs0.everest.svc.cluster.local:27017
+                    state: 1
+                    statestr: PRIMARY
+            clusterrole: ""
+            initialized: true
+            addedasshard: null
+            size: 1
+            ready: 1
+            status: ready
+            message: ""
+    mongos: null
+    observedgeneration: 2
+    backupversion: 2.15.0
+    backupimage: percona/percona-backup-mongodb:2.15.0
+    backupconfighash: ""
+    pmmstatus: ""
+    pmmversion: ""
+    host: mig-psmdb-rs0-0.mig-psmdb-rs0.everest.svc.cluster.local:27017
+    size: 1
+    ready: 1
+    storageautoscaling: {}
+    search: {}
+    vaultlastrequestedat: null
+  hostname: mig-psmdb-rs0-0.mig-psmdb-rs0.everest.svc.cluster.local:27017
+  observedGeneration: 3
+  port: 27017
+  ready: 1
+  size: 1
+  status: ready

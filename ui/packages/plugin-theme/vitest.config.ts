@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import * as path from 'path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react-swc';
 
@@ -22,5 +23,13 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: 'src/setup-tests.ts',
     dir: 'src',
+  },
+  resolve: {
+    // The host-contract test renders the real host ThemeContextProvider from
+    // source, so it needs no build of @openeverest/design first.
+    alias: {
+      '@openeverest/design': path.resolve(__dirname, '../design/src'),
+    },
+    dedupe: ['react', 'react-dom'],
   },
 });

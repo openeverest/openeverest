@@ -176,7 +176,7 @@ export const useRestoreDbModal = ({
 
     if (action.kind === 'navigate-new') {
       closeModal();
-      navigate('/databases/new', {
+      navigate('/instances/new', {
         state: buildRestoreNavigationRouteState(
           instanceName,
           namespace,

@@ -21,9 +21,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -60,25 +60,25 @@ func nothing[T any]() (*T, error) {
 }
 
 // CreateBackup stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+func (h *preflightHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1.Backup) (*backupv1.Backup, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[backupv1alpha1.Backup]()
+		return nothing[backupv1.Backup]()
 	}
 	return h.Handler.CreateBackup(ctx, cluster, backup)
 }
 
 // CreateBackupImport stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
+func (h *preflightHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1.BackupImport) (*backupv1.BackupImport, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[backupv1alpha1.BackupImport]()
+		return nothing[backupv1.BackupImport]()
 	}
 	return h.Handler.CreateBackupImport(ctx, cluster, backupImport)
 }
 
 // CreateBackupStorage stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *preflightHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[backupv1alpha1.BackupStorage]()
+		return nothing[backupv1.BackupStorage]()
 	}
 	return h.Handler.CreateBackupStorage(ctx, cluster, bs)
 }
@@ -92,33 +92,33 @@ func (h *preflightHandler) CreateConfigMap(ctx context.Context, cluster, namespa
 }
 
 // CreateInstance stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *preflightHandler) CreateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[corev1alpha1.Instance]()
+		return nothing[oecorev1.Instance]()
 	}
 	return h.Handler.CreateInstance(ctx, cluster, instance)
 }
 
 // CreateInstancePreset stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *preflightHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[corev1alpha1.InstancePreset]()
+		return nothing[oecorev1.InstancePreset]()
 	}
 	return h.Handler.CreateInstancePreset(ctx, cluster, preset)
 }
 
 // CreateMonitoringDestination stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *preflightHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[monitoringv1alpha1.MonitoringDestination]()
+		return nothing[monitoringv1.MonitoringDestination]()
 	}
 	return h.Handler.CreateMonitoringDestination(ctx, cluster, namespace, destination)
 }
 
 // CreateRestore stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
+func (h *preflightHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1.Restore) (*backupv1.Restore, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[backupv1alpha1.Restore]()
+		return nothing[backupv1.Restore]()
 	}
 	return h.Handler.CreateRestore(ctx, cluster, restore)
 }
@@ -212,17 +212,17 @@ func (h *preflightHandler) DeleteSecret(ctx context.Context, cluster, namespace,
 }
 
 // PatchBackupStorage stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+func (h *preflightHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1.BackupStorage, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[backupv1alpha1.BackupStorage]()
+		return nothing[backupv1.BackupStorage]()
 	}
 	return h.Handler.PatchBackupStorage(ctx, cluster, namespace, name, patch)
 }
 
 // PatchInstance stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1alpha1.Instance, error) {
+func (h *preflightHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*oecorev1.Instance, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[corev1alpha1.Instance]()
+		return nothing[oecorev1.Instance]()
 	}
 	return h.Handler.PatchInstance(ctx, cluster, namespace, name, patch)
 }
@@ -236,33 +236,33 @@ func (h *preflightHandler) PatchSecret(ctx context.Context, cluster, namespace, 
 }
 
 // UpdateBackupStorage stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *preflightHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[backupv1alpha1.BackupStorage]()
+		return nothing[backupv1.BackupStorage]()
 	}
 	return h.Handler.UpdateBackupStorage(ctx, cluster, bs)
 }
 
 // UpdateInstance stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *preflightHandler) UpdateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[corev1alpha1.Instance]()
+		return nothing[oecorev1.Instance]()
 	}
 	return h.Handler.UpdateInstance(ctx, cluster, instance)
 }
 
 // UpdateInstancePreset stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *preflightHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[corev1alpha1.InstancePreset]()
+		return nothing[oecorev1.InstancePreset]()
 	}
 	return h.Handler.UpdateInstancePreset(ctx, cluster, preset)
 }
 
 // UpdateMonitoringDestination stops an authorization dry run, and passes any other request on.
-func (h *preflightHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *preflightHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	if handlers.IsAuthorizationDryRun(ctx) {
-		return nothing[monitoringv1alpha1.MonitoringDestination]()
+		return nothing[monitoringv1.MonitoringDestination]()
 	}
 	return h.Handler.UpdateMonitoringDestination(ctx, cluster, namespace, name, destination)
 }

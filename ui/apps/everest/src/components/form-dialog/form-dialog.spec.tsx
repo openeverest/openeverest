@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Button } from '@mui/material';
-import { TextInput } from '@percona/ui-lib';
+import { TextInput } from '@openeverest/ui-lib';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { z } from 'zod';

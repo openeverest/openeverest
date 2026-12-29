@@ -18,4 +18,8 @@ export type EmptyStateDatabasesProps = {
   // Rendering create affordances without a positive grant would leak actions
   // to users who cannot perform them.
   hasCreatePermission?: boolean;
+  // Whether the providers list holds every installed provider, so an empty
+  // one means that none is installed. Defaults to `false`: without it, an
+  // empty list may only hide the providers the user may not read.
+  providersListComplete?: boolean;
 };

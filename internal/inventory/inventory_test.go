@@ -28,10 +28,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // TestCollectListsKinds keeps Kinds and Collect in step: /metrics checks the
@@ -41,10 +41,10 @@ func TestCollectListsKinds(t *testing.T) {
 	t.Parallel()
 
 	s := runtime.NewScheme()
-	utilruntime.Must(corev1alpha1.AddToScheme(s))
-	utilruntime.Must(extensionsv1alpha1.AddToScheme(s))
-	utilruntime.Must(backupv1alpha1.AddToScheme(s))
-	utilruntime.Must(monitoringv1alpha1.AddToScheme(s))
+	utilruntime.Must(oecorev1.AddToScheme(s))
+	utilruntime.Must(extensionsv1.AddToScheme(s))
+	utilruntime.Must(backupv1.AddToScheme(s))
+	utilruntime.Must(monitoringv1.AddToScheme(s))
 
 	var listed []string
 	reader := fake.NewClientBuilder().WithScheme(s).WithInterceptorFuncs(interceptor.Funcs{

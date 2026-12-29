@@ -22,9 +22,9 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/watch"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -84,7 +84,7 @@ func (r *replayHandler) ListNamespaces(ctx context.Context, cluster string) ([]s
 	return got, err
 }
 
-func (r *replayHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (r *replayHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	c := r.call("createBackupStorage", cluster, params("namespace", bs.GetNamespace()))
 	c.body = bs
 	want := r.evaluate(ctx, c)
@@ -93,7 +93,7 @@ func (r *replayHandler) CreateBackupStorage(ctx context.Context, cluster string,
 	return got, err
 }
 
-func (r *replayHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (r *replayHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	c := r.call("updateBackupStorage", cluster, params("namespace", bs.GetNamespace(), "name", bs.GetName()))
 	c.body = bs
 	want := r.evaluate(ctx, c)
@@ -102,7 +102,7 @@ func (r *replayHandler) UpdateBackupStorage(ctx context.Context, cluster string,
 	return got, err
 }
 
-func (r *replayHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+func (r *replayHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1.BackupStorage, error) {
 	c := r.call("patchBackupStorage", cluster, params("namespace", namespace, "name", name))
 	c.body = patch
 	want := r.evaluate(ctx, c)
@@ -111,7 +111,7 @@ func (r *replayHandler) PatchBackupStorage(ctx context.Context, cluster, namespa
 	return got, err
 }
 
-func (r *replayHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, p *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
+func (r *replayHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, p *api.ListBackupStoragesParams) (*backupv1.BackupStorageList, error) {
 	c := r.call("listBackupStorages", cluster, params("namespace", namespace))
 	c.list = func(next handlers.Handler) (any, error) { return next.ListBackupStorages(ctx, cluster, namespace, p) }
 	want := r.evaluate(ctx, c)
@@ -120,7 +120,7 @@ func (r *replayHandler) ListBackupStorages(ctx context.Context, cluster, namespa
 	return got, err
 }
 
-func (r *replayHandler) GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupStorage, error) {
+func (r *replayHandler) GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupStorage, error) {
 	c := r.call("getBackupStorage", cluster, params("namespace", namespace, "name", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetBackupStorage(ctx, cluster, namespace, name)
@@ -136,7 +136,7 @@ func (r *replayHandler) DeleteBackupStorage(ctx context.Context, cluster, namesp
 	return err
 }
 
-func (r *replayHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
+func (r *replayHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1.BackupStorageClassList, error) {
 	c := r.call("listBackupStorageClasses", cluster, params())
 	c.list = func(next handlers.Handler) (any, error) { return next.ListBackupStorageClasses(ctx, cluster) }
 	want := r.evaluate(ctx, c)
@@ -145,7 +145,7 @@ func (r *replayHandler) ListBackupStorageClasses(ctx context.Context, cluster st
 	return got, err
 }
 
-func (r *replayHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupStorageClass, error) {
+func (r *replayHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1.BackupStorageClass, error) {
 	c := r.call("getBackupStorageClass", cluster, params("name", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetBackupStorageClass(ctx, cluster, name)
@@ -153,7 +153,7 @@ func (r *replayHandler) GetBackupStorageClass(ctx context.Context, cluster, name
 	return got, err
 }
 
-func (r *replayHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
+func (r *replayHandler) ListProviders(ctx context.Context, cluster string) (*oecorev1.ProviderList, error) {
 	c := r.call("listProviders", cluster, params())
 	c.list = func(next handlers.Handler) (any, error) { return next.ListProviders(ctx, cluster) }
 	want := r.evaluate(ctx, c)
@@ -162,7 +162,7 @@ func (r *replayHandler) ListProviders(ctx context.Context, cluster string) (*cor
 	return got, err
 }
 
-func (r *replayHandler) GetProvider(ctx context.Context, cluster, name string) (*corev1alpha1.Provider, error) {
+func (r *replayHandler) GetProvider(ctx context.Context, cluster, name string) (*oecorev1.Provider, error) {
 	c := r.call("getProvider", cluster, params("provider", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetProvider(ctx, cluster, name)
@@ -188,7 +188,7 @@ func (r *replayHandler) GetPluginContext(ctx context.Context, cluster string) (*
 	return got, err
 }
 
-func (r *replayHandler) ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error) {
+func (r *replayHandler) ListInstances(ctx context.Context, cluster, namespace string) (*oecorev1.InstanceList, error) {
 	c := r.call("listInstances", cluster, params("namespace", namespace))
 	c.list = func(next handlers.Handler) (any, error) { return next.ListInstances(ctx, cluster, namespace) }
 	want := r.evaluate(ctx, c)
@@ -197,7 +197,7 @@ func (r *replayHandler) ListInstances(ctx context.Context, cluster, namespace st
 	return got, err
 }
 
-func (r *replayHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.Instance, error) {
+func (r *replayHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*oecorev1.Instance, error) {
 	c := r.call("getInstance", cluster, params("namespace", namespace, "instance", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetInstance(ctx, cluster, namespace, name)
@@ -205,7 +205,7 @@ func (r *replayHandler) GetInstance(ctx context.Context, cluster, namespace, nam
 	return got, err
 }
 
-func (r *replayHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (r *replayHandler) CreateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	c := r.call("createInstance", cluster, params("namespace", instance.GetNamespace()))
 	c.body = instance
 	want := r.evaluate(ctx, c)
@@ -214,7 +214,7 @@ func (r *replayHandler) CreateInstance(ctx context.Context, cluster string, inst
 	return got, err
 }
 
-func (r *replayHandler) UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (r *replayHandler) UpdateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	c := r.call("updateInstance", cluster, params("namespace", instance.GetNamespace(), "instance", instance.GetName()))
 	c.body = instance
 	want := r.evaluate(ctx, c)
@@ -223,7 +223,7 @@ func (r *replayHandler) UpdateInstance(ctx context.Context, cluster string, inst
 	return got, err
 }
 
-func (r *replayHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1alpha1.Instance, error) {
+func (r *replayHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*oecorev1.Instance, error) {
 	c := r.call("patchInstance", cluster, params("namespace", namespace, "instance", name))
 	c.body = patch
 	want := r.evaluate(ctx, c)
@@ -248,7 +248,7 @@ func (r *replayHandler) GetInstanceConnection(ctx context.Context, cluster, name
 	return got, err
 }
 
-func (r *replayHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
+func (r *replayHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*oecorev1.ClusterInstancePresetList, error) {
 	c := r.call("listClusterInstancePresets", cluster, params())
 	c.list = func(next handlers.Handler) (any, error) {
 		return next.ListClusterInstancePresets(ctx, cluster, provider)
@@ -259,7 +259,7 @@ func (r *replayHandler) ListClusterInstancePresets(ctx context.Context, cluster 
 	return got, err
 }
 
-func (r *replayHandler) GetClusterInstancePreset(ctx context.Context, cluster, name string) (*corev1alpha1.ClusterInstancePreset, error) {
+func (r *replayHandler) GetClusterInstancePreset(ctx context.Context, cluster, name string) (*oecorev1.ClusterInstancePreset, error) {
 	c := r.call("getClusterInstancePreset", cluster, params("name", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetClusterInstancePreset(ctx, cluster, name)
@@ -267,7 +267,7 @@ func (r *replayHandler) GetClusterInstancePreset(ctx context.Context, cluster, n
 	return got, err
 }
 
-func (r *replayHandler) ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error) {
+func (r *replayHandler) ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*oecorev1.InstancePresetList, error) {
 	c := r.call("listInstancePresets", cluster, params("namespace", namespace))
 	c.list = func(next handlers.Handler) (any, error) {
 		return next.ListInstancePresets(ctx, cluster, namespace, provider)
@@ -278,7 +278,7 @@ func (r *replayHandler) ListInstancePresets(ctx context.Context, cluster, namesp
 	return got, err
 }
 
-func (r *replayHandler) GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.InstancePreset, error) {
+func (r *replayHandler) GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*oecorev1.InstancePreset, error) {
 	c := r.call("getInstancePreset", cluster, params("namespace", namespace, "name", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetInstancePreset(ctx, cluster, namespace, name)
@@ -286,7 +286,7 @@ func (r *replayHandler) GetInstancePreset(ctx context.Context, cluster, namespac
 	return got, err
 }
 
-func (r *replayHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (r *replayHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	c := r.call("createInstancePreset", cluster, params("namespace", preset.GetNamespace()))
 	c.body = preset
 	want := r.evaluate(ctx, c)
@@ -295,7 +295,7 @@ func (r *replayHandler) CreateInstancePreset(ctx context.Context, cluster string
 	return got, err
 }
 
-func (r *replayHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (r *replayHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	c := r.call("updateInstancePreset", cluster, params("namespace", preset.GetNamespace(), "name", preset.GetName()))
 	c.body = preset
 	want := r.evaluate(ctx, c)
@@ -329,7 +329,7 @@ func (r *replayHandler) GetCluster(ctx context.Context, name string) (*api.Clust
 	return got, err
 }
 
-func (r *replayHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1alpha1.BackupClassList, error) {
+func (r *replayHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1.BackupClassList, error) {
 	c := r.call("listBackupClasses", cluster, params())
 	c.list = func(next handlers.Handler) (any, error) { return next.ListBackupClasses(ctx, cluster, provider) }
 	want := r.evaluate(ctx, c)
@@ -338,7 +338,7 @@ func (r *replayHandler) ListBackupClasses(ctx context.Context, cluster, provider
 	return got, err
 }
 
-func (r *replayHandler) GetBackupClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupClass, error) {
+func (r *replayHandler) GetBackupClass(ctx context.Context, cluster, name string) (*backupv1.BackupClass, error) {
 	c := r.call("getBackupClass", cluster, params("backupClass", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetBackupClass(ctx, cluster, name)
@@ -346,7 +346,7 @@ func (r *replayHandler) GetBackupClass(ctx context.Context, cluster, name string
 	return got, err
 }
 
-func (r *replayHandler) ListBackups(ctx context.Context, cluster, namespace string, p *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
+func (r *replayHandler) ListBackups(ctx context.Context, cluster, namespace string, p *api.ListBackupsParams) (*backupv1.BackupList, error) {
 	c := r.call("listBackups", cluster, params("namespace", namespace))
 	c.list = func(next handlers.Handler) (any, error) { return next.ListBackups(ctx, cluster, namespace, p) }
 	want := r.evaluate(ctx, c)
@@ -355,7 +355,7 @@ func (r *replayHandler) ListBackups(ctx context.Context, cluster, namespace stri
 	return got, err
 }
 
-func (r *replayHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error) {
+func (r *replayHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1.Backup, error) {
 	c := r.call("getBackup", cluster, params("namespace", namespace, "backup", name))
 	c.stored = func(next handlers.Handler) (any, error) { return next.GetBackup(ctx, cluster, namespace, name) }
 	want := r.evaluate(ctx, c)
@@ -364,7 +364,7 @@ func (r *replayHandler) GetBackup(ctx context.Context, cluster, namespace, name 
 	return got, err
 }
 
-func (r *replayHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+func (r *replayHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1.Backup) (*backupv1.Backup, error) {
 	c := r.call("createBackup", cluster, params("namespace", backup.GetNamespace()))
 	c.body = backup
 	want := r.evaluate(ctx, c)
@@ -382,7 +382,7 @@ func (r *replayHandler) DeleteBackup(ctx context.Context, cluster, namespace, na
 	return err
 }
 
-func (r *replayHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupImportList, error) {
+func (r *replayHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1.BackupImportList, error) {
 	c := r.call("listBackupImports", cluster, params("namespace", namespace))
 	c.list = func(next handlers.Handler) (any, error) { return next.ListBackupImports(ctx, cluster, namespace) }
 	want := r.evaluate(ctx, c)
@@ -391,7 +391,7 @@ func (r *replayHandler) ListBackupImports(ctx context.Context, cluster, namespac
 	return got, err
 }
 
-func (r *replayHandler) GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupImport, error) {
+func (r *replayHandler) GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupImport, error) {
 	c := r.call("getBackupImport", cluster, params("namespace", namespace, "name", name))
 	c.stored = func(next handlers.Handler) (any, error) { return next.GetBackupImport(ctx, cluster, namespace, name) }
 	want := r.evaluate(ctx, c)
@@ -400,7 +400,7 @@ func (r *replayHandler) GetBackupImport(ctx context.Context, cluster, namespace,
 	return got, err
 }
 
-func (r *replayHandler) CreateBackupImport(ctx context.Context, cluster string, bi *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
+func (r *replayHandler) CreateBackupImport(ctx context.Context, cluster string, bi *backupv1.BackupImport) (*backupv1.BackupImport, error) {
 	c := r.call("createBackupImport", cluster, params("namespace", bi.GetNamespace()))
 	c.body = bi
 	want := r.evaluate(ctx, c)
@@ -417,7 +417,7 @@ func (r *replayHandler) DeleteBackupImport(ctx context.Context, cluster, namespa
 	return err
 }
 
-func (r *replayHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Restore, error) {
+func (r *replayHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1.Restore, error) {
 	c := r.call("getRestore", cluster, params("namespace", namespace, "restore", name))
 	c.stored = func(next handlers.Handler) (any, error) { return next.GetRestore(ctx, cluster, namespace, name) }
 	want := r.evaluate(ctx, c)
@@ -426,7 +426,7 @@ func (r *replayHandler) GetRestore(ctx context.Context, cluster, namespace, name
 	return got, err
 }
 
-func (r *replayHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
+func (r *replayHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1.Restore) (*backupv1.Restore, error) {
 	c := r.call("createRestore", cluster, params("namespace", restore.GetNamespace()))
 	c.body = restore
 	want := r.evaluate(ctx, c)
@@ -444,7 +444,7 @@ func (r *replayHandler) DeleteRestore(ctx context.Context, cluster, namespace, n
 	return err
 }
 
-func (r *replayHandler) ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1alpha1.BackupList, error) {
+func (r *replayHandler) ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1.BackupList, error) {
 	c := r.call("listInstanceBackups", cluster, params("namespace", namespace, "instance", instance))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.ListInstanceBackups(ctx, cluster, namespace, instance)
@@ -452,7 +452,7 @@ func (r *replayHandler) ListInstanceBackups(ctx context.Context, cluster, namesp
 	return got, err
 }
 
-func (r *replayHandler) ListInstanceRestores(ctx context.Context, cluster, namespace, instance string) (*backupv1alpha1.RestoreList, error) {
+func (r *replayHandler) ListInstanceRestores(ctx context.Context, cluster, namespace, instance string) (*backupv1.RestoreList, error) {
 	c := r.call("listInstanceRestores", cluster, params("namespace", namespace, "instance", instance))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.ListInstanceRestores(ctx, cluster, namespace, instance)
@@ -477,7 +477,7 @@ func (r *replayHandler) GetStorageClass(ctx context.Context, cluster, name strin
 	return got, err
 }
 
-func (r *replayHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
+func (r *replayHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1.MonitoringClassList, error) {
 	c := r.call("listMonitoringClasses", cluster, params())
 	c.list = func(next handlers.Handler) (any, error) { return next.ListMonitoringClasses(ctx, cluster, provider) }
 	want := r.evaluate(ctx, c)
@@ -486,7 +486,7 @@ func (r *replayHandler) ListMonitoringClasses(ctx context.Context, cluster, prov
 	return got, err
 }
 
-func (r *replayHandler) GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1alpha1.MonitoringClass, error) {
+func (r *replayHandler) GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1.MonitoringClass, error) {
 	c := r.call("getMonitoringClass", cluster, params("name", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetMonitoringClass(ctx, cluster, name)
@@ -494,7 +494,7 @@ func (r *replayHandler) GetMonitoringClass(ctx context.Context, cluster, name st
 	return got, err
 }
 
-func (r *replayHandler) ListMonitoringDestinations(ctx context.Context, cluster, namespace string, p *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
+func (r *replayHandler) ListMonitoringDestinations(ctx context.Context, cluster, namespace string, p *api.ListMonitoringDestinationsParams) (*monitoringv1.MonitoringDestinationList, error) {
 	c := r.call("listMonitoringDestinations", cluster, params("namespace", namespace))
 	c.list = func(next handlers.Handler) (any, error) {
 		return next.ListMonitoringDestinations(ctx, cluster, namespace, p)
@@ -505,7 +505,7 @@ func (r *replayHandler) ListMonitoringDestinations(ctx context.Context, cluster,
 	return got, err
 }
 
-func (r *replayHandler) GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (r *replayHandler) GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1.MonitoringDestination, error) {
 	c := r.call("getMonitoringDestination", cluster, params("namespace", namespace, "name", name))
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetMonitoringDestination(ctx, cluster, namespace, name)
@@ -513,7 +513,7 @@ func (r *replayHandler) GetMonitoringDestination(ctx context.Context, cluster, n
 	return got, err
 }
 
-func (r *replayHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (r *replayHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	c := r.call("createMonitoringDestination", cluster, params("namespace", namespace))
 	c.body = destination
 	want := r.evaluate(ctx, c)
@@ -522,7 +522,7 @@ func (r *replayHandler) CreateMonitoringDestination(ctx context.Context, cluster
 	return got, err
 }
 
-func (r *replayHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (r *replayHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	c := r.call("updateMonitoringDestination", cluster, params("namespace", namespace, "name", name))
 	c.body = destination
 	want := r.evaluate(ctx, c)
@@ -539,7 +539,7 @@ func (r *replayHandler) DeleteMonitoringDestination(ctx context.Context, cluster
 	return err
 }
 
-func (r *replayHandler) ListMonitoringBindings(ctx context.Context, cluster, namespace string, p *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error) {
+func (r *replayHandler) ListMonitoringBindings(ctx context.Context, cluster, namespace string, p *api.ListMonitoringBindingsParams) (*monitoringv1.MonitoringBindingList, error) {
 	c := r.call("listMonitoringBindings", cluster, params("namespace", namespace))
 	c.list = func(next handlers.Handler) (any, error) {
 		return next.ListMonitoringBindings(ctx, cluster, namespace, p)
@@ -550,7 +550,7 @@ func (r *replayHandler) ListMonitoringBindings(ctx context.Context, cluster, nam
 	return got, err
 }
 
-func (r *replayHandler) GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringBinding, error) {
+func (r *replayHandler) GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1.MonitoringBinding, error) {
 	c := r.call("getMonitoringBinding", cluster, params("namespace", namespace, "name", name))
 	c.stored = func(next handlers.Handler) (any, error) {
 		return next.GetMonitoringBinding(ctx, cluster, namespace, name)

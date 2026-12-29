@@ -18,8 +18,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // DestinationReadinessChanged passes MonitoringDestination updates that
@@ -27,8 +27,8 @@ import (
 // of the destination's Ready condition at its current generation.
 func DestinationReadinessChanged() predicate.Funcs {
 	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
-		before, okOld := e.ObjectOld.(*monitoringv1alpha1.MonitoringDestination)
-		after, okNew := e.ObjectNew.(*monitoringv1alpha1.MonitoringDestination)
+		before, okOld := e.ObjectOld.(*monitoringv1.MonitoringDestination)
+		after, okNew := e.ObjectNew.(*monitoringv1.MonitoringDestination)
 		if !okOld || !okNew {
 			return false
 		}

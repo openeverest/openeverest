@@ -29,7 +29,7 @@ import {
   NetworkNode as NetworkNodeIcon,
   OverviewCard,
   Table,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import StatusField from 'components/status-field';
 import { getFormValuesFromCronExpression } from 'components/time-selection/time-selection.utils';
 import { DBClusterDetailsTabs } from 'pages/db-cluster-details/db-cluster-details.types';
@@ -67,7 +67,7 @@ export const BackupsDetails = ({
     }
   );
 
-  const backupsPath = `/databases/${namespace}/${instanceName}/${DBClusterDetailsTabs.backups}`;
+  const backupsPath = `/instances/${namespace}/${instanceName}/${DBClusterDetailsTabs.backups}`;
 
   const visibleBackups = useMemo(
     () => getRecentBackups(backups, MAX_VISIBLE_BACKUPS),

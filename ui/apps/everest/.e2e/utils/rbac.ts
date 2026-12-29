@@ -74,7 +74,7 @@ export const createDbWithParameters = async ({
 
   await submitWizard(page);
 
-  await page.goto('/databases');
+  await page.goto('/instances');
   await waitForStatus(page, dbName, 'Initializing', 120000);
   await waitForStatus(page, dbName, 'Up', 720000);
 };

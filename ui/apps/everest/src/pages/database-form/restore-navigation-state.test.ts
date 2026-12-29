@@ -53,7 +53,7 @@ describe('restore-navigation-state', () => {
       namespace: 'ns-a',
       restoreDataSource: {
         type: 'PointInTime',
-        recoveryTarget: 'date',
+        recoveryTarget: 'Date',
       },
     });
 

@@ -25,24 +25,30 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-// goModFile declares the module of the packages go-api covers: its module
-// path and the directory of a package make the import path of the package.
+// goModFile declares the module of a Go package: the path of the module
+// that encloses a package and the directory of the package relative to it
+// make the import path of the package.
 const goModFile = "go.mod"
 
 // goAPIEntries returns the exported API of every Go package in a directory
-// pattern such as contract/...: one entry per package, keyed by its import
+// pattern such as api/contract/...: one entry per package, keyed by its import
 // path and holding one line per exported declaration. A declaration is
 // reduced to what a caller depends on, so documentation, layout, parameter
 // names, function bodies and unexported identifiers do not count. The
 // constants this command generates are left out, since they are derived
 // from the fingerprints. A directory that does not exist, as at a tag that
 // predates it, has none.
+//
+// The import path comes from the go.mod nearest above each package, up to
+// root, so moving packages into a module of their own changes their keys:
+// the import path is part of their API.
 func goAPIEntries(root, pattern string) ([]entry, error) {
 	dir, ok := strings.CutSuffix(pattern, "/...")
 	if !ok {
@@ -53,7 +59,7 @@ func goAPIEntries(root, pattern string) ([]entry, error) {
 	if _, err := os.Stat(top); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	module := ""
+	modules := make(map[string]string)
 	err := filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -76,20 +82,52 @@ func goAPIEntries(root, pattern string) ([]entry, error) {
 		if err != nil {
 			return err
 		}
-		if module == "" {
-			if module, err = modulePath(root); err != nil {
-				return fmt.Errorf("the import path of %s: %w", filepath.ToSlash(rel), err)
-			}
+		importPath, err := packageImportPath(root, rel, modules)
+		if err != nil {
+			return fmt.Errorf("the import path of %s: %w", filepath.ToSlash(rel), err)
 		}
-		entries = append(entries, entry{key: module + "/" + filepath.ToSlash(rel), data: []byte(strings.Join(decls, "\n"))})
+		entries = append(entries, entry{key: importPath, data: []byte(strings.Join(decls, "\n"))})
 		return nil
 	})
 	return entries, err
 }
 
-// modulePath returns the module path the go.mod at root declares.
-func modulePath(root string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(root, goModFile)) //nolint:gosec // the go.mod of this repository
+// packageImportPath returns the import path of the package in rel, a
+// directory relative to root: the path of the module whose go.mod is
+// nearest above it, joined with the directory of the package within that
+// module. modules caches the module path of each directory that has a
+// go.mod; a directory without one maps to "".
+func packageImportPath(root, rel string, modules map[string]string) (string, error) {
+	for dir := filepath.ToSlash(rel); ; dir = path.Dir(dir) {
+		module, seen := modules[dir]
+		if !seen {
+			var err error
+			module, err = modulePath(filepath.Join(root, filepath.FromSlash(dir)))
+			switch {
+			case errors.Is(err, fs.ErrNotExist) && dir != ".":
+				module = ""
+			case err != nil:
+				return "", err
+			}
+			modules[dir] = module
+		}
+		if module == "" {
+			continue
+		}
+		within, err := filepath.Rel(filepath.FromSlash(dir), rel)
+		if err != nil {
+			return "", err
+		}
+		if within == "." {
+			return module, nil
+		}
+		return module + "/" + filepath.ToSlash(within), nil
+	}
+}
+
+// modulePath returns the module path the go.mod in dir declares.
+func modulePath(dir string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, goModFile)) //nolint:gosec // a go.mod of this repository
 	if err != nil {
 		return "", err
 	}

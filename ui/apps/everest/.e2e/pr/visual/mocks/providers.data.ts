@@ -30,7 +30,7 @@ export const mockProviders: any = {
   items: [
     {
       kind: 'Provider',
-      apiVersion: 'core.openeverest.io/v1alpha1',
+      apiVersion: 'core.openeverest.io/v1',
       metadata: {
         name: 'percona-server-mongodb',
       },
@@ -241,7 +241,7 @@ export const mockProviders: any = {
                         },
                       ],
                     },
-                    path: 'spec.components.engine.service.serviceType',
+                    path: 'spec.components.engine.service.type',
                     uiType: 'select',
                   },
                   storageClass: {
@@ -267,7 +267,7 @@ export const mockProviders: any = {
                   },
                 },
                 componentsOrder: ['storageClass', 'configuration'],
-                description: 'Configure advanced settings for your database',
+                description: 'Configure advanced settings for your instance',
                 label: 'Advanced configuration',
               },
               databaseVersion: {
@@ -442,7 +442,7 @@ export const mockProviders: any = {
                         },
                       ],
                     },
-                    path: 'spec.components.proxy.service.serviceType',
+                    path: 'spec.components.proxy.service.type',
                     uiType: 'select',
                   },
                   storageClass: {
@@ -468,7 +468,7 @@ export const mockProviders: any = {
                   },
                 },
                 componentsOrder: ['storageClass', 'configuration'],
-                description: 'Configure advanced settings for your database',
+                description: 'Configure advanced settings for your instance',
                 label: 'Advanced configuration',
               },
               databaseVersion: {
@@ -582,7 +582,7 @@ export const mockProviders: any = {
                           celExpr:
                             '!(spec.components.engine.replicas > 1 && spec.components.configServer.replicas == 1)',
                           message:
-                            'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1',
+                            'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1',
                         },
                       ],
                       int: true,

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { MongoIcon, MySqlIcon, PostgreSqlIcon } from '@percona/ui-lib';
-import { DbEngineType, DbType, ProxyType } from '@percona/types';
+import { MongoIcon, MySqlIcon, PostgreSqlIcon } from '@openeverest/ui-lib';
+import { DbEngineType, DbType, ProxyType } from '@openeverest/types';
 import {
   DbCluster,
   Proxy,
@@ -726,7 +726,7 @@ export const getAffinityComponentLabel = (
     case AffinityComponent.ConfigServer:
       return 'Config Server';
     case AffinityComponent.DbNode:
-      return 'DB Node';
+      return 'Instance Node';
     default:
       return '';
   }

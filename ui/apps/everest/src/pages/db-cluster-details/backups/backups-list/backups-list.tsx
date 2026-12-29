@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import StatusField from 'components/status-field';
 import { CustomConfirmDialog } from 'components/custom-confirm-dialog/custom-confirm-dialog';
 import { CustomConfirmDialogType } from 'components/custom-confirm-dialog/custom-confirm-dialog.types';
@@ -172,25 +172,23 @@ export const BackupsList = () => {
           const remainingBackups = backups.filter(
             (b) => b.metadata?.name !== selectedBackup
           );
-          const existingStorages = instance.spec?.backup?.storages ?? [];
+          const backupSpec = instance.spec?.backup;
+          const existingStorages = backupSpec?.storages ?? [];
           const remainingStorages = removeUnusedStorages(
             existingStorages,
             remainingBackups
           );
-          if (remainingStorages.length < existingStorages.length) {
+          if (
+            backupSpec &&
+            remainingStorages.length < existingStorages.length
+          ) {
             const updatedInstance: Instance = {
               ...instance,
               spec: {
                 ...instance.spec,
                 backup:
-                  remainingStorages.length > 0
-                    ? {
-                        classRef: instance.spec?.backup?.classRef ?? {
-                          name: '',
-                        },
-                        enabled: instance.spec?.backup?.enabled ?? true,
-                        storages: remainingStorages,
-                      }
+                  remainingStorages.length > 0 || backupSpec.volumeSnapshot
+                    ? { ...backupSpec, storages: remainingStorages }
                     : undefined,
               },
             };

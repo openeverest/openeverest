@@ -1,0 +1,65 @@
+# The CRDs first, then core: sync waves order the two when an app of apps
+# syncs them. Use the same version for both.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openeverest-crds
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  destination:
+    namespace: openeverest-system
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    # The OCI registry: needs a Helm repository with enableOCI: "true" for
+    # ghcr.io/openeverest/charts.
+    chart: openeverest-crds
+    repoURL: ghcr.io/openeverest/charts
+    targetRevision: 2.0.0
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openeverest
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  destination:
+    namespace: openeverest-system
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+  # Unless `controller.webhook.certs` is set, the webhook certificate and
+  # its CA are regenerated on every sync. Ignore the Secret and the
+  # webhooks' caBundle together (see argocd.md).
+  - group: ""
+    jsonPointers:
+    - /data
+    kind: Secret
+    name: openeverest-controller-webhook-tls
+    namespace: openeverest-system
+  - group: admissionregistration.k8s.io
+    jqPathExpressions:
+    - .webhooks[]?.clientConfig.caBundle
+    kind: ValidatingWebhookConfiguration
+    name: openeverest-controller-webhook
+  project: default
+  source:
+    chart: openeverest
+    repoURL: https://openeverest.io/openeverest
+    targetRevision: 2.0.0
+    helm:
+      # The openeverest-crds Application manages the CRDs.
+      skipCrds: true
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    # Keeps the sync from overwriting the fields in ignoreDifferences.
+    - RespectIgnoreDifferences=true
+    - ServerSideApply=true
