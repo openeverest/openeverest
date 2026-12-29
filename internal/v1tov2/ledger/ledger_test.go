@@ -163,14 +163,19 @@ func TestActions(t *testing.T) {
 	assert.Equal(t, "switch/remove-v1-release keep", steps(by("Secret everest-system/everest-jwt")), "v1's platform Secret is left as it is")
 	assert.Equal(t, "switch/create-platform create", steps(by("Secret everest-system/openeverest-accounts")), "v2's accounts are created from v1's")
 	assert.Equal(t, "switch/create-platform create", steps(by("ConfigMap everest-system/openeverest-rbac")))
-	assert.Equal(t, "switch/remove-v1-release patch, switch/create-platform patch", all("Namespace everest-system"),
-		"the system namespace is kept, and marked as switched",
+	assert.Equal(t, "switch/remove-v1-release patch, switch/create-platform patch, finalize/remove-v1-platform patch", all("Namespace everest-system"),
+		"the system namespace is kept, marked as switched, and unmarked at finalize",
+	)
+	assert.Equal(t, "switch/remove-v1-release keep, finalize/remove-v1-platform delete", all("Secret everest-system/everest-jwt"),
+		"v1's platform Secret is left as it is until finalize",
 	)
 	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
 	for _, a := range actions {
-		assert.NotEqual(t, "Secret everest-system/everest-blocklist", a.Object.Kind+" "+a.Object.Key(),
-			"switch leaves v1's revoked sessions, which its release doesn't render, alone",
-		)
+		if a.Phase == state.PhaseSwitch {
+			assert.NotEqual(t, "Secret everest-system/everest-blocklist", a.Object.Kind+" "+a.Object.Key(),
+				"switch leaves v1's revoked sessions, which its release doesn't render, alone",
+			)
+		}
 		assert.NotEqual(t, "Secret everest-system/openeverest-jwt", a.Object.Kind+" "+a.Object.Key(), "v2 makes its own JWT key")
 	}
 	for _, a := range actions {

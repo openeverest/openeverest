@@ -43,9 +43,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -1210,6 +1214,23 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 	ns := &corev1.Namespace{}
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: framework.SystemNamespace}, ns))
 	assert.Equal(t, baselineSystemNamespaceUID, ns.UID, "the system namespace was re-created")
+	assert.NotContains(t, ns.Annotations, contract.SwitchedAnnotation, "v1's CRDs are gone, and the switched annotation with them")
+	assert.Equal(t, common.OriginV1, ns.Labels[common.OriginLabel], "telemetry reports a migrated install")
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, name := range names.V1Platform(kind) {
+			_, err := framework.Get(ctx, cluster.Client, schema.GroupVersionKind{Version: "v1", Kind: kind}, framework.SystemNamespace, name)
+			assert.True(t, apierrors.IsNotFound(err), "v1's %s %s remains", kind, name)
+		}
+	}
+	namespaces := &corev1.NamespaceList{}
+	require.NoError(t, cluster.Client.List(ctx, namespaces, client.MatchingLabels{inventory.DBNamespaceLabel: inventory.DBNamespaceLabelValue}))
+	for _, n := range namespaces.Items {
+		assert.Fail(t, "v1's marker remains", "the namespace %s still has %s=%s", n.Name, inventory.DBNamespaceLabel, inventory.DBNamespaceLabelValue)
+	}
+	for _, name := range installation.V1.DBNamespaces() {
+		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: name}, ns))
+		assert.Equal(t, common.ManagedNamespaceValue, ns.Labels[common.ManagedNamespaceLabel], "v2 manages the DB namespace %s", name)
+	}
 }
 
 // v1ChartPrefixes are the charts of v1 releases, with their version as
