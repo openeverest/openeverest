@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package v1test provides the tests of everest-v1-to-v2 with the OpenEverest
-// v1 1.17.1 installation of the fixtures in internal/v1tov2/testdata, and a
+// Package v1test provides the tests of openeverest-v1-to-v2 with the
+// OpenEverest v1 1.17.1 installation of the fixtures in internal/v1tov2/testdata, and a
 // fake cluster to read it from.
 package v1test
 

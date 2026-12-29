@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Package switchover replaces the v1 control plane with v2's while every
-// database keeps running: the switch phase of everest-v1-to-v2 (the
+// database keeps running: the switch phase of openeverest-v1-to-v2 (the
 // package isn't named switch, a Go keyword).
 //
 // Its steps act only on the v1 objects prepare recorded in the ledger, by
@@ -54,7 +54,7 @@ const (
 )
 
 // FieldManager is the field manager of what switch applies itself.
-const FieldManager = "everest-v1-to-v2"
+const FieldManager = "openeverest-v1-to-v2"
 
 // Options configure the switch.
 type Options struct {

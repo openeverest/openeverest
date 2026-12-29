@@ -182,7 +182,7 @@ func TestPlan(t *testing.T) {
 		"plan gives the remedy of a warning",
 	)
 	assert.Contains(t, stdout, "everest/mig-pxc")
-	assert.Contains(t, stdout, "Next: everest-v1-to-v2 prepare")
+	assert.Contains(t, stdout, "Next: openeverest-v1-to-v2 prepare")
 
 	lock, _, err := planfile.ReadLock(workdir)
 	require.NoError(t, err)

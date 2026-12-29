@@ -57,7 +57,7 @@ const (
 	// localCluster is the name v2 gives the cluster it runs in.
 	localCluster = "main"
 	// commentPrefix starts the comments the translation writes.
-	commentPrefix = "# everest-v1-to-v2: "
+	commentPrefix = "# openeverest-v1-to-v2: "
 	// policyField is the field notes on the policy are about.
 	policyField = "data[" + PolicyKey + "]"
 )

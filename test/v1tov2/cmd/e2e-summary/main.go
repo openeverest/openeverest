@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Command e2e-summary turns the `go test -json` output of the
-// everest-v1-to-v2 e2e suite into a Markdown table, one row per scenario
+// openeverest-v1-to-v2 e2e suite into a Markdown table, one row per scenario
 // and assertion (test and subtest), with the first lines of each failure,
 // for a GitHub job summary.
 //
@@ -59,7 +59,7 @@ type result struct {
 const maxFailureLines = 12
 
 func main() {
-	title := flag.String("title", "everest-v1-to-v2 e2e", "heading of the summary")
+	title := flag.String("title", "openeverest-v1-to-v2 e2e", "heading of the summary")
 	flag.Parse()
 	if err := summarize(os.Stdin, os.Stdout, *title); err != nil {
 		fmt.Fprintln(os.Stderr, err)

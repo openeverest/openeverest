@@ -246,7 +246,7 @@ func (a *adoption) recordHandover(ctx context.Context, sc *steps.Context, in *un
 
 // handoverFieldManager is the field manager of the handover patch: the
 // time the API server records for it is the handover's.
-const handoverFieldManager = "everest-v1-to-v2-adopt"
+const handoverFieldManager = "openeverest-v1-to-v2-adopt"
 
 // handOver makes the Instance in the controller of the object ref, and
 // returns when the API server recorded the handover patch: zero when it

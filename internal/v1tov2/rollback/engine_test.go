@@ -80,7 +80,7 @@ func TestResumeAfterFaults(t *testing.T) {
 	require.ErrorAs(t, err, &failure)
 	assert.Equal(t, StepRestoreOwnership, failure.Step)
 	assert.True(t, failure.RerunSafe)
-	assert.Equal(t, "everest-v1-to-v2 rollback", failure.Next)
+	assert.Equal(t, "openeverest-v1-to-v2 rollback", failure.Next)
 	assert.Empty(t, finalizers())
 
 	require.NoError(t, run("crash-after:rollback/"+StepRestoreOwnership))

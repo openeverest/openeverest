@@ -85,7 +85,7 @@ func TestDeleteV2Objects(t *testing.T) {
 	mdOurs := obj("monitoring.openeverest.io/v1", "MonitoringDestination", "db", "pmm", "md-1")
 	mdOurs.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
 	token := secret("db", "pmm-pmm-token", "s-1", ours)
-	blob := secret(sysNS, "everest-v1-to-v2-export-1-0", "s-2", map[string]string{state.ManagedByLabel: state.ManagedBy, state.BlobLabel: "export"})
+	blob := secret(sysNS, "openeverest-v1-to-v2-export-1-0", "s-2", map[string]string{state.ManagedByLabel: state.ManagedBy, state.BlobLabel: "export"})
 	creds := secret("db", "s3", "s-3", map[string]string{common.OpenEverestBackupStorageClassLabel: "s3"})
 	accounts := secret(sysNS, "everest-accounts", "s-4", ours)
 

@@ -199,7 +199,7 @@ func TestActions(t *testing.T) {
 		"an object is listed at each step that acts on it, deleted last",
 	)
 	assert.Equal(t, "switch/freeze-v1 scale, switch/remove-v1-release delete", all("Deployment everest-system/everest-operator"))
-	assert.Equal(t, "finalize/cleanup delete", all("Secret everest-system/everest-v1-to-v2-export-*"))
+	assert.Equal(t, "finalize/cleanup delete", all("Secret everest-system/openeverest-v1-to-v2-export-*"))
 
 	seen := make(map[string]bool)
 	last := -1

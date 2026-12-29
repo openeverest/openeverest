@@ -1,6 +1,6 @@
-# everest-v1-to-v2 e2e suite
+# openeverest-v1-to-v2 e2e suite
 
-The suite installs a real OpenEverest v1 on a kind (CI) or k3d (local) cluster, puts databases and data in it, and drives `everest-v1-to-v2` against it. It checks what the tool reports and what it changes, with a writer running against every database. Its design follows the "E2E tiers" and "Fault injection" decisions of [#2467](https://github.com/openeverest/openeverest/issues/2467).
+The suite installs a real OpenEverest v1 on a kind (CI) or k3d (local) cluster, puts databases and data in it, and drives `openeverest-v1-to-v2` against it. It checks what the tool reports and what it changes, with a writer running against every database. Its design follows the "E2E tiers" and "Fault injection" decisions of [#2467](https://github.com/openeverest/openeverest/issues/2467).
 
 ## Running it locally
 
@@ -53,7 +53,7 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 | `E2E_CORE_CHART_VERSION` | `2.0.0-alpha.2` | Published OpenEverest chart that plan installs without `E2E_CORE_CHART` (`framework.DefaultCoreChartVersion`) |
 | `E2E_CORE_IMAGES` | | Image archive, as `docker save` writes it, that the suite loads into the cluster: the images of `E2E_CORE_CHART` |
 | `E2E_CHARTS` | registry | Directory of provider charts, `<chart>-<version>.tgz` as `helm pull` saves them, of the phases that take `--charts` (assess, plan, run), in every lane |
-| `E2E_TOOL` | | `everest-v1-to-v2` binary to test; empty builds it from the checkout |
+| `E2E_TOOL` | | `openeverest-v1-to-v2` binary to test; empty builds it from the checkout |
 | `E2E_TOOL_ARGS` | | Extra arguments of every tool command, space-separated. Not `--index` or `--charts`, which other commands refuse: use `E2E_INDEX` and `E2E_CHARTS` |
 | `E2E_ARTIFACTS` | temp dir | Where the artifacts go |
 | `E2E_RUN` | | Tests to run, as `go test -run` (make variable) |
@@ -90,7 +90,7 @@ Every lane runs `.github/workflows/v1-to-v2-e2e-run.yml` on `ubuntu-latest`. The
 - writes a job summary with a row per test and subtest (`cmd/e2e-summary` renders `go test -json`), and the peak memory and disk use;
 - uploads the artifacts, with the cluster diagnostics when the lane fails or is cancelled.
 
-A failed nightly opens or comments on the issue "everest-v1-to-v2 nightly e2e is failing".
+A failed nightly opens or comments on the issue "openeverest-v1-to-v2 nightly e2e is failing".
 
 The drift check (`drift/`) needs no cluster. It fails in two cases:
 

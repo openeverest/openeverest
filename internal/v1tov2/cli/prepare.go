@@ -83,7 +83,7 @@ It needs the plan and lock.json of plan in the work directory, and:
     and in ledger.json;
   - exports the v1 Helm releases, platform Secrets and ConfigMaps,
     namespaces, and v1, Percona and OLM objects, Secrets included, to
-    export/, and keeps a copy in Secrets everest-v1-to-v2-export-* of the
+    export/, and keeps a copy in Secrets openeverest-v1-to-v2-export-* of the
     system namespace.
 
 The work directory and the export hold credentials. Running prepare again

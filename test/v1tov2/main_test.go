@@ -15,7 +15,7 @@
 //go:build e2e
 
 // Package v1tov2_test upgrades a real OpenEverest v1 installation to v2
-// with everest-v1-to-v2, on kind or k3d. TestMain builds the installation
+// with openeverest-v1-to-v2, on kind or k3d. TestMain builds the installation
 // once (framework.DefaultInstallation), which writes rows to each database
 // before backing it up, and records a baseline snapshot; the tests run
 // phases of the tool against it.

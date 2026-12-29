@@ -190,11 +190,11 @@ func TestReconcileAddsWhatTheLiveIndexLacks(t *testing.T) {
 	f.index = indexWith(t, map[string][]string{"openeverest": {"2.0.0-alpha.3", "2.0.0-alpha.1"}})
 	f.addRelease("v2.0.0-rc.1", true, map[string][]byte{"openeverest-2.0.0-rc.1.tgz": nil})
 	f.addRelease("v2.0.0-beta.1", false, map[string][]byte{
-		"openeverest-2.0.0-beta.1.tgz":     nil,
-		"everest-crds-2.0.0-beta.1.tgz":    nil,
-		"openeverest-linux-amd64":          []byte("a binary"),
-		"openeverest-checksums.txt":        []byte("sums"),
-		"everest-v1-to-v2-linux-amd64.tgz": []byte("not this release's version"),
+		"openeverest-2.0.0-beta.1.tgz":         nil,
+		"everest-crds-2.0.0-beta.1.tgz":        nil,
+		"openeverest-linux-amd64":              []byte("a binary"),
+		"openeverest-checksums.txt":            []byte("sums"),
+		"openeverest-v1-to-v2-linux-amd64.tgz": []byte("not this release's version"),
 	})
 	f.addRelease("v2.0.0-alpha.3", false, map[string][]byte{"openeverest-2.0.0-alpha.3.tgz": nil})
 	f.addRelease("v1.18.0", false, map[string][]byte{"everestctl-linux-amd64": []byte("v1")})

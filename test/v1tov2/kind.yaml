@@ -1,4 +1,5 @@
-# The kind cluster of the everest-v1-to-v2 e2e suite (E2E_CLUSTER_PROVIDER=kind).
+# The kind cluster of the openeverest-v1-to-v2 e2e suite
+# (E2E_CLUSTER_PROVIDER=kind).
 # The suite passes the cluster's name, and the node image dev/kind_config.yaml
 # pins.
 #

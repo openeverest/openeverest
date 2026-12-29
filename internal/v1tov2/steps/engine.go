@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package steps runs the phases of everest-v1-to-v2 that change the
+// Package steps runs the phases of openeverest-v1-to-v2 that change the
 // cluster as numbered steps with stable IDs, recorded in the progress
 // record, so that a phase interrupted anywhere resumes where it stopped.
 //

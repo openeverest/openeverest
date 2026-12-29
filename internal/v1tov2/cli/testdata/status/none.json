@@ -10,5 +10,5 @@
   "rollback": {
     "available": false
   },
-  "next": "everest-v1-to-v2 assess, then everest-v1-to-v2 plan and everest-v1-to-v2 prepare"
+  "next": "openeverest-v1-to-v2 assess, then openeverest-v1-to-v2 plan and openeverest-v1-to-v2 prepare"
 }
