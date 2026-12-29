@@ -195,6 +195,11 @@ func (r *backupImportReconciler) updateErrorStatus(
 	return reconcile.Result{}, cause
 }
 
+type storageIdentity struct {
+	namespace string
+	name      string
+}
+
 // dedupBackups filters out the discovered backups whose data the storage's
 // namespace already tracks: an external Backup with the same (storageRef,
 // external.path) pair, or data under a directory an Instance backs up to on
@@ -209,11 +214,6 @@ func (r *backupImportReconciler) updateErrorStatus(
 // long as one of its Backups is left, because a Backup records only that
 // directory in status.path and not where its own data is. The data is
 // imported when none of them are left.
-type storageIdentity struct {
-	namespace string
-	name      string
-}
-
 func (r *backupImportReconciler) dedupBackups(
 	ctx context.Context,
 	storage *backupv1.BackupStorage,
@@ -242,6 +242,9 @@ func (r *backupImportReconciler) dedupBackups(
 		}
 
 		ext := backup.Spec.Origin.External
+		if ext != nil && isOtherNamespacePath(ext.Path, style, storage.Namespace) {
+			continue
+		}
 		if ext != nil && backup.Spec.StorageRef.Name == storage.Name && underAny(keyPrefix+ext.Path, instanceDirs) {
 			continue
 		}
@@ -373,6 +376,29 @@ func (r *backupImportReconciler) instanceBackupDirs(
 		}
 	}
 	return dirs, nil
+}
+
+// isOtherNamespacePath reports whether a discovered external path belongs to a
+// different namespace's Instance backup directory. BackupPath places the
+// namespace right after "backups/" (or "backups_" in the flat layout), so this
+// works even when that namespace's Instance or BackupStorage no longer exists,
+// or when its storage prefix is nested below the importing storage's prefix.
+// Legacy paths without that segment are left to the normal dedup rules.
+func isOtherNamespacePath(relPath string, style backupv1.BackupPathStyle, namespace string) bool {
+	if style == backupv1.BackupPathFlat {
+		rest, ok := strings.CutPrefix(relPath, "backups_")
+		if !ok {
+			return false
+		}
+		other, _, found := strings.Cut(rest, "_")
+		return found && other != "" && other != namespace
+	}
+	rest, ok := strings.CutPrefix(relPath, "backups/")
+	if !ok {
+		return false
+	}
+	other, _, found := strings.Cut(rest, "/")
+	return found && other != "" && other != namespace
 }
 
 // underAny reports whether p is one of dirs or lies under one of them.
