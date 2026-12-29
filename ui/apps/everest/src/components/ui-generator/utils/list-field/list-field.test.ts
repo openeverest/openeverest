@@ -525,7 +525,7 @@ describe('list field in a shape this version does not support', () => {
       'a widget as the item',
       'itemTemplate: { uiType: widget, widgetType: chips }',
     ],
-    ['no item template', 'techPreview: true'],
+    ['no item template', ''],
   ];
 
   describe.each(UNSUPPORTED)('%s', (_, list) => {
