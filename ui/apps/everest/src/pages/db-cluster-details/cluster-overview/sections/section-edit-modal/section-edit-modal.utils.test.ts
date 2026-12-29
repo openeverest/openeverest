@@ -35,7 +35,7 @@ const makeInstance = (storageClass: string): Instance =>
 
 const makeStorageClasses = (
   name: string,
-  allowVolumeExpansion: boolean
+  allowVolumeExpansion?: boolean
 ): StorageClass[] => [
   {
     metadata: { name },
@@ -58,21 +58,25 @@ const makeSections = (path = STORAGE_SIZE_PATH): Record<string, Section> => ({
 });
 
 describe('applyRuntimeOverrides', () => {
-  it('disables storage size field when allowVolumeExpansion is false', () => {
-    const result = applyRuntimeOverrides(
-      makeSections(),
-      makeInstance('standard'),
-      makeStorageClasses('standard', false)
-    );
+  // Kubernetes leaves the flag out when it isn't set, and doesn't expand volumes then.
+  it.each([false, undefined])(
+    'disables storage size field when allowVolumeExpansion is %s',
+    (allowVolumeExpansion) => {
+      const result = applyRuntimeOverrides(
+        makeSections(),
+        makeInstance('standard'),
+        makeStorageClasses('standard', allowVolumeExpansion)
+      );
 
-    const component = result.resources.components.diskSize;
-    expect('fieldParams' in component && component.fieldParams).toEqual(
-      expect.objectContaining({
-        disabled: true,
-        tooltip: expect.stringContaining("can't change the disk size"),
-      })
-    );
-  });
+      const component = result.resources.components.diskSize;
+      expect('fieldParams' in component && component.fieldParams).toEqual(
+        expect.objectContaining({
+          disabled: true,
+          tooltip: expect.stringContaining("can't change the disk size"),
+        })
+      );
+    }
+  );
 
   it.each([
     ['engine', '25Gi', '10Gi', undefined],
