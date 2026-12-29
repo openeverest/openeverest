@@ -728,6 +728,39 @@ jobs:
           pnpm --filter "@openeverest/plugin-theme" test
           pnpm --filter "@openeverest/everest" test:unit
 
+  # Publish npm packages (publish-npm.yml) publishes the npm packages for
+  # plugins (ui/npm-packages.mjs). Packing them and publishing as a dry run
+  # here proves on every pull request that touches them, or the workflows,
+  # that a publish can, and check fails on a final version older than npm's
+  # latest, a forgotten bump.
+  npm_packages:
+    name: npm packages
+    needs: prepare
+    if: needs.prepare.outputs.frontend == 'true' || needs.prepare.outputs.workflows == 'true'
+    timeout-minutes: 15
+    runs-on: cncf-ubuntu-8-32-x86
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Node and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Test the dist-tag rules
+        run: node --test ui/npm-packages.test.mjs
+
+      # A release-* branch may carry an older version line on purpose.
+      - name: Check the versions against npm
+        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        run: node ui/npm-packages.mjs check
+
+      - name: Pack and publish as a dry run
+        run: |
+          set -euo pipefail
+          node ui/npm-packages.mjs pack "$RUNNER_TEMP/npm"
+          node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm" --dry-run
+
   fe_browser_tests:
     name: FE Browser Tests
     needs: prepare
@@ -803,6 +836,7 @@ jobs:
       - compat_e2e
       - fe_checks
       - fe_unit_tests
+      - npm_packages
       - fe_browser_tests
       - fe_e2e_tests
       - copyright
