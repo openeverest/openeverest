@@ -8,7 +8,10 @@
 # the set's latest tag; otherwise it keeps that tag, and the modules that
 # require it require that version. A module of this repository requires the
 # others at the version the release gives them: in the tree they are
-# replaced with their directories, which a module's dependents ignore.
+# replaced with their directories, which a module's dependents ignore. The
+# commit a release tags drops those replaces, as go install and go run
+# refuse a module whose go.mod has one, and the next commit on the release
+# branch restores them.
 sets:
   - name: core
     always: true
