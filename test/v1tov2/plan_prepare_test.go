@@ -18,6 +18,8 @@ package v1tov2_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"os"
@@ -44,6 +46,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -54,9 +57,10 @@ type coreChartFile struct {
 	Path string
 	// Version is the chart's version, which the lockfile pins.
 	Version string
-	// Digest is the sha256 the chart repository's index lists for it, which
-	// the lockfile must pin; none for a chart built from the checkout.
-	Digest string
+	// Digest is the digest of its OCI manifest, which a published tool's
+	// lockfile must pin, and SHA256 the archive's sha256; none for a chart
+	// built from the checkout.
+	Digest, SHA256 string
 }
 
 // theCoreChart is the chart coreChart returned first.
@@ -68,7 +72,7 @@ var theCoreChart *coreChartFile
 // the tool from a checkout can't name: E2E_CORE_CHART, the checkout's
 // (make v1-to-v2-e2e-core), so that the tool is tested against the core
 // it ships with; or else the release E2E_CORE_CHART_VERSION names,
-// downloaded to the artifacts and checked against the repository's index.
+// pulled from its OCI repository to the artifacts.
 func coreChart(ctx context.Context, t *testing.T) coreChartFile {
 	t.Helper()
 	if theCoreChart != nil {
@@ -85,31 +89,33 @@ func coreChart(ctx context.Context, t *testing.T) coreChartFile {
 		}
 		t.Logf("the core chart is %s %s, of E2E_CORE_CHART", ch.Name(), c.Version)
 	} else {
-		data, digest, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, cfg.CoreChartVersion)
+		oci, err := providers.NewOCICharts()
+		require.NoError(t, err)
+		data, digest, err := oci.Pull(ctx, plan.DefaultCoreChart, cfg.CoreChartVersion, "")
 		require.NoError(t, err)
 		require.NotEmpty(t, digest)
-		c.Version, c.Digest = cfg.CoreChartVersion, digest
+		sum := sha256.Sum256(data)
+		c.Version, c.Digest, c.SHA256 = cfg.CoreChartVersion, digest, hex.EncodeToString(sum[:])
 		c.Path = filepath.Join(cfg.Artifacts, "openeverest-"+c.Version+".tgz")
 		require.NoError(t, os.WriteFile(c.Path, data, 0o600))
-		t.Logf("the core chart is the published openeverest %s", c.Version)
+		t.Logf("the core chart is the published %s %s, %s", plan.DefaultCoreChart, c.Version, digest)
 	}
 	theCoreChart = c
 	return *c
 }
 
 // coreChartArgs returns the arguments that give plan the OpenEverest
-// chart, and the digest the chart repository's index lists for it, which
-// the lockfile must pin (none for E2E_CORE_CHART). A tool built from the
-// checkout has no published chart of its own: it gets coreChart's with
-// --core-chart. A published tool (E2E_TOOL) pulls and checks its own,
-// unless E2E_CORE_CHART names one.
-func coreChartArgs(ctx context.Context, t *testing.T) ([]string, string) {
+// chart, and the chart, whose digests the lockfile must pin (none for
+// E2E_CORE_CHART). A tool built from the checkout has no published chart
+// of its own: it gets coreChart's with --core-chart. A published tool
+// (E2E_TOOL) pulls its own from OCI, unless E2E_CORE_CHART names one.
+func coreChartArgs(ctx context.Context, t *testing.T) ([]string, coreChartFile) {
 	t.Helper()
 	c := coreChart(ctx, t)
 	if cfg.Tool != "" && cfg.CoreChart == "" {
-		return nil, c.Digest
+		return nil, c
 	}
-	return []string{"--core-chart", c.Path}, c.Digest
+	return []string{"--core-chart", c.Path}, c
 }
 
 // unplannable returns the engines of the installation that no provider
@@ -272,7 +278,7 @@ func TestPlanPrepare(t *testing.T) {
 	ctx := context.Background()
 	tool := newTool(t)
 	ns := framework.SystemNamespace
-	coreArgs, coreDigest := coreChartArgs(ctx, t)
+	coreArgs, core := coreChartArgs(ctx, t)
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
 	pins, pinned := planPins(ctx, t, tool)
@@ -332,11 +338,12 @@ func TestPlanPrepare(t *testing.T) {
 		assert.Equal(t, lock.PlanSHA256, sum)
 		assert.Len(t, p.Instances, len(installation.Databases))
 		assert.Equal(t, coreChart(ctx, t).Version, lock.Core.Version)
-		if coreDigest != "" {
-			assert.Equal(t, coreDigest, lock.Core.ArchiveSHA256, "the core chart pinned is the one the repository's index lists")
+		if core.SHA256 != "" {
+			assert.Equal(t, core.SHA256, lock.Core.ArchiveSHA256, "the core chart pinned is the one published")
 		}
-		if cfg.Tool != "" {
-			assert.Equal(t, coreDigest, lock.Core.IndexDigest, "a published tool checks the core chart against the index")
+		if coreArgs == nil {
+			assert.Equal(t, plan.DefaultCoreChart, lock.Core.Chart, "a published tool pulls its core chart from OCI")
+			assert.Equal(t, core.Digest, lock.Core.IndexDigest, "and pins the digest of its manifest")
 		}
 		for _, c := range lock.Charts() {
 			require.NoError(t, planfile.VerifyChart(tool.Workdir, c), "chart %s", c.Chart)

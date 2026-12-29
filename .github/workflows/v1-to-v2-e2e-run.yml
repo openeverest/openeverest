@@ -68,12 +68,12 @@ on:
         description: >-
           Artifact of the calling run with the core to migrate into, as make v1-to-v2-e2e-core writes it: images.tar,
           loaded into the cluster (E2E_CORE_IMAGES), and openeverest-<version>.tgz (E2E_CORE_CHART); empty migrates
-          into the published chart of core-version
+          into the published chart of core-version, or else of tool-release
         type: string
         required: false
         default: ""
       core-version:
-        description: "Published OpenEverest chart to migrate into without core-artifact (E2E_CORE_CHART_VERSION); empty: the suite's default"
+        description: "Published OpenEverest chart to migrate into without core-artifact (E2E_CORE_CHART_VERSION); empty: tool-release's, or the suite's default"
         type: string
         required: false
         default: ""
@@ -216,7 +216,12 @@ jobs:
           INDEX_LIVE: ${{ inputs.index-live }}
           CORE_ARTIFACT: ${{ inputs.core-artifact }}
           CORE_VERSION: ${{ inputs.core-version }}
+          TOOL_RELEASE: ${{ inputs.tool-release }}
         run: |
+          # A published tool pulls the chart of its own release from OCI.
+          if [ -z "$CORE_ARTIFACT" ] && [ -z "$CORE_VERSION" ] && [ -n "$TOOL_RELEASE" ]; then
+            CORE_VERSION=${TOOL_RELEASE#v}
+          fi
           index=$INDEX
           if [ -n "$INDEX_ARTIFACT" ]; then
             index=$RUNNER_TEMP/hub-index/index.json
