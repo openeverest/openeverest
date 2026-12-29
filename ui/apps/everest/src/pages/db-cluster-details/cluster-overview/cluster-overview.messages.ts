@@ -74,7 +74,5 @@ export const Messages = {
     storageClass: 'Storage class',
     podSchedulingPolicy: 'Pod scheduling policy',
     exposureMethod: 'Exposure Method',
-    loadBalancerConfig: 'Load balancer config',
-    splitHorizonDNS: 'Split-Horizon DNS',
   },
 };
