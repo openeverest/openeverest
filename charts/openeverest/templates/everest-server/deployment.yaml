@@ -55,6 +55,9 @@ spec:
       - name: server
         image: {{ .Values.server.image.repository }}:{{ .Values.server.image.tag | default .Chart.AppVersion }}
         imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+        # A refusal to start, such as next to OpenEverest v1, shows in the
+        # pod's status too.
+        terminationMessagePolicy: FallbackToLogsOnError
         command:
         - {{ .Values.server.command }}
         ports:

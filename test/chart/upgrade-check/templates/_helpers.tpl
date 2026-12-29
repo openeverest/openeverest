@@ -1,1 +1,1 @@
-../../../../charts/openeverest/charts/everest-crds/templates/_helpers.tpl
+../../../../charts/openeverest/charts/openeverest-crds/templates/_helpers.tpl

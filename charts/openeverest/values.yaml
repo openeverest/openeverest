@@ -317,8 +317,11 @@ plugin-hub:
     # -- API version of the Plugin the sub-chart renders: this chart serves `extensions.openeverest.io/v1`.
     apiVersion: extensions.openeverest.io/v1
 # DO NOT CHANGE.
-# We set this to `false` to prevent the CRDs from being rendered as a template.
-# The CRDs are already installed as a part of the crds/ directory via the sub-chart.
+# The openeverest-crds subchart renders the CRDs as templates, with its upgrade check. It's off here: this chart's crds/
+# installs the CRDs on the first install, and Helm never upgrades crds/, so the CRDs are upgraded by installing the
+# openeverest-crds chart as its own release before upgrading this one (see the README). Enabled, the CRDs are templates
+# of this release, and a fresh install fails: Helm can't map the objects of those CRDs this chart renders, such as the
+# s3 BackupStorageClass and plugin-hub's Plugin, before the CRDs exist.
 # @ignore
-everest-crds:
+openeverest-crds:
   enabled: false

@@ -40,6 +40,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     openeverest.io/contract-version: 2.0.0
+    helm.sh/resource-policy: keep
   name: widgets.example.openeverest.io
   labels:
     openeverest.io/crd: "true"
@@ -50,15 +51,17 @@ spec:
       - wd
 `
 
-func TestSetLabels(t *testing.T) {
+func TestSetMetadata(t *testing.T) {
 	t.Parallel()
-	out, err := setLabels([]byte(crd), map[string]string{crdLabel: "true", versionLabel: "2.1.0"})
+	labels := map[string]string{crdLabel: "true", versionLabel: "2.1.0"}
+	annotations := map[string]string{resourcePolicyAnnotation: keepPolicy}
+	out, err := setMetadata([]byte(crd), labels, annotations)
 	require.NoError(t, err)
 	assert.Equal(t, labelledCRD, string(out))
 
-	again, err := setLabels(out, map[string]string{crdLabel: "true", versionLabel: "2.1.0"})
+	again, err := setMetadata(out, labels, annotations)
 	require.NoError(t, err)
-	assert.Equal(t, labelledCRD, string(again), "labels already there are replaced, not repeated")
+	assert.Equal(t, labelledCRD, string(again), "labels and annotations already there are replaced, not repeated")
 }
 
 func TestRenameLine(t *testing.T) {
@@ -87,7 +90,7 @@ func TestRun(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	}
-	write(filepath.Join(chart, crdsChart, "Chart.yaml"), "name: everest-crds\nappVersion: 2.1.0\n")
+	write(filepath.Join(chart, crdsChart, "Chart.yaml"), "name: openeverest-crds\nappVersion: 2.1.0\n")
 	write(filepath.Join(chart, crdsChart, "templates", "_helpers.tpl"), "{{/* kept */}}\n")
 	write(filepath.Join(chart, crdsChart, "templates", "gone.yaml"), "stale\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(chart, "crds"), 0o750))

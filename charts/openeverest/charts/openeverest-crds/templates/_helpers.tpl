@@ -1,5 +1,5 @@
 {{/*
-everest-crds.upgradeCheck fails the render when the cluster runs an
+openeverest-crds.upgradeCheck fails the render when the cluster runs an
 OpenEverest release that this one can't upgrade in place. It takes a dict of:
 
   root         the root context;
@@ -29,10 +29,10 @@ It fails before anything is applied, so a refused upgrade leaves no failed
 release behind.
 
 The upgrade-check subcommand of the OpenEverest controller, which the hook Job
-of everest-crds.upgradeCheckHook runs, applies the same rules with the same
+of openeverest-crds.upgradeCheckHook runs, applies the same rules with the same
 messages (pkg/upgrade in the openeverest repository): keep the two in sync.
 */}}
-{{- define "everest-crds.upgradeCheck" -}}
+{{- define "openeverest-crds.upgradeCheck" -}}
 {{- $release := .release -}}
 {{- $declared := false -}}
 {{- $upgradableFrom := list -}}
@@ -67,11 +67,11 @@ messages (pkg/upgrade in the openeverest repository): keep the two in sync.
     {{- fail (printf "OpenEverest %s can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, which carry the everest.percona.com/crd or everest.percona.com/version label: %s. Back up your databases, uninstall OpenEverest and delete these CRDs, then install %s." $release (join ", " $stale) $release) -}}
   {{- end -}}
   {{- if $refused -}}
-    {{- $value := include "everest-crds.acknowledgeValue" .root -}}
+    {{- $value := include "openeverest-crds.acknowledgeValue" .root -}}
     {{- $newer := list -}}
-    {{- if include "everest-crds.validVersion" $release -}}
+    {{- if include "openeverest-crds.validVersion" $release -}}
       {{- range $refused -}}
-        {{- if and (include "everest-crds.validVersion" .) (eq ((semver .).Compare (semver $release)) 1) -}}
+        {{- if and (include "openeverest-crds.validVersion" .) (eq ((semver .).Compare (semver $release)) 1) -}}
           {{- $newer = append $newer . -}}
         {{- end -}}
       {{- end -}}
@@ -90,9 +90,11 @@ messages (pkg/upgrade in the openeverest repository): keep the two in sync.
 {{- end -}}
 
 {{/*
-everest-crds.upgradeCheckHook renders a Job that runs the upgrade check of
-everest-crds.upgradeCheck against the cluster as a pre-install, pre-upgrade
-and pre-rollback hook, with a ServiceAccount that may only read CRDs. It
+openeverest-crds.upgradeCheckHook renders a Job that runs the upgrade check of
+openeverest-crds.upgradeCheck against the cluster as a pre-install, pre-upgrade
+and pre-rollback hook, with a ServiceAccount that may only read CRDs, and
+the Deployment and Namespace of OpenEverest v1 that the check refuses to run
+next to. It
 takes the same dict, and renders nothing without the
 openeverest.io/upgradable-from annotation or with
 upgrade.check.hook.enabled=false.
@@ -105,7 +107,7 @@ the Job checks both before anything is applied. The Job runs the
 upgrade-check subcommand of the OpenEverest controller, from the image of
 upgrade.check.image.
 */}}
-{{- define "everest-crds.upgradeCheckHook" -}}
+{{- define "openeverest-crds.upgradeCheckHook" -}}
 {{- $declared := false -}}
 {{- $upgradableFrom := "" -}}
 {{- range $key, $value := .annotations -}}
@@ -144,6 +146,25 @@ rules:
   verbs:
   - get
   - list
+# The check refuses running next to OpenEverest v1, whose operator
+# Deployment it looks for in v1's system Namespace, and whose Namespace it
+# reads for the migration's annotation (internal/upgrade.CheckV1).
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - everest-operator
+  verbs:
+  - get
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  resourceNames:
+  - everest-system
+  verbs:
+  - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -188,7 +209,7 @@ spec:
         - {{ printf "--release=%s" .release | quote }}
         - {{ printf "--upgradable-from=%s" $upgradableFrom | quote }}
         - {{ printf "--acknowledge-unsupported-from=%s" (.root.Values.upgrade.acknowledgeUnsupportedFrom | default "") | quote }}
-        - {{ printf "--acknowledge-value=%s" (include "everest-crds.acknowledgeValue" .root) | quote }}
+        - {{ printf "--acknowledge-value=%s" (include "openeverest-crds.acknowledgeValue" .root) | quote }}
         resources:
           {{- toYaml $check.resources | nindent 10 }}
         securityContext:
@@ -202,7 +223,7 @@ spec:
       restartPolicy: Never
       securityContext:
         runAsNonRoot: true
-        {{- include "everest-crds.podRunAsUser" .root | nindent 8 }}
+        {{- include "openeverest-crds.podRunAsUser" .root | nindent 8 }}
         seccompProfile:
           type: RuntimeDefault
       serviceAccountName: {{ $name }}
@@ -211,26 +232,26 @@ spec:
 {{- end -}}
 
 {{/*
-everest-crds.acknowledgeValue is the value that acknowledges an upgrade the
-check refuses: upgrade.acknowledgeUnsupportedFrom, under everest-crds. when the
+openeverest-crds.acknowledgeValue is the value that acknowledges an upgrade the
+check refuses: upgrade.acknowledgeUnsupportedFrom, under openeverest-crds. when the
 openeverest chart installs this one as its subchart. It takes the root
 context.
 */}}
-{{- define "everest-crds.acknowledgeValue" -}}
+{{- define "openeverest-crds.acknowledgeValue" -}}
 {{- if contains "/charts/" .Template.BasePath -}}
-everest-crds.upgrade.acknowledgeUnsupportedFrom
+openeverest-crds.upgrade.acknowledgeUnsupportedFrom
 {{- else -}}
 upgrade.acknowledgeUnsupportedFrom
 {{- end -}}
 {{- end -}}
 
 {{/*
-everest-crds.validVersion returns "true" when its argument is a SemVer 2.0.0
+openeverest-crds.validVersion returns "true" when its argument is a SemVer 2.0.0
 version: MAJOR.MINOR.PATCH, optional pre-release and build metadata, no "v"
 prefix, no short forms, no leading zeros. Helm's semver accepts all of those,
 so only versions this accepts are passed to it.
 */}}
-{{- define "everest-crds.validVersion" -}}
+{{- define "openeverest-crds.validVersion" -}}
 {{- if and (kindIs "string" .) (regexMatch "^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)([.](0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?([+][0-9a-zA-Z-]+([.][0-9a-zA-Z-]+)*)?$" .) -}}
 true
 {{- end -}}
@@ -241,7 +262,7 @@ Whether the target cluster is OpenShift: forced by compatibility.openshift,
 otherwise detected from the SecurityContextConstraints API. A copy of the
 openeverest chart's everest.isOpenShift.
 */}}
-{{- define "everest-crds.isOpenShift" -}}
+{{- define "openeverest-crds.isOpenShift" -}}
 {{- if or (dig "compatibility" "openshift" false .Values.AsMap) (.Capabilities.APIVersions.Has "security.openshift.io/v1/SecurityContextConstraints") -}}
 true
 {{- end -}}
@@ -253,8 +274,8 @@ Omitted on OpenShift: its restricted-v2 SCC assigns a UID from the namespace
 range and rejects any other. A copy of the openeverest chart's
 everest.podRunAsUser.
 */}}
-{{- define "everest-crds.podRunAsUser" -}}
-{{- if not (include "everest-crds.isOpenShift" .) -}}
+{{- define "openeverest-crds.podRunAsUser" -}}
+{{- if not (include "openeverest-crds.isOpenShift" .) -}}
 runAsUser: 65532
 {{- end -}}
 {{- end -}}

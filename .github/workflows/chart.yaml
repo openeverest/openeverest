@@ -54,8 +54,8 @@ jobs:
         # A namespace that no example uses: the chart installs into any.
         run: helm lint charts/openeverest --namespace oe-render-test
 
-      - name: Run helm lint on everest-crds
-        run: helm lint charts/openeverest/charts/everest-crds
+      - name: Run helm lint on openeverest-crds
+        run: helm lint charts/openeverest/charts/openeverest-crds
 
       - name: Set up chart-testing
         uses: helm/chart-testing-action@e6669bcd63d7cb57cb4380c33043eebe5d111992 # v2.6.1
@@ -90,8 +90,8 @@ jobs:
       - name: Run helm template
         run: make -C charts/openeverest test
 
-      - name: Run helm template on everest-crds
-        run: helm template everest-crds charts/openeverest/charts/everest-crds > /dev/null
+      - name: Run helm template on openeverest-crds
+        run: helm template openeverest-crds charts/openeverest/charts/openeverest-crds > /dev/null
 
       - name: Run helm unit tests
         run: make -C charts/openeverest test-unit

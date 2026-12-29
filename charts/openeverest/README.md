@@ -4,7 +4,7 @@ This helm chart deploys OpenEverest.
 
 Useful links:
 - [OpenEverest website](https://openeverest.io)
-- [OpenEverest Documentation](https://openeverest.io/documentation/current)
+- [OpenEverest Documentation](https://openeverest.io/docs/)
 - [OpenEverest GitHub](https://github.com/openeverest/openeverest)
 - [Deploying with ArgoCD](./docs/argocd.md)
 - [Installing on OpenShift](./docs/openshift.md)
@@ -27,6 +27,7 @@ helm install openeverest openeverest/openeverest \
 
 Notes:
 * The chart installs OpenEverest into the namespace given to Helm with `--namespace`. Fresh installs use `openeverest-system`, as above; installs migrated from OpenEverest v1 with `openeverest-v1-to-v2` stay in `everest-system`. Use the same namespace in every command below.
+* The chart refuses to install in a cluster that runs OpenEverest v1, whose operator is the Deployment `everest-operator` in `everest-system`, and to upgrade a v1 release: only `openeverest-v1-to-v2` moves v1 to v2, see [Upgrade from OpenEverest v1](https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/). The controller and the server refuse to start there too, for installs that don't render the chart against the cluster.
 * We currently do not support installation without the use of chart hooks. I.e, the use of `--no-hooks` is not supported during installation.
 
 ### 3. Retrieve the admin password
@@ -68,35 +69,21 @@ Notes:
 
 #### 5.1 Upgrade CRDs
 
-As of Helm v3, CRDs are not automatically updated during a Helm upgrade. You must manually upgrade the CRDs.
+Helm installs the CRDs from the chart's `crds/` directory on the first install only, and never upgrades or deletes them. Upgrade them first with the `openeverest-crds` chart, installed as its own release, which also checks that the new release can upgrade the one the cluster runs (see [the upgrade check](./docs/upgrade-check.md)):
 
 ```sh
-helm repo update
-helm upgrade --install everest-crds \
-    openeverest/everest-crds \
+helm upgrade --install openeverest-crds \
+    oci://ghcr.io/openeverest/charts/openeverest-crds \
+    --version <version> \
     --namespace openeverest-system \
     --take-ownership
 ```
 
-> **Note:** If you're using a version of Helm older than `3.17.0`, the `--take-ownership` flag will not be available.
-> This flag is required only when upgrading from Everest 1.8.0. Without it, you may encounter the following error:
->
-> ```sh
-> invalid ownership metadata; label validation error: missing key "app.kubernetes.io/managed-by": must be set to "Helm";
-> annotation validation error: missing key "meta.helm.sh/release-name": must be set to "everest-crds";
-> annotation validation error: missing key "meta.helm.sh/release-namespace": must be set to "openeverest-system"
-> ```
->
-> If you must use a Helm version older than `3.17.0`, you can manually simulate the behavior of `--take-ownership` by adding the required labels and annotations to the OpenEverest CRDs:
->
-> ```sh
-> CRDS=(databaseclusters.everest.percona.com databaseengines.everest.percona.com databaseclusterbackups.everest.percona.com databaseclusterrestores.everest.percona.com backupstorages.everest.percona.com monitoringconfigs.everest.percona.com)
-> kubectl label crds "${CRDS[@]}" app.kubernetes.io/managed-by=Helm --overwrite
-> kubectl annotate crds "${CRDS[@]}" meta.helm.sh/release-name=everest-crds
-> kubectl annotate crds "${CRDS[@]}" meta.helm.sh/release-namespace=openeverest-system
-> ```
->
-> This ensures the CRDs are correctly recognized as managed by Helm, avoiding validation issues during the upgrade.
+Use the version of the core release you upgrade to. The chart comes from the OCI registry rather than a Helm repository alias: v1 installs use the alias `openeverest` for v1's charts, whose `openeverest-crds` doesn't exist and whose CRDs are v1's.
+
+`--take-ownership` (Helm 3.17.0 or later) lets the release adopt the CRDs that `crds/` installed, or that a release with another name, such as `everest-crds`, manages. Every CRD carries `helm.sh/resource-policy: keep`, so neither `helm uninstall` nor a release that stops rendering a CRD deletes it, and every object of its kind with it.
+
+The core refuses to start on CRDs older than it needs, so a core upgraded first, by any means, waits with "Upgrade the CRDs first" in its pods' logs while the pods that run keep running. See [the upgrade check](./docs/upgrade-check.md#core-on-older-crds).
 
 #### 5.2 Upgrade Helm Releases
 

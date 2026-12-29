@@ -9,6 +9,13 @@ rules:
   - apiGroups: [""]
     resources: ["secrets", "configmaps", "namespaces"]
     verbs: ["*"]
+  # The server refuses to start next to OpenEverest v1, whose operator
+  # Deployment it looks for in everest-system (internal/upgrade.CheckV1); the
+  # rule above lets it read that Namespace.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["everest-operator"]
+    verbs: ["get"]
   # Pods: get is also what POST /v1/auth/token uses to check that the pod a
   # plugin workload token is bound to still exists and runs as that token's
   # ServiceAccount.

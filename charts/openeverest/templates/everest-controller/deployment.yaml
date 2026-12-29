@@ -49,6 +49,9 @@ spec:
         {{- $pullPolicy := default .Values.server.image.pullPolicy .Values.controller.image.pullPolicy }}
         image: {{ $repo }}:{{ $tag }}
         imagePullPolicy: {{ $pullPolicy }}
+        # A refusal to start, such as next to OpenEverest v1, shows in the
+        # pod's status too.
+        terminationMessagePolicy: FallbackToLogsOnError
         command:
         - {{ .Values.controller.command }}
         args:

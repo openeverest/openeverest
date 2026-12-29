@@ -6,56 +6,44 @@ metadata:
     openeverest.io/contract-version: 2.0.0-alpha.2.next
     openeverest.io/min-contract-version: 2.0.0-alpha.2
     openeverest.io/upgradable-from: ""
-  name: monitoringbindings.monitoring.openeverest.io
+    helm.sh/resource-policy: keep
+  name: backupimports.backup.openeverest.io
   labels:
     openeverest.io/crd: "true"
     openeverest.io/version: 2.0.0-dev.2
 spec:
-  group: monitoring.openeverest.io
+  group: backup.openeverest.io
   names:
     categories:
       - openeverest
-    kind: MonitoringBinding
-    listKind: MonitoringBindingList
-    plural: monitoringbindings
+    kind: BackupImport
+    listKind: BackupImportList
+    plural: backupimports
     shortNames:
-      - mbind
-    singular: monitoringbinding
+      - bimp
+    singular: backupimport
   scope: Namespaced
   versions:
     - additionalPrinterColumns:
-        - jsonPath: .spec.instanceRef.name
-          name: Instance
-          type: string
-        - jsonPath: .spec.destinationRef.name
-          name: Destination
-          type: string
         - jsonPath: .spec.classRef.name
           name: Class
           type: string
-        - jsonPath: .status.conditions[?(@.type=="Accepted")].reason
-          name: Accepted
+        - jsonPath: .spec.storageRef.name
+          name: Storage
           type: string
-        - jsonPath: .status.conditions[?(@.type=="Configured")].reason
-          name: Configured
+        - jsonPath: .status.state
+          name: State
           type: string
-        - jsonPath: .status.conditions[?(@.type=="Ready")].reason
-          name: Ready
-          type: string
+        - jsonPath: .status.createdCount
+          name: Created
+          type: integer
         - jsonPath: .metadata.creationTimestamp
           name: Age
           type: date
-        - jsonPath: .spec.executionMode
-          name: Mode
-          priority: 1
-          type: string
       name: v1
       schema:
         openAPIV3Schema:
-          description: |-
-            MonitoringBinding records that OpenEverest has configured one Instance to
-            send monitoring data to one MonitoringDestination. Created from
-            Instance.spec.monitoring.destinations[]; edit the Instance, not this object.
+          description: BackupImport is the Schema for the backupimports API.
           properties:
             apiVersion:
               description: |-
@@ -75,13 +63,14 @@ spec:
             metadata:
               type: object
             spec:
-              description: |-
-                MonitoringBindingSpec is written only by core. It is immutable except for
-                parameters; classRef and executionMode are set once, when the destination
-                and class first resolve.
+              description: spec defines the desired state of BackupImport
               properties:
                 classRef:
-                  description: ClassRef is copied from the MonitoringDestination once it resolves.
+                  description: |-
+                    ClassRef references the cluster-scoped BackupClass that determines how
+                    backups in the storage are parsed. The class's executionMode controls
+                    how the import is executed. The ProviderManaged classes are reconciled
+                    by the provider.
                   properties:
                     name:
                       description: Name of the referenced object.
@@ -93,42 +82,11 @@ spec:
                     - name
                   type: object
                   x-kubernetes-map-type: atomic
-                destinationRef:
+                storageRef:
                   description: |-
-                    DestinationRef is copied from the Instance.spec.monitoring.destinations[]
-                    entry. Immutable.
-                  properties:
-                    kind:
-                      default: MonitoringDestination
-                      description: Kind of the referenced object.
-                      enum:
-                        - MonitoringDestination
-                      type: string
-                    name:
-                      description: |-
-                        Name of the referenced object. At most 63 characters, since it is also
-                        a label value on the MonitoringBinding.
-                      maxLength: 63
-                      minLength: 1
-                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
-                      type: string
-                  required:
-                    - name
-                  type: object
-                  x-kubernetes-map-type: atomic
-                  x-kubernetes-validations:
-                    - message: spec.destinationRef is immutable
-                      rule: self == oldSelf
-                executionMode:
-                  description: |-
-                    ExecutionMode selects the executor that owns the Configured condition.
-                    Set once, at first successful resolution.
-                  enum:
-                    - ProviderManaged
-                    - ExtensionManaged
-                  type: string
-                instanceRef:
-                  description: InstanceRef references the Instance in the same namespace. Immutable.
+                    StorageRef references a BackupStorage in the same namespace whose
+                    contents are listed and parsed. The reconciler reads the storage and
+                    its credentials secret.
                   properties:
                     name:
                       description: Name of the referenced object.
@@ -140,35 +98,21 @@ spec:
                     - name
                   type: object
                   x-kubernetes-map-type: atomic
-                  x-kubernetes-validations:
-                    - message: spec.instanceRef is immutable
-                      rule: self == oldSelf
-                parameters:
-                  description: |-
-                    Parameters are copied from the Instance.spec.monitoring.destinations[]
-                    entry.
-                  type: object
-                  x-kubernetes-preserve-unknown-fields: true
               required:
-                - destinationRef
-                - instanceRef
+                - classRef
+                - storageRef
               type: object
               x-kubernetes-validations:
-                - message: spec.classRef is immutable once set
-                  rule: '!has(oldSelf.classRef) || (has(self.classRef) && self.classRef == oldSelf.classRef)'
-                - message: spec.executionMode is immutable once set
-                  rule: '!has(oldSelf.executionMode) || (has(self.executionMode) && self.executionMode == oldSelf.executionMode)'
+                - message: spec is immutable
+                  rule: self == oldSelf
             status:
-              default:
-                conditions:
-                  - lastTransitionTime: "1970-01-01T00:00:00Z"
-                    message: Waiting for executor
-                    reason: Pending
-                    status: Unknown
-                    type: Configured
-              description: MonitoringBindingStatus is written per condition type by its owner.
+              description: status defines the observed state of BackupImport
               properties:
                 conditions:
+                  description: |-
+                    Conditions is reserved for conditions in the standard
+                    metav1.Condition shape. Nothing sets one yet: State is the primary
+                    status of the operation, and conditions will be added alongside it.
                   items:
                     description: Condition contains details for one aspect of the current state of this API Resource.
                     properties:
@@ -227,34 +171,39 @@ spec:
                   x-kubernetes-list-map-keys:
                     - type
                   x-kubernetes-list-type: map
-                podMetadata:
+                createdCount:
                   description: |-
-                    PodMetadata is the pod metadata the class controller of an
-                    ExtensionManaged binding requests per component, written together
-                    with Configured. provider-runtime hands the annotations allowed by
-                    the class's spec.extensionManaged.podMetadata to the provider, which
-                    renders them on the component's pods.
-                  items:
-                    description: ComponentPodMetadata is the metadata requested for one component's pods.
-                    properties:
-                      annotations:
-                        additionalProperties:
-                          type: string
-                        description: Annotations to set on the component's pods.
-                        maxProperties: 32
-                        type: object
-                      component:
-                        description: Component is the Instance component name.
-                        maxLength: 63
-                        type: string
-                    required:
-                      - component
-                    type: object
-                  maxItems: 16
-                  type: array
-                  x-kubernetes-list-map-keys:
-                    - component
-                  x-kubernetes-list-type: map
+                    CreatedCount is the number of Backup CRs created. Backups are deduped on
+                    (storageRef, path), so the import does not create duplicates.
+                  format: int32
+                  minimum: 0
+                  type: integer
+                discoveredCount:
+                  description: |-
+                    DiscoveredCount is the number of restorable backups found in the
+                    storage.
+                  format: int32
+                  minimum: 0
+                  type: integer
+                message:
+                  description: Message is a human-readable message about the current state.
+                  maxLength: 32768
+                  type: string
+                observedGeneration:
+                  description: |-
+                    ObservedGeneration is the .metadata.generation of the BackupImport the state
+                    and message were last computed for.
+                  format: int64
+                  type: integer
+                state:
+                  description: State is the current state of the backup import.
+                  enum:
+                    - Pending
+                    - Running
+                    - Succeeded
+                    - Failed
+                    - Error
+                  type: string
               type: object
           required:
             - spec

@@ -1,5 +1,5 @@
 apiVersion: v2
-name: everest-crds
+name: openeverest-crds
 description: A Helm chart for Everest Custom Resource Definitions (CRDs).
 type: application
 version: "2.0.0-dev.2"
