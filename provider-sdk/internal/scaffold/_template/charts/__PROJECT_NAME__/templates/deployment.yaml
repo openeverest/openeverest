@@ -65,10 +65,24 @@ spec:
           {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- with .Values.extraEnv }}
           env:
+            # Where OpenEverest is (api/contract/ENVIRONMENT.md). Unset, the
+            # provider assumes it runs beside it, in POD_NAMESPACE.
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- with dig "url" "" .Values.openeverest }}
+            - name: OPENEVEREST_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with dig "namespace" "" .Values.openeverest }}
+            - name: OPENEVEREST_NAMESPACE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
-          {{- end }}
+            {{- end }}
           volumeMounts:
             - name: admission-cert
               mountPath: /tmp/k8s-webhook-server/serving-certs

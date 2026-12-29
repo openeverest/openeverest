@@ -38,6 +38,7 @@ func TestEnvNames(t *testing.T) {
 		contract.ClusterNameEnv: "OPENEVEREST_CLUSTER_NAME",
 		contract.ContextEnv:     "OPENEVEREST_CONTEXT",
 		contract.ConfigEnv:      "OPENEVEREST_CONFIG",
+		contract.CAFileEnv:      "OPENEVEREST_CA_FILE",
 	} {
 		assert.Equal(t, want, name)
 		assert.True(t, strings.HasPrefix(name, "OPENEVEREST_"), name)

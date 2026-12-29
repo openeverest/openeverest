@@ -510,6 +510,8 @@ func TestWorkloadTokenExchange_Rejections(t *testing.T) {
 		})
 		rec := exchange(t, f.workloadServer(), api.AuthTokenRequestSubjectTokenTypeJwt, validProjected(t))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, "never tried as an ID token")
+		assert.Contains(t, rec.Body.String(), `whose only audience is \"`+testWorkloadAudience+`\"`,
+			"the 401 names the audience the plugin's chart must project its token with")
 	})
 
 	t.Run("a failed TokenReview", func(t *testing.T) {

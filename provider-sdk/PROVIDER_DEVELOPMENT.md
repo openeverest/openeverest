@@ -3073,6 +3073,17 @@ openeverest:
     argocd.argoproj.io/sync-wave: "-1"
 ```
 
+The same `openeverest:` block holds where OpenEverest is: `openeverest.url`,
+the API server's in-cluster URL, and `openeverest.namespace`, the namespace
+OpenEverest runs in. The scaffolded `templates/deployment.yaml` passes them to
+the provider as `OPENEVEREST_URL` and `OPENEVEREST_NAMESPACE` when they are
+set, and always sets `POD_NAMESPACE`. Left empty, OpenEverest is taken to run
+in the release's namespace, behind its default Service; `contract.LocateCore`
+applies that precedence for code that needs it ([ENVIRONMENT.md](../api/contract/ENVIRONMENT.md#extensions-finding-core)).
+Keep the block open to keys the chart doesn't know: no
+`additionalProperties: false` under `openeverest` if you add a
+`values.schema.json`, because installers may set more keys there later.
+
 Ordering is a convenience, not what keeps an incompatible build from running:
 `provider-runtime` does that. A build for an OpenEverest the cluster does not
 serve stays unready until the installed OpenEverest supports it, whichever
