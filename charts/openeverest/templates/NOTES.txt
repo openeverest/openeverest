@@ -60,6 +60,21 @@ Browse the Hub to pick a provider and find its installation instructions:
 
 {{- end }}
 
+{{- if and .Values.plugins.hub.enabled (dig "plugin-hub" "installer" "enabled" false .Values.AsMap) }}
+
+PLUGIN HUB PERMISSIONS
+======================
+
+The Plugin Hub installs providers and plugins from its UI, so its
+ServiceAccount is bound to cluster-admin. Only OpenEverest admins can start
+an install, but anyone who can change the Plugin Hub's image or index URL
+gets cluster-admin. To keep the Plugin Hub without these rights, showing the
+Helm commands to run instead, turn its installer off:
+
+    helm upgrade {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} --reset-then-reuse-values --set plugin-hub.installer.enabled=false
+
+{{- end }}
+
 {{- if .Release.IsUpgrade }}
 OpenEverest has been successfully upgraded to version {{ .Chart.AppVersion }}!
 {{- end }}

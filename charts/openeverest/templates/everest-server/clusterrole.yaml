@@ -1,17 +1,31 @@
+# The API server's cluster-wide rules. Each comment says what uses the rule;
+# the writes that only happen in the server's own namespace are in role.yaml.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: openeverest-server
 rules:
-  - apiGroups: ["everest.percona.com"]
-    resources: ["databaseengines"]
-    verbs: ["get", "list", "update"]
+  # GET /v1/clusters/{cluster}/namespaces lists them; the session manager
+  # watches the server's own Namespace; the server refuses to start next to
+  # OpenEverest v1, whose everest-system Namespace it reads
+  # (internal/upgrade.CheckV1).
   - apiGroups: [""]
-    resources: ["secrets", "configmaps", "namespaces"]
-    verbs: ["*"]
-  # The server refuses to start next to OpenEverest v1, whose operator
-  # Deployment it looks for in everest-system (internal/upgrade.CheckV1); the
-  # rule above lets it read that Namespace.
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  # The API's Secret endpoints create, patch and delete the credentials
+  # Secrets of backup storages and monitoring destinations in any database
+  # namespace (POST, PATCH and DELETE …/secrets). The session manager and
+  # the token blocklist list and watch their own Secrets by name, with a
+  # cache that isn't limited to one namespace.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  # The API's ConfigMap endpoints, in any database namespace.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "create", "delete"]
+  # internal/upgrade.CheckV1 looks for v1's operator Deployment in
+  # everest-system.
   - apiGroups: ["apps"]
     resources: ["deployments"]
     resourceNames: ["everest-operator"]
@@ -43,24 +57,13 @@ rules:
   - apiGroups: ["events.k8s.io"]
     resources: ["events"]
     verbs: ["get", "list", "watch", "create"]
-  - apiGroups: ["everest.percona.com"]
+  # The API is a proxy over OpenEverest's own resources: it reads, watches
+  # and writes them, their status included, on its users' behalf, after its
+  # own authorization.
+  - apiGroups:
+      - core.openeverest.io
+      - backup.openeverest.io
+      - monitoring.openeverest.io
+      - extensions.openeverest.io
     resources: ["*"]
-    verbs: ["*"]
-  - apiGroups: ["core.openeverest.io"]
-    resources: ["*"]
-    verbs: ["*"]
-  - apiGroups: ["backup.openeverest.io"]
-    resources: ["*"]
-    verbs: ["*"]
-  - apiGroups: ["monitoring.openeverest.io"]
-    resources: ["*"]
-    verbs: ["*"]
-  - apiGroups: ["extensions.openeverest.io"]
-    resources: ["*"]
-    verbs: ["*"]
-  - apiGroups: ["enginefeatures.everest.percona.com"]
-    resources: ["*"]
-    verbs: ["*"]
-  - apiGroups: ["operators.coreos.com"]
-    resources: ["installplans"]
-    verbs: ["get", "list", "update"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
