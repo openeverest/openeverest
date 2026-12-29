@@ -18,6 +18,9 @@
 #   - every namespace it names is that one, and every object but those of
 #     cluster-scoped kinds names it, so that `helm template | kubectl apply`
 #     puts it there too, not in kubectl's own namespace;
+#   - no value, URLs included, names a fixed core namespace, openeverest-system
+#     or everest-system, but the v1 guard's, which names v1's namespace on
+#     purpose (openeverest.v1.systemNamespace);
 #   - every object of the chart's own, not a subchart's, carries the
 #     recommended labels, which openeverest.labels in _helpers.tpl sets.
 set -euo pipefail
@@ -30,6 +33,17 @@ out=$(cat)
 others=$(yq -N '.. | select(tag == "!!map" and has("namespace")) | .namespace' <<<"$out" | grep -vxF "$namespace" || true)
 if [[ -n $others ]]; then
   echo "The chart names namespaces other than the release's, $namespace: ${others//$'\n'/ }" >&2
+  exit 1
+fi
+# Comments are dropped: they may name v1's namespace to explain the guard.
+# The v1 guard lets the controller get v1's Namespace by name.
+fixed=$(yq -N '... comments="" |
+  del(select(.kind == "ClusterRole" and .metadata.name == "openeverest-controller") | .rules[] |
+    select(.resources[0] == "namespaces" and (.resourceNames | length) == 1 and .resourceNames[0] == "everest-system") |
+    .resourceNames)' <<<"$out" |
+  grep -E '(^|[^-a-z0-9])(open)?everest-system([^-a-z0-9]|$)' || true)
+if [[ -n $fixed ]]; then
+  echo "The chart names a fixed namespace instead of the release's, $namespace: ${fixed//$'\n'/ }" >&2
   exit 1
 fi
 unscoped=$(yq -N 'select(.kind != null and .metadata.namespace == null) | .kind + "/" + .metadata.name' <<<"$out" |

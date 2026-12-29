@@ -47,7 +47,7 @@ func TestCoreValues(t *testing.T) {
 		},
 		"ingress":    map[string]any{"enabled": true},
 		"telemetry":  map[string]any{"enabled": true},
-		"plugin-hub": map[string]any{"everestAPIURL": "https://everest.everest-system.svc.cluster.local:443"},
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "https://everest.everest-system.svc.cluster.local:443"}},
 	}, got,
 	)
 	assert.Equal(t, []string{"operator.affinity", "operator.env", "proxy.noProxy", "server.image", "versionMetadataURL"}, dropped,
@@ -63,7 +63,7 @@ func TestCoreValues(t *testing.T) {
 			"tls":     map[string]any{"secret": map[string]any{"name": names.DefaultServerTLSSecret}},
 			"service": map[string]any{"name": names.DefaultServerService},
 		},
-		"plugin-hub": map[string]any{"everestAPIURL": "http://everest.everest-system.svc.cluster.local:8080"},
+		"plugin-hub": map[string]any{"openeverest": map[string]any{"url": "http://everest.everest-system.svc.cluster.local:8080"}},
 	}, got, "only the names a migrated install keeps, and the URL of its Service")
 	assert.Empty(t, dropped)
 }
@@ -114,7 +114,7 @@ func TestCoreValues_TLS(t *testing.T) {
 			v1 := map[string]any{"server": tc.server}
 			got, dropped := CoreValues(v1)
 			assert.Equal(t, tc.wantServer, got["server"])
-			url, _ := lookupValue(got, []string{"plugin-hub", "everestAPIURL"})
+			url, _ := lookupValue(got, pluginHubURLPath())
 			assert.Equal(t, tc.wantURL, url)
 			assert.Equal(t, tc.wantDropped, dropped)
 			left, ok := lookupValue(v1, tlsCertsPath())
@@ -166,7 +166,7 @@ func TestCoreValues_KeptNames(t *testing.T) {
 			tls, ok := lookupValue(got, []string{"server", "tls", "secret", "name"})
 			assert.True(t, ok)
 			assert.Equal(t, tc.wantTLS, tls)
-			url, ok := lookupValue(got, []string{"plugin-hub", "everestAPIURL"})
+			url, ok := lookupValue(got, pluginHubURLPath())
 			assert.True(t, ok)
 			assert.Equal(t, tc.wantURL, url)
 		})

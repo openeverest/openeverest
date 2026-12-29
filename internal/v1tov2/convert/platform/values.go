@@ -105,6 +105,12 @@ const (
 	defaultServerTLSPort = 443
 )
 
+// pluginHubURLPath is the core chart's value that tells the Plugin Hub
+// where the server is (contract.URLValuePath, under the plugin-hub
+// sub-chart). Unset, the Plugin Hub looks for v2's default Service,
+// openeverest-server on 8080, which a migrated install doesn't have.
+func pluginHubURLPath() []string { return []string{"plugin-hub", "openeverest", "url"} }
+
 // serverURL returns the in-cluster URL of the server's Service that the v2
 // values name: the chart's default URL for the Plugin Hub names v2's
 // Service, which a migrated install doesn't have.
@@ -142,7 +148,7 @@ func CoreValues(v1 map[string]any) (map[string]any, []string) {
 			setOwnValue(out, k.path, k.v1)
 		}
 	}
-	setValue(out, []string{"plugin-hub", "everestAPIURL"}, serverURL(out))
+	setValue(out, pluginHubURLPath(), serverURL(out))
 	// v1's telemetry is a switch, v2's an object.
 	if t, ok := v1["telemetry"].(bool); ok {
 		setValue(out, []string{"telemetry", "enabled"}, t)

@@ -9,6 +9,16 @@ Helm installs the CRDs from the core chart's `crds/` directory on the first inst
 
 The `openeverest-crds` chart is published only to the OCI registry `ghcr.io/openeverest/charts`. ArgoCD needs a Helm repository with `enableOCI: "true"` for it, or a version that takes `oci://` repository URLs.
 
+## One OpenEverest per cluster
+
+Install OpenEverest once per cluster. Its CRDs and its cluster-scoped objects (ClusterRoles, ClusterRoleBindings, the webhook configuration, admission policies, BackupStorageClasses) have fixed names, so two installs would share them. Helm and Flux refuse objects another release owns, but Argo CD takes them over with only a warning, and two controllers then reconcile the same objects. Set the `FailOnSharedResource=true` sync option on both Applications, as [application.yaml](./application.yaml) does: Argo CD then fails the sync of an Application whose objects another Application already manages. Nothing else stops a second install.
+
+If a second install was synced without it, it took over the first install's objects. To recover:
+
+1. Delete the second install's Applications without deleting their resources: `argocd app delete <name> --cascade=false`. A cascading delete would also delete the objects they took over, the CRDs included, and with them every Instance and backup, because Argo CD ignores `helm.sh/resource-policy: keep`.
+2. Delete what the second install created in its own namespace, for example by deleting that namespace.
+3. Sync the first install's Applications again, so they take their objects back. The objects still carry the second Application's tracking, so `FailOnSharedResource=true` fails this sync: remove the option for this one sync, then put it back.
+
 ## Objects the chart manages only when values set them
 
 The chart renders these objects only when their values are set, and then on every sync. When the values are empty, the server or the controller creates the object at startup if it is missing, and the chart leaves it alone, so an edit made in the cluster stays:
@@ -65,6 +75,9 @@ spec:
     - RespectIgnoreDifferences=true
     # To prevent issues with synchronising some CRDs.
     - ServerSideApply=true
+    # One OpenEverest per cluster: refuse to take over another install's
+    # cluster-scoped objects.
+    - FailOnSharedResource=true
   ...
   ignoreDifferences:
   # Unless `controller.webhook.certs` is set, the chart generates a new

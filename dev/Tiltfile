@@ -194,7 +194,6 @@ fi'''.format(
 everest_helm_set = [
     'telemetry=false',
     'server.initialAdminPassword={0}'.format(UI_ADMIN_PASSWORD),
-    'plugin-hub.everestAPIURL=http://openeverest-server.{0}.svc.cluster.local:8080'.format(OPENEVEREST_NAMESPACE),
 ]
 if not enable_plugin_hub:
     everest_helm_set.append('plugins.hub.enabled=false')

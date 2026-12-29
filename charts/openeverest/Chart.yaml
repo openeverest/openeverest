@@ -41,4 +41,6 @@ dependencies:
   - name: plugin-hub
     repository: "oci://ghcr.io/openeverest/charts"
     condition: "plugins.hub.enabled"
-    version: "0.3.*"
+    # 0.4 is the first to read openeverest.url and find the server without
+    # it; values.yaml sets no URL (templates/check-plugin-hub.yaml).
+    version: "0.4.*"
