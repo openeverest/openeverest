@@ -732,6 +732,22 @@ jobs:
           subject-digest: ${{ steps.manifest_digest.outputs.everest_digest }}
           push-to-registry: true
 
+  # openeverest, the CLI, is released with core under core's version, by its
+  # own workflow so that it can move to its own repository unchanged (#4144):
+  # binaries for every platform in CLI_PLATFORMS, with their checksums and
+  # provenance, attached to the GitHub release of the tag.
+  release-cli:
+    name: Release openeverest
+    needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release-cli.yml
+    with:
+      tag: v${{ github.event.inputs.version }}
+
   # everest-v1-to-v2 upgrades an OpenEverest v1 installation to the core it is
   # built from, so every release publishes it, built from its tag. The build
   # runs with a read-only token; publish-v1-to-v2 attests what it built and
@@ -809,6 +825,11 @@ jobs:
     name: Publish everest-v1-to-v2
     needs: build-v1-to-v2
     runs-on: ubuntu-latest
+    # Shared with release-cli.yml's publish-cli, which attaches the CLI to
+    # the same release: only one of them may create its draft.
+    concurrency:
+      group: release-assets-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
