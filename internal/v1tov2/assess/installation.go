@@ -84,7 +84,7 @@ func checkRelease(in *Input) []Finding {
 	}
 	if rel.Status != releaseDeployed {
 		msg := fmt.Sprintf("The latest revision of Helm release %s in %s, revision %d, of v1 %s, is %s, not deployed.",
-			rel.Name, rel.Namespace, rel.Revision, rel.ChartVersion, rel.Status,
+			rel.Name, rel.Namespace, rel.Revision, rel.AppVersion, rel.Status,
 		)
 		return []Finding{blocker(ReleaseNotDeployed, msg, remedyReleaseNotDeployed)}
 	}
@@ -96,15 +96,21 @@ func checkV1Version(in *Input) []Finding {
 	if rel == nil {
 		return nil
 	}
-	v, err := goversion.NewVersion(rel.ChartVersion)
+	if rel.AppVersion == "" {
+		msg := fmt.Sprintf("The chart of Helm release %s, %s %s, has no appVersion, so the tool can't tell which version of v1 it is: "+
+			"it goes by the appVersion, never the chart version.", rel.Name, rel.Chart, rel.ChartVersion,
+		)
+		return []Finding{blocker(V1VersionUnknown, msg, remedyV1VersionUnknown)}
+	}
+	v, err := goversion.NewVersion(rel.AppVersion)
 	if err != nil {
-		msg := fmt.Sprintf("The chart version of Helm release %s, %q, isn't a version, so the tool can't tell which version of v1 it is.",
-			rel.Name, rel.ChartVersion,
+		msg := fmt.Sprintf("The appVersion of the chart of Helm release %s, %q, isn't a version, so the tool can't tell which version of v1 it is.",
+			rel.Name, rel.AppVersion,
 		)
 		return []Finding{blocker(V1VersionUnknown, msg, remedyV1VersionUnknown)}
 	}
 	if v.LessThan(goversion.Must(goversion.NewVersion(providers.MinimumV1Version))) {
-		msg := fmt.Sprintf("OpenEverest v1 %s is older than %s, the oldest version the tool upgrades.", rel.ChartVersion, providers.MinimumV1Version)
+		msg := fmt.Sprintf("OpenEverest v1 %s is older than %s, the oldest version the tool upgrades.", rel.AppVersion, providers.MinimumV1Version)
 		return []Finding{blocker(V1TooOld, msg, remedyV1TooOld)}
 	}
 	return nil

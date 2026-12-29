@@ -161,6 +161,40 @@ func TestCoreChartFromRepository(t *testing.T) {
 	})
 }
 
+func TestCoreChartByAppVersion(t *testing.T) {
+	t.Parallel()
+	const version = "2.0.0"
+
+	t.Run("a published chart that carries another release", func(t *testing.T) {
+		t.Parallel()
+		ch, err := loader.Load(coreChartDirApp(t, version, "2.0.1"))
+		require.NoError(t, err)
+		p := filepath.Join(t.TempDir(), "core.tgz")
+		require.NoError(t, writeChart(p, ch))
+		archive, err := os.ReadFile(p) //nolint:gosec // the test's file
+		require.NoError(t, err)
+		repoURL, _ := coreRepository(t, version, archive, archive)
+		_, err = coreChart(t.Context(), t.TempDir(), CoreChart{Repository: repoURL, Version: version})
+		require.ErrorContains(t, err, `chart openeverest 2.0.0 has appVersion "2.0.1", not 2.0.0`)
+	})
+	for _, tc := range []struct{ name, version, appVersion string }{
+		{"--core-chart of v1, by appVersion", "2.0.0", "1.18.0"},
+		{"--core-chart with no appVersion", "2.0.0", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := coreChart(t.Context(), t.TempDir(), CoreChart{Path: coreChartDirApp(t, tc.version, tc.appVersion)})
+			require.ErrorContains(t, err, "not openeverest with appVersion 2.x")
+		})
+	}
+	t.Run("--core-chart of v2 by appVersion, whatever its version", func(t *testing.T) {
+		t.Parallel()
+		lock, err := coreChart(t.Context(), t.TempDir(), CoreChart{Path: coreChartDirApp(t, "1.99.0", "2.0.0")})
+		require.NoError(t, err)
+		assert.Equal(t, "1.99.0", lock.Version, "Helm installs it by its version")
+	})
+}
+
 func TestFetchCoreChartRetriesAGatewayTimeout(t *testing.T) {
 	t.Parallel()
 	const version = "2.0.0"

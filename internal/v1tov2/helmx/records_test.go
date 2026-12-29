@@ -85,7 +85,7 @@ func recordSecret(t *testing.T, namespace, name string, revision int, status rel
 	rel := &release.Release{
 		Name: name, Namespace: namespace, Version: revision,
 		Info:  &release.Info{Status: status},
-		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version}},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version, AppVersion: version}},
 	}
 	data, err := EncodeRecord(rel)
 	require.NoError(t, err)
@@ -185,7 +185,7 @@ func TestDiscoverV1Releases(t *testing.T) {
 				return []client.Object{recordSecret(t, sys, sys, 1, release.StatusDeployed, CoreChart, "2.0.0")}
 			},
 			release: sys,
-			wantErr: "the release everest-system in everest-system is of chart openeverest 2.0.0, not openeverest 1.x",
+			wantErr: "the release everest-system in everest-system is of chart openeverest with appVersion \"2.0.0\", not openeverest 1.x",
 		},
 		{
 			name:    "--release names no release",
@@ -220,9 +220,23 @@ func TestDiscoverV1Releases(t *testing.T) {
 func TestRecordIsV1(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, Record{Chart: CoreChart, Version: "1.18.0"}.IsV1())
-	assert.True(t, Record{Chart: DBNamespaceChart, Version: "1.18.0"}.IsV1())
-	assert.False(t, Record{Chart: CoreChart, Version: "2.0.0-alpha.2"}.IsV1())
-	assert.False(t, Record{Chart: CoreChart, Version: "garbage"}.IsV1())
-	assert.False(t, Record{Chart: "provider-percona-xtradb-cluster", Version: "1.0.0"}.IsV1())
+	assert.True(t, Record{Chart: CoreChart, Version: "1.18.0", AppVersion: "1.18.0"}.IsV1())
+	assert.True(t, Record{Chart: DBNamespaceChart, Version: "1.18.0", AppVersion: "1.18.0"}.IsV1())
+	assert.False(t, Record{Chart: CoreChart, Version: "2.0.0-alpha.2", AppVersion: "2.0.0-alpha.2"}.IsV1())
+	assert.False(t, Record{Chart: CoreChart, Version: "garbage", AppVersion: "garbage"}.IsV1())
+	assert.False(t, Record{Chart: "provider-percona-xtradb-cluster", Version: "1.0.0", AppVersion: "1.0.0"}.IsV1())
+
+	// The release a chart carries is its appVersion, whatever its version.
+	assert.True(t, Record{Chart: CoreChart, Version: "2.0.0", AppVersion: "1.18.0"}.IsV1Main())
+	assert.False(t, Record{Chart: CoreChart, Version: "1.18.0", AppVersion: "2.0.0"}.IsV1Main())
+	assert.Equal(t, 2, Record{Chart: CoreChart, Version: "1.18.0", AppVersion: "2.0.0"}.Major())
+	// With no appVersion, nothing takes the release for v2's.
+	assert.True(t, Record{Chart: CoreChart, Version: "2.0.0"}.IsV1Main())
+	assert.Equal(t, -1, Record{Chart: CoreChart, Version: "2.0.0"}.Major())
+}
+
+func TestDiscoverV1ReleasesRefusesNoAppVersion(t *testing.T) {
+	t.Parallel()
+	_, err := mainRelease([]Record{{Name: "everest", Namespace: "everest-system", Revision: 3, Chart: CoreChart, Version: "1.18.0"}}, "everest-system", "")
+	require.ErrorContains(t, err, "the Helm release everest-system/everest, revision 3, is of chart openeverest 1.18.0, which has no appVersion")
 }

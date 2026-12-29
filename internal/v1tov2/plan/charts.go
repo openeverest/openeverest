@@ -74,9 +74,10 @@ func coreChart(ctx context.Context, workdir string, src CoreChart) (planfile.Cha
 		if err != nil {
 			return planfile.ChartLock{}, fmt.Errorf("load the chart of --core-chart: %w", err)
 		}
-		if ch.Name() != helmx.CoreChart || ch.Metadata.Version == "" || strings.HasPrefix(ch.Metadata.Version, "1.") {
-			return planfile.ChartLock{}, fmt.Errorf("--core-chart %s is chart %s %s, not %s 2.x",
-				src.Path, ch.Name(), ch.Metadata.Version, helmx.CoreChart,
+		if ch.Name() != helmx.CoreChart || ch.Metadata.Version == "" || ch.Metadata.AppVersion == "" ||
+			strings.HasPrefix(ch.Metadata.AppVersion, "1.") {
+			return planfile.ChartLock{}, fmt.Errorf("--core-chart %s is chart %s %s with appVersion %q, not %s with appVersion 2.x",
+				src.Path, ch.Name(), ch.Metadata.Version, ch.Metadata.AppVersion, helmx.CoreChart,
 			)
 		}
 		lock := planfile.ChartLock{
@@ -120,8 +121,29 @@ func coreChart(ctx context.Context, workdir string, src CoreChart) (planfile.Cha
 			return planfile.ChartLock{}, fmt.Errorf("keep the chart in the work directory: %w", err)
 		}
 	}
+	if err := checkAppVersion(lock.Path(workdir), version); err != nil {
+		return planfile.ChartLock{}, err
+	}
 	lock.ArchiveSHA256, err = planfile.FileSHA256(lock.Path(workdir))
 	return lock, err
+}
+
+// checkAppVersion checks that the core chart archive at path carries the
+// OpenEverest release version, the tool's: the release a chart carries is
+// its appVersion, which the core chart keeps equal to its version. The
+// tool selects its chart by version, as Helm does, and refuses one whose
+// appVersion says another release.
+func checkAppVersion(path, version string) error {
+	ch, err := loader.Load(path)
+	if err != nil {
+		return fmt.Errorf("load the chart %s: %w", path, err)
+	}
+	if ch.Metadata.AppVersion != version {
+		return fmt.Errorf("chart %s %s has appVersion %q, not %s: it carries another OpenEverest release than this tool's",
+			ch.Name(), ch.Metadata.Version, ch.Metadata.AppVersion, version,
+		)
+	}
+	return nil
 }
 
 // verifyIndexDigest checks that the archive at path has digest, the
