@@ -126,7 +126,7 @@ func TestStatus(t *testing.T) {
 					},
 					Failure: &report.Failure{
 						Phase: "switch", Step: "remove-olm", What: "delete Subscription db-a/percona-xtradb-cluster-operator: boom",
-						RerunSafe: true, Next: "everest-v1-to-v2 switch",
+						RerunSafe: true, Next: "openeverest-v1-to-v2 switch",
 					},
 				}
 				p.Phases = map[string]*state.PhaseProgress{state.PhasePrepare: donePhase("13:50", "13:58"), state.PhaseSwitch: sw}

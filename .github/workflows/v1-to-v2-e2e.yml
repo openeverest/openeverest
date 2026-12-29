@@ -1,5 +1,5 @@
 ---
-# The everest-v1-to-v2 e2e lanes (test/v1tov2/README.md):
+# The openeverest-v1-to-v2 e2e lanes (test/v1tov2/README.md):
 #
 #   * PR smoke  — smoke profile (PXC, PSMDB, PG in one namespace), v1 1.17.1
 #                 installed with everestctl, a job per lane of
@@ -37,7 +37,7 @@
 #
 # Scheduled runs and the dispatch form only exist on the default branch.
 # Lanes test the ref of the run: dispatch from the branch to test.
-name: everest-v1-to-v2 e2e
+name: openeverest-v1-to-v2 e2e
 
 on:
   pull_request:
@@ -71,7 +71,7 @@ env:
   PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/1e6fb74218d347673e78566e8c808707e1eca8b9/index/index.json
   # The live index: the tool's providers.DefaultIndexURL.
   LIVE_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/main/index/index.json
-  NIGHTLY_ISSUE: "everest-v1-to-v2 nightly e2e is failing"
+  NIGHTLY_ISSUE: "openeverest-v1-to-v2 nightly e2e is failing"
 
 concurrency:
   # Adding another label to a pull request starts a run with nothing to do;
@@ -354,7 +354,7 @@ jobs:
           TIER1: ${{ needs.tier1.result }}
           DRIFT: ${{ needs.drift.result }}
         run: |
-          body="The everest-v1-to-v2 nightly failed: tier 1 $TIER1, drift $DRIFT. $RUN_URL (job summaries per lane, artifacts with the diagnostics)."
+          body="The openeverest-v1-to-v2 nightly failed: tier 1 $TIER1, drift $DRIFT. $RUN_URL (job summaries per lane, artifacts with the diagnostics)."
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$NIGHTLY_ISSUE\" in:title" \
             --json number,title --jq "map(select(.title == env.NIGHTLY_ISSUE)) | .[0].number // empty")
           if [ -n "$number" ]; then

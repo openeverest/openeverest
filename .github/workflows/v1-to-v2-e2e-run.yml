@@ -1,5 +1,5 @@
 ---
-# Runs one lane of the everest-v1-to-v2 e2e suite (test/v1tov2): installs
+# Runs one lane of the openeverest-v1-to-v2 e2e suite (test/v1tov2): installs
 # OpenEverest v1 on a kind cluster, drives the tool against it, and publishes
 # a job summary (scenario x assertion) and, always, the suite's artifacts:
 # the tool's workdirs and reports, snapshots, memory and disk use, and on
@@ -15,7 +15,7 @@
 # its configuration, and it must not be unloaded on those shared nodes. The
 # 4-node kind cluster (test/v1tov2/kind.yaml) lets the full profile's
 # ~7 CPUs of requests schedule on the runner's 4 vCPUs.
-name: everest-v1-to-v2 e2e lane
+name: openeverest-v1-to-v2 e2e lane
 
 on:
   workflow_call:
@@ -83,7 +83,7 @@ on:
         required: false
         default: ""
       tool-release:
-        description: "Release tag whose published everest-v1-to-v2 binary to test; empty builds the tool from the checkout"
+        description: "Release tag whose published openeverest-v1-to-v2 binary to test; empty builds the tool from the checkout"
         type: string
         required: false
         default: ""
@@ -179,20 +179,20 @@ jobs:
 
       # The release gate tests what users download: the published binary,
       # checked against the release's checksums.
-      - name: Download everest-v1-to-v2 ${{ inputs.tool-release }}
+      - name: Download openeverest-v1-to-v2 ${{ inputs.tool-release }}
         if: inputs.tool-release != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tool-release }}
         run: |
-          dir="$RUNNER_TEMP/everest-v1-to-v2"
+          dir="$RUNNER_TEMP/openeverest-v1-to-v2"
           mkdir -p "$dir"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
-            --pattern everest-v1-to-v2-linux-amd64 --pattern everest-v1-to-v2-checksums.txt
-          (cd "$dir" && grep ' everest-v1-to-v2-linux-amd64$' everest-v1-to-v2-checksums.txt | sha256sum --check)
-          chmod +x "$dir/everest-v1-to-v2-linux-amd64"
-          "$dir/everest-v1-to-v2-linux-amd64" version
-          echo "E2E_TOOL=$dir/everest-v1-to-v2-linux-amd64" >> "$GITHUB_ENV"
+            --pattern openeverest-v1-to-v2-linux-amd64 --pattern openeverest-v1-to-v2-checksums.txt
+          (cd "$dir" && grep ' openeverest-v1-to-v2-linux-amd64$' openeverest-v1-to-v2-checksums.txt | sha256sum --check)
+          chmod +x "$dir/openeverest-v1-to-v2-linux-amd64"
+          "$dir/openeverest-v1-to-v2-linux-amd64" version
+          echo "E2E_TOOL=$dir/openeverest-v1-to-v2-linux-amd64" >> "$GITHUB_ENV"
 
       - name: Download the Plugin Hub index
         if: inputs.index-artifact != ''

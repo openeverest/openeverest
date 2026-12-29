@@ -279,29 +279,29 @@ build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
 build-cli-debug: build-cli-helper	## Build the openeverest CLI binary with debug symbols.
 
-# everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
+# openeverest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
 # v2 in place. It is removed when v1 reaches end of life (#3923).
 V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
 	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everest-v1-to-v2'
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=openeverest-v1-to-v2'
 # Where build-v1-to-v2 writes the binary; release-v1-to-v2 sets it per platform.
-V1_TO_V2_BIN = $(LOCALBIN)/everest-v1-to-v2
+V1_TO_V2_BIN = $(LOCALBIN)/openeverest-v1-to-v2
 # The GOOS/GOARCH pairs release-v1-to-v2 builds, which the Release workflow
 # attaches to the GitHub release of every core release.
 V1_TO_V2_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
 .PHONY: build-v1-to-v2
 build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
-build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
-	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
+build-v1-to-v2: ensure-localbin	## Build the openeverest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
+	$(info Building openeverest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
 	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/openeverest-v1-to-v2
 
 .PHONY: release-v1-to-v2
-release-v1-to-v2: ## Build everest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/everest-v1-to-v2-<os>-<arch>. (Use for building release only!)
+release-v1-to-v2: ## Build openeverest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/openeverest-v1-to-v2-<os>-<arch>. (Use for building release only!)
 	@set -e; for platform in $(V1_TO_V2_PLATFORMS); do \
 		os=$${platform%/*}; arch=$${platform#*/}; \
 		$(MAKE) --no-print-directory build-v1-to-v2 GOOS=$$os GOARCH=$$arch \
-			V1_TO_V2_BIN="$(CWD)/dist/everest-v1-to-v2-$$os-$$arch"; \
+			V1_TO_V2_BIN="$(CWD)/dist/openeverest-v1-to-v2-$$os-$$arch"; \
 	done
 
 UI_DIR = $(CWD)/ui
@@ -434,16 +434,16 @@ test-integration-backup: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image depl
 test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
 	chainsaw test --config test/integration/.monitoring.yaml test/integration/monitoring
 
-# The everest-v1-to-v2 e2e suite: installs OpenEverest v1 on a kind or k3d
+# The openeverest-v1-to-v2 e2e suite: installs OpenEverest v1 on a kind or k3d
 # cluster and upgrades it. Environment variables in test/v1tov2/README.md;
 # E2E_RUN selects tests, as go test -run; E2E_TIMEOUT bounds the run (CI sets
 # it below the job's timeout); E2E_GOFLAGS adds go test flags, such as -json.
 E2E_TIMEOUT ?= 110m
 .PHONY: test-v1-to-v2-e2e
-test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
+test-v1-to-v2-e2e: ## Run the openeverest-v1-to-v2 e2e suite on kind or k3d.
 	go test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v $(E2E_GOFLAGS) $(if $(E2E_RUN),-run "$$E2E_RUN") ./test/v1tov2
 
-# The core the everest-v1-to-v2 e2e suite migrates into, built from this
+# The core the openeverest-v1-to-v2 e2e suite migrates into, built from this
 # checkout, in V1_TO_V2_E2E_CORE_DIR: the image of the server and the
 # controller, saved as images.tar (E2E_CORE_IMAGES, which the suite loads
 # into its cluster), and the chart in charts/openeverest packaged to run it,
@@ -455,7 +455,7 @@ V1_TO_V2_E2E_CORE_DIR ?= $(LOCALBIN)/v1-to-v2-e2e-core
 V1_TO_V2_E2E_CORE_REPOSITORY ?= openeverest.local/openeverest
 V1_TO_V2_E2E_CORE_IMG = $(V1_TO_V2_E2E_CORE_REPOSITORY):$(shell sed -n 's/^appVersion: *"*\([^"]*\)"*$$/\1/p' $(CHART_DIR)/Chart.yaml)
 .PHONY: v1-to-v2-e2e-core
-v1-to-v2-e2e-core: build build-controller dev-chart ## Build the core the everest-v1-to-v2 e2e suite migrates into, from this checkout: image and chart.
+v1-to-v2-e2e-core: build build-controller dev-chart ## Build the core the openeverest-v1-to-v2 e2e suite migrates into, from this checkout: image and chart.
 	docker build -f build/package/server/Dockerfile --target openeverest -t $(V1_TO_V2_E2E_CORE_IMG) .
 	sed 's|^    repository: ghcr.io/openeverest/openeverest$$|    repository: $(V1_TO_V2_E2E_CORE_REPOSITORY)|' \
 		"$(DEV_CHART_DIR)/values.yaml" > "$(DEV_CHART_DIR)/values.yaml.e2e"

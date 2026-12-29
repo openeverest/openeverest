@@ -98,7 +98,7 @@ func TestPrepare(t *testing.T) {
 	require.NoError(t, err, stderr)
 	assert.Contains(t, stdout, "everest/mig-pxc: backup mig-pxc-recent")
 	assert.Contains(t, stdout, "Prepared. The work directory")
-	assert.Contains(t, stdout, "Secrets everest-v1-to-v2-export-*")
+	assert.Contains(t, stdout, "Secrets openeverest-v1-to-v2-export-*")
 
 	assert.Equal(t, before, versions(t, c), "prepare changes no object but its own")
 

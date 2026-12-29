@@ -386,7 +386,7 @@ func (c *Client) markFailed(namespace, name string, last Record) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("read the release %s/%s: %w", namespace, name, err)
 	}
-	rel.SetStatus(release.StatusFailed, "interrupted; marked failed by everest-v1-to-v2")
+	rel.SetStatus(release.StatusFailed, "interrupted; marked failed by openeverest-v1-to-v2")
 	if err := cfg.Releases.Update(rel); err != nil {
 		return "", fmt.Errorf("mark the release %s/%s failed: %w", namespace, name, err)
 	}

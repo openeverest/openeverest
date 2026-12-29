@@ -30,5 +30,5 @@
   "rollback": {
     "available": false
   },
-  "next": "everest-v1-to-v2 switch"
+  "next": "openeverest-v1-to-v2 switch"
 }

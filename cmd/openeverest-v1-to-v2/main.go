@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package main is everest-v1-to-v2, the tool that upgrades an OpenEverest v1
-// installation to v2 in place. It is removed when v1 reaches end of life
+// Package main is openeverest-v1-to-v2, the tool that upgrades an OpenEverest
+// v1 installation to v2 in place. It is removed when v1 reaches end of life
 // (https://github.com/openeverest/openeverest/issues/3923).
 package main
 

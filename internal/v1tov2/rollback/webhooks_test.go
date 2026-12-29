@@ -244,7 +244,7 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	renewedLease := lease("08db2feb.percona.com", "gone-too", after)
 	renewedLease.Spec.RenewTime = &metav1.MicroTime{Time: time.Now()}
 	renewedLease.Spec.LeaseDurationSeconds = new(int32(60))
-	otherLease := lease("everest-v1-to-v2", "host", after)
+	otherLease := lease("openeverest-v1-to-v2", "host", after)
 	holderPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "psmdb-operator-0"}}
 	f := newFixture(t, l, orphaned, recreated, ofOldOwner, svc, running, alive, ofV1, v1Operator, chart, broken, older, certs, v1Certs, tokens,
 		staleLease, heldLease, olderLease, otherLease, renewedLease, holderPod,

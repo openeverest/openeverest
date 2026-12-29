@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package framework is the e2e suite of everest-v1-to-v2: it builds a real
+// Package framework is the e2e suite of openeverest-v1-to-v2: it builds a real
 // OpenEverest v1 installation on kind or k3d, puts data in its databases,
 // records what the upgrade must keep, and checks it was kept.
 //
@@ -105,7 +105,7 @@ type Config struct {
 	// the suite loads into the cluster once it exists: the images of
 	// CoreChart, which no registry has. E2E_CORE_IMAGES.
 	CoreImages string
-	// Tool is the everest-v1-to-v2 binary to test. E2E_TOOL; when empty, the
+	// Tool is the openeverest-v1-to-v2 binary to test. E2E_TOOL; when empty, the
 	// suite builds it from the repository.
 	Tool string
 	// ToolArgs are arguments of every run of the tool, e.g. --release.

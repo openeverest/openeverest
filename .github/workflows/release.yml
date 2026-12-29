@@ -748,12 +748,12 @@ jobs:
     with:
       tag: v${{ github.event.inputs.version }}
 
-  # everest-v1-to-v2 upgrades an OpenEverest v1 installation to the core it is
-  # built from, so every release publishes it, built from its tag. The build
+  # openeverest-v1-to-v2 upgrades an OpenEverest v1 installation to the core
+  # it is built from, so every release publishes it, built from its tag. The build
   # runs with a read-only token; publish-v1-to-v2 attests what it built and
   # attaches it to the GitHub release.
   build-v1-to-v2:
-    name: Build everest-v1-to-v2
+    name: Build openeverest-v1-to-v2
     needs: setup-release-branch
     if: github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-latest
@@ -787,8 +787,8 @@ jobs:
           set -euo pipefail
 
           # Each binary is named after the platform it is built for.
-          for bin in dist/everest-v1-to-v2-*; do
-            want=${bin#dist/everest-v1-to-v2-}
+          for bin in dist/openeverest-v1-to-v2-*; do
+            want=${bin#dist/openeverest-v1-to-v2-}
             got=$(go version -m "$bin" | awk '
               $1 == "build" && $2 ~ /^GOOS=/ { os = substr($2, 6) }
               $1 == "build" && $2 ~ /^GOARCH=/ { arch = substr($2, 8) }
@@ -800,19 +800,19 @@ jobs:
           done
 
           # It targets the core it is built from, so it has its version.
-          got=$(dist/everest-v1-to-v2-linux-amd64 version)
+          got=$(dist/openeverest-v1-to-v2-linux-amd64 version)
           echo "$got"
           if ! grep -qxF "Version: v$VERSION" <<< "$got" \
             || ! grep -qxF "FullCommit: $(git rev-parse HEAD)" <<< "$got"; then
-            echo "::error::everest-v1-to-v2 does not report version v$VERSION and the commit tagged v$VERSION."
+            echo "::error::openeverest-v1-to-v2 does not report version v$VERSION and the commit tagged v$VERSION."
             exit 1
           fi
 
       - name: Upload the binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: everest-v1-to-v2
-          path: dist/everest-v1-to-v2-*
+          name: openeverest-v1-to-v2
+          path: dist/openeverest-v1-to-v2-*
           overwrite: true
           if-no-files-found: error
           retention-days: 7
@@ -822,7 +822,7 @@ jobs:
   # with the repository's attestations. With no release for the tag yet, it
   # creates a draft for the release manager to publish.
   publish-v1-to-v2:
-    name: Publish everest-v1-to-v2
+    name: Publish openeverest-v1-to-v2
     needs: build-v1-to-v2
     runs-on: ubuntu-latest
     # Shared with release-cli.yml's publish-cli, which attaches the CLI to
@@ -838,19 +838,19 @@ jobs:
       VERSION: ${{ github.event.inputs.version }}
       GH_TAG: v${{ github.event.inputs.version }}
       GH_REPO: ${{ github.repository }}
-      CHECKSUMS: everest-v1-to-v2-checksums.txt
-      PROVENANCE: everest-v1-to-v2-provenance.sigstore.json
+      CHECKSUMS: openeverest-v1-to-v2-checksums.txt
+      PROVENANCE: openeverest-v1-to-v2-provenance.sigstore.json
     steps:
       - name: Download the binaries
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: everest-v1-to-v2
+          name: openeverest-v1-to-v2
           path: dist
 
       - name: Write the checksums
         run: |
           set -euo pipefail
-          (cd dist && sha256sum -- everest-v1-to-v2-*) > "$CHECKSUMS"
+          (cd dist && sha256sum -- openeverest-v1-to-v2-*) > "$CHECKSUMS"
           cat "$CHECKSUMS"
 
       - name: Attest build provenance
@@ -866,7 +866,7 @@ jobs:
         run: |
           set -euo pipefail
           cp "$BUNDLE" "$PROVENANCE"
-          for bin in dist/everest-v1-to-v2-*; do
+          for bin in dist/openeverest-v1-to-v2-*; do
             gh attestation verify "$bin" --repo "$GH_REPO" --bundle "$PROVENANCE"
           done
 
@@ -876,7 +876,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          assets=(dist/everest-v1-to-v2-* "$CHECKSUMS" "$PROVENANCE")
+          assets=(dist/openeverest-v1-to-v2-* "$CHECKSUMS" "$PROVENANCE")
           if draft=$(gh release view "$GH_TAG" --json isDraft --jq .isDraft 2>&1); then
             if [[ $draft == true ]]; then
               gh release upload "$GH_TAG" "${assets[@]}" --clobber
