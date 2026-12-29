@@ -91,12 +91,15 @@ func (store *RateLimiterMemoryStore) Allow(identifier string) (bool, error) {
 	sinceLastFailure := now.Sub(limiter.lastSeen)
 	timeout := limiter.timeout
 
-	limiter.lastSeen = now
+	allowed := sinceLastFailure > timeout && limiter.AllowN(now, 1)
+	if allowed {
+		limiter.lastSeen = now
+	}
 	if now.Sub(store.lastCleanup) > store.expiresIn {
 		store.cleanupStaleVisitors()
 	}
 	store.mutex.Unlock()
-	return limiter.AllowN(store.timeNow(), 1) && sinceLastFailure > timeout, nil
+	return allowed, nil
 }
 
 // CleanupVisitor removes the data about previous failures. To be used when a successful opetation was performed.
@@ -112,6 +115,7 @@ func (store *RateLimiterMemoryStore) IncreaseTimeout(identifier string) {
 	limiter, exists := store.visitors[identifier]
 	if exists {
 		limiter.timeout *= 2
+		limiter.lastSeen = store.timeNow()
 	}
 	store.mutex.Unlock()
 }

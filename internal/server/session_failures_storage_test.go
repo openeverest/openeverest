@@ -17,6 +17,7 @@ package server
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,4 +68,77 @@ func TestRateLimiterMemoryStore_ConcurrentAllowAndIncreaseTimeout(t *testing.T) 
 
 	require.True(t, ok, "Visitor was removed during the run")
 	assert.Equal(t, expectedTimeout, v.timeout)
+}
+
+func TestRateLimiterMemoryStore_RejectedAllowDoesNotResetBackoff(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1_700_000_000, 0)
+	store := NewRateLimiterMemoryStoreWithConfig(RateLimiterMemoryStoreConfig{
+		Rate: rate.Limit(100),
+	})
+	store.timeNow = func() time.Time { return now }
+
+	const identifier = "1.2.3.4"
+	t0 := now
+
+	allowed, err := store.Allow(identifier)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	store.IncreaseTimeout(identifier) // timeout is now 40ms
+
+	now = t0.Add(15 * time.Millisecond)
+	allowed, err = store.Allow(identifier)
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	now = t0.Add(30 * time.Millisecond)
+	allowed, err = store.Allow(identifier)
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	store.mutex.Lock()
+	lastSeen := store.visitors[identifier].lastSeen
+	store.mutex.Unlock()
+	assert.Equal(t, t0, lastSeen)
+
+	now = t0.Add(41 * time.Millisecond)
+	allowed, err = store.Allow(identifier)
+	require.NoError(t, err)
+	assert.True(t, allowed)
+}
+
+func TestRateLimiterMemoryStore_RejectedAllowDoesNotPreventExpiry(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1_700_000_000, 0)
+	store := NewRateLimiterMemoryStoreWithConfig(RateLimiterMemoryStoreConfig{
+		Rate: rate.Limit(100),
+	})
+	store.timeNow = func() time.Time { return now }
+	store.lastCleanup = now
+
+	const identifier = "1.2.3.4"
+	allowed, err := store.Allow(identifier)
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	store.mutex.Lock()
+	store.visitors[identifier].timeout = 8 * time.Hour
+	store.mutex.Unlock()
+
+	now = now.Add(3 * time.Hour)
+	allowed, err = store.Allow(identifier)
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	now = now.Add(3*time.Hour + time.Minute)
+	allowed, err = store.Allow(identifier)
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	store.mutex.Lock()
+	_, exists := store.visitors[identifier]
+	store.mutex.Unlock()
+	assert.False(t, exists, "stale visitor should be evicted even after rejected retries")
 }
