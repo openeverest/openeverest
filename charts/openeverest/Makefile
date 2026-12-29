@@ -10,18 +10,20 @@ CHART_VERSION ?= $(VERSION)
 
 # The root of the OpenEverest repository, which holds this chart.
 REPO_ROOT := $(abspath $(CURDIR)/../..)
+# The openeverest-crds chart, next to this one. The CRDs in crds/ link to its
+# templates; this chart doesn't depend on it.
+CRDS_CHART := ../openeverest-crds
 
 .PHONY: prepare-chart
 prepare-chart:
-	CHART_FILES="Chart.yaml ./charts/openeverest-crds/Chart.yaml"; \
+	CHART_FILES="Chart.yaml $(CRDS_CHART)/Chart.yaml"; \
 	for chart in $$CHART_FILES; do \
 		yq eval -i '.version = "${CHART_VERSION}"' $$chart; \
 		yq eval -i '.appVersion = "${VERSION}"' $$chart; \
 	done
 	yq eval -i '.server.image.repository = "$(IMAGE_PREFIX)/$(SERVER_IMAGE_NAME)"' values.yaml
-	yq eval -i '.upgrade.check.image.repository = "$(IMAGE_PREFIX)/$(SERVER_IMAGE_NAME)"' charts/openeverest-crds/values.yaml
+	yq eval -i '.upgrade.check.image.repository = "$(IMAGE_PREFIX)/$(SERVER_IMAGE_NAME)"' $(CRDS_CHART)/values.yaml
 	yq eval -i '.telemetry.enabled = $(TELEMETRY)' values.yaml
-	yq eval -i '(.dependencies[] | select(.name == "openeverest-crds")).version = "${CHART_VERSION}"' Chart.yaml
 	$(MAKE) annotate-chart UPGRADE_CHECK=$(UPGRADE_CHECK)
 	$(MAKE) deps
 	
@@ -37,12 +39,12 @@ UPGRADE_CHECK ?= false
 .PHONY: annotate-chart
 annotate-chart: ## Record the core release and the compatibility window of its CRDs in Chart.yaml annotations; with UPGRADE_CHECK=true, in the openeverest-crds chart's too.
 	CHART_FILE=Chart.yaml \
-	CRD_DIR=charts/openeverest-crds/templates \
+	CRD_DIR=$(CRDS_CHART)/templates \
 	VERSION=$(VERSION) \
 	bash scripts/annotate-chart.sh
 	@if [ "$(UPGRADE_CHECK)" = "true" ]; then \
-		CHART_FILE=charts/openeverest-crds/Chart.yaml \
-		CRD_DIR=charts/openeverest-crds/templates \
+		CHART_FILE=$(CRDS_CHART)/Chart.yaml \
+		CRD_DIR=$(CRDS_CHART)/templates \
 		VERSION=$(VERSION) \
 		bash scripts/annotate-chart.sh; \
 	fi
@@ -54,7 +56,7 @@ check-bundled-compat: ## Refuse a chart whose locked OCI dependencies are outsid
 .PHONY: release-crds
 release-crds:
 	VERSION=$(VERSION) \
-	$(MAKE) release -C charts/openeverest-crds
+	$(MAKE) release -C $(CRDS_CHART)
 
 
 .PHONY: release
@@ -73,18 +75,15 @@ add-repos:
 	$(HELM) version
 	$(HELM) repo add prometheus-community https://prometheus-community.github.io/helm-charts
 	$(HELM) repo add vm https://victoriametrics.github.io/helm-charts
-	$(HELM) repo add percona https://percona.github.io/percona-helm-charts/
 
 .PHONY: deps
 deps: add-repos
 	$(HELM) dependency update .
-	$(HELM) dependency update ./charts/pmm3
 
 # Like 'deps' but uses the lock file without updating repo indices — fast when .tgz files are cached.
 .PHONY: deps-build
 deps-build: add-repos
 	$(HELM) dependency build .
-	$(HELM) dependency build ./charts/pmm3
 
 .PHONY: docs-gen
 docs-gen:
@@ -95,14 +94,12 @@ docs-gen:
 RENDER_TEST_NAMESPACE ?= oe-render-test
 
 .PHONY: test
-test:
+test: ## Render the chart with values.yaml and test/test-values.yaml, and check that every object is in the release namespace.
 	@for values in values.yaml test/test-values.yaml; do \
 		echo "Rendering the chart in $(RENDER_TEST_NAMESPACE) with $$values"; \
 		out=$$($(HELM) template test . --namespace $(RENDER_TEST_NAMESPACE) -f $$values 2>/dev/null) || \
 			{ $(HELM) template test . --namespace $(RENDER_TEST_NAMESPACE) -f $$values >/dev/null; exit 1; }; \
-		if echo "$$out" | grep -nE '^[[:space:]]*namespace: "?(open)?everest-system"?$$'; then \
-			echo "The chart puts objects in a fixed namespace instead of the release's"; exit 1; \
-		fi; \
+		echo "$$out" | bash scripts/check-namespaces.sh $(RENDER_TEST_NAMESPACE) || exit 1; \
 	done
 
 HELM_UNITTEST_VERSION ?= v1.0.3
@@ -118,14 +115,14 @@ helm-unittest: ## Install the helm-unittest plugin into bin/helm-plugins at the 
 		HELM_PLUGINS=$(HELM_PLUGINS_DIR) $(HELM) plugin install https://github.com/helm-unittest/helm-unittest --version $(HELM_UNITTEST_VERSION)
 
 # `make generate-chart` at the repository root writes the links in crds/ with
-# the CRDs. link-crds recreates them in a copy of the chart that lost them, such
-# as the one everestctl embeds: embed.FS has no symlinks.
+# the CRDs. link-crds recreates them in a copy of the chart that lost them:
+# embed.FS, for one, has no symlinks.
 .PHONY: link-crds
 link-crds:
 	@mkdir -p crds
 	@# Drop the links to CRDs that generate-chart no longer writes.
 	@find crds -maxdepth 1 -type l -name '*.yaml' -delete
-	@for crd in charts/openeverest-crds/templates/*.yaml; do \
+	@for crd in $(CRDS_CHART)/templates/*.yaml; do \
 		ln -sf "../$${crd}" crds/; \
 		echo "Linked $$crd → crds/"; \
 	done

@@ -48,48 +48,65 @@ type coreRelease struct {
 
 func (r coreRelease) String() string { return "OpenEverest " + r.Version }
 
-// crdsChart is the directory of the openeverest-crds chart inside the
-// openeverest chart dir, which users install as its own release to upgrade
-// the CRDs.
-func crdsChart(dir string) string { return filepath.Join(dir, crdsChartPath) }
+// The directories of the openeverest chart and of the openeverest-crds
+// chart, which users install as its own release to upgrade the CRDs, side by
+// side in a directory of charts.
+const (
+	coreChartDir = "openeverest"
+	crdsChartDir = "openeverest-crds"
+)
 
-// crdsChartPath is where crdsChart is, relative to the openeverest chart.
-const crdsChartPath = "charts/openeverest-crds"
+// crdsChart is the openeverest-crds chart next to the openeverest chart dir.
+func crdsChart(dir string) string { return filepath.Join(filepath.Dir(dir), crdsChartDir) }
 
-// buildChart copies the dev chart src to dst and stamps it as release r,
-// the way a chart release does (prepare-chart, annotate-chart with
-// UPGRADE_CHECK=true): every CRD carries r's version and window, and the
-// openeverest and openeverest-crds charts r's version and, in their
-// annotations, its window. Only the dev chart's metadata changes: the CRD
-// schemas, templates and images stay those under test.
+// buildChart copies the dev chart src, and the openeverest-crds chart next
+// to it, to dst, and stamps them as release r, the way a chart release does
+// (prepare-chart, annotate-chart with UPGRADE_CHECK=true): every CRD
+// carries r's version and window, and the openeverest and openeverest-crds
+// charts r's version and, in their annotations, its window. Only the dev
+// charts' metadata changes: the CRD schemas, templates and images stay those
+// under test. It returns the copy of the openeverest chart.
 //
 // It replaces the stamps the dev chart's CRDs carry and fails when one is
 // missing, so a chart that stops shipping them fails the suite rather than
 // being stamped by it.
-func buildChart(src, dst string, r coreRelease) error {
-	// The chart's crds/ links to its openeverest-crds templates; CopyFS keeps
-	// the links, so they point to the copy's stamped templates.
-	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
-		return fmt.Errorf("copy the dev chart: %w", err)
+func buildChart(src, dst string, r coreRelease) (string, error) {
+	// The chart's crds/ links to the openeverest-crds templates next to it;
+	// CopyFS keeps the links, so they point to the copy's stamped templates.
+	for _, dir := range []struct{ from, to string }{
+		{src, coreChartDir},
+		{crdsChart(src), crdsChartDir},
+	} {
+		if err := os.CopyFS(filepath.Join(dst, dir.to), os.DirFS(dir.from)); err != nil {
+			return "", fmt.Errorf("copy the dev chart %s: %w", dir.to, err)
+		}
 	}
-	chart, err := os.OpenRoot(dst)
+	if err := stampCharts(dst, r); err != nil {
+		return "", err
+	}
+	return filepath.Join(dst, coreChartDir), nil
+}
+
+// stampCharts stamps the charts in dir as release r, for buildChart.
+func stampCharts(dir string, r coreRelease) error {
+	chart, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = chart.Close() }()
-	crds, err := fs.Glob(chart.FS(), crdsChartPath+"/templates/*.yaml")
+	crds, err := fs.Glob(chart.FS(), crdsChartDir+"/templates/*.yaml")
 	if err != nil {
 		return err
 	}
 	if len(crds) == 0 {
-		return fmt.Errorf("no CRDs in %s/templates", crdsChartPath)
+		return fmt.Errorf("no CRDs in %s/templates", crdsChartDir)
 	}
 	for _, crd := range crds {
 		if err := stampCRD(chart, crd, r); err != nil {
 			return fmt.Errorf("stamp %s: %w", filepath.Base(crd), err)
 		}
 	}
-	for _, chartYAML := range []string{"Chart.yaml", crdsChartPath + "/Chart.yaml"} {
+	for _, chartYAML := range []string{coreChartDir + "/Chart.yaml", crdsChartDir + "/Chart.yaml"} {
 		if err := stampChartYAML(chart, chartYAML, r); err != nil {
 			return fmt.Errorf("stamp %s: %w", chartYAML, err)
 		}
@@ -151,14 +168,6 @@ func stampChartYAML(chart *os.Root, path string, r coreRelease) error {
 		annotations[k] = v
 	}
 	meta["annotations"] = annotations
-	// The openeverest chart pins its openeverest-crds subchart's version.
-	if deps, ok := meta["dependencies"].([]any); ok {
-		for _, d := range deps {
-			if dep, ok := d.(map[string]any); ok && dep["name"] == "openeverest-crds" {
-				dep["version"] = r.Version
-			}
-		}
-	}
 	out, err := yaml.Marshal(meta)
 	if err != nil {
 		return err

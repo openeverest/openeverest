@@ -47,7 +47,7 @@ func TestCoreValues(t *testing.T) {
 		},
 		"ingress":    map[string]any{"enabled": true},
 		"telemetry":  map[string]any{"enabled": true},
-		"plugin-hub": map[string]any{"everestAPIURL": "http://everest.everest-system.svc.cluster.local:8080"},
+		"plugin-hub": map[string]any{"everestAPIURL": "https://everest.everest-system.svc.cluster.local:443"},
 	}, got,
 	)
 	assert.Equal(t, []string{"operator.affinity", "operator.env", "proxy.noProxy", "server.image", "versionMetadataURL"}, dropped,
@@ -66,6 +66,65 @@ func TestCoreValues(t *testing.T) {
 		"plugin-hub": map[string]any{"everestAPIURL": "http://everest.everest-system.svc.cluster.local:8080"},
 	}, got, "only the names a migrated install keeps, and the URL of its Service")
 	assert.Empty(t, dropped)
+}
+
+// v1's server.service.port was the server's port, which its Service exposed
+// it on without TLS and 443 replaced with it, and v1's TLS Secret is handed
+// over as it is, so the certificate in v1's values stays behind.
+func TestCoreValues_TLS(t *testing.T) {
+	t.Parallel()
+	certs := map[string]any{"tls.crt": "CRT", "tls.key": "KEY"}
+	tests := []struct {
+		name        string
+		server      map[string]any
+		wantServer  map[string]any
+		wantURL     string
+		wantDropped []string
+	}{
+		{
+			name: "TLS on",
+			server: map[string]any{
+				"service": map[string]any{"port": 9090},
+				"tls":     map[string]any{"enabled": true, "secret": map[string]any{"certs": certs}},
+			},
+			wantServer: map[string]any{
+				"service": map[string]any{"name": names.DefaultServerService},
+				"tls":     map[string]any{"enabled": true, "secret": map[string]any{"name": names.DefaultServerTLSSecret}},
+			},
+			wantURL:     "https://everest.everest-system.svc.cluster.local:443",
+			wantDropped: []string{"server.service.port", "server.tls.secret.certs.tls.crt", "server.tls.secret.certs.tls.key"},
+		},
+		{
+			name: "TLS off",
+			server: map[string]any{
+				"service": map[string]any{"port": 9090},
+				"tls":     map[string]any{"secret": map[string]any{"name": "my-tls", "certs": certs}},
+			},
+			wantServer: map[string]any{
+				"service": map[string]any{"name": names.DefaultServerService, "port": 9090},
+				"tls":     map[string]any{"secret": map[string]any{"name": "my-tls"}},
+			},
+			wantURL:     "http://everest.everest-system.svc.cluster.local:9090",
+			wantDropped: []string{"server.tls.secret.certs.tls.crt", "server.tls.secret.certs.tls.key"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v1 := map[string]any{"server": tc.server}
+			got, dropped := CoreValues(v1)
+			assert.Equal(t, tc.wantServer, got["server"])
+			url, _ := lookupValue(got, []string{"plugin-hub", "everestAPIURL"})
+			assert.Equal(t, tc.wantURL, url)
+			assert.Equal(t, tc.wantDropped, dropped)
+			left, ok := lookupValue(v1, tlsCertsPath())
+			assert.True(t, ok)
+			assert.Equal(t, certs, left, "v1's values are left as they are")
+			for _, path := range tc.wantDropped {
+				assert.NotContains(t, droppedValueReason(path), "no such value", path)
+			}
+		})
+	}
 }
 
 // A migrated install keeps v1's server Service and TLS Secret names, which
@@ -120,17 +179,20 @@ func TestDroppedValues(t *testing.T) {
 		"operator":           map[string]any{"resources": map[string]any{"requests": map[string]any{"memory": "1Gi"}}},
 		"proxy":              map[string]any{"httpsProxy": "http://proxy:3128"},
 		"olm":                map[string]any{"install": false},
+		"pmm":                map[string]any{"enabled": true},
 		"telemetry":          false,
 		"versionMetadataURL": "https://check.example.com",
 	})
-	if assert.Len(t, notes, 4) {
+	if assert.Len(t, notes, 5) {
 		assert.Equal(t, Note{Object: "Helm release everest-system/everest", Field: "olm.install", Message: droppedValueReason("olm.install")}, notes[0])
 		assert.Equal(t, "operator.resources.requests.memory", notes[1].Field)
 		assert.Contains(t, notes[1].Message, "the Everest operator it configures is gone in v2")
-		assert.Equal(t, "proxy.httpsProxy", notes[2].Field)
-		assert.Contains(t, notes[2].Message, "HTTP_PROXY, HTTPS_PROXY and NO_PROXY")
-		assert.Equal(t, "versionMetadataURL", notes[3].Field)
-		assert.Contains(t, notes[3].Message, "v2 has no version service")
+		assert.Equal(t, "pmm.enabled", notes[2].Field)
+		assert.Contains(t, notes[2].Message, "doesn't install PMM")
+		assert.Equal(t, "proxy.httpsProxy", notes[3].Field)
+		assert.Contains(t, notes[3].Message, "HTTP_PROXY, HTTPS_PROXY and NO_PROXY")
+		assert.Equal(t, "versionMetadataURL", notes[4].Field)
+		assert.Contains(t, notes[4].Message, "v2 has no version service")
 	}
 	assert.Contains(t, droppedValueReason("olm.install"), "no such value")
 	assert.Empty(t, DroppedValues("everest-system/everest", nil))

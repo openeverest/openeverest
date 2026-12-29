@@ -183,7 +183,6 @@ func TestStartupCheckRecord(t *testing.T) {
 	release := startupConfig{
 		target: upgrade.Target{
 			Release: "2.0.0", UpgradableFrom: []string{"2.0.0-rc.1", "2.0.0-rc.2"},
-			AcknowledgeValue: upgrade.DefaultAcknowledgeValue,
 		},
 		isRelease: true, buildVersion: "v2.0.0", namespace: ns,
 	}

@@ -1,13 +1,13 @@
 {{- $tlsCertsPath := "/etc/tls" }}
-{{- $probeScheme := "HTTP" }}
-{{- if .Values.server.tls.enabled }}
-{{- $probeScheme = "HTTPS" }}
-{{- end }}
+{{- /* The server listens on 8080, over HTTPS with TLS on; the Service exposes
+it on server.service.port. */}}
+{{- $port := 8080 }}
+{{- $scheme := ternary "https" "http" .Values.server.tls.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: openeverest-server
-  namespace: {{ include  "everest.namespace" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "server" | nindent 4 }}
 spec:
@@ -68,9 +68,11 @@ spec:
         # pod's status too.
         terminationMessagePolicy: FallbackToLogsOnError
         command:
-        - {{ .Values.server.command }}
+        - /openeverest-server
         ports:
-          - containerPort: {{ .Values.server.service.port }}
+          - containerPort: {{ $port }}
+            name: {{ $scheme }}
+            protocol: TCP
           {{- if .Values.server.metrics.enabled }}
           - containerPort: {{ .Values.server.metrics.port }}
             name: metrics
@@ -79,15 +81,15 @@ spec:
         readinessProbe:
           httpGet:
             path: /healthz
-            port: {{ .Values.server.service.port }}
-            scheme: {{ $probeScheme }}
+            port: {{ $scheme }}
+            scheme: {{ upper $scheme }}
           initialDelaySeconds: 5
           periodSeconds: 5
         livenessProbe:
           httpGet:
             path: /healthz
-            port: {{ .Values.server.service.port }}
-            scheme: {{ $probeScheme }}
+            port: {{ $scheme }}
+            scheme: {{ upper $scheme }}
           initialDelaySeconds: 300
           periodSeconds: 15
         resources: {{ toYaml .Values.server.resources | nindent 12 }}
@@ -127,7 +129,7 @@ spec:
           value: "{{ .Values.server.apiRequestsRateLimit }}"
         {{- end }}
         - name: PORT
-          value: {{ .Values.server.service.port | quote }}
+          value: {{ $port | quote }}
         - name: REVIEW_REQUESTS_IN_FLIGHT_PER_USER
           value: {{ .Values.server.reviewRequestsInFlightPerUser | quote }}
         {{- if .Values.server.metrics.enabled }}
@@ -141,7 +143,7 @@ spec:
             fieldRef:
               fieldPath: metadata.namespace
         - name: WORKLOAD_TOKEN_AUDIENCE
-          value: {{ .Values.server.workloadTokenAudience | default (printf "openeverest-workload:%s" (include "everest.namespace" .)) | quote }}
+          value: {{ .Values.server.workloadTokenAudience | default (printf "openeverest-workload:%s" .Release.Namespace) | quote }}
         {{- if .Values.server.tls.enabled }}
         - name: TLS_CERTS_PATH
           value: {{ $tlsCertsPath | quote }}

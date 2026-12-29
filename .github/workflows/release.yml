@@ -952,11 +952,13 @@ jobs:
       - name: Package the charts
         run: |
           set -euo pipefail
-          # The CRD chart is the subchart named *-crds, whatever its name.
+          # The CRD chart is the chart next to the core one named *-crds,
+          # whatever its name. The core chart's crds/ links to its templates,
+          # which helm package copies in.
           shopt -s nullglob
-          crds=("$CHART_DIR"/charts/*-crds)
+          crds=("$(dirname "$CHART_DIR")"/*-crds)
           if (( ${#crds[@]} != 1 )); then
-            echo "::error::Expected one CRD chart, $CHART_DIR/charts/*-crds, and found ${#crds[@]}: ${crds[*]}"
+            echo "::error::Expected one CRD chart, $(dirname "$CHART_DIR")/*-crds, and found ${#crds[@]}: ${crds[*]}"
             exit 1
           fi
           mkdir dist

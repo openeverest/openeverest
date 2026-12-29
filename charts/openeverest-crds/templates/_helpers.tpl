@@ -67,7 +67,7 @@ messages (pkg/upgrade in the openeverest repository): keep the two in sync.
     {{- fail (printf "OpenEverest %s can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, which carry the everest.percona.com/crd or everest.percona.com/version label: %s. Back up your databases, uninstall OpenEverest and delete these CRDs, then install %s." $release (join ", " $stale) $release) -}}
   {{- end -}}
   {{- if $refused -}}
-    {{- $value := include "openeverest-crds.acknowledgeValue" .root -}}
+    {{- $value := "upgrade.acknowledgeUnsupportedFrom" -}}
     {{- $newer := list -}}
     {{- if include "openeverest-crds.validVersion" $release -}}
       {{- range $refused -}}
@@ -209,7 +209,6 @@ spec:
         - {{ printf "--release=%s" .release | quote }}
         - {{ printf "--upgradable-from=%s" $upgradableFrom | quote }}
         - {{ printf "--acknowledge-unsupported-from=%s" (.root.Values.upgrade.acknowledgeUnsupportedFrom | default "") | quote }}
-        - {{ printf "--acknowledge-value=%s" (include "openeverest-crds.acknowledgeValue" .root) | quote }}
         resources:
           {{- toYaml $check.resources | nindent 10 }}
         securityContext:
@@ -228,20 +227,6 @@ spec:
           type: RuntimeDefault
       serviceAccountName: {{ $name }}
       terminationGracePeriodSeconds: 10
-{{- end -}}
-{{- end -}}
-
-{{/*
-openeverest-crds.acknowledgeValue is the value that acknowledges an upgrade the
-check refuses: upgrade.acknowledgeUnsupportedFrom, under openeverest-crds. when the
-openeverest chart installs this one as its subchart. It takes the root
-context.
-*/}}
-{{- define "openeverest-crds.acknowledgeValue" -}}
-{{- if contains "/charts/" .Template.BasePath -}}
-openeverest-crds.upgrade.acknowledgeUnsupportedFrom
-{{- else -}}
-upgrade.acknowledgeUnsupportedFrom
 {{- end -}}
 {{- end -}}
 

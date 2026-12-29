@@ -249,7 +249,7 @@ func TestCheck(t *testing.T) {
 			assert.Equal(t, tc.want.UpgradableFrom, refused.UpgradableFrom)
 			assert.ElementsMatch(t, tc.want.Installed, refused.Installed)
 			assert.Equal(t, tc.want.Downgrade, refused.Downgrade)
-			assert.Equal(t, DefaultAcknowledgeValue, refused.Value)
+			assert.Equal(t, AcknowledgeValue, refused.Value)
 			if tc.wantErr != "" {
 				assert.Equal(t, tc.wantErr, err.Error())
 			}
@@ -258,23 +258,6 @@ func TestCheck(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCheckNamesTheAcknowledgeValue(t *testing.T) {
-	t.Parallel()
-
-	c := newClient(t, interceptor.Funcs{}, coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"))
-	target := freshInstall()
-	target.AcknowledgeValue = "openeverest-crds.upgrade.acknowledgeUnsupportedFrom"
-
-	err := Check(t.Context(), c, target)
-
-	require.Error(t, err)
-	assert.Equal(t, "OpenEverest 2.0.0-alpha.2 needs a fresh install: it can't upgrade OpenEverest 2.0.0-alpha.1 in place. "+
-		"Back up your databases, uninstall OpenEverest and its CRDs, then install 2.0.0-alpha.2. "+
-		"To try the upgrade anyway, set openeverest-crds.upgrade.acknowledgeUnsupportedFrom=2.0.0-alpha.1.",
-		err.Error(),
-	)
 }
 
 func TestCheckReportsListErrors(t *testing.T) {

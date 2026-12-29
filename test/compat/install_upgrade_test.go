@@ -101,8 +101,8 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 	dir := t.TempDir()
 	chart := func(name string, r coreRelease) string {
 		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := buildChart(cfg.chart, path, r); err != nil {
+		path, err := buildChart(cfg.chart, filepath.Join(dir, name), r)
+		if err != nil {
 			t.Fatalf("build the chart of %s (%s): %v", name, r, err)
 		}
 		return path
@@ -285,8 +285,6 @@ func TestInstallAndUpgrade(t *testing.T) { //nolint:paralleltest // steps of one
 func coreValues(image string) []string {
 	return append(imageValues(image),
 		"--set", "telemetry=false",
-		"--set", "upgrade.preflightChecks=false",
-		"--set", "dbNamespace.enabled=false",
 		"--set", "plugins.hub.enabled=false",
 	)
 }

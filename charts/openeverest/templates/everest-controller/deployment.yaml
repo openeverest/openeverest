@@ -7,7 +7,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: openeverest-controller
-  namespace: {{ include "everest.namespace" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "controller" | nindent 4 }}
 spec:
@@ -53,17 +53,17 @@ spec:
         # pod's status too.
         terminationMessagePolicy: FallbackToLogsOnError
         command:
-        - {{ .Values.controller.command }}
+        - /openeverest-controller
         args:
         {{- if .Values.controller.leaderElection.enabled }}
         - --leader-elect
         {{- end }}
-        - --metrics-bind-address={{ .Values.controller.metricsBindAddress }}
-        - --health-probe-bind-address={{ .Values.controller.healthProbeBindAddress }}
+        - --metrics-bind-address={{ ternary (printf ":%v" .Values.controller.metrics.port) "0" .Values.controller.metrics.enabled }}
+        - --health-probe-bind-address=:8081
         - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
         - --apply-builtin-manifests=false
         - --helm-release={{ .Release.Name }}
-        {{- with .Values.upgrade.acknowledgeUnsupportedFrom | default (dig "openeverest-crds" "upgrade" "acknowledgeUnsupportedFrom" "" .Values.AsMap) }}
+        {{- with .Values.upgrade.acknowledgeUnsupportedFrom }}
         - --acknowledge-unsupported-from={{ . }}
         {{- end }}
         {{- /* The controller protects Secrets by default; only turning it off
@@ -75,8 +75,8 @@ spec:
         - containerPort: 8081
           name: health
           protocol: TCP
-        {{- with (include "everest.controllerMetricsPort" .) }}
-        - containerPort: {{ . }}
+        {{- if .Values.controller.metrics.enabled }}
+        - containerPort: {{ .Values.controller.metrics.port }}
           name: metrics
           protocol: TCP
         {{- end }}

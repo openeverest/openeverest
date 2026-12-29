@@ -168,7 +168,7 @@ func TestChartV1CheckMatches(t *testing.T) {
 	assert.Equal(t, MigrationDocsURL, define("openeverest.v1.migrationDocs"))
 	assert.Equal(t, v1MessageFormat, define("openeverest.v1.message"))
 
-	hook, err := os.ReadFile("../../charts/openeverest/charts/openeverest-crds/templates/_helpers.tpl")
+	hook, err := os.ReadFile("../../charts/openeverest-crds/templates/_helpers.tpl")
 	require.NoError(t, err)
 	for _, rule := range []string{
 		"  - deployments\n  resourceNames:\n  - " + V1OperatorDeployment + "\n  verbs:\n  - get\n",

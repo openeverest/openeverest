@@ -9,20 +9,22 @@ Thank you for installing OpenEverest (v{{ .Chart.AppVersion }})!
           ██                                                                                                      
           ▀▀                                             openeverest.io                                                     
 
+{{- if (semver .Chart.AppVersion).Prerelease }}
+
 ╔═══════════════════════════════════════════════════════════════════════════╗
-║                    🚧 OPENEVEREST v2 - DEVELOPER PREVIEW 🚧               ║
+║                       🚧 OPENEVEREST PRE-RELEASE 🚧                       ║
 ║                                                                           ║
-║  This is an early release intended for development and testing purposes.  ║
+║  This is a pre-release intended for development and testing purposes.    ║
 ║  NOT SUITABLE FOR PRODUCTION USE.                                         ║
 ╚═══════════════════════════════════════════════════════════════════════════╝
+{{- end }}
 
 {{- if .Release.IsInstall }}
 {{- $pfSrcPort := "8080" }}
-{{- $pfDstPort := "8080" }}
+{{- $pfDstPort := include "everest.serverServicePort" . }}
 {{- $pfUrlProto := "http" }}
 {{- if .Values.server.tls.enabled }}
 {{- $pfSrcPort = "8443" }}
-{{- $pfDstPort = "443" }}
 {{- $pfUrlProto = "https" }}
 {{- end }}
 {{- $pfCmd := printf "kubectl port-forward svc/%s %s:%s -n %s" .Values.server.service.name $pfSrcPort $pfDstPort .Release.Namespace }}

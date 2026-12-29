@@ -36,8 +36,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
-
-	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 const (
@@ -54,8 +52,8 @@ type getCertificateFunc func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 
 // serverCertificate returns the certificate the API server serves HTTPS
 // with: the files mounted at TLSCertsPath, reloaded when they change. The
-// chart mounts the TLS Secret optionally, and renders it only when values
-// set the certificate, so the mount may be empty: then, when TLSSecretName
+// chart mounts the TLS Secret optionally, and never renders it, so the
+// mount may be empty: then, when TLSSecretName
 // names the Secret, the server serves the certificate in it, creating the
 // Secret with a self-signed certificate when it is missing, and switches to
 // the files once the kubelet mounts them.
@@ -71,7 +69,7 @@ func (e *EverestServer) serverCertificate(ctx context.Context) (getCertificateFu
 	}
 	secret, err := ensureServerTLSSecret(ctx, e.kubeConnector, serverTLSSecret{
 		namespace: e.config.Namespace, name: e.config.TLSSecretName,
-		service: e.config.ServiceName, release: e.config.HelmRelease,
+		service: e.config.ServiceName,
 	}, time.Now())
 	if err != nil {
 		return nil, err
@@ -155,9 +153,6 @@ type serverTLSSecret struct {
 	// service is the name of the server's Service, which a self-signed
 	// certificate is valid for.
 	service string
-	// release is the Helm release a created Secret gets the ownership
-	// metadata of (common.SetHelmRelease).
-	release string
 }
 
 // ensureServerTLSSecret returns the Secret s, which it creates with a
@@ -174,8 +169,7 @@ func ensureServerTLSSecret(ctx context.Context, client bootstrapSecretClient, s 
 				Type:       corev1.SecretTypeTLS,
 				Data:       map[string][]byte{corev1.TLSCertKey: certPEM, corev1.TLSPrivateKeyKey: keyPEM},
 			}
-			// The chart renders it when server.tls.secret.certs is set.
-			common.SetHelmRelease(secret, s.release)
+			// No Helm ownership metadata: the chart never renders it.
 			return secret, nil
 		})
 }

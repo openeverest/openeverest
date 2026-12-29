@@ -191,8 +191,8 @@ spec:
   - expression: >-
       !object.metadata.?labels[?'openeverest.io/lifecycle-event'].hasValue() ||
       request.userInfo.username in [
-        {{ printf "system:serviceaccount:%s:openeverest-server" (include "everest.namespace" .) | quote }},
-        {{ printf "system:serviceaccount:%s:openeverest-controller" (include "everest.namespace" .) | quote }}
+        {{ printf "system:serviceaccount:%s:openeverest-server" .Release.Namespace | quote }},
+        {{ printf "system:serviceaccount:%s:openeverest-controller" .Release.Namespace | quote }}
       ]
     message: only Everest services may write lifecycle events
     reason: Forbidden
@@ -233,7 +233,7 @@ spec:
        oldObject.?metadata.?annotations[?'openeverest.io/last-actor-type'].orValue('') &&
        object.metadata.?annotations[?'openeverest.io/last-actor-id'].orValue('') ==
        oldObject.?metadata.?annotations[?'openeverest.io/last-actor-id'].orValue('')) ||
-      request.userInfo.username == {{ printf "system:serviceaccount:%s:openeverest-server" (include "everest.namespace" .) | quote }}
+      request.userInfo.username == {{ printf "system:serviceaccount:%s:openeverest-server" .Release.Namespace | quote }}
     message: only the Everest API may set or change actor annotations
     reason: Forbidden
 ---

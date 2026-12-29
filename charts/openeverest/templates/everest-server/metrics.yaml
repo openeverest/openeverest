@@ -34,14 +34,14 @@ roleRef:
 subjects:
 - kind: ServiceAccount
   name: openeverest-server
-  namespace: {{ include "everest.namespace" $ }}
+  namespace: {{ $.Release.Namespace }}
 {{- end }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: openeverest-server-metrics
-  namespace: {{ include "everest.namespace" $ }}
+  namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "server-metrics" | nindent 4 }}
 spec:
@@ -59,7 +59,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: openeverest-server
-  namespace: {{ include "everest.namespace" $ }}
+  namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "server-metrics" | nindent 4 }}
     {{- with .labels }}

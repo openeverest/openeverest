@@ -64,9 +64,6 @@ func parseUpgradeCheckFlags(args []string, output io.Writer) (upgradeCheckConfig
 	fs.StringVar(&cfg.target.AcknowledgedFrom, "acknowledge-unsupported-from", "",
 		"An installed release to replace anyway.",
 	)
-	fs.StringVar(&cfg.target.AcknowledgeValue, "acknowledge-value", upgrade.DefaultAcknowledgeValue,
-		"The Helm value that sets --acknowledge-unsupported-from, which a refusal names.",
-	)
 	fs.DurationVar(&cfg.timeout, "timeout", time.Minute, "How long the check may take.")
 	cfg.zap.BindFlags(fs)
 	if err := fs.Parse(args); err != nil {

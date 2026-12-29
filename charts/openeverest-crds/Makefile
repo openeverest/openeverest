@@ -1,6 +1,6 @@
 VERSION ?= 0.0.0
-# The core release these CRDs belong to. templates/check-crd.yaml in the parent
-# chart compares it with the chart's appVersion on upgrade.
+# The core release these CRDs belong to, which the upgrade check
+# (templates/_helpers.tpl) reads from the CRDs in the cluster.
 VERSION_LABEL := openeverest.io/version
 .PHONY: release
 release:

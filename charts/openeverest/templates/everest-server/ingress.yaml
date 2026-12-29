@@ -4,11 +4,7 @@
   {{- $_ := set .Values.ingress.annotations "kubernetes.io/ingress.class" .Values.ingress.ingressClassName}}
   {{- end }}
 {{- end }}
-{{- /* Match the Service port: it switches to 443 when TLS is enabled (see service.yaml). */ -}}
-{{- $backendPort := .Values.server.service.port -}}
-{{- if .Values.server.tls.enabled -}}
-{{- $backendPort = 443 -}}
-{{- end -}}
+{{- $backendPort := include "everest.serverServicePort" . -}}
 {{- if semverCompare ">=1.19-0" .Capabilities.KubeVersion.GitVersion -}}
 apiVersion: networking.k8s.io/v1
 {{- else -}}
@@ -17,7 +13,7 @@ apiVersion: networking.k8s.io/v1beta1
 kind: Ingress
 metadata:
   name: openeverest-server
-  namespace: {{ include  "everest.namespace" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "chart.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}

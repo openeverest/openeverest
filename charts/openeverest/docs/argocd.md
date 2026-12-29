@@ -18,11 +18,12 @@ The chart renders these objects only when their values are set, and then on ever
 | ConfigMap `openeverest-rbac` | `server.rbac.enabled`, `server.rbac.policy` | created with RBAC off; edit it to change the policy |
 | ConfigMap `openeverest-settings` | `server.oidc` | created empty; `openeverest settings oidc configure` writes it |
 | Secret `openeverest-jwt` | `server.jwtKey` | created with a random key; `openeverest accounts reset-jwt-keys` rotates it |
-| Secret `server.tls.secret.name` (`openeverest-server-tls`) | `server.tls.secret.certs` | created with a self-signed certificate when `server.tls.enabled=true` |
 
 Manage each object from values or in the cluster, not both: a sync puts the values back over an edit. The rendered objects carry `argocd.argoproj.io/sync-options: Prune=false`, so that removing the values leaves the object in place instead of deleting it: deleted, `openeverest-rbac` would come back with RBAC off. The objects the server and the controller create aren't part of the Application, so ArgoCD neither shows nor prunes them.
 
 Because nothing in them is generated at render time, none of these needs an entry in `ignoreDifferences`.
+
+The chart never renders the server's TLS Secret (`server.tls.secret.name`): it comes from cert-manager (`server.tls.certificate.create`), from a Secret you manage outside the chart (for example with External Secrets or Sealed Secrets, in this Application's source or another), or from the server, which creates a self-signed one when it is missing. See "Server TLS" in the [chart's README](../README.md).
 
 ## Known issues (and solutions)
 

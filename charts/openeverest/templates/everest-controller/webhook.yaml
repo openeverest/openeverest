@@ -12,7 +12,7 @@ webhooks:
     caBundle: {{ index $tls "ca.crt" }}
     service:
       name: openeverest-controller-webhook
-      namespace: {{ include "everest.namespace" . }}
+      namespace: {{ .Release.Namespace }}
       path: /validate-backup-openeverest-io-v1-backup
   failurePolicy: Fail
   name: vbackup-v1.backup.openeverest.io
@@ -33,7 +33,7 @@ webhooks:
     caBundle: {{ index $tls "ca.crt" }}
     service:
       name: openeverest-controller-webhook
-      namespace: {{ include "everest.namespace" . }}
+      namespace: {{ .Release.Namespace }}
       path: /validate-backup-openeverest-io-v1-backupimport
   failurePolicy: Fail
   name: vbackupimport-v1.backup.openeverest.io
@@ -54,7 +54,7 @@ webhooks:
     caBundle: {{ index $tls "ca.crt" }}
     service:
       name: openeverest-controller-webhook
-      namespace: {{ include "everest.namespace" . }}
+      namespace: {{ .Release.Namespace }}
       path: /validate-backup-openeverest-io-v1-restore
   failurePolicy: Fail
   name: vrestore-v1.backup.openeverest.io
@@ -74,7 +74,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: openeverest-controller-webhook-tls
-  namespace: {{ include "everest.namespace" . }}
+  namespace: {{ .Release.Namespace }}
 type: kubernetes.io/tls
 data:
   {{- range $key, $value := $tls }}

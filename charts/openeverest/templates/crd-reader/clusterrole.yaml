@@ -1,8 +1,8 @@
 {{- /*
 The role names the CRDs this chart ships in crds/, read here at render time, so
-the list cannot drift from them. It lives in this chart rather than in the
-openeverest-crds sub-chart because that sub-chart is disabled here by default: the
-CRDs come from crds/, which Helm installs but never templates.
+the list cannot drift from them. It lives in this chart, whose server and
+controller read the CRDs, rather than in the openeverest-crds chart, a release of
+its own that may not exist: crds/ installs the CRDs on the first install.
 A rule without resourceNames would cover every CRD in the cluster, so an empty
 list fails the render instead.
 */}}

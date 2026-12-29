@@ -18,11 +18,10 @@ package openeverest
 
 import "embed"
 
-// Chart holds the files of the chart that a dev install needs: not the
-// dependencies `helm dependency build` downloads into charts/, nor crds/,
-// whose links embed.FS can't hold (the Makefile's link-crds recreates them).
+// Chart holds the files of the chart: not the dependencies `helm dependency
+// build` downloads into charts/, nor crds/, whose links to the openeverest-crds
+// chart embed.FS can't hold.
 //
-//go:embed Chart.yaml Chart.lock values.yaml .helmignore Makefile
-//go:embed all:templates all:charts/openeverest-crds
-//go:embed charts/pmm3/Chart.yaml charts/pmm3/Chart.lock charts/pmm3/values.yaml
+//go:embed Chart.yaml Chart.lock values.yaml values.schema.json .helmignore Makefile
+//go:embed all:templates
 var Chart embed.FS

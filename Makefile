@@ -557,21 +557,24 @@ DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
 OPENEVEREST_NAMESPACE ?= openeverest-system
 # Helm release name of the dev install.
 OPENEVEREST_RELEASE ?= openeverest
-# The Helm chart of OpenEverest.
+# The Helm chart of OpenEverest, and the openeverest-crds chart next to it,
+# which its crds/ links to.
 CHART_DIR = charts/openeverest
-DEV_CHART_DIR ?= $(LOCALBIN)/dev-chart
+CRDS_CHART_DIR = charts/openeverest-crds
+# The copy of both that dev-chart makes, side by side as in charts/.
+DEV_CHARTS_DIR ?= $(LOCALBIN)/dev-charts
+DEV_CHART_DIR = $(DEV_CHARTS_DIR)/openeverest
 # Extra flags for `helm upgrade --install`, e.g. --set server.apiRequestsRateLimit=200.
 HELM_ARGS ?=
 
 .PHONY: dev-chart
-dev-chart: ## Copy the Helm chart in charts/openeverest to DEV_CHART_DIR and build its dependencies.
-	rm -rf "$(DEV_CHART_DIR)"
-	mkdir -p "$(DEV_CHART_DIR)"
+dev-chart: ## Copy the Helm charts in charts/openeverest and charts/openeverest-crds to DEV_CHARTS_DIR and build the first's dependencies.
+	rm -rf "$(DEV_CHARTS_DIR)"
+	mkdir -p "$(DEV_CHART_DIR)" "$(DEV_CHARTS_DIR)/openeverest-crds"
 	@# A copy keeps the dependencies Helm downloads out of the source tree.
-	@# cp -R copies the links in crds/ as links.
+	@# cp -R copies the links in crds/ as links, to the copy of openeverest-crds.
 	cp -R "$(CHART_DIR)/." "$(DEV_CHART_DIR)/"
-	@# The pmm dependency comes from an HTTP repo, which Helm only resolves once added.
-	$(HELM) repo add percona https://percona.github.io/percona-helm-charts/
+	cp -R "$(CRDS_CHART_DIR)/." "$(DEV_CHARTS_DIR)/openeverest-crds/"
 	$(HELM) dependency build "$(DEV_CHART_DIR)"
 
 .PHONY: helm-install-dev
@@ -582,8 +585,6 @@ helm-install-dev: dev-chart ## Install the dev chart and image into OPENEVEREST_
 	--set server.image.repository=$(IMAGE_PREFIX)/$(SERVER_DEV_IMAGE_NAME) \
 	--set server.image.tag=$(IMAGE_TAG) \
 	--set telemetry=false \
-	--set upgrade.preflightChecks=false \
-	--set dbNamespace.enabled=false \
 	--set plugin-hub.everestAPIURL=http://openeverest-server.$(OPENEVEREST_NAMESPACE).svc.cluster.local:8080 \
 	$(HELM_ARGS)
 	kubectl rollout status deployment/openeverest-server --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
@@ -594,7 +595,6 @@ helm-install-dev: dev-chart ## Install the dev chart and image into OPENEVEREST_
 
 DEPLOY_HELM_ARGS = \
 	--set server.apiRequestsRateLimit=500 \
-	--set server.sessionRequestsRateLimit=200 \
 	--set server.initialAdminPassword=admin
 
 .PHONY: deploy

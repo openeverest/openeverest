@@ -38,18 +38,6 @@ maintainers:
   - name: spron-in
     email: sp@solanica.io
 dependencies:
-  - name: pmm
-    repository: "https://percona.github.io/percona-helm-charts"
-    condition: "pmm.enabled"
-    version: 1.3.*
-  - name: pmm3
-    repository: "file://charts/pmm3"
-    condition: "pmm3.enabled"
-    version: "0.0.*"
-  - name: openeverest-crds
-    repository: "file://charts/openeverest-crds"
-    condition: "openeverest-crds.enabled"
-    version: "2.0.0-dev.2"
   - name: plugin-hub
     repository: "oci://ghcr.io/openeverest/charts"
     condition: "plugins.hub.enabled"

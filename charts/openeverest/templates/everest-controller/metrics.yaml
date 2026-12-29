@@ -1,6 +1,7 @@
 {{- if .Values.controller.enabled }}
-{{- with (include "everest.controllerMetricsPort" .) }}
-{{- $port := . }}
+{{- with .Values.controller.metrics }}
+{{- if .enabled }}
+{{- $port := .port }}
 ---
 # The metrics endpoint authenticates and authorizes its clients with
 # TokenReviews and SubjectAccessReviews.
@@ -33,13 +34,13 @@ roleRef:
 subjects:
 - kind: ServiceAccount
   name: openeverest-controller
-  namespace: {{ include "everest.namespace" $ }}
+  namespace: {{ $.Release.Namespace }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: openeverest-controller-metrics
-  namespace: {{ include "everest.namespace" $ }}
+  namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "controller-metrics" | nindent 4 }}
 spec:
@@ -57,7 +58,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: openeverest-controller
-  namespace: {{ include "everest.namespace" $ }}
+  namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "openeverest.labels" "controller-metrics" | nindent 4 }}
     {{- with .labels }}
@@ -78,6 +79,7 @@ spec:
     tlsConfig:
       # The controller serves a self-signed certificate.
       insecureSkipVerify: true
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

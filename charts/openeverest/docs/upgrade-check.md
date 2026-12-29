@@ -9,7 +9,7 @@ It refuses to install over stale CRDs, whatever is acknowledged, and names them:
 
 It also refuses moving to a release older than the one installed, such as a rollback, and says that rolling back or downgrading in place isn't supported. Releases compare by SemVer precedence, which orders pre-releases by their identifiers: `2.0.0-dev.4` counts as newer than `2.0.0-alpha.2`.
 
-It fails the render before anything is applied, so a refused upgrade leaves no failed release behind. `upgrade.acknowledgeUnsupportedFrom` (`openeverest-crds.upgrade.acknowledgeUnsupportedFrom` when the `openeverest` chart installs the CRDs) lets an upgrade, or a downgrade, from the release it names through. `helm template` and Argo CD render without a cluster, so the check finds no CRDs and passes there.
+It fails the render before anything is applied, so a refused upgrade leaves no failed release behind. `upgrade.acknowledgeUnsupportedFrom` lets an upgrade, or a downgrade, from the release it names through. `helm template` and Argo CD render without a cluster, so the check finds no CRDs and passes there.
 
 ## Hook Job
 
@@ -25,7 +25,7 @@ The Job runs `/openeverest-controller upgrade-check` from the OpenEverest image,
 kubectl logs -n <namespace> job/<release>-upgrade-check
 ```
 
-The Job lives in `openeverest-crds`, not in the `openeverest` chart, because the hooks of `openeverest-crds` run before its CRDs are replaced, whether it's installed on its own, as the `openeverest` chart's subchart, or as its own Argo CD Application. A Job in the `openeverest` chart would read the CRDs that `openeverest-crds` has already replaced. Like the render-time check, it's rendered only for a chart with the `openeverest.io/upgradable-from` annotation. `upgrade.check.hook.enabled=false` turns it off, for example where its image can't be pulled.
+The Job lives in `openeverest-crds`, not in the `openeverest` chart, because the hooks of `openeverest-crds` run before its CRDs are replaced, whether it's installed with Helm or as its own Argo CD Application. A Job in the `openeverest` chart would read the CRDs that `openeverest-crds` has already replaced. Like the render-time check, it's rendered only for a chart with the `openeverest.io/upgradable-from` annotation. `upgrade.check.hook.enabled=false` turns it off, for example where its image can't be pulled.
 
 The templates' file names don't end in `.yaml` because `make generate-chart` and the release scripts treat every `templates/*.yaml` as a CRD.
 
@@ -39,7 +39,7 @@ The same rule, with the same message (`internal/upgrade.CheckV1`), runs in the h
 
 ## Core on older CRDs
 
-`templates/check-crd.yaml` refuses `helm upgrade openeverest` until the CRDs carry the chart's release, but only when Helm renders against the cluster. So `openeverest-controller` and `openeverest-server` also check the CRDs at startup, before anything starts and in the same step as the v1 check: if a CRD they serve is missing, or its `openeverest.io/contract-version` annotation is older than their own contract version, they exit with:
+`templates/check-crd.yaml` refuses `helm upgrade openeverest` until each CRD the chart ships carries its contract version or a newer one (the `openeverest.io/contract-version` annotation), but only when Helm renders against the cluster. So `openeverest-controller` and `openeverest-server` also check the CRDs at startup, before anything starts and in the same step as the v1 check: if a CRD they serve is missing, or its `openeverest.io/contract-version` annotation is older than their own contract version, they exit with:
 
 ```text
 OpenEverest needs its CRDs at contract version <version> or newer (<the CRDs at fault>). Upgrade the CRDs first: helm upgrade --install openeverest-crds oci://ghcr.io/openeverest/charts/openeverest-crds --version <release> --namespace <namespace> --take-ownership. See https://openeverest.io/docs/current/upgrade/upgrade_with_helm/
@@ -55,7 +55,7 @@ The checks above read the CRDs before they are replaced, so they don't run when 
 
 So the controller records the release it runs in the ConfigMap `openeverest-release` in its namespace, which only it writes and Helm doesn't render. At startup, before it starts anything and in the same step as the v1 check, the controller of a release compares the recorded release with its own, with the rules and messages of the checks above:
 
-- it starts for its own release, a release it upgrades in place from (its `upgradableFrom`, which `make generate-contract` writes into `internal/upgrade`), and the release `upgrade.acknowledgeUnsupportedFrom` names, which the chart passes as `--acknowledge-unsupported-from` (it defaults to `openeverest-crds.upgrade.acknowledgeUnsupportedFrom`);
+- it starts for its own release, a release it upgrades in place from (its `upgradableFrom`, which `make generate-contract` writes into `internal/upgrade`), and the release `upgrade.acknowledgeUnsupportedFrom` names, which the chart passes as `--acknowledge-unsupported-from`;
 - it starts without a record: a fresh install, a migration from v1, or a release older than the record;
 - a development build, whose version isn't the release its tree was cut as, neither checks nor moves the record;
 - it refuses anything else, a newer release (a rollback) included, and exits.

@@ -9,7 +9,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: openeverest-rbac
-  namespace: {{ include  "everest.namespace" $ }}
+  namespace: {{ $.Release.Namespace }}
   annotations:
     {{- include "everest.valuesManagedAnnotations" $ | nindent 4 }}
 data:
