@@ -22,7 +22,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
@@ -38,7 +38,7 @@ func (e *EverestServer) GetRestore(c echo.Context, cluster string, namespace str
 
 // CreateRestore creates a new restore.
 func (e *EverestServer) CreateRestore(c echo.Context, cluster string, namespace string, _ api.CreateRestoreParams) error {
-	restore := &backupv1alpha1.Restore{}
+	restore := &backupv1.Restore{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("CreateRestore: failed to read request body: %v", err)

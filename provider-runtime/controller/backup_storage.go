@@ -25,10 +25,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 var (
@@ -44,9 +43,9 @@ var (
 // with the BackupStorage it names resolved and judged.
 type ResolvedBackupStorage struct {
 	// Entry is the spec.backup.storages entry.
-	Entry *v1alpha1.InstanceBackupStorage
+	Entry *oecorev1.InstanceBackupStorage
 	// Storage is nil when the BackupStorage does not exist.
-	Storage *backupv1alpha1.BackupStorage
+	Storage *backupv1.BackupStorage
 	// Path is where the engine writes this Instance's backups, within
 	// Storage.Spec.Location.ObjectStore.Bucket, laid out in the provider's
 	// BackupPathStyle. Every engine writes under it.
@@ -96,25 +95,25 @@ func (c *Context) BackupStorages() ([]ResolvedBackupStorage, error) {
 		}
 	}
 
-	storageClasses := make(map[string]*backupv1alpha1.BackupStorageClass)
+	storageClasses := make(map[string]*backupv1.BackupStorageClass)
 	out := make([]ResolvedBackupStorage, 0, len(spec.Storages))
 	for i := range spec.Storages {
 		entry := &spec.Storages[i]
 		rs := ResolvedBackupStorage{Entry: entry}
 		name := entry.StorageRef.Name
-		bs := &backupv1alpha1.BackupStorage{}
+		bs := &backupv1.BackupStorage{}
 		if err := c.client.Get(c.ctx, client.ObjectKey{Namespace: c.in.Namespace, Name: name}, bs); err != nil {
 			if !apierrors.IsNotFound(err) {
 				return nil, fmt.Errorf("get BackupStorage %q: %w", name, err)
 			}
-			rs.Reason = v1alpha1.ReasonBackupStorageNotFound
+			rs.Reason = oecorev1.ReasonBackupStorageNotFound
 			rs.Message = fmt.Sprintf("backup storage %s not found in %s", name, c.in.Namespace)
 			out = append(out, rs)
 			continue
 		}
 		rs.Storage = bs
-		rs.Path = backupv1alpha1.BackupPathFor(c.BackupPathStyle(), bs.Spec.Location, c.in.Namespace, c.in.Name, c.in.UID, name)
-		var storageClass *backupv1alpha1.BackupStorageClass
+		rs.Path = backupv1.BackupPathFor(c.BackupPathStyle(), bs.Spec.Location, c.in.Namespace, c.in.Name, c.in.UID, name)
+		var storageClass *backupv1.BackupStorageClass
 		if class != nil {
 			if storageClass, err = c.backupStorageClass(storageClasses, bs.Spec.BackupStorageClassRef.Name); err != nil {
 				return nil, err
@@ -135,13 +134,13 @@ func (c *Context) BackupStorages() ([]ResolvedBackupStorage, error) {
 // backupStorageClass returns the BackupStorageClass named name, nil when it
 // does not exist, through cache.
 func (c *Context) backupStorageClass(
-	cache map[string]*backupv1alpha1.BackupStorageClass, name string,
-) (*backupv1alpha1.BackupStorageClass, error) {
+	cache map[string]*backupv1.BackupStorageClass, name string,
+) (*backupv1.BackupStorageClass, error) {
 	if sc, ok := cache[name]; ok {
 		return sc, nil
 	}
-	var found *backupv1alpha1.BackupStorageClass
-	sc := &backupv1alpha1.BackupStorageClass{}
+	var found *backupv1.BackupStorageClass
+	sc := &backupv1.BackupStorageClass{}
 	switch err := c.client.Get(c.ctx, client.ObjectKey{Name: name}, sc); {
 	case err == nil:
 		found = sc
@@ -159,31 +158,31 @@ func (c *Context) backupStorageClass(
 // BackupStorageIncompatible, any other that is not Compatible holds the
 // entry as BackupStorageVerdictPending until core publishes a current one.
 func judgeBackupStorage(
-	class *backupv1alpha1.BackupClass, bs *backupv1alpha1.BackupStorage, storageClass *backupv1alpha1.BackupStorageClass,
+	class *backupv1.BackupClass, bs *backupv1.BackupStorage, storageClass *backupv1.BackupStorageClass,
 	path, recorded string,
 ) (string, string) {
-	accepted := meta.FindStatusCondition(bs.Status.Conditions, backupv1alpha1.BackupStorageConditionAccepted)
+	accepted := meta.FindStatusCondition(bs.Status.Conditions, backupv1.BackupStorageConditionAccepted)
 	switch {
 	case accepted == nil || accepted.ObservedGeneration != bs.Generation:
-		return v1alpha1.ReasonBackupStorageNotAccepted,
+		return oecorev1.ReasonBackupStorageNotAccepted,
 			fmt.Sprintf("backup storage %s has not been validated yet", bs.Name)
 	case accepted.Status != metav1.ConditionTrue:
-		return v1alpha1.ReasonBackupStorageNotAccepted,
+		return oecorev1.ReasonBackupStorageNotAccepted,
 			fmt.Sprintf("backup storage %s is not accepted: %s: %s", bs.Name, accepted.Reason, accepted.Message)
 	}
 	if class != nil {
-		v := backupv1alpha1.CurrentVerdict(bs, class, storageClass)
-		if v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
-			return v1alpha1.ReasonBackupStorageIncompatible,
+		v := backupv1.CurrentVerdict(bs, class, storageClass)
+		if v.Compatibility == common.CompatibilityIncompatible {
+			return oecorev1.ReasonBackupStorageIncompatible,
 				fmt.Sprintf("backup class %s cannot write to backup storage %s: %s: %s", class.Name, bs.Name, v.Reason, v.Message)
 		}
-		if v.Compatibility != backupv1alpha1.CompatibilityCompatible {
-			return v1alpha1.ReasonBackupStorageVerdictPending,
+		if v.Compatibility != common.CompatibilityCompatible {
+			return oecorev1.ReasonBackupStorageVerdictPending,
 				fmt.Sprintf("backup storage %s is %s for backup class %s: %s: %s", bs.Name, v.Compatibility, class.Name, v.Reason, v.Message)
 		}
 	}
 	if recorded != "" && recorded != path {
-		return v1alpha1.ReasonBackupStorageLocationChanged, fmt.Sprintf(
+		return oecorev1.ReasonBackupStorageLocationChanged, fmt.Sprintf(
 			"backup storage %s now renders to %q, not %q where this instance's backups are: "+
 				"remove the entry, or point it at a storage with the original location",
 			bs.Name, path, recorded,
@@ -195,17 +194,17 @@ func judgeBackupStorage(
 // SetBackupPathStyle sets how the provider lays out backup paths, from
 // BackupPathStyleProvider. It is set by the runtime; providers do not call
 // it.
-func (c *Context) SetBackupPathStyle(style backupv1alpha1.BackupPathStyle) {
+func (c *Context) SetBackupPathStyle(style backupv1.BackupPathStyle) {
 	c.backupPathStyle = style
 }
 
 // BackupPathStyle returns how the provider lays out backup paths:
 // BackupPathNested unless it declares another style through
-// BackupPathStyleProvider. Lay a path out with backupv1alpha1.BackupPathFor
+// BackupPathStyleProvider. Lay a path out with backupv1.BackupPathFor
 // and this style, never by hand.
-func (c *Context) BackupPathStyle() backupv1alpha1.BackupPathStyle {
+func (c *Context) BackupPathStyle() backupv1.BackupPathStyle {
 	if c.backupPathStyle == "" {
-		return backupv1alpha1.BackupPathNested
+		return backupv1.BackupPathNested
 	}
 	return c.backupPathStyle
 }
@@ -215,10 +214,10 @@ func (c *Context) BackupPathStyle() backupv1alpha1.BackupPathStyle {
 // the backup started, or for an imported backup its external path under
 // BackupKeyPrefix of the storage's location. It is "" for a backup taken
 // before the path was recorded.
-func (c *Context) BackupLocation(backup *backupv1alpha1.Backup, bs *backupv1alpha1.BackupStorage) string {
+func (c *Context) BackupLocation(backup *backupv1.Backup, bs *backupv1.BackupStorage) string {
 	style := c.BackupPathStyle()
-	if ext := backup.Spec.Origin.External; ext != nil && style == backupv1alpha1.BackupPathFlat {
-		return backupv1alpha1.BackupKeyPrefix(style, bs.Spec.Location) + ext.Path
+	if ext := backup.Spec.Origin.External; ext != nil && style == backupv1.BackupPathFlat {
+		return backupv1.BackupKeyPrefix(style, bs.Spec.Location) + ext.Path
 	}
 	return style.Apply(BackupLocation(backup, bs))
 }
@@ -230,7 +229,7 @@ func (c *Context) BackupLocation(backup *backupv1alpha1.Backup, bs *backupv1alph
 //
 // Deprecated: use Context.BackupLocation, which honours the provider's
 // BackupPathStyle. BackupLocation assumes the nested one.
-func BackupLocation(backup *backupv1alpha1.Backup, bs *backupv1alpha1.BackupStorage) string {
+func BackupLocation(backup *backupv1.Backup, bs *backupv1.BackupStorage) string {
 	if ext := backup.Spec.Origin.External; ext != nil {
 		var prefix string
 		if store := bs.Spec.Location.ObjectStore; store != nil {
@@ -243,20 +242,22 @@ func BackupLocation(backup *backupv1alpha1.Backup, bs *backupv1alpha1.BackupStor
 
 // RejectBackupStorage records that the provider cannot render the entry
 // naming the BackupStorage name, because of err. The reason comes from the
-// sentinel err wraps: backupstorageclasses.ErrUnsupportedParameter,
-// ErrImplementationUnsupported or ErrTLSOptionUnsupported, and
+// error err wraps: the reason a decoder's error carries, through a Reason
+// method, when it is UnsupportedParameter, as for
+// backupstorageclasses.ErrUnsupportedParameter;
+// ErrImplementationUnsupported or ErrTLSOptionUnsupported; and
 // BackupStorageNotAccepted for anything else. The entry is reported on
 // BackupConfigured and in status.backup.storages, and the provider applies
 // the hold rule to it as for any entry that is not Apply.
 func (c *Context) RejectBackupStorage(name string, err error) {
-	reason := v1alpha1.ReasonBackupStorageNotAccepted
+	reason := oecorev1.ReasonBackupStorageNotAccepted
 	switch {
-	case errors.Is(err, backupstorageclasses.ErrUnsupportedParameter):
-		reason = v1alpha1.ReasonUnsupportedParameter
+	case reasonOf(err) == oecorev1.ReasonUnsupportedParameter:
+		reason = oecorev1.ReasonUnsupportedParameter
 	case errors.Is(err, ErrImplementationUnsupported):
-		reason = v1alpha1.ReasonImplementationUnsupported
+		reason = oecorev1.ReasonImplementationUnsupported
 	case errors.Is(err, ErrTLSOptionUnsupported):
-		reason = v1alpha1.ReasonTLSOptionUnsupported
+		reason = oecorev1.ReasonTLSOptionUnsupported
 	}
 	message := fmt.Sprintf("backup storage %s: %v", name, err)
 	if c.backupStorageRejections == nil {
@@ -300,7 +301,7 @@ type StorageTLS struct {
 
 // BackupStorageTLS returns the effective TLS settings of bs, and an error
 // wrapping ErrTLSOptionUnsupported when supported cannot honour them.
-func (c *Context) BackupStorageTLS(bs *backupv1alpha1.BackupStorage, supported TLSSupport) (StorageTLS, error) {
+func (c *Context) BackupStorageTLS(bs *backupv1.BackupStorage, supported TLSSupport) (StorageTLS, error) {
 	tls := bs.Spec.TLS
 	if tls == nil {
 		return StorageTLS{}, nil
@@ -327,4 +328,14 @@ func (c *Context) BackupStorageTLS(bs *backupv1alpha1.BackupStorage, supported T
 		return StorageTLS{}, fmt.Errorf("CA Secret %q of BackupStorage %q has no key %q", ref.Name, bs.Name, ref.Key)
 	}
 	return StorageTLS{CA: pem, CASecretKeyRef: ref}, nil
+}
+
+// reasonOf returns the reason an error of a storage class carries, through
+// a Reason method on it or an error it wraps, or "".
+func reasonOf(err error) string {
+	var withReason interface{ Reason() string }
+	if errors.As(err, &withReason) {
+		return withReason.Reason()
+	}
+	return ""
 }

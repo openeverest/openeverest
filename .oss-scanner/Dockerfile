@@ -33,7 +33,7 @@ RUN make build-ui
 
 # The three shipped binaries, built like `make build`, `make build-controller` and `make build-cli`, but unstripped
 # so stack traces and debuggers work. The `debug` build tag is not used because it changes runtime behaviour.
-RUN go build -o /usr/local/bin/everest ./cmd \
+RUN go build -o /usr/local/bin/everest ./cmd/openeverest-server \
     && go build -o /usr/local/bin/manager ./cmd/controller \
     && go build -o /usr/local/bin/everestctl ./cmd/cli \
     && everestctl version --client-only

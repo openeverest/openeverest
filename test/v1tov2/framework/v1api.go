@@ -143,6 +143,40 @@ func (a *V1API) Do(ctx context.Context, method, path string, body, out any) erro
 	return nil
 }
 
+// Get sends a GET to the v1 API and returns the status code of the
+// answer, and decodes a 200's body into out when out isn't nil. An error
+// is one of the request, not an answer of the API.
+func (a *V1API) Get(ctx context.Context, path string, out any) (int, error) {
+	return GetJSON(ctx, a.base+path, a.token, out)
+}
+
+// GetJSON sends a GET to url with the bearer token and returns the status
+// code of the answer, and decodes a 200's body into out when out isn't
+// nil. An error is one of the request, not an answer of the API.
+func GetJSON(ctx context.Context, url, token string, out any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, fmt.Errorf("GET %s: %w", url, err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("GET %s: %w", url, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // read-only body.
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, fmt.Errorf("GET %s: read the response: %w", url, err)
+	}
+	if resp.StatusCode != http.StatusOK || out == nil {
+		return resp.StatusCode, nil
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return 0, fmt.Errorf("decode the response of GET %s: %w", url, err)
+	}
+	return resp.StatusCode, nil
+}
+
 // Create posts an object to the v1 API, and does nothing when it already
 // exists, which happens on a reused cluster. It says so in the log: an
 // object a changed profile would create differently stays as it was. Run

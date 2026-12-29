@@ -20,13 +20,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -37,10 +37,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -58,8 +59,8 @@ type CoreChart struct {
 	Repository string
 	// Version is the chart's version: the tool's.
 	Version string
-	// HTTPClient fetches from the repository, http.DefaultClient by
-	// default.
+	// HTTPClient fetches from the repository, one whose requests time out
+	// after fetchTimeout by default.
 	HTTPClient *http.Client
 }
 
@@ -164,7 +165,7 @@ func FetchCoreChart(ctx context.Context, c *http.Client, repoURL, version string
 // the index of the Helm repository at repoURL.
 func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version string) (*repo.ChartVersion, error) {
 	if c == nil {
-		c = http.DefaultClient
+		c = defaultClient
 	}
 	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
 	if err != nil {
@@ -189,7 +190,7 @@ func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version stri
 // repository at repoURL, and checks it against the entry's digest.
 func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.ChartVersion) ([]byte, error) {
 	if c == nil {
-		c = http.DefaultClient
+		c = defaultClient
 	}
 	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
 	if err != nil {
@@ -212,20 +213,21 @@ func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.Ch
 	return data, nil
 }
 
+const (
+	// maxChartSize bounds the size of a chart or a repository's index.
+	maxChartSize = 64 << 20
+	// fetchTimeout bounds a request of a chart or a repository's index,
+	// so that a stalled connection fails, and is retried.
+	fetchTimeout = 2 * time.Minute
+)
+
+// defaultClient fetches charts when the caller gives no client.
+//
+//nolint:gochecknoglobals // shared, as http.DefaultClient is.
+var defaultClient = &http.Client{Timeout: fetchTimeout}
+
 func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", u, resp.Status)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	return netretry.Get(ctx, c, u, nil, maxChartSize)
 }
 
 // saveChart keeps ch in the work directory as lock.File, unless it is
@@ -267,9 +269,9 @@ func writeChart(p string, ch *chart.Chart) error {
 // classes are what a provider or monitoring chart installs that the
 // conversion reads: its Provider, BackupClasses and MonitoringClasses.
 type classes struct {
-	Provider          *corev1alpha1.Provider
-	BackupClasses     []*backupv1alpha1.BackupClass
-	MonitoringClasses []*monitoringv1alpha1.MonitoringClass
+	Provider          *oecorev1.Provider
+	BackupClasses     []*backupv1.BackupClass
+	MonitoringClasses []*monitoringv1.MonitoringClass
 }
 
 // renderClasses renders ch with its default values, as release in
@@ -314,15 +316,15 @@ func (c *classes) add(o *unstructured.Unstructured) error {
 	gvk := o.GroupVersionKind()
 	var into any
 	switch {
-	case gvk.Group == corev1alpha1.GroupVersion.Group && gvk.Kind == "Provider":
-		c.Provider = &corev1alpha1.Provider{}
+	case gvk.Group == oecorev1.GroupVersion.Group && gvk.Kind == "Provider":
+		c.Provider = &oecorev1.Provider{}
 		into = c.Provider
-	case gvk.Group == backupv1alpha1.GroupVersion.Group && gvk.Kind == "BackupClass":
-		bc := &backupv1alpha1.BackupClass{}
+	case gvk.Group == backupv1.GroupVersion.Group && gvk.Kind == "BackupClass":
+		bc := &backupv1.BackupClass{}
 		c.BackupClasses = append(c.BackupClasses, bc)
 		into = bc
-	case gvk.Group == monitoringv1alpha1.GroupVersion.Group && gvk.Kind == "MonitoringClass":
-		mc := &monitoringv1alpha1.MonitoringClass{}
+	case gvk.Group == monitoringv1.GroupVersion.Group && gvk.Kind == "MonitoringClass":
+		mc := &monitoringv1.MonitoringClass{}
 		c.MonitoringClasses = append(c.MonitoringClasses, mc)
 		into = mc
 	default:

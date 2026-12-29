@@ -7,10 +7,6 @@ on:
         required: false
         default: main
         description: "Everest branch with the feature to checkout"
-      helm_branch:
-        required: false
-        default: main
-        description: "Helm charts branch with the feature to checkout"
       artifacts_retention_days:
         required: false
         description: "How many days the artifacts will be stored in GitHub"
@@ -22,11 +18,6 @@ on:
         type: string
         default: main
         description: "Everest branch with the feature to checkout"
-      helm_branch:
-        required: false
-        type: string
-        default: main
-        description: "Helm charts branch with the feature to checkout"
       artifacts_retention_days:
         required: false
         type: number
@@ -82,11 +73,10 @@ jobs:
 
     env:
       ARTIFACTS_RETENTION_DAYS: ${{ inputs.artifacts_retention_days }}
-      HELM_BRANCH: ${{ inputs.helm_branch }}
-      EVEREST_BRANCH: ${{ inputs.everest_branch }}
+      OPENEVEREST_BRANCH: ${{ inputs.everest_branch }}
 
       IMAGE_PREFIX: 'ghcr.io/openeverest'
-      EVEREST_SERVER_DEV_IMAGE_NAME: 'openeverest-dev'
+      SERVER_DEV_IMAGE_NAME: 'openeverest-dev'
 
       ARCH: ""
       OS: ""
@@ -120,8 +110,7 @@ jobs:
           echo "VERSION_TAG=${{ needs.prepare.outputs.version_tag }}" | tee -a $GITHUB_ENV
 
           # Fall back to default branch if the specified branch does not exist
-          git ls-remote --heads --exit-code --quiet https://github.com/openeverest/helm-charts.git $HELM_BRANCH > /dev/null || echo "HELM_BRANCH=main" | tee -a $GITHUB_ENV
-          git ls-remote --heads --exit-code --quiet https://github.com/openeverest/openeverest.git $EVEREST_BRANCH > /dev/null || echo "EVEREST_BRANCH=main" | tee -a $GITHUB_ENV
+          git ls-remote --heads --exit-code --quiet https://github.com/openeverest/openeverest.git $OPENEVEREST_BRANCH > /dev/null || echo "OPENEVEREST_BRANCH=main" | tee -a $GITHUB_ENV
 
       - name: Create temporary directory for storing artifacts
         run: |
@@ -137,39 +126,29 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@594f3bf4285d9ea8dc53c9a0c9c4092420091003 # v4.4.0
 
-      - name: Helm - checkout
-        if: matrix.arch == 'amd64'
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: openeverest/helm-charts
-          ref: ${{ env.HELM_BRANCH }}
-          path: helm-charts
-          token: ${{ secrets.ROBOT_TOKEN }}
-
-      - name: Helm - build
-        if: matrix.arch == 'amd64'
-        run: |
-          cd helm-charts/charts/everest
-          CRD_VERSION=${{ env.VERSION_TAG }} VERSION=${{ env.VERSION }} make crds-gen link-crds
-          make release-dev
-
-      - name: Helm - copy chart
-        if: matrix.arch == 'amd64'
-        run: |
-          cp -r helm-charts/charts/everest /tmp/${{ env.VERSION }}/helm-chart
-
-
       - name: Everest - check out
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           token: ${{ secrets.ROBOT_TOKEN }}
-          ref: ${{ env.EVEREST_BRANCH }}
+          ref: ${{ env.OPENEVEREST_BRANCH }}
 
       - name: Set up Go release
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: "go.mod"
           cache: true
+
+      # The chart in charts/openeverest is generated from this checkout's
+      # config/, so its CRDs are the ones the images below serve.
+      - name: Helm - build
+        if: matrix.arch == 'amd64'
+        run: |
+          make -C charts/openeverest release-dev VERSION=${{ env.VERSION }}
+
+      - name: Helm - copy chart
+        if: matrix.arch == 'amd64'
+        run: |
+          cp -r charts/openeverest /tmp/${{ env.VERSION }}/helm-chart
 
       - name: Everest UI - setup Node and pnpm
         uses: ./.github/actions/setup-node-pnpm
@@ -178,7 +157,7 @@ jobs:
         run: |
           cd ui
           pnpm install
-          EVEREST_OUT_DIR=${GITHUB_WORKSPACE}/public/dist/ pnpm build
+          OPENEVEREST_OUT_DIR=${GITHUB_WORKSPACE}/public/dist/ pnpm build
 
       - name: Everest - build binary
         run: |
@@ -194,7 +173,7 @@ jobs:
           push: true
           provenance: false
           platforms: ${{ matrix.platform }}
-          tags: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_DEV_IMAGE_NAME }}:${{ env.VERSION }}-${{ matrix.arch }}
+          tags: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}:${{ env.VERSION }}-${{ matrix.arch }}
 
       - name: Upload artifacts
         if: matrix.arch == 'amd64'

@@ -22,7 +22,7 @@
 //
 // Usage:
 //
-//	import "github.com/openeverest/openeverest/v2/provider-runtime/openapi"
+//	import "github.com/openeverest/openeverest/provider-runtime/v2/openapi"
 //
 //	// Get pre-generated definitions
 //	defs := openapi.GetOpenAPIDefinitions(ref)

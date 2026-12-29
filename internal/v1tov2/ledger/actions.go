@@ -24,11 +24,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // The steps of switch, in order. switchover consumes them as its step
@@ -53,12 +53,18 @@ const (
 
 // The steps of finalize that change something, in order.
 const (
-	StepStripFinalizers = "strip-finalizers"
-	StepDeleteV1Objects = "delete-v1-objects"
-	StepDeleteV1CRDs    = "delete-v1-crds"
-	StepRemoveOLMCRDs   = "remove-olm-crds"
-	StepCleanup         = "cleanup"
+	StepStripFinalizers   = "strip-finalizers"
+	StepDeleteV1Objects   = "delete-v1-objects"
+	StepDeleteV1Leftovers = "delete-v1-leftovers"
+	StepDeleteV1CRDs      = "delete-v1-crds"
+	StepRemoveOLMCRDs     = "remove-olm-crds"
+	StepCleanup           = "cleanup"
 )
+
+// OLMManagedLabel marks the cluster-wide RBAC objects OLM creates, such as
+// the ClusterRoles it aggregates for the CRDs of the operators it
+// installs. --remove-olm-crds deletes them with OLM's CRDs.
+const OLMManagedLabel = "olm.managed"
 
 // SwitchSteps returns the steps of switch, in order. switchover consumes
 // it.
@@ -73,7 +79,7 @@ func SwitchSteps() []string {
 // FinalizeSteps returns the steps of finalize that change something, in
 // order.
 func FinalizeSteps() []string {
-	return []string{StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1CRDs, StepRemoveOLMCRDs, StepCleanup}
+	return []string{StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1Leftovers, StepDeleteV1CRDs, StepRemoveOLMCRDs, StepCleanup}
 }
 
 // pmmExtension is the extension of monitoring-pmm, installed after the
@@ -419,14 +425,34 @@ func (a *actions) finalize() {
 	for _, ref := range a.l.V1Objects {
 		a.add(state.PhaseFinalize, StepDeleteV1Objects, planfile.VerbDelete, ref, "a v1 object, deleted with orphan propagation")
 	}
+	for _, rec := range a.l.OLM {
+		for _, ref := range rec.Leftovers {
+			why := "the leader-election Lease of a v1 operator, which ran in this namespace"
+			if ref.Kind == kindSecret {
+				why = "the webhook certificate of v1's PXC operator, which ran in this namespace"
+			}
+			a.add(state.PhaseFinalize, StepDeleteV1Leftovers, planfile.VerbDelete, ref, why)
+		}
+	}
 	if s := a.in.Survey; s != nil {
 		for _, ref := range s.CRDs {
 			a.add(state.PhaseFinalize, StepDeleteV1CRDs, planfile.VerbDelete, ref, "a CRD of v1, once it has no objects")
 		}
 		if s.OLMInstalledByV1 {
+			for _, rec := range a.l.OLM {
+				for _, ref := range rec.Operators {
+					a.add(state.PhaseFinalize, StepRemoveOLMCRDs, planfile.VerbDelete, ref,
+						"the Operator object OLM made for a v1 operator, which outlives its Subscription: only with --remove-olm-crds",
+					)
+				}
+			}
 			a.add(state.PhaseFinalize, StepRemoveOLMCRDs, planfile.VerbDelete,
 				kube.ObjRef{APIVersion: "apiextensions.k8s.io/v1", Kind: kindCRD, Name: "*." + olmGroup},
 				"OLM's CRDs, which v1 installed: only with --remove-olm-crds, and once nothing else uses OLM",
+			)
+			a.add(state.PhaseFinalize, StepRemoveOLMCRDs, planfile.VerbDelete,
+				kube.ObjRef{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: "*"},
+				"the ClusterRoles OLM created, labelled "+OLMManagedLabel+"=true: only with --remove-olm-crds",
 			)
 		}
 	}
@@ -457,12 +483,12 @@ func owners(r state.OwnerRefRecord) string {
 // certificate when it serves HTTPS.
 func (a *actions) platformObjects() map[string]bool {
 	m := make(map[string]bool)
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName, a.in.ServerTLSSecret} {
+	for _, name := range []string{platform.V1AccountsSecretName, platform.V1JWTSecretName, platform.V1BlocklistSecretName, a.in.ServerTLSSecret} {
 		if name != "" {
 			m[kindSecret+"/"+a.in.SystemNamespace+"/"+name] = true
 		}
 	}
-	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
+	for _, name := range []string{platform.V1RBACConfigMapName, platform.V1SettingsConfigMapName} {
 		m["ConfigMap/"+a.in.SystemNamespace+"/"+name] = true
 	}
 	return m

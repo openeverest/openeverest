@@ -1,0 +1,15 @@
+{{- if and .Values.controller.enabled (gt (int .Values.controller.replicas) 1) }}
+# Keeps a replica serving the admission webhooks, which fail closed, during voluntary disruptions.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: openeverest-controller
+  namespace: {{ include "everest.namespace" . }}
+  labels:
+    {{- include "openeverest.labels" "controller" | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "controller" | nindent 6 }}
+{{- end }}

@@ -23,8 +23,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 )
 
 func TestConvertStorages(t *testing.T) {
@@ -58,10 +58,10 @@ func TestConvertStorages(t *testing.T) {
 			check: func(t *testing.T, r *StoragesResult) {
 				t.Helper()
 				bs := r.Storages[0]
-				assert.Equal(t, metav1.TypeMeta{APIVersion: "backup.openeverest.io/v1alpha1", Kind: "BackupStorage"}, bs.TypeMeta)
+				assert.Equal(t, metav1.TypeMeta{APIVersion: "backup.openeverest.io/v1", Kind: "BackupStorage"}, bs.TypeMeta)
 				assert.Equal(t, metav1.ObjectMeta{Namespace: "everest", Name: "aws"}, bs.ObjectMeta)
 				assert.Equal(t, common.ObjectRef{Name: "s3"}, bs.Spec.BackupStorageClassRef)
-				assert.Equal(t, &backupv1alpha1.ObjectStoreLocation{Bucket: "everest-backups"}, bs.Spec.Location.ObjectStore)
+				assert.Equal(t, &backupv1.ObjectStoreLocation{Bucket: "everest-backups"}, bs.Spec.Location.ObjectStore)
 				assert.Equal(t, common.Authentication{Mode: "AccessKey", CredentialsSecretRef: &common.SecretRef{Name: "aws"}}, bs.Spec.Authentication)
 				assert.Nil(t, bs.Spec.TLS)
 				want := []SecretChange{{
@@ -198,7 +198,7 @@ func TestConvertStorages(t *testing.T) {
 			params: `{"region":"eu-west-1","endpointURL":"https://s3.eu-west-1.amazonaws.com"}`,
 			check: func(t *testing.T, r *StoragesResult) {
 				t.Helper()
-				assert.Equal(t, &backupv1alpha1.ObjectStoreLocation{Bucket: "everest-backups", Prefix: "prod/eu"}, r.Storages[0].Spec.Location.ObjectStore)
+				assert.Equal(t, &backupv1.ObjectStoreLocation{Bucket: "everest-backups", Prefix: "prod/eu"}, r.Storages[0].Spec.Location.ObjectStore)
 			},
 			dropped: []Note{{Object: "BackupStorage everest/aws", Field: "spec.allowedNamespaces", Message: "deprecated in v1 and ignored since; a v2 BackupStorage serves its own namespace only"}},
 			changed: []Note{
@@ -275,7 +275,7 @@ func TestConvertStoragesNone(t *testing.T) {
 
 	r, err := ConvertStorages(nil, nil)
 	require.NoError(t, err)
-	assert.Equal(t, &StoragesResult{Storages: []backupv1alpha1.BackupStorage{}, Secrets: []SecretChange{}}, r)
+	assert.Equal(t, &StoragesResult{Storages: []backupv1.BackupStorage{}, Secrets: []SecretChange{}}, r)
 }
 
 func TestConvertStoragesErrors(t *testing.T) {

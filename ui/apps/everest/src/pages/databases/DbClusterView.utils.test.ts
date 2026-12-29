@@ -13,7 +13,10 @@
 // limitations under the License.
 
 import { Instance } from 'shared-types/api.types';
-import { convertDbInstancesPayloadToTableFormat } from './DbClusterView.utils';
+import {
+  convertDbInstancesPayloadToTableFormat,
+  matchesStatusFilter,
+} from './DbClusterView.utils';
 import { InstanceTableElement } from './dbClusterView.types';
 import { DbInstanceForNamespaceResult } from 'hooks/api/db-instances';
 
@@ -22,7 +25,7 @@ const makeInstance = (
   provider: string,
   topologyType: string
 ): Instance => ({
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: {},
   spec: {
@@ -81,6 +84,7 @@ describe('convertDbInstancesPayloadToTableFormat', () => {
         message: 'The instance is ready',
         stale: false,
       },
+      maintenance: { state: 'none', awaitingApproval: [], approved: [] },
       provider: 'aws',
       topologyType: 'ha',
       raw: instance,
@@ -110,7 +114,7 @@ describe('convertDbInstancesPayloadToTableFormat', () => {
 
   it('shows an Instance no provider has reported on as being created', () => {
     const instance: Instance = {
-      apiVersion: 'core.openeverest.io/v1alpha1',
+      apiVersion: 'core.openeverest.io/v1',
       kind: 'Instance',
       metadata: {},
       spec: { providerRef: { name: 'aws' } },
@@ -126,7 +130,7 @@ describe('convertDbInstancesPayloadToTableFormat', () => {
 
   it('defaults provider to empty string when not set', () => {
     const instance: Instance = {
-      apiVersion: 'core.openeverest.io/v1alpha1',
+      apiVersion: 'core.openeverest.io/v1',
       kind: 'Instance',
       metadata: {},
       spec: { providerRef: { name: '' } },
@@ -135,5 +139,51 @@ describe('convertDbInstancesPayloadToTableFormat', () => {
 
     const result = convertDbInstancesPayloadToTableFormat(data);
     expect(result[0].provider).toBe('');
+  });
+});
+
+describe('matchesStatusFilter', () => {
+  const [ready] = convertDbInstancesPayloadToTableFormat([
+    makeResult('ns-1', [makeInstance('pg-1', 'aws', 'ha')]),
+  ]);
+  const awaitingApproval: InstanceTableElement = {
+    ...ready,
+    maintenance: {
+      state: 'awaitingApproval',
+      awaitingApproval: [
+        {
+          description: 'Apply new engine configuration',
+          severity: 'RollingRestart',
+          approvalToken: 'upgrade-to-0.3',
+        },
+      ],
+      approved: [],
+    },
+  };
+
+  it('keeps every row when nothing is selected', () => {
+    expect(matchesStatusFilter(ready, [])).toBe(true);
+  });
+
+  it('finds the instances whose maintenance waits for approval', () => {
+    expect(
+      matchesStatusFilter(awaitingApproval, ['maintenanceAwaitingApproval'])
+    ).toBe(true);
+    expect(matchesStatusFilter(ready, ['maintenanceAwaitingApproval'])).toBe(
+      false
+    );
+  });
+
+  it('adds the maintenance option to the selected tones', () => {
+    expect(
+      matchesStatusFilter(ready, ['error', 'maintenanceAwaitingApproval'])
+    ).toBe(false);
+    expect(
+      matchesStatusFilter(awaitingApproval, [
+        'error',
+        'maintenanceAwaitingApproval',
+      ])
+    ).toBe(true);
+    expect(matchesStatusFilter(ready, ['ok'])).toBe(true);
   });
 });

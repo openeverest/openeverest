@@ -26,7 +26,7 @@ import {
   subscribeAuthorizationSession,
 } from './session-token';
 
-const AUTHORIZATION_REVISION_HEADER = 'everest-authz-revision';
+const AUTHORIZATION_REVISION_HEADER = 'openeverest-authz-revision';
 const SNAPSHOT_INTERVAL_MS = 30_000;
 const AUTHORIZATION_SNAPSHOT_URL = '/v1/authorization/revision';
 

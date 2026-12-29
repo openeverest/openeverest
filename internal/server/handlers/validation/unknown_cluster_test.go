@@ -25,9 +25,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // TestUnknownClusterSkipsClusterReads checks that the validations that read
@@ -49,21 +49,21 @@ func TestUnknownClusterSkipsClusterReads(t *testing.T) {
 		{
 			desc: "create backup", method: "CreateBackup", args: 3,
 			call: func(h *validateHandler) error {
-				_, err := h.CreateBackup(context.Background(), cluster, &backupv1alpha1.Backup{})
+				_, err := h.CreateBackup(context.Background(), cluster, &backupv1.Backup{})
 				return err
 			},
 		},
 		{
 			desc: "create backup import", method: "CreateBackupImport", args: 3,
 			call: func(h *validateHandler) error {
-				_, err := h.CreateBackupImport(context.Background(), cluster, &backupv1alpha1.BackupImport{})
+				_, err := h.CreateBackupImport(context.Background(), cluster, &backupv1.BackupImport{})
 				return err
 			},
 		},
 		{
 			desc: "create restore", method: "CreateRestore", args: 3,
 			call: func(h *validateHandler) error {
-				_, err := h.CreateRestore(context.Background(), cluster, &backupv1alpha1.Restore{})
+				_, err := h.CreateRestore(context.Background(), cluster, &backupv1.Restore{})
 				return err
 			},
 		},

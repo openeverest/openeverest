@@ -125,7 +125,7 @@ const respond = (
     status,
     statusText: String(status),
     headers: new AxiosHeaders(
-      revision === undefined ? {} : { 'everest-authz-revision': revision }
+      revision === undefined ? {} : { 'openeverest-authz-revision': revision }
     ),
     config,
   };
@@ -163,7 +163,7 @@ const adapter = (config: InternalAxiosRequestConfig) => {
 
 const jwt = (subject: string) =>
   `${btoa(JSON.stringify({ alg: 'none' }))}.${btoa(
-    JSON.stringify({ iss: 'everest', sub: subject })
+    JSON.stringify({ iss: 'openeverest', sub: subject })
   )}.signature`;
 
 const signIn = (subject: string) =>

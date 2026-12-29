@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { SelectInput } from '@percona/ui-lib';
-import { DbType } from '@percona/types';
+import { SelectInput } from '@openeverest/ui-lib';
+import { DbType } from '@openeverest/types';
 import { MenuItem } from '@mui/material';
 import { AffinityFormFields } from '../affinity-form.types';
 import { AffinityComponent } from 'shared-types/affinity.types';

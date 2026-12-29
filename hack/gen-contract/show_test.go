@@ -87,7 +87,7 @@ func TestShow(t *testing.T) {
 		{args: []string{"development", "-version", "v2.1.0"}, wantErr: `show development: "v2.1.0" is not a SemVer 2.0.0 version`},
 		{args: []string{"development", "-version", "2.1.0", "-ref", "v2.1.0"}, wantErr: "takes -version or -ref, not both"},
 		{args: []string{"record-schemes"}, wantErr: "show record-schemes: -version is required"},
-		{args: []string{"record-schemes", "-version", "2.1.1"}, wantErr: "the working tree holds no record of release 2.1.1, contract/releases/2.1.1.yaml"},
+		{args: []string{"record-schemes", "-version", "2.1.1"}, wantErr: "the working tree holds no record of release 2.1.1, api/contract/releases/2.1.1.yaml"},
 		{args: []string{"record-schemes", "-version", "2.1.1", "-ref", "v2.1.0"}, wantErr: "v2.1.0 holds no record of release 2.1.1"},
 		{args: []string{"record-schemes", "-version", "2.2.0-alpha.0"}, wantErr: "is a development value"},
 	} {
@@ -118,7 +118,7 @@ func TestShowWithoutTheContract(t *testing.T) {
 		got, notices, err := show(t, root, args...)
 		require.NoError(t, err, args)
 		assert.Empty(t, got, args)
-		assert.Contains(t, notices, "is of v1, which predates the contract, so it has no contract/", args)
+		assert.Contains(t, notices, "is of v1, which predates the contract, so it has no api/contract/", args)
 	}
 
 	// v2 refs fail, and say what to do.
@@ -128,16 +128,16 @@ func TestShowWithoutTheContract(t *testing.T) {
 	}{
 		{
 			args: []string{"version", "-ref", "release-2.0"},
-			wantErr: "release-2.0 has no contract/VERSION, though only v1 predates the contract. " +
+			wantErr: "release-2.0 has no api/contract/VERSION, though only v1 predates the contract. " +
 				"Merge main into release-2.0 when preparing its next pre-release, which brings the contract to a release branch cut before it. " +
-				"See contract/MAINTAINING.md",
+				"See api/contract/MAINTAINING.md",
 		},
-		{args: []string{"record-schemes", "-version", "2.0.0-alpha.2", "-ref", "release-2.0"}, wantErr: "release-2.0 has no contract/releases"},
-		{args: []string{"min-version", "-ref", "main"}, wantErr: "main has no contract/MIN_VERSION, though only v1 predates the contract. Every v2 branch carries it"},
-		{args: []string{"version", "-ref", "v2.0.0-alpha.1"}, wantErr: "v2.0.0-alpha.1 has no contract/VERSION"},
-		{args: []string{"version"}, wantErr: "the working tree has no contract/VERSION"},
-		{args: []string{"development"}, wantErr: "the working tree has no contract/VERSION"},
-		{args: []string{"record-schemes", "-version", "2.1.0"}, wantErr: "the working tree has no contract/releases"},
+		{args: []string{"record-schemes", "-version", "2.0.0-alpha.2", "-ref", "release-2.0"}, wantErr: "release-2.0 has no api/contract/releases"},
+		{args: []string{"min-version", "-ref", "main"}, wantErr: "main has no api/contract/MIN_VERSION, though only v1 predates the contract. Every v2 branch carries it"},
+		{args: []string{"version", "-ref", "v2.0.0-alpha.1"}, wantErr: "v2.0.0-alpha.1 has no api/contract/VERSION"},
+		{args: []string{"version"}, wantErr: "the working tree has no api/contract/VERSION"},
+		{args: []string{"development"}, wantErr: "the working tree has no api/contract/VERSION"},
+		{args: []string{"record-schemes", "-version", "2.1.0"}, wantErr: "the working tree has no api/contract/releases"},
 	} {
 		_, _, err := show(t, root, tt.args...)
 		require.ErrorContains(t, err, tt.wantErr, tt.args)

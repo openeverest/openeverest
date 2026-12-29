@@ -19,11 +19,11 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // GetRestore returns a specific restore by namespace and name.
-func (h *k8sHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Restore, error) {
+func (h *k8sHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1.Restore, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -32,7 +32,7 @@ func (h *k8sHandler) GetRestore(ctx context.Context, cluster, namespace, name st
 }
 
 // CreateRestore creates a new restore.
-func (h *k8sHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
+func (h *k8sHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1.Restore) (*backupv1.Restore, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func (h *k8sHandler) DeleteRestore(ctx context.Context, cluster, namespace, name
 	if err != nil {
 		return err
 	}
-	restore := &backupv1alpha1.Restore{}
+	restore := &backupv1.Restore{}
 	restore.Name = name
 	restore.Namespace = namespace
 	return kc.DeleteRestore(ctx, restore)

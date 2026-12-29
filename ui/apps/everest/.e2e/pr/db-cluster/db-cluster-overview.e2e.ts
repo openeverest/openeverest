@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,7 +30,7 @@ const dbClusterName = 'pr-db-ovw';
 // TODO  dbVersion: '8.0.36-28.1' was added in later tests versions to beforeAll functions, need to be checked why and do we need return it,
 test.describe.parallel('DB cluster overview', async () => {
   test.beforeEach(async ({ page }) => {
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
   });
 
   test('Overview information', async ({ page }) => {
@@ -130,7 +131,7 @@ test.describe.parallel('DB cluster overview', async () => {
           timeout: TIMEOUTS.TenSeconds,
         });
 
-        await goToUrl(page, '/databases');
+        await goToUrl(page, '/instances');
         await expect(page.getByText(dbName)).toBeVisible({
           timeout: TIMEOUTS.TenSeconds,
         });

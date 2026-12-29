@@ -14,7 +14,7 @@
 
 import { request } from '@playwright/test';
 
-const BASE_URL = process.env.EVEREST_URL || 'http://localhost:8080';
+const BASE_URL = process.env.OPENEVEREST_URL || 'http://localhost:8080';
 
 const { CI_USER, CI_PASSWORD, SESSION_USER, SESSION_PASS } = process.env;
 

@@ -33,7 +33,7 @@ export const MAX_DB_CLUSTER_NAME_LENGTH = 22;
 export const DEFAULT_CLUSTER_NAME = 'main';
 // export const MAX_RFC_1123_NAME_LENGTH = 63;
 export const MAX_SCHEDULE_NAME_LENGTH = 57;
-export const EVEREST_JWT_ISSUER = 'everest';
+export const EVEREST_JWT_ISSUER = 'openeverest';
 export const PG_SLOTS_LIMIT = 3;
 export const EVEREST_READ_ONLY_FINALIZER =
   'everest.percona.com/readonly-protection';

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // TODO: Re-enable when restore dialogs and PITR/PG limits are restored.
-// import { DbEngineType } from '@percona/types';
+// import { DbEngineType } from '@openeverest/types';
 // import { PG_SLOTS_LIMIT } from 'consts';
 
 export const Messages = {
@@ -70,7 +70,7 @@ export const Messages = {
   schedule: 'Schedule',
   delete: 'Delete',
   restore: 'Restore',
-  restoreToNewDb: 'Create new DB',
+  restoreToNewDb: 'Create new instance',
   // pgMaximum: (slotsInUse: number) =>
   //   `Note: There is a maximum of 3 backup schedules for PostgreSQL. You are using ${slotsInUse} out of ${PG_SLOTS_LIMIT} available storages.`,
   // pitrToBeDisabled:

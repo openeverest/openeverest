@@ -1,0 +1,5 @@
+apiVersion: v2
+name: upgrade-check
+description: Runs the everest-crds chart's upgrade check with the release and annotations its tests set.
+type: application
+version: 0.1.0

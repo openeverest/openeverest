@@ -14,6 +14,7 @@
 
 export { PluginProvider, usePlugins } from './plugins.context';
 export type { PluginRegistration } from './plugins.context';
+export type { ProviderCatalogLink } from './provider-catalogs';
 export type {
   Extension,
   RouteExtension,

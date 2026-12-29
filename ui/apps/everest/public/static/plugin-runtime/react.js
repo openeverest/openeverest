@@ -1,6 +1,6 @@
 // Import-map target for the bare `react` specifier in plugin bundles.
 // Re-exports the host's single React instance (see src/plugin-runtime-host.ts).
-const R = window.__EVEREST_PLUGIN_RUNTIME__.React;
+const R = window.__OPENEVEREST_PLUGIN_RUNTIME__.React;
 
 export default R;
 
