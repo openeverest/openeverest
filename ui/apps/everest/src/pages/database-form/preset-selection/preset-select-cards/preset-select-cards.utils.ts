@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { CardPickerItem, flattenToSearchText } from '@percona/ui-lib';
+import { CardPickerItem, flattenToSearchText } from '@openeverest/ui-lib';
 import { PRESET_BADGE_COLOR_BY_SCOPE } from '../preset-selection.constants';
 import { DroppedPreset, SelectablePreset } from '../preset-selection.types';
 import { Messages } from './preset-select-cards.messages';

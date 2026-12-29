@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List backups for an instance",
-		Long: `List Backup resources for an instance via the Everest API.
+		Long: `List Backup resources for an instance via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, INSTANCE, STORAGE, STATE, SIZE, and
 AGE. Scheduled backups (those with spec.scheduleName set) appear alongside
@@ -44,17 +44,17 @@ of the formatted table.
 There is currently no API to list backups across an entire namespace, so
 --instance is required.`,
 		Example: `  # List backups for an instance
-  everestctl backup list --namespace everest --instance my-mongo
+  openeverest backup list --namespace everest --instance my-mongo
 
   # Using the ls alias
-  everestctl backup ls --namespace everest --instance my-mongo
+  openeverest backup ls --namespace everest --instance my-mongo
 
   # JSON output — check the latest completed backup
-  everestctl backup list --namespace everest --instance my-mongo -o json \
+  openeverest backup list --namespace everest --instance my-mongo -o json \
     | jq '[.[] | select(.status.state == "Succeeded")] | last'
 
   # Specific cluster and context
-  everestctl backup list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
+  openeverest backup list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}
@@ -66,7 +66,7 @@ func init() {
 	listCmd.Flags().StringVarP(&listOpts.Namespace, cli.FlagBackupNamespace, "n", "", "Namespace the instance is located in")
 	listCmd.Flags().StringVar(&listOpts.Instance, cli.FlagBackupInstance, "", "Instance to list backups for")
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagBackupCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 
 	_ = listCmd.MarkFlagRequired(cli.FlagBackupNamespace)
 	_ = listCmd.MarkFlagRequired(cli.FlagBackupInstance)
@@ -78,7 +78,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

@@ -40,6 +40,10 @@ import (
 	"strings"
 )
 
+// DefaultCoreChartVersion is the published OpenEverest chart the suite
+// migrates into without E2E_CORE_CHART: the latest v2 release.
+const DefaultCoreChartVersion = "2.0.0-alpha.2"
+
 // Config is how a run of the suite is set up, from the environment.
 type Config struct {
 	// Cluster is the name of the cluster. E2E_CLUSTER, by default
@@ -79,10 +83,28 @@ type Config struct {
 	// that take it: assess, plan and run. E2E_INDEX; empty reads the live
 	// index.
 	Index string
+	// IndexLive says that Index is a copy of the live index, which CI
+	// downloads once for all its lanes, rather than one pinned to a Hub
+	// commit: tests then expect what the live index may change, as they do
+	// with no Index. E2E_INDEX_LIVE=1.
+	IndexLive bool
 	// Charts is the directory of provider charts the tool reads, --charts
 	// of the phases that take --index. E2E_CHARTS; empty pulls them from
 	// their registry.
 	Charts string
+	// CoreChart is the OpenEverest chart plan installs, an archive or a
+	// directory: the checkout's (make v1-to-v2-e2e-core), which a tool
+	// built from the checkout must migrate into. E2E_CORE_CHART; empty
+	// downloads the release CoreChartVersion names.
+	CoreChart string
+	// CoreChartVersion is the published OpenEverest chart plan installs
+	// when CoreChart is empty. E2E_CORE_CHART_VERSION, by default
+	// DefaultCoreChartVersion.
+	CoreChartVersion string
+	// CoreImages is an archive of images, as docker save writes it, that
+	// the suite loads into the cluster once it exists: the images of
+	// CoreChart, which no registry has. E2E_CORE_IMAGES.
+	CoreImages string
 	// Tool is the everest-v1-to-v2 binary to test. E2E_TOOL; when empty, the
 	// suite builds it from the repository.
 	Tool string
@@ -100,21 +122,25 @@ type Config struct {
 // ConfigFromEnv reads the Config from the environment.
 func ConfigFromEnv() *Config {
 	c := &Config{
-		Cluster:         env("E2E_CLUSTER", "v1tov2-e2e"),
-		ClusterProvider: Provider(env("E2E_CLUSTER_PROVIDER", string(ProviderK3d))),
-		ReuseCluster:    os.Getenv("E2E_REUSE_CLUSTER") == "1",
-		KeepCluster:     os.Getenv("E2E_KEEP_CLUSTER") == "1",
-		K3dArgs:         strings.Fields(os.Getenv("E2E_K3D_ARGS")),
-		V1Version:       env("E2E_V1_VERSION", "1.17.1"),
-		Source:          Source(env("E2E_SOURCE", string(SourceEverestctl))),
-		Profile:         Profile(env("E2E_PROFILE", string(ProfileFull))),
-		PMM:             os.Getenv("E2E_PMM") != "0",
-		Lane:            os.Getenv("E2E_LANE"),
-		Index:           os.Getenv("E2E_INDEX"),
-		Charts:          os.Getenv("E2E_CHARTS"),
-		Tool:            os.Getenv("E2E_TOOL"),
-		ToolArgs:        strings.Fields(os.Getenv("E2E_TOOL_ARGS")),
-		Artifacts:       os.Getenv("E2E_ARTIFACTS"),
+		Cluster:          env("E2E_CLUSTER", "v1tov2-e2e"),
+		ClusterProvider:  Provider(env("E2E_CLUSTER_PROVIDER", string(ProviderK3d))),
+		ReuseCluster:     os.Getenv("E2E_REUSE_CLUSTER") == "1",
+		KeepCluster:      os.Getenv("E2E_KEEP_CLUSTER") == "1",
+		K3dArgs:          strings.Fields(os.Getenv("E2E_K3D_ARGS")),
+		V1Version:        env("E2E_V1_VERSION", "1.17.1"),
+		Source:           Source(env("E2E_SOURCE", string(SourceEverestctl))),
+		Profile:          Profile(env("E2E_PROFILE", string(ProfileFull))),
+		PMM:              os.Getenv("E2E_PMM") != "0",
+		Lane:             os.Getenv("E2E_LANE"),
+		Index:            os.Getenv("E2E_INDEX"),
+		IndexLive:        os.Getenv("E2E_INDEX_LIVE") == "1",
+		Charts:           os.Getenv("E2E_CHARTS"),
+		CoreChart:        os.Getenv("E2E_CORE_CHART"),
+		CoreChartVersion: env("E2E_CORE_CHART_VERSION", DefaultCoreChartVersion),
+		CoreImages:       os.Getenv("E2E_CORE_IMAGES"),
+		Tool:             os.Getenv("E2E_TOOL"),
+		ToolArgs:         strings.Fields(os.Getenv("E2E_TOOL_ARGS")),
+		Artifacts:        os.Getenv("E2E_ARTIFACTS"),
 	}
 	if c.ReuseCluster {
 		c.KeepCluster = true
@@ -123,6 +149,12 @@ func ConfigFromEnv() *Config {
 		c.RepoRoot = findRepoRoot(wd)
 	}
 	return c
+}
+
+// LiveIndex reports whether the tool reads the live Plugin Hub index, or
+// a copy of it: no Index, or IndexLive.
+func (c *Config) LiveIndex() bool {
+	return c.Index == "" || c.IndexLive
 }
 
 func env(key, def string) string {

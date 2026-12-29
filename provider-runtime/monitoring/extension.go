@@ -25,8 +25,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // ClassController is the handle a monitoring extension uses to claim the
@@ -46,7 +46,7 @@ type ClassController struct {
 // Claim claims every MonitoringClass whose controllerName is ControllerName.
 // No such class is not an error: there is nothing to claim yet.
 func (cc ClassController) Claim(ctx context.Context) error {
-	list := &monitoringv1alpha1.MonitoringClassList{}
+	list := &monitoringv1.MonitoringClassList{}
 	if err := cc.Client.List(ctx, list); err != nil {
 		return fmt.Errorf("list MonitoringClasses: %w", err)
 	}
@@ -63,19 +63,19 @@ func (cc ClassController) Claim(ctx context.Context) error {
 // if its controllerName is ControllerName and leaves any other class
 // untouched. Call it from a MonitoringClass reconciler so a failed claim is
 // retried.
-func (cc ClassController) ClaimClass(ctx context.Context, class *monitoringv1alpha1.MonitoringClass) error {
+func (cc ClassController) ClaimClass(ctx context.Context, class *monitoringv1.MonitoringClass) error {
 	if !cc.OwnsClass(class) {
 		return nil
 	}
-	cond := NewCondition(class, monitoringv1alpha1.MonitoringClassConditionAccepted, metav1.ConditionTrue,
-		monitoringv1alpha1.ReasonAccepted, "claimed by "+cc.ControllerName,
+	cond := NewCondition(class, monitoringv1.MonitoringClassConditionAccepted, metav1.ConditionTrue,
+		monitoringv1.ReasonAccepted, "claimed by "+cc.ControllerName,
 	)
 	return ApplyCondition(ctx, cc.Client, class, class.Status.Conditions, cc.FieldOwner, cond)
 }
 
 // OwnsClass reports whether class names this controller in its
 // controllerName.
-func (cc ClassController) OwnsClass(class *monitoringv1alpha1.MonitoringClass) bool {
+func (cc ClassController) OwnsClass(class *monitoringv1.MonitoringClass) bool {
 	return cc.ControllerName != "" && class.Spec.ControllerName == cc.ControllerName
 }
 
@@ -87,7 +87,7 @@ func (cc ClassController) OwnsClassNamed(ctx context.Context, name string) (bool
 	if name == "" {
 		return false, nil
 	}
-	class := &monitoringv1alpha1.MonitoringClass{}
+	class := &monitoringv1.MonitoringClass{}
 	if err := cc.Client.Get(ctx, client.ObjectKey{Name: name}, class); err != nil {
 		if apierrors.IsNotFound(err) {
 			return false, nil
@@ -99,11 +99,11 @@ func (cc ClassController) OwnsClassNamed(ctx context.Context, name string) (bool
 
 // OwnsBinding reports whether b is ExtensionManaged and its class (the
 // BindingClassLabel) names this controller in its controllerName.
-func (cc ClassController) OwnsBinding(ctx context.Context, b *monitoringv1alpha1.MonitoringBinding) (bool, error) {
-	if b.Spec.ExecutionMode != corev1alpha1.MonitoringExecutionModeExtensionManaged {
+func (cc ClassController) OwnsBinding(ctx context.Context, b *monitoringv1.MonitoringBinding) (bool, error) {
+	if b.Spec.ExecutionMode != oecorev1.MonitoringExecutionModeExtensionManaged {
 		return false, nil
 	}
-	return cc.OwnsClassNamed(ctx, b.Labels[monitoringv1alpha1.BindingClassLabel])
+	return cc.OwnsClassNamed(ctx, b.Labels[monitoringv1.BindingClassLabel])
 }
 
 // BindingPredicate passes only ExtensionManaged bindings whose class label
@@ -116,11 +116,11 @@ func BindingPredicate(classes ...string) predicate.Predicate { //nolint:ireturn 
 		set[c] = struct{}{}
 	}
 	return predicate.NewPredicateFuncs(func(obj client.Object) bool {
-		b, ok := obj.(*monitoringv1alpha1.MonitoringBinding)
-		if !ok || b.Spec.ExecutionMode != corev1alpha1.MonitoringExecutionModeExtensionManaged {
+		b, ok := obj.(*monitoringv1.MonitoringBinding)
+		if !ok || b.Spec.ExecutionMode != oecorev1.MonitoringExecutionModeExtensionManaged {
 			return false
 		}
-		_, mine := set[obj.GetLabels()[monitoringv1alpha1.BindingClassLabel]]
+		_, mine := set[obj.GetLabels()[monitoringv1.BindingClassLabel]]
 		return mine
 	})
 }
@@ -131,20 +131,20 @@ func BindingPredicate(classes ...string) predicate.Predicate { //nolint:ireturn 
 // skips, in its reconciler, the bindings OwnsBinding rejects.
 func ExtensionManagedBindingPredicate() predicate.Predicate { //nolint:ireturn // controller-runtime's builder takes the interface
 	return predicate.NewPredicateFuncs(func(obj client.Object) bool {
-		b, ok := obj.(*monitoringv1alpha1.MonitoringBinding)
-		return ok && b.Spec.ExecutionMode == corev1alpha1.MonitoringExecutionModeExtensionManaged
+		b, ok := obj.(*monitoringv1.MonitoringBinding)
+		return ok && b.Spec.ExecutionMode == oecorev1.MonitoringExecutionModeExtensionManaged
 	})
 }
 
 // Resolve loads the Instance and MonitoringDestination a binding points at.
 // The Instance's status.monitoring.sources is what an ExtensionManaged
 // controller consumes.
-func (cc ClassController) Resolve(ctx context.Context, b *monitoringv1alpha1.MonitoringBinding) (*corev1alpha1.Instance, *monitoringv1alpha1.MonitoringDestination, error) {
-	in := &corev1alpha1.Instance{}
+func (cc ClassController) Resolve(ctx context.Context, b *monitoringv1.MonitoringBinding) (*oecorev1.Instance, *monitoringv1.MonitoringDestination, error) {
+	in := &oecorev1.Instance{}
 	if err := cc.Client.Get(ctx, client.ObjectKey{Namespace: b.Namespace, Name: b.Spec.InstanceRef.Name}, in); err != nil {
 		return nil, nil, fmt.Errorf("get Instance %q: %w", b.Spec.InstanceRef.Name, err)
 	}
-	dst := &monitoringv1alpha1.MonitoringDestination{}
+	dst := &monitoringv1.MonitoringDestination{}
 	if err := cc.Client.Get(ctx, client.ObjectKey{Namespace: b.Namespace, Name: b.Spec.DestinationRef.Name}, dst); err != nil {
 		return in, nil, fmt.Errorf("get MonitoringDestination %q: %w", b.Spec.DestinationRef.Name, err)
 	}
@@ -154,8 +154,8 @@ func (cc ClassController) Resolve(ctx context.Context, b *monitoringv1alpha1.Mon
 // SetConfigured writes the binding's Configured condition, the only binding
 // condition an ExtensionManaged controller owns. The status is derived from
 // the reason.
-func (cc ClassController) SetConfigured(ctx context.Context, b *monitoringv1alpha1.MonitoringBinding, reason monitoringv1alpha1.ConfiguredReason, message string) error {
-	cond := NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionConfigured, reason.Status(), string(reason), message)
+func (cc ClassController) SetConfigured(ctx context.Context, b *monitoringv1.MonitoringBinding, reason monitoringv1.ConfiguredReason, message string) error {
+	cond := NewCondition(b, monitoringv1.MonitoringBindingConditionConfigured, reason.Status(), string(reason), message)
 	return ApplyCondition(ctx, cc.Client, b, b.Status.Conditions, cc.FieldOwner, cond)
 }
 
@@ -165,12 +165,12 @@ func (cc ClassController) SetConfigured(ctx context.Context, b *monitoringv1alph
 // omits status.podMetadata removes it. Pass nil to withdraw the request.
 func (cc ClassController) SetConfiguredWithPodMetadata(
 	ctx context.Context,
-	b *monitoringv1alpha1.MonitoringBinding,
-	reason monitoringv1alpha1.ConfiguredReason,
+	b *monitoringv1.MonitoringBinding,
+	reason monitoringv1.ConfiguredReason,
 	message string,
-	podMetadata []monitoringv1alpha1.ComponentPodMetadata,
+	podMetadata []monitoringv1.ComponentPodMetadata,
 ) error {
-	cond := NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionConfigured, reason.Status(), string(reason), message)
+	cond := NewCondition(b, monitoringv1.MonitoringBindingConditionConfigured, reason.Status(), string(reason), message)
 	extra := make(map[string]any)
 	if len(podMetadata) > 0 {
 		items := make([]any, 0, len(podMetadata))
@@ -190,8 +190,8 @@ func (cc ClassController) SetConfiguredWithPodMetadata(
 // serverVersion, the only destination status a class controller owns, in
 // one apply. The status is derived from the reason. An empty serverVersion
 // keeps the last reported one.
-func (cc ClassController) SetDestinationReady(ctx context.Context, dst *monitoringv1alpha1.MonitoringDestination, reason monitoringv1alpha1.ReadyReason, message, serverVersion string) error {
-	cond := NewCondition(dst, monitoringv1alpha1.MonitoringDestinationConditionReady, reason.Status(), string(reason), message)
+func (cc ClassController) SetDestinationReady(ctx context.Context, dst *monitoringv1.MonitoringDestination, reason monitoringv1.ReadyReason, message, serverVersion string) error {
+	cond := NewCondition(dst, monitoringv1.MonitoringDestinationConditionReady, reason.Status(), string(reason), message)
 	if serverVersion == "" {
 		serverVersion = dst.Status.ServerVersion
 	}
@@ -207,9 +207,9 @@ func (cc ClassController) SetDestinationReady(ctx context.Context, dst *monitori
 // entry garbage-collects them even if the extension is uninstalled.
 // BlockOwnerDeletion stays unset: it would need update permission on
 // monitoringbindings/finalizers, which extensions are not granted.
-func OwnedBy(b *monitoringv1alpha1.MonitoringBinding) metav1.OwnerReference {
+func OwnedBy(b *monitoringv1.MonitoringBinding) metav1.OwnerReference {
 	return metav1.OwnerReference{
-		APIVersion: monitoringv1alpha1.GroupVersion.String(),
+		APIVersion: monitoringv1.GroupVersion.String(),
 		Kind:       "MonitoringBinding",
 		Name:       b.Name,
 		UID:        b.UID,

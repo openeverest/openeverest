@@ -117,9 +117,6 @@ vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
 vi.mock('hooks/api/providers/useProviders', () => ({
   useProviders: () => ({ data: PROVIDERS }),
 }));
-vi.mock('hooks/api/extension-catalog', () => ({
-  useExtensionCatalog: () => ({ getProviderMeta: () => undefined }),
-}));
 vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
   useImportBackupClasses: () => ({ data: CLASSES, isLoading: false }),
 }));

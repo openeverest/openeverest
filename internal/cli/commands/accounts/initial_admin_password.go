@@ -33,9 +33,9 @@ var (
 	accountsInitAdminPasswdCmd = &cobra.Command{
 		Use:     "initial-admin-password [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts initial-admin-password",
-		Long:    "Get the initial admin password for Everest",
-		Short:   "Get the initial admin password for Everest",
+		Example: "openeverest accounts initial-admin-password",
+		Long:    "Get the initial admin password for OpenEverest",
+		Short:   "Get the initial admin password for OpenEverest",
 		PreRun:  accountsInitAdminPasswdPreRun,
 		Run:     accountsInitAdminPasswdRun,
 	}

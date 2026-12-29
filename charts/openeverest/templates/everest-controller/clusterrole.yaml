@@ -4,8 +4,17 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: everest-controller-manager-role
+  name: openeverest-controller
 rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - openeverest-release
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - update
 - apiGroups:
   - ""
   resources:
@@ -16,6 +25,14 @@ rules:
   - watch
 - apiGroups:
   - ""
+  resourceNames:
+  - everest-system
+  resources:
+  - namespaces
+  verbs:
+  - get
+- apiGroups:
+  - ""
   resources:
   - secrets
   verbs:
@@ -23,6 +40,36 @@ rules:
   - list
   - patch
   - watch
+- apiGroups:
+  - apiextensions.k8s.io
+  resourceNames:
+  - backupclasses.backup.openeverest.io
+  - backupimports.backup.openeverest.io
+  - backups.backup.openeverest.io
+  - backupstorageclasses.backup.openeverest.io
+  - backupstorages.backup.openeverest.io
+  - clusterinstancepresets.core.openeverest.io
+  - instancepresets.core.openeverest.io
+  - instances.core.openeverest.io
+  - monitoringbindings.monitoring.openeverest.io
+  - monitoringclasses.monitoring.openeverest.io
+  - monitoringdestinations.monitoring.openeverest.io
+  - plugins.extensions.openeverest.io
+  - providers.core.openeverest.io
+  - restores.backup.openeverest.io
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+- apiGroups:
+  - apps
+  resourceNames:
+  - everest-operator
+  - openeverest-controller
+  resources:
+  - deployments
+  verbs:
+  - get
 - apiGroups:
   - backup.openeverest.io
   resources:

@@ -40,7 +40,7 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1
     schema:
       openAPIV3Schema:
         description: Backup is the Schema for the backups API.
@@ -129,6 +129,7 @@ spec:
                           Path is the backup's path within the BackupStorage. The bucket is
                           already determined by storageRef, so it is not repeated here. The path
                           is unique within its storage and is used for restore.
+                        maxLength: 1024
                         minLength: 1
                         type: string
                       sourceMetadata:
@@ -140,6 +141,7 @@ spec:
                             description: |-
                               BackupType is the backup method recorded (e.g. "logical" or "physical"
                               for PBM).
+                            maxLength: 63
                             type: string
                           engineVersion:
                             description: |-
@@ -148,12 +150,14 @@ spec:
                               may be a full version (e.g. a MongoDB server version like "8.0.12-4",
                               a Percona XtraDB Cluster server version like "8.4.8-8.1") or only a
                               major version (e.g. a PostgreSQL version like "18").
+                            maxLength: 63
                             type: string
                           topology:
                             description: |-
                               Topology names the source Instance's topology (e.g. "replicaSet" or
                               "sharded" for PSMDB). Recorded only for backups taken by a
                               ProviderManaged backup class.
+                            maxLength: 63
                             type: string
                         type: object
                       startedAt:
@@ -217,6 +221,7 @@ spec:
                   leave this field empty (on-demand). The provider's mirroring loop
                   sets it when surfacing operator-produced scheduled backups as Backup
                   CRs.
+                maxLength: 63
                 type: string
                 x-kubernetes-validations:
                 - message: scheduleName is immutable
@@ -341,6 +346,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -355,6 +361,7 @@ spec:
               message:
                 description: Message is a human-readable message about the current
                   state.
+                maxLength: 32768
                 type: string
               observedGeneration:
                 description: |-
@@ -396,6 +403,7 @@ spec:
                   Instance writes its backups to, recorded when the backup starts so
                   restores resolve after the Instance is gone. Empty for external
                   backups, whose path is spec.origin.external.path.
+                maxLength: 1024
                 type: string
               size:
                 anyOf:
@@ -417,6 +425,7 @@ spec:
                     description: |-
                       BackupType is the backup method recorded (e.g. "logical" or "physical"
                       for PBM).
+                    maxLength: 63
                     type: string
                   engineVersion:
                     description: |-
@@ -425,12 +434,14 @@ spec:
                       may be a full version (e.g. a MongoDB server version like "8.0.12-4",
                       a Percona XtraDB Cluster server version like "8.4.8-8.1") or only a
                       major version (e.g. a PostgreSQL version like "18").
+                    maxLength: 63
                     type: string
                   topology:
                     description: |-
                       Topology names the source Instance's topology (e.g. "replicaSet" or
                       "sharded" for PSMDB). Recorded only for backups taken by a
                       ProviderManaged backup class.
+                    maxLength: 63
                     type: string
                 type: object
               startedAt:

@@ -18,15 +18,15 @@ import (
 	"context"
 	"errors"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
 
 // dataSourceReadable is the hook of createRestore: the caller must read
 // what the restore's data source names, see ensureDataSourceReadable.
-func (h *rbacHandler) dataSourceReadable(ctx context.Context, cluster, namespace string, restore *backupv1alpha1.Restore) error {
+func (h *rbacHandler) dataSourceReadable(ctx context.Context, cluster, namespace string, restore *backupv1.Restore) error {
 	return h.ensureDataSourceReadable(ctx, cluster, namespace, restore.Spec.InstanceRef.Name, restore.Spec.DataSource)
 }
 
@@ -52,7 +52,7 @@ func noInstanceNamed(field string) error {
 // Seeding target from another instance also needs read-connection on it.
 // Presets pass an empty target, so their PITR source must name an instance.
 // Every check runs, and the denial names all that fail.
-func (h *rbacHandler) ensureDataSourceReadable(ctx context.Context, cluster, namespace, target string, dataSource backupv1alpha1.DataSource) error {
+func (h *rbacHandler) ensureDataSourceReadable(ctx context.Context, cluster, namespace, target string, dataSource backupv1.DataSource) error {
 	var denied denials
 	if dataSource.Backup != nil {
 		const field = dataSourceField + ".backup.backupRef.name"
@@ -81,7 +81,7 @@ func (h *rbacHandler) ensureDataSourceReadable(ctx context.Context, cluster, nam
 // ensurePointInTimeReadable checks the caller may read the storage and the
 // stream a PITR data source recovers from. It reads nothing, so reviews of
 // a preset copy run it too.
-func (h *rbacHandler) ensurePointInTimeReadable(ctx context.Context, cluster, namespace, target string, pitr backupv1alpha1.DataSourcePointInTime) error {
+func (h *rbacHandler) ensurePointInTimeReadable(ctx context.Context, cluster, namespace, target string, pitr backupv1.DataSourcePointInTime) error {
 	const source = dataSourceField + ".pointInTime.source"
 	var denied denials
 	storageObject := rbac.ClusterNamespacedObjectName(cluster, namespace, pitr.Source.StorageRef.Name)

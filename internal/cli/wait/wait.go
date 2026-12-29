@@ -125,7 +125,7 @@ func FetchPoll[T any](
 			}
 			return nil, fmt.Errorf("%s %q no longer exists", kind, name)
 		case http.StatusUnauthorized:
-			return nil, fmt.Errorf("server rejected credentials — run 'everestctl auth login' again")
+			return nil, fmt.Errorf("server rejected credentials — run 'openeverest auth login' again")
 		default:
 			return nil, &RetryableError{Err: fmt.Errorf("unexpected response fetching %s %q: %s", kind, name, statusText)}
 		}

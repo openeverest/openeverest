@@ -33,8 +33,8 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
@@ -47,97 +47,97 @@ import (
 func TestValidSourcesSatisfyStatusSchema(t *testing.T) {
 	t.Parallel()
 
-	spec := &v1alpha1.ProviderSpec{
-		ComponentTypes: map[string]v1alpha1.ComponentType{"pxc": {Kind: "mysql"}},
-		Components:     map[string]v1alpha1.Component{"engine": {Type: "pxc"}},
-		Monitoring: &v1alpha1.ProviderMonitoring{
-			ComponentTypes: map[string]v1alpha1.MonitoringComponentType{
+	spec := &oecorev1.ProviderSpec{
+		ComponentTypes: map[string]oecorev1.ComponentType{"pxc": {Kind: "mysql"}},
+		Components:     map[string]oecorev1.Component{"engine": {Type: "pxc"}},
+		Monitoring: &oecorev1.ProviderMonitoring{
+			ComponentTypes: map[string]oecorev1.MonitoringComponentType{
 				"pxc": {
-					Metrics:    v1alpha1.MetricsSourceExporter,
-					Connection: v1alpha1.ConnectionSupported,
-					Logs: &v1alpha1.MonitoringComponentLogs{
-						Source: v1alpha1.LogsSourceSidecar,
-						Types:  []v1alpha1.MonitoringLogType{{Type: "server"}, {Type: "audit", Sensitive: true}},
+					Metrics:    oecorev1.MetricsSourceExporter,
+					Connection: oecorev1.ConnectionSupported,
+					Logs: &oecorev1.MonitoringComponentLogs{
+						Source: oecorev1.LogsSourceSidecar,
+						Types:  []oecorev1.MonitoringLogType{{Type: "server"}, {Type: "audit", Sensitive: true}},
 					},
 				},
 			},
 		},
 	}
-	in := &v1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	in.Name = "orders"
 	selector := map[string]string{controller.InstanceLabel: "orders", controller.ComponentLabel: "engine"}
-	credentials := []v1alpha1.MonitoringCredential{{
-		Profile:   v1alpha1.CredentialProfileMonitor,
+	credentials := []oecorev1.MonitoringCredential{{
+		Profile:   oecorev1.CredentialProfileMonitor,
 		SecretRef: common.SecretRef{Name: "orders-monitor"},
 	}}
 
-	metric := func(mutate func(*v1alpha1.MetricsEndpoint)) v1alpha1.MetricsEndpoint {
-		ep := v1alpha1.MetricsEndpoint{Component: "engine", PodSelector: selector, Port: intstr.FromInt32(9104)}
+	metric := func(mutate func(*oecorev1.MetricsEndpoint)) oecorev1.MetricsEndpoint {
+		ep := oecorev1.MetricsEndpoint{Component: "engine", PodSelector: selector, Port: intstr.FromInt32(9104)}
 		mutate(&ep)
 		return ep
 	}
-	connection := func(mutate func(*v1alpha1.ConnectionEndpoint)) v1alpha1.ConnectionEndpoint {
-		ep := v1alpha1.ConnectionEndpoint{Component: "engine", PodSelector: selector, Container: "pxc", Port: intstr.FromInt32(3306)}
+	connection := func(mutate func(*oecorev1.ConnectionEndpoint)) oecorev1.ConnectionEndpoint {
+		ep := oecorev1.ConnectionEndpoint{Component: "engine", PodSelector: selector, Container: "pxc", Port: intstr.FromInt32(3306)}
 		mutate(&ep)
 		return ep
 	}
-	stream := func(mutate func(*v1alpha1.LogStream)) v1alpha1.LogStream {
-		ls := v1alpha1.LogStream{
+	stream := func(mutate func(*oecorev1.LogStream)) oecorev1.LogStream {
+		ls := oecorev1.LogStream{
 			Component: "engine", PodSelector: selector, Container: "pxc",
-			Types: []string{"server", "audit"}, Format: v1alpha1.LogFormatText, MultilineStart: `^\d{4}-`,
+			Types: []string{"server", "audit"}, Format: oecorev1.LogFormatText, MultilineStart: `^\d{4}-`,
 		}
 		mutate(&ls)
 		return ls
 	}
-	keep := func(*v1alpha1.LogStream) {}
+	keep := func(*oecorev1.LogStream) {}
 
-	computed := &v1alpha1.MonitoringSources{
+	computed := &oecorev1.MonitoringSources{
 		Credentials: credentials,
-		Metrics: []v1alpha1.MetricsEndpoint{
-			metric(func(*v1alpha1.MetricsEndpoint) {}),
-			metric(func(ep *v1alpha1.MetricsEndpoint) { ep.Scheme = "https" }),
-			metric(func(ep *v1alpha1.MetricsEndpoint) { ep.Scheme = "ftp" }),
-			metric(func(ep *v1alpha1.MetricsEndpoint) { ep.PodSelector = make(map[string]string) }),
-			metric(func(ep *v1alpha1.MetricsEndpoint) { ep.Kind = "Not A Kind" }),
-			metric(func(ep *v1alpha1.MetricsEndpoint) {
-				ep.Auth = &v1alpha1.MetricsEndpointAuth{CredentialProfile: "ghost"}
+		Metrics: []oecorev1.MetricsEndpoint{
+			metric(func(*oecorev1.MetricsEndpoint) {}),
+			metric(func(ep *oecorev1.MetricsEndpoint) { ep.Scheme = "https" }),
+			metric(func(ep *oecorev1.MetricsEndpoint) { ep.Scheme = "ftp" }),
+			metric(func(ep *oecorev1.MetricsEndpoint) { ep.PodSelector = make(map[string]string) }),
+			metric(func(ep *oecorev1.MetricsEndpoint) { ep.Kind = "Not A Kind" }),
+			metric(func(ep *oecorev1.MetricsEndpoint) {
+				ep.Auth = &oecorev1.MetricsEndpointAuth{CredentialProfile: "ghost"}
 			}),
 		},
-		Connections: []v1alpha1.ConnectionEndpoint{
-			connection(func(*v1alpha1.ConnectionEndpoint) {}),
-			connection(func(ep *v1alpha1.ConnectionEndpoint) { ep.PodSelector = make(map[string]string) }),
-			connection(func(ep *v1alpha1.ConnectionEndpoint) { ep.Kind = "Not A Kind" }),
-			connection(func(ep *v1alpha1.ConnectionEndpoint) {
-				ep.Auth = &v1alpha1.MetricsEndpointAuth{CredentialProfile: "ghost"}
+		Connections: []oecorev1.ConnectionEndpoint{
+			connection(func(*oecorev1.ConnectionEndpoint) {}),
+			connection(func(ep *oecorev1.ConnectionEndpoint) { ep.PodSelector = make(map[string]string) }),
+			connection(func(ep *oecorev1.ConnectionEndpoint) { ep.Kind = "Not A Kind" }),
+			connection(func(ep *oecorev1.ConnectionEndpoint) {
+				ep.Auth = &oecorev1.MetricsEndpointAuth{CredentialProfile: "ghost"}
 			}),
 		},
-		Logs: []v1alpha1.LogStream{
+		Logs: []oecorev1.LogStream{
 			stream(keep),
-			stream(func(ls *v1alpha1.LogStream) {
+			stream(func(ls *oecorev1.LogStream) {
 				ls.Container, ls.Types = "json", []string{"server"}
-				ls.Format, ls.MultilineStart = v1alpha1.LogFormatJSON, ""
+				ls.Format, ls.MultilineStart = oecorev1.LogFormatJSON, ""
 			}),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container = strings.Repeat("c", 63) }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container = strings.Repeat("c", 64) }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container = "" }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.Types = "dup", []string{"server", "server"} }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.Types = "none", nil }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.Types = "upper", []string{"Server"} }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.Format = "fmt", "logfmt" }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.Format = "jsonml", v1alpha1.LogFormatJSON }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.MultilineStart = "long", "^"+strings.Repeat("a", 256) }),
-			stream(func(ls *v1alpha1.LogStream) {
+			stream(func(ls *oecorev1.LogStream) { ls.Container = strings.Repeat("c", 63) }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container = strings.Repeat("c", 64) }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container = "" }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.Types = "dup", []string{"server", "server"} }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.Types = "none", nil }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.Types = "upper", []string{"Server"} }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.Format = "fmt", "logfmt" }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.Format = "jsonml", oecorev1.LogFormatJSON }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.MultilineStart = "long", "^"+strings.Repeat("a", 256) }),
+			stream(func(ls *oecorev1.LogStream) {
 				ls.Container, ls.MultilineStart = "longest", "^"+strings.Repeat("a", 255)
 			}),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.PodSelector = "nosel", make(map[string]string) }),
-			stream(func(ls *v1alpha1.LogStream) { ls.Container, ls.Kind = "kind", "Not A Kind" }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.PodSelector = "nosel", make(map[string]string) }),
+			stream(func(ls *oecorev1.LogStream) { ls.Container, ls.Kind = "kind", "Not A Kind" }),
 		},
 	}
 
 	schema := sourcesStatusSchema(t)
 	require.NotEmpty(t, schema.validate(t, computed), "the inputs exercise no schema rule")
 
-	validated := &v1alpha1.MonitoringSources{
+	validated := &oecorev1.MonitoringSources{
 		Credentials: credentials,
 		Metrics:     validMetrics(in, spec, credentials, computed.Metrics, logr.Discard()),
 		Connections: validConnections(in, spec, credentials, computed.Connections, logr.Discard()),
@@ -182,7 +182,7 @@ func sourcesStatusSchema(t *testing.T) *statusSchema {
 	}
 }
 
-func (s *statusSchema) validate(t *testing.T, sources *v1alpha1.MonitoringSources) field.ErrorList {
+func (s *statusSchema) validate(t *testing.T, sources *oecorev1.MonitoringSources) field.ErrorList {
 	t.Helper()
 	value, err := runtime.DefaultUnstructuredConverter.ToUnstructured(sources)
 	require.NoError(t, err)

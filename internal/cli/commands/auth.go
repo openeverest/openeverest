@@ -24,10 +24,11 @@ import (
 )
 
 var authCmd = &cobra.Command{
-	Use:   "auth <command> [flags]",
-	Args:  common.NoSubcommandArgs,
-	Short: "Manage Everest authentication",
-	Long:  "Manage Everest authentication",
+	Use:     "auth <command> [flags]",
+	GroupID: groupAPI,
+	Args:    common.NoSubcommandArgs,
+	Short:   "Manage OpenEverest authentication",
+	Long:    "Manage OpenEverest authentication",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -37,4 +38,5 @@ func init() {
 	rootCmd.AddCommand(authCmd)
 	authCmd.AddCommand(auth.GetLoginCmd())
 	authCmd.AddCommand(auth.GetLogoutCmd())
+	markPreview(authCmd)
 }

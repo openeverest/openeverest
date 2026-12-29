@@ -40,9 +40,10 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     openeverest.io/contract-version: 2.0.0
+    helm.sh/resource-policy: keep
   name: widgets.example.openeverest.io
   labels:
-    everest.percona.com/crd: "true"
+    openeverest.io/crd: "true"
     openeverest.io/version: 2.1.0
 spec:
   names:
@@ -50,27 +51,31 @@ spec:
       - wd
 `
 
-func TestSetLabels(t *testing.T) {
+func TestSetMetadata(t *testing.T) {
 	t.Parallel()
-	out, err := setLabels([]byte(crd), map[string]string{crdLabel: "true", versionLabel: "2.1.0"})
+	labels := map[string]string{crdLabel: "true", versionLabel: "2.1.0"}
+	annotations := map[string]string{resourcePolicyAnnotation: keepPolicy}
+	out, err := setMetadata([]byte(crd), labels, annotations)
 	require.NoError(t, err)
 	assert.Equal(t, labelledCRD, string(out))
 
-	again, err := setLabels(out, map[string]string{crdLabel: "true", versionLabel: "2.1.0"})
+	again, err := setMetadata(out, labels, annotations)
 	require.NoError(t, err)
-	assert.Equal(t, labelledCRD, string(again), "labels already there are replaced, not repeated")
+	assert.Equal(t, labelledCRD, string(again), "labels and annotations already there are replaced, not repeated")
 }
 
 func TestRenameLine(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"  name: manager-role\n":                "  name: everest-controller-manager-role\n",
-		"  name: manager-rolebinding\n":         "  name: everest-controller-manager-rolebinding\n",
-		"  name: controller-manager":            "  name: everest-controller-manager",
-		"  name: leader-election-role\n":        "  name: everest-controller-leader-election-role\n",
+		"  name: manager-role\n":                "  name: openeverest-controller\n",
+		"  name: manager-rolebinding\n":         "  name: openeverest-controller\n",
+		"  name: controller-manager":            "  name: openeverest-controller",
+		"  name: controller-manager-extra\n":    "  name: controller-manager-extra\n",
+		"  name: leader-election-role\n":        "  name: openeverest-controller-leader-election\n",
 		"  name: leader-election-role-extra\n":  "  name: leader-election-role-extra\n",
 		"  namespace: system\n":                 "  namespace: {{ include \"everest.namespace\" . }}\n",
-		"  name: builtin-manifests-rolebinding": "  name: everest-controller-builtin-manifests-rolebinding",
+		"  name: builtin-manifests-rolebinding": "  name: openeverest-controller-builtin-manifests",
+		"  name: metrics-reader\n":              "  name: openeverest-metrics-reader\n",
 	} {
 		assert.Equal(t, want, renameLine(in), in)
 	}
@@ -85,7 +90,7 @@ func TestRun(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	}
-	write(filepath.Join(chart, crdsChart, "Chart.yaml"), "name: everest-crds\nappVersion: 2.1.0\n")
+	write(filepath.Join(chart, crdsChart, "Chart.yaml"), "name: openeverest-crds\nappVersion: 2.1.0\n")
 	write(filepath.Join(chart, crdsChart, "templates", "_helpers.tpl"), "{{/* kept */}}\n")
 	write(filepath.Join(chart, crdsChart, "templates", "gone.yaml"), "stale\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(chart, "crds"), 0o750))
@@ -99,7 +104,7 @@ func TestRun(t *testing.T) {
 		write(filepath.Join(rbac, "x"+tpl.suffix), "metadata:\n  name: controller-manager\n  namespace: system\n")
 	}
 	classes := filepath.Join(root, "bsc")
-	write(filepath.Join(classes, "backup.openeverest.io_v1alpha1_backupstorageclass_s3.yaml"), "kind: BackupStorageClass\n")
+	write(filepath.Join(classes, "backup.openeverest.io_v1_backupstorageclass_s3.yaml"), "kind: BackupStorageClass\n")
 
 	require.NoError(t, run(chart, crds, rbac, classes))
 
@@ -114,7 +119,7 @@ func TestRun(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 
 	assert.Equal(t, "{{- if .Values.controller.enabled }}\n"+generatedHeader("config/rbac/")+
-		"metadata:\n  name: everest-controller-manager\n  namespace: {{ include \"everest.namespace\" . }}\n{{- end }}\n",
+		"metadata:\n  name: openeverest-controller\n  namespace: {{ include \"everest.namespace\" . }}\n{{- end }}\n",
 		read(t, filepath.Join(chart, "templates", "everest-controller", "serviceaccount.yaml")))
 
 	assert.Equal(t, generatedHeader("config/backupstorageclasses/")+"kind: BackupStorageClass\n",

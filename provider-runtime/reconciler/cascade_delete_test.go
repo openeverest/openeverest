@@ -25,16 +25,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func newTestScheme() *runtime.Scheme {
 	s := runtime.NewScheme()
-	_ = corev1alpha1.AddToScheme(s)
-	_ = backupv1alpha1.AddToScheme(s)
+	_ = oecorev1.AddToScheme(s)
+	_ = backupv1.AddToScheme(s)
 	return s
 }
 
@@ -42,15 +42,15 @@ func newFakeClient(scheme *runtime.Scheme, objs ...client.Object) client.Client 
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(objs...).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			b, ok := obj.(*backupv1alpha1.Backup)
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			b, ok := obj.(*backupv1.Backup)
 			if !ok || b.Spec.Origin.InstanceRef == nil {
 				return nil
 			}
 			return []string{b.Spec.Origin.InstanceRef.Name}
 		}).
-		WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
-			rs, ok := obj.(*backupv1alpha1.Restore)
+		WithIndex(&backupv1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+			rs, ok := obj.(*backupv1.Restore)
 			if !ok || rs.Spec.InstanceRef.Name == "" {
 				return nil
 			}
@@ -70,49 +70,49 @@ func (l *testLogger) Info(msg string, keysAndValues ...interface{}) {
 
 func TestCascadeDeleteChildren_DeletesBackupsAndRestores(t *testing.T) {
 	scheme := newTestScheme()
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef:    common.ObjectRef{Name: "test-provider"},
-			DeletionPolicy: corev1alpha1.InstanceDeletionPolicyCascade,
+			DeletionPolicy: oecorev1.InstanceDeletionPolicyCascade,
 		},
 	}
-	backup1 := &backupv1alpha1.Backup{
+	backup1 := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "default"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &common.ObjectRef{Name: "my-db"},
 			},
 			ClassRef:   common.ObjectRef{Name: "bc"},
 			StorageRef: common.ObjectRef{Name: "s3"},
 		},
 	}
-	backup2 := &backupv1alpha1.Backup{
+	backup2 := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-2", Namespace: "default"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &common.ObjectRef{Name: "my-db"},
 			},
 			ClassRef:   common.ObjectRef{Name: "bc"},
 			StorageRef: common.ObjectRef{Name: "s3"},
 		},
 	}
-	backupOther := &backupv1alpha1.Backup{
+	backupOther := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-other", Namespace: "default"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &common.ObjectRef{Name: "other-db"},
 			},
 			ClassRef:   common.ObjectRef{Name: "bc"},
 			StorageRef: common.ObjectRef{Name: "s3"},
 		},
 	}
-	restore1 := &backupv1alpha1.Restore{
+	restore1 := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "restore-1", Namespace: "default"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: common.ObjectRef{Name: "my-db"},
 		},
 	}
@@ -130,20 +130,20 @@ func TestCascadeDeleteChildren_DeletesBackupsAndRestores(t *testing.T) {
 	assert.Equal(t, 1, restoresLeft)
 
 	// After deletion, re-listing should show them gone (fake client honors Delete immediately).
-	backups := &backupv1alpha1.BackupList{}
+	backups := &backupv1.BackupList{}
 	err = c.List(context.Background(), backups, client.InNamespace("default"),
 		client.MatchingFields{controller.IndexBackupInstanceName: "my-db"})
 	require.NoError(t, err)
 	assert.Empty(t, backups.Items)
 
-	restores := &backupv1alpha1.RestoreList{}
+	restores := &backupv1.RestoreList{}
 	err = c.List(context.Background(), restores, client.InNamespace("default"),
 		client.MatchingFields{controller.IndexRestoreInstanceName: "my-db"})
 	require.NoError(t, err)
 	assert.Empty(t, restores.Items)
 
 	// Verify "other-db" backup was NOT deleted.
-	otherBackups := &backupv1alpha1.BackupList{}
+	otherBackups := &backupv1.BackupList{}
 	err = c.List(context.Background(), otherBackups, client.InNamespace("default"),
 		client.MatchingFields{controller.IndexBackupInstanceName: "other-db"})
 	require.NoError(t, err)
@@ -152,11 +152,11 @@ func TestCascadeDeleteChildren_DeletesBackupsAndRestores(t *testing.T) {
 
 func TestCascadeDeleteChildren_NoChildren(t *testing.T) {
 	scheme := newTestScheme()
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "empty-db", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef:    common.ObjectRef{Name: "test-provider"},
-			DeletionPolicy: corev1alpha1.InstanceDeletionPolicyCascade,
+			DeletionPolicy: oecorev1.InstanceDeletionPolicyCascade,
 		},
 	}
 

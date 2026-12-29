@@ -7,7 +7,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: everest-controller-metrics-auth
+  name: openeverest-controller-metrics-auth
 rules:
 - apiGroups:
   - authentication.k8s.io
@@ -25,27 +25,26 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: everest-controller-metrics-auth
+  name: openeverest-controller-metrics-auth
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: everest-controller-metrics-auth
+  name: openeverest-controller-metrics-auth
 subjects:
 - kind: ServiceAccount
-  name: everest-controller-manager
+  name: openeverest-controller
   namespace: {{ include "everest.namespace" $ }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: everest-controller-metrics
+  name: openeverest-controller-metrics
   namespace: {{ include "everest.namespace" $ }}
   labels:
-    app: everest-controller
-    app.kubernetes.io/component: metrics
+    {{- include "openeverest.labels" "controller-metrics" | nindent 4 }}
 spec:
   selector:
-    app: everest-controller
+    {{- include "openeverest.selectorLabels" "controller" | nindent 4 }}
   ports:
   - name: https
     port: {{ $port }}
@@ -57,18 +56,17 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: everest-controller
+  name: openeverest-controller
   namespace: {{ include "everest.namespace" $ }}
   labels:
-    app: everest-controller
+    {{- include "openeverest.labels" "controller-metrics" | nindent 4 }}
     {{- with .labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   selector:
     matchLabels:
-      app: everest-controller
-      app.kubernetes.io/component: metrics
+      {{- include "openeverest.selectorLabels" "controller-metrics" | nindent 6 }}
   endpoints:
   - port: https
     scheme: https

@@ -9,10 +9,10 @@ kubernetesProvider:
         version: v1
         resource: customresourcedefinitions
       namespaced: false
-    core.openeverest.io/v1alpha1/Provider:
+    core.openeverest.io/v1/Provider:
       gvr:
         group: core.openeverest.io
-        version: v1alpha1
+        version: v1
         resource: providers
       namespaced: false
   objects: []
@@ -43,7 +43,7 @@ tests:
               openeverest.io/contract-version: "2.1.0"
           spec:
             versions:
-              - name: v1alpha1
+              - name: v1
                 served: true
     asserts:
       - containsDocument:
@@ -340,7 +340,7 @@ tests:
             name: providers.core.openeverest.io
           spec:
             versions:
-              - name: v1alpha1
+              - name: v1
                 served: true
         - apiVersion: apiextensions.k8s.io/v1
           kind: CustomResourceDefinition
@@ -382,7 +382,7 @@ tests:
               openeverest.io/version: "2.0.1"
           spec:
             versions:
-              - name: v1alpha1
+              - name: v1
                 served: true
     asserts:
       - failedTemplate:
@@ -397,7 +397,7 @@ tests:
       objects:
         - *providersOlder
         - &installed
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Provider
           metadata:
             name: compat-test
@@ -428,7 +428,7 @@ tests:
         - <<: *providersOlder
           spec:
             versions:
-              - name: v1alpha1
+              - name: v1
                 served: false
               - name: v1beta1
                 served: true
@@ -449,7 +449,7 @@ tests:
             name: providers.core.openeverest.io
           spec:
             versions:
-              - name: v1alpha1
+              - name: v1
                 served: true
     asserts:
       - failedTemplate:

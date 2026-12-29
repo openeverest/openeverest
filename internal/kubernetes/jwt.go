@@ -80,7 +80,7 @@ func newRSAKeyPair() ([]byte, []byte, error) {
 	return encodeRSAPublicKey(publicKey), encodeRSAPrivateKey(privateKey), nil
 }
 
-// NewJWTSecret returns the everest-jwt Secret for namespace, holding a new
+// NewJWTSecret returns the openeverest-jwt Secret for namespace, holding a new
 // key pair the API server signs its tokens with.
 func NewJWTSecret(namespace string) (*corev1.Secret, error) {
 	publicKey, privateKey, err := newRSAKeyPair()

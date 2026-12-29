@@ -38,7 +38,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // config is what the suite reads from the environment; the
@@ -52,25 +53,44 @@ type suiteConfig struct {
 	// providerImage is the test provider's image, already loaded into the
 	// cluster.
 	providerImage string
+	// previousImage is this checkout's core built to need only contract
+	// version previousContract, already loaded into the cluster: the core
+	// of the previous release, which starts on its CRDs.
+	previousImage    string
+	previousContract string
+	// controllerImage is this checkout's controller built as release
+	// controllerRelease, which needs a fresh install, already loaded into
+	// the cluster: only a release's build checks its upgrade path at
+	// startup.
+	controllerImage   string
+	controllerRelease string
 	// helm is the Helm binary.
 	helm string
 }
 
 func configFromEnv() (suiteConfig, error) {
 	c := suiteConfig{
-		chart:         os.Getenv("COMPAT_E2E_CHART"),
-		image:         os.Getenv("COMPAT_E2E_IMAGE"),
-		providerImage: os.Getenv("COMPAT_E2E_PROVIDER_IMAGE"),
-		helm:          os.Getenv("COMPAT_E2E_HELM"),
+		chart:             os.Getenv("COMPAT_E2E_CHART"),
+		image:             os.Getenv("COMPAT_E2E_IMAGE"),
+		providerImage:     os.Getenv("COMPAT_E2E_PROVIDER_IMAGE"),
+		previousImage:     os.Getenv("COMPAT_E2E_PREVIOUS_IMAGE"),
+		previousContract:  os.Getenv("COMPAT_E2E_PREVIOUS_CONTRACT"),
+		controllerImage:   os.Getenv("COMPAT_E2E_CONTROLLER_IMAGE"),
+		controllerRelease: os.Getenv("COMPAT_E2E_CONTROLLER_RELEASE"),
+		helm:              os.Getenv("COMPAT_E2E_HELM"),
 	}
 	if c.helm == "" {
 		c.helm = "helm"
 	}
 	var missing []string
 	for name, v := range map[string]string{
-		"COMPAT_E2E_CHART":          c.chart,
-		"COMPAT_E2E_IMAGE":          c.image,
-		"COMPAT_E2E_PROVIDER_IMAGE": c.providerImage,
+		"COMPAT_E2E_CHART":              c.chart,
+		"COMPAT_E2E_IMAGE":              c.image,
+		"COMPAT_E2E_PROVIDER_IMAGE":     c.providerImage,
+		"COMPAT_E2E_PREVIOUS_IMAGE":     c.previousImage,
+		"COMPAT_E2E_PREVIOUS_CONTRACT":  c.previousContract,
+		"COMPAT_E2E_CONTROLLER_IMAGE":   c.controllerImage,
+		"COMPAT_E2E_CONTROLLER_RELEASE": c.controllerRelease,
 	} {
 		if v == "" {
 			missing = append(missing, name)
@@ -79,15 +99,24 @@ func configFromEnv() (suiteConfig, error) {
 	if len(missing) > 0 {
 		return c, fmt.Errorf("set %s; make test-compat-e2e sets them all", strings.Join(missing, ", "))
 	}
-	if !strings.Contains(c.image, ":") {
-		return c, fmt.Errorf("COMPAT_E2E_IMAGE %q is not repository:tag", c.image)
+	for name, image := range map[string]string{
+		"COMPAT_E2E_IMAGE": c.image, "COMPAT_E2E_PREVIOUS_IMAGE": c.previousImage,
+		"COMPAT_E2E_CONTROLLER_IMAGE": c.controllerImage,
+	} {
+		if !strings.Contains(image, ":") {
+			return c, fmt.Errorf("%s %q is not repository:tag", name, image)
+		}
 	}
 	return c, nil
 }
 
 // imageRepository and imageTag split cfg.image.
-func (c suiteConfig) imageRepository() string { return c.image[:strings.LastIndex(c.image, ":")] }
-func (c suiteConfig) imageTag() string        { return c.image[strings.LastIndex(c.image, ":")+1:] }
+func (c suiteConfig) imageRepository() string { return repository(c.image) }
+func (c suiteConfig) imageTag() string        { return tag(c.image) }
+
+// repository and tag split an image, repository:tag.
+func repository(image string) string { return image[:strings.LastIndex(image, ":")] }
+func tag(image string) string        { return image[strings.LastIndex(image, ":")+1:] }
 
 //nolint:gochecknoglobals // TestMain can share them no other way.
 var (
@@ -115,7 +144,7 @@ func setUp() error {
 	}
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
-		clientgoscheme.AddToScheme, apiextensionsv1.AddToScheme, corev1alpha1.AddToScheme,
+		clientgoscheme.AddToScheme, apiextensionsv1.AddToScheme, oecorev1.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {
 			return err
@@ -217,7 +246,7 @@ func dumpDiagnostics(t *testing.T) {
 	}
 	run(cfg.helm, "list", "--all", "--namespace", coreNamespace)
 	run(cfg.helm, "history", crdsRelease, "--namespace", coreNamespace)
-	run("kubectl", "get", "crd", "-l", "everest.percona.com/crd", "-L", "openeverest.io/version")
+	run("kubectl", "get", "crd", "-l", contract.CoreCRDLabel, "-L", contract.CoreVersionKey)
 	run("kubectl", "get", "providers", "-o", "custom-columns=NAME:.metadata.name,BUILT-FOR:.metadata.annotations.openeverest\\.io/contract-version,RUNNING:.status.contractVersion,ACKNOWLEDGED:.metadata.annotations.openeverest\\.io/compatibility-acknowledged")
 	run("kubectl", "get", "pods,jobs", "--namespace", coreNamespace, "-o", "wide")
 	run("kubectl", "get", "pods", "--namespace", providerNamespace, "-o", "wide")

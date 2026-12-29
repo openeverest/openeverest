@@ -21,8 +21,8 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
 )
@@ -42,12 +42,12 @@ const destinationKind = "MonitoringDestination"
 // runs once, before the controllers are set up: an index cannot be
 // registered twice.
 func SetupIndexes(ctx context.Context, mgr ctrl.Manager) error {
-	if err := mgr.GetFieldIndexer().IndexField(ctx, &corev1alpha1.Instance{},
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &oecorev1.Instance{},
 		instanceMonitoringDestinationField, instanceMonitoringDestinationNames,
 	); err != nil {
 		return fmt.Errorf("indexing instance by monitoring destination: %w", err)
 	}
-	if err := mgr.GetFieldIndexer().IndexField(ctx, &monitoringv1alpha1.MonitoringDestination{},
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &monitoringv1.MonitoringDestination{},
 		destinationSecretsField, destinationSecretNames,
 	); err != nil {
 		return fmt.Errorf("indexing monitoring destination by secret: %w", err)
@@ -64,8 +64,8 @@ func SecretReferrer() secretusage.Referrer {
 	return secretusage.Referrer{
 		Kind:       destinationKind,
 		CountKey:   common.AttachedDestinationsAnnotation,
-		Object:     &monitoringv1alpha1.MonitoringDestination{},
-		NewList:    func() client.ObjectList { return &monitoringv1alpha1.MonitoringDestinationList{} },
+		Object:     &monitoringv1.MonitoringDestination{},
+		NewList:    func() client.ObjectList { return &monitoringv1.MonitoringDestinationList{} },
 		IndexField: destinationSecretsField,
 		Names:      destinationSecretNames,
 	}
@@ -73,7 +73,7 @@ func SecretReferrer() secretusage.Referrer {
 
 // destinationSecretNames is the extractor for destinationSecretsField.
 func destinationSecretNames(obj client.Object) []string {
-	dst, ok := obj.(*monitoringv1alpha1.MonitoringDestination)
+	dst, ok := obj.(*monitoringv1.MonitoringDestination)
 	if !ok {
 		return nil
 	}
@@ -83,7 +83,7 @@ func destinationSecretNames(obj client.Object) []string {
 // instanceMonitoringDestinationNames is the extractor for
 // instanceMonitoringDestinationField.
 func instanceMonitoringDestinationNames(obj client.Object) []string {
-	in, ok := obj.(*corev1alpha1.Instance)
+	in, ok := obj.(*oecorev1.Instance)
 	if !ok {
 		return nil
 	}
@@ -93,7 +93,7 @@ func instanceMonitoringDestinationNames(obj client.Object) []string {
 // destinationNames returns the names of the MonitoringDestinations the
 // Instance lists. Entries of another kind are left out, so they can never
 // be mistaken for a namesake MonitoringDestination.
-func destinationNames(in *corev1alpha1.Instance) []string {
+func destinationNames(in *oecorev1.Instance) []string {
 	entries := instanceMonitoringDestinations(in)
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -105,7 +105,7 @@ func destinationNames(in *corev1alpha1.Instance) []string {
 }
 
 // instanceMonitoringDestinations returns the Instance's destination entries.
-func instanceMonitoringDestinations(in *corev1alpha1.Instance) []corev1alpha1.InstanceMonitoringDestination {
+func instanceMonitoringDestinations(in *oecorev1.Instance) []oecorev1.InstanceMonitoringDestination {
 	if in.Spec.Monitoring == nil {
 		return nil
 	}

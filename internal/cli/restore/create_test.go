@@ -29,7 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 )
 
@@ -43,7 +43,7 @@ func newConfigPath(t *testing.T, serverURL string) string {
 // restoreWithState builds a Restore fixture via JSON (see restoreFromJSON in
 // wait_test.go), so it stays valid across Restore schema changes instead of
 // hand-spelling the generated anonymous Status struct.
-func restoreWithState(t *testing.T, name string, state backupv1alpha1.RestoreState) *client.Restore {
+func restoreWithState(t *testing.T, name string, state backupv1.RestoreState) *client.Restore {
 	t.Helper()
 	statusField := ""
 	if state != "" {
@@ -82,7 +82,7 @@ func TestRun_HappyPath_GeneratesName(t *testing.T) {
 	assert.Equal(t, "my-mongo-", gotBody.GenerateName)
 	assert.Empty(t, gotBody.Name)
 	assert.Equal(t, "my-mongo", gotBody.Spec.InstanceRef.Name)
-	assert.Equal(t, backupv1alpha1.DataSourceTypeBackup, gotBody.Spec.DataSource.Type)
+	assert.Equal(t, backupv1.DataSourceTypeBackup, gotBody.Spec.DataSource.Type)
 	require.NotNil(t, gotBody.Spec.DataSource.Backup)
 	assert.Equal(t, "pre-upgrade", gotBody.Spec.DataSource.Backup.BackupRef.Name)
 }
@@ -149,9 +149,9 @@ func TestRun_Wait_SucceedsOnTerminalState(t *testing.T) {
 	})
 	mux.HandleFunc("/v1/clusters/main/namespaces/everest/restores/my-mongo-abcde", func(w http.ResponseWriter, _ *http.Request) {
 		getCalls++
-		state := backupv1alpha1.RestoreStateRunning
+		state := backupv1.RestoreStateRunning
 		if getCalls >= 2 {
-			state = backupv1alpha1.RestoreStateSucceeded
+			state = backupv1.RestoreStateSucceeded
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(restoreWithState(t, "my-mongo-abcde", state))
@@ -184,7 +184,7 @@ func TestRun_Wait_FailsOnFailedState(t *testing.T) {
 	})
 	mux.HandleFunc("/v1/clusters/main/namespaces/everest/restores/my-mongo-abcde", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		r := restoreWithState(t, "my-mongo-abcde", backupv1alpha1.RestoreStateFailed)
+		r := restoreWithState(t, "my-mongo-abcde", backupv1.RestoreStateFailed)
 		msg := "target instance rejected the restore payload"
 		r.Status.Message = msg
 		_ = json.NewEncoder(w).Encode(r)

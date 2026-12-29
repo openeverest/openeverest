@@ -26,8 +26,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -35,11 +35,11 @@ import (
 func TestSpecDifferences(t *testing.T) {
 	t.Parallel()
 
-	preset := func() corev1alpha1.InstanceSpec {
-		return corev1alpha1.InstanceSpec{
+	preset := func() oecorev1.InstanceSpec {
+		return oecorev1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "mysql"},
 			Version:     "8.0",
-			Components: map[string]corev1alpha1.ComponentSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				"engine": {
 					Replicas:   new(int32(3)),
 					Parameters: &runtime.RawExtension{Raw: []byte(`{"maxConnections":100}`)},
@@ -48,12 +48,12 @@ func TestSpecDifferences(t *testing.T) {
 					},
 				},
 			},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "native"},
-				Storages: []corev1alpha1.InstanceBackupStorage{{
+				Storages: []oecorev1.InstanceBackupStorage{{
 					StorageRef: apicommon.ObjectRef{Name: "s3"},
-					Schedules:  []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
+					Schedules:  []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
 				}},
 			},
 		}
@@ -61,21 +61,21 @@ func TestSpecDifferences(t *testing.T) {
 
 	testCases := []struct {
 		desc   string
-		mutate func(*corev1alpha1.InstanceSpec)
+		mutate func(*oecorev1.InstanceSpec)
 		want   []string
 	}{
 		{
 			desc:   "identical",
-			mutate: func(*corev1alpha1.InstanceSpec) {},
+			mutate: func(*oecorev1.InstanceSpec) {},
 		},
 		{
 			desc:   "top-level field",
-			mutate: func(s *corev1alpha1.InstanceSpec) { s.Version = "8.4" },
+			mutate: func(s *oecorev1.InstanceSpec) { s.Version = "8.4" },
 			want:   []string{"spec.version"},
 		},
 		{
 			desc: "field of a component",
-			mutate: func(s *corev1alpha1.InstanceSpec) {
+			mutate: func(s *oecorev1.InstanceSpec) {
 				engine := s.Components["engine"]
 				engine.Replicas = new(int32(5))
 				s.Components["engine"] = engine
@@ -84,50 +84,50 @@ func TestSpecDifferences(t *testing.T) {
 		},
 		{
 			desc: "quantity in a resource list",
-			mutate: func(s *corev1alpha1.InstanceSpec) {
+			mutate: func(s *oecorev1.InstanceSpec) {
 				s.Components["engine"].Resources.Limits[corev1.ResourceCPU] = resource.MustParse("2")
 			},
 			want: []string{"spec.components[engine].resources.limits[cpu]"},
 		},
 		{
 			desc: "parameters are named as a whole",
-			mutate: func(s *corev1alpha1.InstanceSpec) {
+			mutate: func(s *oecorev1.InstanceSpec) {
 				s.Components["engine"].Parameters.Raw = []byte(`{"maxConnections":900}`)
 			},
 			want: []string{"spec.components[engine].parameters"},
 		},
 		{
 			desc: "added component",
-			mutate: func(s *corev1alpha1.InstanceSpec) {
-				s.Components["proxy"] = corev1alpha1.ComponentSpec{Type: "haproxy"}
+			mutate: func(s *oecorev1.InstanceSpec) {
+				s.Components["proxy"] = oecorev1.ComponentSpec{Type: "haproxy"}
 			},
 			want: []string{"spec.components[proxy]"},
 		},
 		{
 			desc:   "field the preset leaves unset",
-			mutate: func(s *corev1alpha1.InstanceSpec) { s.UserSecretRef = &apicommon.SecretRef{Name: "creds"} },
+			mutate: func(s *oecorev1.InstanceSpec) { s.UserSecretRef = &apicommon.SecretRef{Name: "creds"} },
 			want:   []string{"spec.userSecretRef"},
 		},
 		{
 			desc:   "field the preset sets, dropped",
-			mutate: func(s *corev1alpha1.InstanceSpec) { s.Backup = nil },
+			mutate: func(s *oecorev1.InstanceSpec) { s.Backup = nil },
 			want:   []string{"spec.backup"},
 		},
 		{
 			desc:   "field of a list element",
-			mutate: func(s *corev1alpha1.InstanceSpec) { s.Backup.Storages[0].Schedules[0].Cron = "* * * * *" },
+			mutate: func(s *oecorev1.InstanceSpec) { s.Backup.Storages[0].Schedules[0].Cron = "* * * * *" },
 			want:   []string{"spec.backup.storages[0].schedules[0].cron"},
 		},
 		{
 			desc: "added list element names the list",
-			mutate: func(s *corev1alpha1.InstanceSpec) {
-				s.Backup.Storages = append(s.Backup.Storages, corev1alpha1.InstanceBackupStorage{StorageRef: apicommon.ObjectRef{Name: "gcs"}})
+			mutate: func(s *oecorev1.InstanceSpec) {
+				s.Backup.Storages = append(s.Backup.Storages, oecorev1.InstanceBackupStorage{StorageRef: apicommon.ObjectRef{Name: "gcs"}})
 			},
 			want: []string{"spec.backup.storages"},
 		},
 		{
 			desc: "every difference, in field order",
-			mutate: func(s *corev1alpha1.InstanceSpec) {
+			mutate: func(s *oecorev1.InstanceSpec) {
 				s.Version = "8.4"
 				s.Backup.Enabled = false
 				s.Components["engine"].Parameters.Raw = []byte(`{}`)
@@ -210,11 +210,11 @@ func TestMetadataOutsideAllowlist(t *testing.T) {
 func TestPresetMismatch(t *testing.T) {
 	t.Parallel()
 
-	preset := corev1alpha1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
-	instance := func(version string, annotations map[string]string) *corev1alpha1.Instance {
-		return &corev1alpha1.Instance{
+	preset := oecorev1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
+	instance := func(version string, annotations map[string]string) *oecorev1.Instance {
+		return &oecorev1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1", Annotations: annotations},
-			Spec:       corev1alpha1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: version},
+			Spec:       oecorev1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: version},
 		}
 	}
 	named := map[string]string{common.InstancePresetAnnotation: "small"}

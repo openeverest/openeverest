@@ -4,14 +4,14 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: everest-controller-bootstrap-rolebinding
+  name: openeverest-controller-bootstrap
   namespace: {{ include "everest.namespace" . }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: everest-controller-bootstrap-role
+  name: openeverest-controller-bootstrap
 subjects:
 - kind: ServiceAccount
-  name: everest-controller-manager
+  name: openeverest-controller
   namespace: {{ include "everest.namespace" . }}
 {{- end }}

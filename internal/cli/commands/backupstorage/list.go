@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List backup storages",
-		Long: `List BackupStorage resources via the Everest API.
+		Long: `List BackupStorage resources via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, CLASS (the BackupStorageClass),
 BUCKET (bucket/prefix), AUTH (the authentication mode), ACCEPTED (whether
@@ -45,19 +45,19 @@ the reason a storage is not accepted remain available via -o json /
 --backup-class keeps only the storages that BackupClass can write to, and
 --class only those of that BackupStorageClass.`,
 		Example: `  # List backup storages in a namespace
-  everestctl backup-storage list --namespace everest
+  openeverest backup-storage list --namespace everest
 
   # List across all namespaces
-  everestctl bs ls --all-namespaces
+  openeverest bs ls --all-namespaces
 
   # Only the storages the pbm backup class can write to
-  everestctl backup-storage list --namespace everest --backup-class pbm
+  openeverest backup-storage list --namespace everest --backup-class pbm
 
   # JSON output — inspect connection parameters and conditions
-  everestctl backup-storage list --namespace everest -o json | jq '.[] | {name: .metadata.name, parameters: .spec.parameters, conditions: .status.conditions}'
+  openeverest backup-storage list --namespace everest -o json | jq '.[] | {name: .metadata.name, parameters: .spec.parameters, conditions: .status.conditions}'
 
   # Specific cluster and context
-  everestctl backup-storage list --namespace everest --cluster staging --context staging-ctx`,
+  openeverest backup-storage list --namespace everest --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}
@@ -71,7 +71,7 @@ func init() {
 	listCmd.Flags().StringVar(&listOpts.BackupClass, cli.FlagBackupStorageBackupClass, "", "Only list the backup storages this BackupClass can write to")
 	listCmd.Flags().StringVar(&listOpts.Class, cli.FlagBackupStorageClass, "", "Only list the backup storages of this BackupStorageClass")
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagBackupStorageCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 
 	listCmd.MarkFlagsOneRequired(cli.FlagBackupStorageNamespace, cli.FlagBackupStorageAllNamespaces)
 	listCmd.MarkFlagsMutuallyExclusive(cli.FlagBackupStorageNamespace, cli.FlagBackupStorageAllNamespaces)
@@ -83,7 +83,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

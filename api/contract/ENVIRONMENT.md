@@ -1,0 +1,45 @@
+# Environment variables
+
+Clients and extensions find an OpenEverest API server and authenticate to it through environment variables: the CLI (`openeverest`), the MCP server, plugin backends and the tooling the provider-sdk scaffolds. They all use the names below, and no other name for the same thing. The names are part of the contract and freeze at GA. Go clients take them from this package ([env.go](env.go)) rather than spelling them out.
+
+## The vocabulary
+
+| Variable | Holds |
+|---|---|
+| `OPENEVEREST_URL` | The API server's base URL, such as `https://openeverest.example.com`. |
+| `OPENEVEREST_TOKEN` | A bearer token for the API: a personal access token or a JWT. |
+| `OPENEVEREST_TOKEN_FILE` | The path of a file holding a bearer token, such as a mounted Secret. |
+| `OPENEVEREST_USERNAME`, `OPENEVEREST_PASSWORD` | The credentials of a client that logs in itself. |
+| `OPENEVEREST_NAMESPACE` | The namespace core runs in. |
+| `OPENEVEREST_CLUSTER_NAME` | The name of the cluster an extension reports itself on. |
+| `OPENEVEREST_CONTEXT` | The CLI context to use, instead of the current context of the config file. |
+| `OPENEVEREST_CONFIG` | The path of the CLI's config file, instead of its default location. |
+
+A component reads only the variables it needs. Where a component also has flags or a config file, a flag takes precedence over its variable, and a variable over the config file.
+
+### The CLI
+
+- `openeverest auth login` takes the server, username and password from `--server`, `--username` and `--password`, then from `OPENEVEREST_URL`, `OPENEVEREST_USERNAME` and `OPENEVEREST_PASSWORD`, and prompts for anything still missing.
+- Every command reads and writes the config file `OPENEVEREST_CONFIG` names, or the default one.
+- A command that calls the API uses the context its `--context` flag names. Without the flag:
+  - with `OPENEVEREST_TOKEN` or `OPENEVEREST_TOKEN_FILE` set (not both), it sends that token to `OPENEVEREST_URL`, or to the server of the context below when `OPENEVEREST_URL` is unset. Such a token is used as it is: it is never refreshed or written to the config file, so a CI job needs no config file at all;
+  - otherwise it uses the context `OPENEVEREST_CONTEXT` names, or the current context. If `OPENEVEREST_URL` is set too, it must name that context's server: the CLI refuses to send a context's tokens anywhere else.
+- `openeverest auth logout` ends the session of the context `OPENEVEREST_CONTEXT` names, or of the current context.
+
+## Reserved prefixes
+
+No variable may start with `OPENEVEREST_SERVER_` or `OPENEVEREST_CONTROLLER_`. Kubernetes injects service-link variables named after every Service in a pod's namespace, such as `OPENEVEREST_SERVER_SERVICE_HOST` and `OPENEVEREST_SERVER_PORT` for the `openeverest-server` Service, unless the pod sets `enableServiceLinks: false`. `IsReservedEnv` reports whether a name is reserved. Find the server through `OPENEVEREST_URL`, not through service-link variables.
+
+## Not part of the contract
+
+These variables are not part of the vocabulary, and may change in any release:
+
+- **The API server's and the controller's own settings**, such as `PORT`, `NAMESPACE`, `TELEMETRY_URL` and `TRUSTED_PROXIES` ([internal/config/config.go](../../internal/config/config.go)), and `POD_NAMESPACE` and `ENABLE_WEBHOOKS` for the controller. Only the core chart sets them, and so does the upgrade hook's `NAMESPACE`. Configure core through the chart's values, never through these variables.
+- **Development and test tooling.** It uses the `OPENEVEREST_` prefix too, and the vocabulary's names where it means the same thing:
+  - core's `Makefile` and `dev/Tiltfile`: `OPENEVEREST_NAMESPACE`, `OPENEVEREST_CHART_DIR`, `OPENEVEREST_DEBUG`, `OPENEVEREST_BACKEND_BUILD_ENV`, and `OPENEVEREST_OUT_DIR`, where the UI build writes its output;
+  - the provider-sdk scaffold's `dev/.env`: `OPENEVEREST_VERSION`, `OPENEVEREST_HELM_REPO` and `OPENEVEREST_NAMESPACE`;
+  - the API and UI end-to-end tests: `OPENEVEREST_URL` and `OPENEVEREST_NAMESPACE`, and their own `OPENEVEREST_LOCATION_*`, `OPENEVEREST_S3_*`, `OPENEVEREST_BUCKETS_NAMESPACES_MAP` and `OPENEVEREST_DIR`;
+  - `openeverest-v1-to-v2`'s fault injection for tests, `OPENEVEREST_V1TOV2_FAULT`.
+- **Build parameters** of the `Makefile`s and workflows, such as `IMAGE_PREFIX`, `IMAGE_TAG`, `SERVER_DEV_IMAGE_NAME` and `CONTROLLER_IMG`, which carry no prefix.
+
+No OpenEverest 2 component reads an `EVEREST_*` variable: that prefix belongs to 1.x.

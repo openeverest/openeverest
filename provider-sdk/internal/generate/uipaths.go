@@ -28,7 +28,7 @@ import (
 // corePackage is the package holding the Instance CRD types that UI schema
 // paths address. It is loaded from the provider's own module, so paths are
 // checked against the core version that provider is pinned to.
-const corePackage = "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+const corePackage = "github.com/openeverest/openeverest/api/v2/core/v1"
 
 // rawExtensionType marks the boundary between the Instance schema and a
 // provider-declared parameters payload. It is matched by name because the SDK

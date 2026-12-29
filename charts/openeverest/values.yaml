@@ -26,7 +26,7 @@ server:
     # -- Pull policy for the server image.
     pullPolicy: IfNotPresent
   # -- Command to run in the server container.
-  command: /everest-api
+  command: /openeverest-server
   # -- Resources to allocate for the server container.
   resources:
     limits:
@@ -37,8 +37,8 @@ server:
       memory: 20Mi
   # -- Service configuration for the server.
   service:
-    # -- Name of the service for everest
-    name: everest
+    # -- Name of the server's Service. A self-signed certificate (`tls.enabled=true` without `tls.secret.certs` or `tls.certificate.create`) is valid for the default name only.
+    name: openeverest-server
     # -- Type of service to create.
     type: ClusterIP
     # -- Port to expose on the service.
@@ -49,7 +49,7 @@ server:
     loadBalancerClass: ""
   # -- Key for signing JWT tokens. This needs to be an RSA private key.
   # This is created during installation only.
-  # To update the key after installation, you need to manually update the `everest-jwt` Secret or use everestctl.
+  # To update the key after installation, you need to manually update the `openeverest-jwt` Secret or use `openeverest accounts reset-jwt-keys`.
   jwtKey: ""
   # -- Audience of the projected ServiceAccount tokens that plugin daemons exchange at `POST /v1/auth/token` for an OpenEverest workload token.
   # Defaults to `openeverest-workload:<namespace>`, where `<namespace>` is the namespace OpenEverest is installed in, if not set.
@@ -59,7 +59,7 @@ server:
   workloadTokenAudience: ""
   # -- Settings for RBAC.
   # These settings are applied during installation only.
-  # To change the settings after installation, you need to manually update the `everest-rbac` ConfigMap.
+  # To change the settings after installation, you need to manually update the `openeverest-rbac` ConfigMap.
   rbac:
     # -- If set, enables RBAC for Everest.
     enabled: false
@@ -68,7 +68,7 @@ server:
       g, admin, role:admin
   # -- OIDC configuration for Everest.
   # These settings are applied during installation only.
-  # To change the settings after installation, you need to manually update the `everest-settings` ConfigMap.
+  # To change the settings after installation, you need to manually update the `openeverest-settings` ConfigMap.
   oidc: {}
   # issuerUrl: ""
   # clientId: ""
@@ -90,7 +90,7 @@ server:
     # -- Port of the metrics endpoint.
     port: 8443
     # -- Serves the metrics over HTTPS with a self-signed certificate, letting through only a scrape whose token the
-    # Kubernetes API authenticates and authorizes to get `/metrics`: bind the `everest-metrics-reader` ClusterRole to
+    # Kubernetes API authenticates and authorizes to get `/metrics`: bind the `openeverest-metrics-reader` ClusterRole to
     # the service account that scrapes it. false serves plain HTTP to anyone who can reach the port.
     secure: true
     serviceMonitor:
@@ -101,7 +101,7 @@ server:
       labels: {}
       # -- Scrape interval. Empty: the Prometheus default.
       interval: ""
-  # -- The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `everest-accounts` Secret when it first starts.
+  # -- The initial password configured for the admin user, rendered on install into the `openeverest-initial-admin-password` Secret, which the server hashes into the `openeverest-accounts` Secret when it first starts.
   # If unset, the server generates a random password and creates that Secret with it.
   # It is strongly recommended to reset the admin password after installation, which deletes the Secret.
   initialAdminPassword: ""
@@ -114,7 +114,7 @@ server:
     secret:
       # -- Name of the Secret containing the TLS certificates.
       # This Secret is created if tls.enabled=true and certificate.create=false.
-      name: everest-server-tls
+      name: openeverest-server-tls
       # -- Use the specified tls.crt and tls.key in the Secret.
       # If unspecified, the server creates a self-signed certificate (not recommended for production).
       certs:
@@ -194,7 +194,7 @@ controller:
     # -- Pull policy for the controller image. Defaults to `server.image.pullPolicy` if not set.
     pullPolicy: ""
   # -- Command to run in the controller container.
-  command: /everest-controller
+  command: /openeverest-controller
   # -- Number of controller manager replicas. The controllers run on the elected leader only,
   # while every replica serves the admission webhooks, which fail closed: with more than one replica,
   # Backup, Restore and BackupImport creates keep working while a replica restarts.
@@ -203,7 +203,7 @@ controller:
   # -- Health probe address for the controller.
   healthProbeBindAddress: ":8081"
   # -- Address of the controller's metrics endpoint, served over HTTPS to clients Kubernetes authenticates
-  # and authorizes: bind the `everest-metrics-reader` ClusterRole to the service account that scrapes it.
+  # and authorizes: bind the `openeverest-metrics-reader` ClusterRole to the service account that scrapes it.
   # The endpoint also exposes the openeverest_* inventory metrics. "0" turns it off.
   metricsBindAddress: ":8443"
   metrics:
@@ -250,11 +250,14 @@ controller:
     # It also has no effect under `helm template`, which is how Argo CD renders the chart: see docs/argocd.md.
     # @default -- true
     preserveTLSCerts: true
-# -- URL of the Version Metadata Service.
-versionMetadataURL: "https://check.percona.com"
 upgrade:
   # -- Ensures that CRDs are upgraded first (default: true). Set to false to disable.
   crdChecks: true
+  # -- Start the controller anyway over this OpenEverest release, e.g. `2.0.0-alpha.1`, which the controller's release
+  # record (the `openeverest-release` ConfigMap) names, although this release can't upgrade it in place, or roll back
+  # or downgrade from it when it's newer. Without it, the controller of a release refuses to start there. Defaults to
+  # `openeverest-crds.upgrade.acknowledgeUnsupportedFrom`.
+  acknowledgeUnsupportedFrom: ""
 secretProtection:
   # -- Protects the Secrets that monitoring destinations and backup storages use, their credentials and CA bundles
   # labelled `openeverest.io/definition`: the controller counts the objects using each one in annotations and holds the
@@ -304,6 +307,10 @@ plugins:
 # Refer to the upstream chart for the full list of configurable values:
 # https://ghcr.io/openeverest/charts/plugin-hub
 plugin-hub:
+  # -- URL of the server's API, for the Plugin Hub's backend. Without it, the
+  # backend falls back to v1's `everest` Service. Change it when you change
+  # `server.service.name`, the namespace or `server.service.port`.
+  everestAPIURL: "http://openeverest-server.openeverest-system.svc.cluster.local:8080"
   installer:
     # -- One-click install/upgrade/uninstall of plugins and providers from the
     # Plugin Hub UI (admins only). While enabled, the plugin-hub pod is bound to
@@ -311,9 +318,15 @@ plugin-hub:
     # Opt out with `--set plugin-hub.installer.enabled=false` to keep the hub
     # browse-only (copy-paste Helm commands).
     enabled: true
+  plugin:
+    # -- API version of the Plugin the sub-chart renders: this chart serves `extensions.openeverest.io/v1`.
+    apiVersion: extensions.openeverest.io/v1
 # DO NOT CHANGE.
-# We set this to `false` to prevent the CRDs from being rendered as a template.
-# The CRDs are already installed as a part of the crds/ directory via the sub-chart.
+# The openeverest-crds subchart renders the CRDs as templates, with its upgrade check. It's off here: this chart's crds/
+# installs the CRDs on the first install, and Helm never upgrades crds/, so the CRDs are upgraded by installing the
+# openeverest-crds chart as its own release before upgrading this one (see the README). Enabled, the CRDs are templates
+# of this release, and a fresh install fails: Helm can't map the objects of those CRDs this chart renders, such as the
+# s3 BackupStorageClass and plugin-hub's Plugin, before the CRDs exist.
 # @ignore
-everest-crds:
+openeverest-crds:
   enabled: false

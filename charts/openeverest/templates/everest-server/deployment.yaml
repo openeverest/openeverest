@@ -6,23 +6,23 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: everest-server
+  name: openeverest-server
   namespace: {{ include  "everest.namespace" . }}
+  labels:
+    {{- include "openeverest.labels" "server" | nindent 4 }}
 spec:
   replicas: 1
   strategy:
     type: RollingUpdate
   selector:
     matchLabels:
-      app.kubernetes.io/name: everest-server
-      app.kubernetes.io/component: everest-server
+      {{- include "openeverest.selectorLabels" "server" | nindent 6 }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: everest-server
-        app.kubernetes.io/component: everest-server
+        {{- include "openeverest.labels" "server" | nindent 8 }}
     spec:
-      serviceAccountName: everest-admin
+      serviceAccountName: openeverest-server
       automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
@@ -52,9 +52,12 @@ spec:
           secretName: {{ .Values.server.tls.secret.name }}
       {{- end }}
       containers:
-      - name: everest
+      - name: server
         image: {{ .Values.server.image.repository }}:{{ .Values.server.image.tag | default .Chart.AppVersion }}
         imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+        # A refusal to start, such as next to OpenEverest v1, shows in the
+        # pod's status too.
+        terminationMessagePolicy: FallbackToLogsOnError
         command:
         - {{ .Values.server.command }}
         ports:
@@ -114,8 +117,6 @@ spec:
         - name: API_REQUESTS_RATE_LIMIT
           value: "{{ .Values.server.apiRequestsRateLimit }}"
         {{- end }}
-        - name: VERSION_SERVICE_URL
-          value: {{ (include "everest.versionMetadataURL" .) }}
         - name: PORT
           value: {{ .Values.server.service.port | quote }}
         - name: REVIEW_REQUESTS_IN_FLIGHT_PER_USER

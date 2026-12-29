@@ -1,6 +1,6 @@
 # This file is auto-generated from the openeverest repo's config/backupstorageclasses/ via kustomize.
 # Do not edit manually. Run: make generate-chart
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupStorageClass
 metadata:
   annotations:

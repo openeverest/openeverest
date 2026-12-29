@@ -21,7 +21,8 @@ export const ProviderTile = ({
   provider,
   name,
   label,
-  meta,
+  description,
+  icon,
 }: ProviderTileProps) => {
   const prefetchPresets = usePrefetchPresets();
 
@@ -29,7 +30,8 @@ export const ProviderTile = ({
     <ProviderTileCard
       testId={`provider-tile-${name}`}
       label={label}
-      meta={meta}
+      description={description}
+      icon={icon}
       link={{
         to: '/instances/new',
         state: { selectedDbProvider: provider },

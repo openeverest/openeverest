@@ -10,17 +10,18 @@
 #   openeverest.io/contract-version        accepts, from min to current
 #   openeverest.io/upgradable-from       the releases it upgrades in place;
 #                                          empty: fresh installs only
+#   artifacthub.io/prerelease            "true" when VERSION is a pre-release
 #
 # OpenEverest stamps the last three on every CRD it builds, and the CRDs reach
 # this chart through `make generate-chart`. CRDs from an OpenEverest that does
 # not stamp them yet carry none: the chart then gets no window annotations,
-# only a warning. The everest-crds chart's upgrade check
+# only a warning. The openeverest-crds chart's upgrade check
 # (templates/check-upgrade.tpl) reads openeverest.io/upgradable-from from its
 # own Chart.yaml.
 #
 # Usage:
 #   CHART_FILE=Chart.yaml \
-#   CRD_DIR=charts/everest-crds/templates \
+#   CRD_DIR=charts/openeverest-crds/templates \
 #   VERSION=2.0.0 \
 #     ./scripts/annotate-chart.sh
 #
@@ -35,6 +36,7 @@ CRD_DIR="${CRD_DIR:?CRD_DIR is required}"
 VERSION="${VERSION:?VERSION is required}"
 
 VERSION_KEY="openeverest.io/version"
+PRERELEASE_KEY="artifacthub.io/prerelease"
 WINDOW_KEYS=(
   "openeverest.io/contract-version"
   "openeverest.io/min-contract-version"
@@ -137,6 +139,14 @@ fi
 
 set_annotation "${VERSION_KEY}" "${VERSION}"
 echo "${VERSION_KEY}: ${VERSION}"
+
+# Artifact Hub lists a chart version whose annotation is "true" as a
+# pre-release: one whose VERSION has a pre-release part, before any build
+# metadata.
+prerelease=false
+[[ "${VERSION%%+*}" == *-* ]] && prerelease=true
+set_annotation "${PRERELEASE_KEY}" "${prerelease}"
+echo "${PRERELEASE_KEY}: ${prerelease}"
 
 if (( absent > 0 )); then
   warn "the CRDs in ${CRD_DIR} carry no compatibility window (${WINDOW_KEYS[*]}); ${CHART_FILE} gets none either"

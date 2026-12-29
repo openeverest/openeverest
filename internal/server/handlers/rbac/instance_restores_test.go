@@ -24,7 +24,7 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -36,8 +36,8 @@ func TestRBAC_InstanceRestores(t *testing.T) {
 	mockInstanceRestores := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListInstanceRestores", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.RestoreList{
-				Items: []backupv1alpha1.Restore{
+			&backupv1.RestoreList{
+				Items: []backupv1.Restore{
 					{ObjectMeta: metav1.ObjectMeta{Name: "restore-1", Namespace: "ns1"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "restore-2", Namespace: "ns1"}},
 				},

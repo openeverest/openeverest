@@ -184,7 +184,7 @@ export interface paths {
         };
         /**
          * The caller's authorization revision
-         * @description Returns the caller's authorization revision, the `Everest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+         * @description Returns the caller's authorization revision, the `OpenEverest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
          *     Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
          *     The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
          *
@@ -572,7 +572,7 @@ export interface paths {
          *     seconds of its Plugin being disabled or removed, or declaring other
          *     permissions.
          *
-         *     Like every response, a stream carries the caller's `Everest-Authz-Revision`
+         *     Like every response, a stream carries the caller's `OpenEverest-Authz-Revision`
          *     header when it opens. The stream does not report later changes to it: read
          *     `GET /v1/authorization/revision` for the current revision.
          *
@@ -1037,7 +1037,7 @@ export interface paths {
          * List monitoring classes
          * @description This API lists all monitoring classes in the specified cluster.
          *     Monitoring classes are installed with their extension and are read-only over this API.
-         *     Optionally filter by provider: only the classes whose `status.providers` entry for that provider carries a `mode` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
+         *     Optionally filter by provider: only the classes whose `status.providers` entry for that provider is `Compatible` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
          */
         get: operations["listMonitoringClasses"];
         put?: never;
@@ -1364,7 +1364,7 @@ export interface components {
         };
         /** @description The answer to every item of a review request. */
         SelfAccessReview: {
-            /** @description The `Everest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
+            /** @description The `OpenEverest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
             revision?: string;
             items: components["schemas"]["SelfAccessReviewAnswer"][];
         };
@@ -1448,7 +1448,7 @@ export interface components {
         /** @description The caller's authorization revision. */
         AuthorizationRevision: {
             /**
-             * @description The caller's `Everest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+             * @description The caller's `OpenEverest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
              *     Absent when the server computes no revision, which says nothing about the revision and is never a change.
              * @example Z0n2Vt1xq8Q6sJm4bW3kTw
              */
@@ -5266,6 +5266,18 @@ export interface components {
                  *     omits Spec.Version.
                  */
                 defaultVersion?: string;
+                /** @description Description is a short human-readable description of the provider. */
+                description?: string;
+                /**
+                 * @description DisplayName is the human-readable name of the provider (e.g.
+                 *     "Percona Server for MongoDB"). Clients fall back to the object's name.
+                 */
+                displayName?: string;
+                /**
+                 * @description IconData is the provider's icon, inlined as a PNG or WebP data URL so
+                 *     clients can show it without fetching anything.
+                 */
+                iconData?: string;
                 /**
                  * @description Lifecycle declares the lifecycle operations supported by the provider.
                  *     Unset means the provider cannot stop Instances, and Instances asking
@@ -5497,6 +5509,8 @@ export interface components {
                 };
                 /** @description UISchema holds the UI rendering hints for each topology. */
                 uiSchema?: Record<string, never>;
+                /** @description Vendor is the name of the provider's author or organisation. */
+                vendor?: string;
                 /**
                  * @description Versions defines curated version bundles — named sets of component
                  *     versions that are known to be mutually compatible. Users reference
@@ -8639,7 +8653,12 @@ export interface components {
                 name?: string;
             };
         };
-        /** @description BackupStorage is the Schema for the backupstorages API. */
+        /**
+         * @description BackupStorage is the Schema for the backupstorages API. Its name is at
+         *     most 63 characters: an Instance's providers use it as the storage key on
+         *     the engine (for example the PBM and XtraBackup storage names), and a
+         *     label value holds at most 63.
+         */
         BackupStorage: {
             /**
              * @description APIVersion defines the versioned schema of this representation of an object.
@@ -9061,27 +9080,34 @@ export interface components {
                 providers?: {
                     /**
                      * Format: int64
-                     * @description ClassGeneration is the class's metadata.generation the entry was
-                     *     computed for. An entry computed for another generation is stale.
+                     * @description ClassGeneration is the generation of the class the entry was computed
+                     *     for. An entry for another generation counts as Pending.
                      */
                     classGeneration?: number;
                     /**
+                     * @description Compatibility is whether Instances of the Provider can use the class.
+                     * @enum {string}
+                     */
+                    compatibility: "Compatible" | "Pending" | "Incompatible";
+                    /**
                      * @description Disruption is the worst that enabling the class does to the pods of
-                     *     one of the Provider's Instances. Set when Mode is set.
+                     *     one of the Provider's Instances. Set when, and only when,
+                     *     Compatibility is Compatible.
                      * @enum {string}
                      */
                     disruption?: "None" | "RollingRestart";
-                    /** @description Message is the human-readable detail for Reason. */
+                    /** @description Message is the human-readable detail of Reason. */
                     message?: string;
                     /**
                      * @description Mode is the execution mode a binding of this class gets for the
-                     *     Provider's Instances. Empty when the Provider is incompatible.
+                     *     Provider's Instances. Set when, and only when, Compatibility is
+                     *     Compatible.
                      * @enum {string}
                      */
                     mode?: "ProviderManaged" | "ExtensionManaged";
                     /** @description Name is the Provider name. */
                     name: string;
-                    /** @description Reason explains an empty Mode. */
+                    /** @description Reason is why the class is not Compatible. */
                     reason?: string;
                 }[];
             };
@@ -9461,7 +9487,7 @@ export interface components {
          * @description The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
          * @example Z0n2Vt1xq8Q6sJm4bW3kTw
          */
-        EverestAuthzRevision: string;
+        OpenEverestAuthzRevision: string;
         /**
          * @description The caller's authorization revision as a strong entity tag, `"<revision>"`. Absent when the server computes none.
          * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
@@ -9752,7 +9778,7 @@ export interface operations {
             /** @description The caller's revision */
             200: {
                 headers: {
-                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
                     ETag: components["headers"]["AuthorizationRevisionETag"];
                     "Cache-Control": components["headers"]["PrivateNoCache"];
                     Vary: components["headers"]["VaryAuthorization"];
@@ -9765,7 +9791,7 @@ export interface operations {
             /** @description The revision is the one `If-None-Match` names. No body. */
             304: {
                 headers: {
-                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
                     ETag: components["headers"]["AuthorizationRevisionETag"];
                     "Cache-Control": components["headers"]["PrivateNoCache"];
                     Vary: components["headers"]["VaryAuthorization"];
@@ -12817,7 +12843,7 @@ export interface operations {
     listMonitoringClasses: {
         parameters: {
             query?: {
-                /** @description Return only the monitoring classes compatible with the provider with this name, as published in `status.providers` */
+                /** @description Return only the monitoring classes `Compatible` with the provider with this name, as published in `status.providers` */
                 provider?: string;
             };
             header?: never;

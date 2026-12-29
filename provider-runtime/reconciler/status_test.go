@@ -40,11 +40,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	contractsummary "github.com/openeverest/openeverest/api/v2/contract/summary"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/openeverest/provider-runtime/v2/summary"
 )
@@ -97,16 +97,16 @@ func (p *readyTestProvider) Status(*controller.Context) (controller.Status, erro
 	return p.status, p.statusErr
 }
 
-func readyTestInstance(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
-	in := &v1alpha1.Instance{
+func readyTestInstance(mutate func(*oecorev1.Instance)) *oecorev1.Instance {
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "orders",
 			Namespace:  "team-a",
 			Generation: 2,
 			Labels:     map[string]string{contract.ProviderLabel: "test-provider"},
-			Finalizers: []string{finalizerName},
+			Finalizers: []string{instanceFinalizer.name()},
 		},
-		Spec: v1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
+		Spec: oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
 	}
 	if mutate != nil {
 		mutate(in)
@@ -114,8 +114,8 @@ func readyTestInstance(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
 	return in
 }
 
-func readyTestProviderObject() *v1alpha1.Provider {
-	return &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
+func readyTestProviderObject() *oecorev1.Provider {
+	return &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
 }
 
 // readyTestClient returns a client that holds the objects and has the field
@@ -126,16 +126,16 @@ func readyTestClient(objs ...client.Object) *fake.ClientBuilder {
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(objs...).
-		WithStatusSubresource(&v1alpha1.Instance{}).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			b, ok := obj.(*backupv1alpha1.Backup)
+		WithStatusSubresource(&oecorev1.Instance{}).
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			b, ok := obj.(*backupv1.Backup)
 			if !ok || b.Spec.Origin.InstanceRef == nil {
 				return nil
 			}
 			return []string{b.Spec.Origin.InstanceRef.Name}
 		}).
-		WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
-			rs, ok := obj.(*backupv1alpha1.Restore)
+		WithIndex(&backupv1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+			rs, ok := obj.(*backupv1.Restore)
 			if !ok || rs.Spec.InstanceRef.Name == "" {
 				return nil
 			}
@@ -175,18 +175,18 @@ func isDryRun(opts []client.SubResourceApplyOption) bool {
 	return slices.Contains(applyOpts.DryRun, metav1.DryRunAll)
 }
 
-func reconcileAndGet(t *testing.T, r *ProviderReconciler) (*v1alpha1.Instance, error) {
+func reconcileAndGet(t *testing.T, r *ProviderReconciler) (*oecorev1.Instance, error) {
 	t.Helper()
 	key := client.ObjectKey{Namespace: "team-a", Name: "orders"}
 	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
-	got := &v1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(t, r.Get(t.Context(), key, got))
 	return got, err
 }
 
-func requireReady(t *testing.T, in *v1alpha1.Instance, status metav1.ConditionStatus, reason string) *metav1.Condition {
+func requireReady(t *testing.T, in *oecorev1.Instance, status metav1.ConditionStatus, reason string) *metav1.Condition {
 	t.Helper()
-	c := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionReady)
+	c := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionReady)
 	require.NotNil(t, c, "Ready condition missing")
 	assert.Equal(t, status, c.Status)
 	assert.Equal(t, reason, c.Reason)
@@ -194,7 +194,7 @@ func requireReady(t *testing.T, in *v1alpha1.Instance, status metav1.ConditionSt
 	return c
 }
 
-func requireCondition(t *testing.T, in *v1alpha1.Instance, condType string, status metav1.ConditionStatus, reason string) *metav1.Condition {
+func requireCondition(t *testing.T, in *oecorev1.Instance, condType string, status metav1.ConditionStatus, reason string) *metav1.Condition {
 	t.Helper()
 	c := meta.FindStatusCondition(in.Status.Conditions, condType)
 	require.NotNil(t, c, "%s condition missing", condType)
@@ -220,12 +220,12 @@ func TestReconcile_StoppedConditionLifecycle(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			in := readyTestInstance(func(in *v1alpha1.Instance) {
+			in := readyTestInstance(func(in *oecorev1.Instance) {
 				if tc.previously {
 					in.Status.Conditions = []metav1.Condition{{
-						Type:   v1alpha1.ConditionStopped,
+						Type:   oecorev1.ConditionStopped,
 						Status: metav1.ConditionTrue,
-						Reason: v1alpha1.ReasonRequested,
+						Reason: oecorev1.ReasonRequested,
 					}}
 				}
 			})
@@ -235,14 +235,14 @@ func TestReconcile_StoppedConditionLifecycle(t *testing.T) {
 			got, err := reconcileAndGet(t, r)
 			require.NoError(t, err)
 
-			stopped := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionStopped)
+			stopped := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionStopped)
 			if !tc.wantPresent {
 				assert.Nil(t, stopped)
 				return
 			}
 			require.NotNil(t, stopped)
 			assert.Equal(t, metav1.ConditionFalse, stopped.Status)
-			assert.Equal(t, v1alpha1.ReasonRunning, stopped.Reason)
+			assert.Equal(t, oecorev1.ReasonRunning, stopped.Reason)
 		})
 	}
 }
@@ -279,17 +279,17 @@ func (st *statusTest) key() client.ObjectKey {
 }
 
 // reconcile runs one pass and returns the Instance as stored afterwards.
-func (st *statusTest) reconcile() (*v1alpha1.Instance, reconcile.Result, error) {
+func (st *statusTest) reconcile() (*oecorev1.Instance, reconcile.Result, error) {
 	st.t.Helper()
 	res, err := st.r.Reconcile(st.t.Context(), reconcile.Request{NamespacedName: st.key()})
-	got := &v1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(st.t, st.r.Get(st.t.Context(), st.key(), got))
 
 	return got, res, err
 }
 
 // pass runs one pass that must not fail.
-func (st *statusTest) pass() (*v1alpha1.Instance, reconcile.Result) {
+func (st *statusTest) pass() (*oecorev1.Instance, reconcile.Result) {
 	st.t.Helper()
 	got, res, err := st.reconcile()
 	require.NoError(st.t, err)
@@ -302,7 +302,7 @@ func (st *statusTest) advance(d time.Duration) { st.now = st.now.Add(d) }
 // editSpec stands for a change to the Instance's spec: a new generation.
 func (st *statusTest) editSpec() {
 	st.t.Helper()
-	stored := &v1alpha1.Instance{}
+	stored := &oecorev1.Instance{}
 	require.NoError(st.t, st.r.Get(st.t.Context(), st.key(), stored))
 	generation := stored.Generation + 1
 	stored.Generation = generation
@@ -324,7 +324,7 @@ func (st *statusTest) lastRequeue() time.Duration {
 
 // wantStatus is what a pass must leave on the Instance.
 type wantStatus struct {
-	phase       v1alpha1.InstancePhase
+	phase       oecorev1.InstancePhase
 	available   metav1.ConditionStatus
 	ready       metav1.ConditionStatus
 	reason      string
@@ -334,7 +334,7 @@ type wantStatus struct {
 	attention   bool
 }
 
-func requireStatus(t *testing.T, in *v1alpha1.Instance, w wantStatus) {
+func requireStatus(t *testing.T, in *oecorev1.Instance, w wantStatus) {
 	t.Helper()
 	status := func(b bool) metav1.ConditionStatus {
 		if b {
@@ -345,36 +345,36 @@ func requireStatus(t *testing.T, in *v1alpha1.Instance, w wantStatus) {
 	assert.Equal(t, w.phase, in.Status.Phase, "phase")
 	assert.Equal(t, in.Generation, in.Status.ObservedGeneration, "status.observedGeneration")
 	for _, condType := range []string{
-		v1alpha1.ConditionAvailable, v1alpha1.ConditionReady, v1alpha1.ConditionReconciling,
-		v1alpha1.ConditionStalled, v1alpha1.ConditionNeedsAttention,
+		oecorev1.ConditionAvailable, oecorev1.ConditionReady, oecorev1.ConditionReconciling,
+		oecorev1.ConditionStalled, oecorev1.ConditionNeedsAttention,
 	} {
 		c := meta.FindStatusCondition(in.Status.Conditions, condType)
 		require.NotNil(t, c, "%s condition missing", condType)
 		assert.Equal(t, in.Generation, c.ObservedGeneration, "%s must carry the generation it describes", condType)
 	}
-	assert.Equal(t, w.available, meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionAvailable).Status, "Available")
-	ready := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionReady)
+	assert.Equal(t, w.available, meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionAvailable).Status, "Available")
+	ready := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionReady)
 	assert.Equal(t, w.ready, ready.Status, "Ready")
 	assert.Equal(t, w.reason, ready.Reason, "the status word")
 	if w.message != "" {
 		assert.Equal(t, w.message, ready.Message, "Ready's message")
 	}
-	assert.Equal(t, status(w.reconciling), meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionReconciling).Status, "Reconciling")
-	assert.Equal(t, status(w.stalled), meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionStalled).Status, "Stalled")
-	assert.Equal(t, status(w.attention), meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionNeedsAttention).Status, "NeedsAttention")
+	assert.Equal(t, status(w.reconciling), meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionReconciling).Status, "Reconciling")
+	assert.Equal(t, status(w.stalled), meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionStalled).Status, "Stalled")
+	assert.Equal(t, status(w.attention), meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionNeedsAttention).Status, "NeedsAttention")
 	if w.ready != metav1.ConditionTrue {
 		assert.NotEqual(t, w.reconciling, w.stalled, "exactly one of Reconciling and Stalled while not Ready")
 	}
 }
 
 const (
-	testPending     = v1alpha1.InstancePhasePending
-	testProvisioned = v1alpha1.InstancePhaseProvisioned
+	testPending     = oecorev1.InstancePhasePending
+	testProvisioned = oecorev1.InstancePhaseProvisioned
 )
 
 func TestReconcile_FirstPassWritesNoStatus(t *testing.T) {
 	t.Parallel()
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		in.Labels = nil
 		in.Finalizers = nil
 	})
@@ -382,7 +382,7 @@ func TestReconcile_FirstPassWritesNoStatus(t *testing.T) {
 
 	got, res := st.pass()
 
-	assert.Equal(t, []string{finalizerName}, got.Finalizers)
+	assert.Equal(t, []string{instanceFinalizer.name()}, got.Finalizers)
 	assert.Zero(t, st.writes, "the status default says in progress until the next pass writes")
 	assert.Empty(t, got.Status.Conditions)
 	assert.True(t, res.Requeue) //nolint:staticcheck // the pass that follows is immediate
@@ -397,13 +397,13 @@ func TestReconcile_StatusReturns(t *testing.T) {
 	got, res := st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCreating, message: "Waiting for the replica set to initialise",
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonCreating, message: "Waiting for the replica set to initialise",
 		reconciling: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionAvailable, metav1.ConditionFalse, v1alpha1.ReasonNotCreated)
-	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionTrue, v1alpha1.ReasonResolved)
-	requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionTrue, v1alpha1.ReasonSynced)
-	requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionTrue, v1alpha1.ReasonHealthy)
+	requireCondition(t, got, oecorev1.ConditionAvailable, metav1.ConditionFalse, oecorev1.ReasonNotCreated)
+	requireCondition(t, got, oecorev1.ConditionReferencesResolved, metav1.ConditionTrue, oecorev1.ReasonResolved)
+	requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionTrue, oecorev1.ReasonSynced)
+	requireCondition(t, got, oecorev1.ConditionEngineHealthy, metav1.ConditionTrue, oecorev1.ReasonHealthy)
 	assert.Equal(t, summary.DefaultProgressDeadline, res.RequeueAfter, "the unnamed wait is looked at again when its deadline passes")
 
 	st.advance(time.Minute)
@@ -411,7 +411,7 @@ func TestReconcile_StatusReturns(t *testing.T) {
 	got, res = st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testProvisioned, available: metav1.ConditionTrue,
-		ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+		ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 	})
 	assert.Zero(t, res.RequeueAfter, "nothing is due")
 	assert.Equal(t, 2, st.writes)
@@ -436,65 +436,65 @@ func TestReconcile_DeprecatedHelpers(t *testing.T) {
 	got, _ := st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCreating, message: "Cluster is being created", reconciling: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonCreating, message: "Cluster is being created", reconciling: true,
 	})
 
 	p.status = controller.Ready()
 	got, _ = st.pass()
 	requireStatus(t, got, wantStatus{
-		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 	})
 
 	p.status = controller.Updating("Rolling out the change") //nolint:staticcheck // the deprecated helper is what is tested
 	got, _ = st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testProvisioned, available: metav1.ConditionUnknown,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonApplyingChanges, message: "Rolling out the change", reconciling: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonApplyingChanges, message: "Rolling out the change", reconciling: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionAvailable, metav1.ConditionUnknown, v1alpha1.ReasonNotReported)
+	requireCondition(t, got, oecorev1.ConditionAvailable, metav1.ConditionUnknown, oecorev1.ReasonNotReported)
 
 	p.status = controller.Failed("replica set has no primary")
 	got, res := st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testProvisioned, available: metav1.ConditionUnknown,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonEngineError, message: "replica set has no primary",
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonEngineError, message: "replica set has no primary",
 		reconciling: true, attention: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, v1alpha1.ReasonEngineError)
+	requireCondition(t, got, oecorev1.ConditionEngineHealthy, metav1.ConditionFalse, oecorev1.ReasonEngineError)
 	assert.Equal(t, summary.DefaultProblemDeadline, res.RequeueAfter)
 
 	st.advance(summary.DefaultProblemDeadline)
 	got, res = st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testProvisioned, available: metav1.ConditionUnknown,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonEngineError, stalled: true, attention: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonEngineError, stalled: true, attention: true,
 	})
 	assert.Zero(t, res.RequeueAfter)
 
 	p.status = controller.Ready()
 	got, _ = st.pass()
 	requireStatus(t, got, wantStatus{
-		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 	})
 }
 
 func TestReconcile_MissingReferentStallsAtTheDeadline(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		in.Spec.UserSecretRef = &common.SecretRef{Name: "orders-users"}
 	})
 	st := newStatusTest(t, p, readyTestProviderObject(), in)
 	waiting := wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonUserSecretNotFound,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonUserSecretNotFound,
 		message:     "secret orders-users named by spec.userSecretRef not found in team-a",
 		reconciling: true, attention: true,
 	}
 
 	got, res := st.pass()
 	requireStatus(t, got, waiting)
-	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionFalse, v1alpha1.ReasonUserSecretNotFound)
+	requireCondition(t, got, oecorev1.ConditionReferencesResolved, metav1.ConditionFalse, oecorev1.ReasonUserSecretNotFound)
 	assert.Equal(t, summary.DefaultProblemDeadline, res.RequeueAfter, "no event comes when the deadline passes")
 	assert.Zero(t, p.syncs, "the provider is not called")
 
@@ -530,9 +530,9 @@ func TestReconcile_MissingReferentStallsAtTheDeadline(t *testing.T) {
 	got, res = st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCreating, reconciling: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonCreating, reconciling: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionTrue, v1alpha1.ReasonResolved)
+	requireCondition(t, got, oecorev1.ConditionReferencesResolved, metav1.ConditionTrue, oecorev1.ReasonResolved)
 	assert.Equal(t, summary.DefaultProgressDeadline, res.RequeueAfter)
 }
 
@@ -547,9 +547,9 @@ func TestReconcile_InvalidReference(t *testing.T) {
 
 	requireStatus(t, got, wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonInvalidReference, reconciling: true, attention: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonInvalidReference, reconciling: true, attention: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionFalse, v1alpha1.ReasonInvalidReference)
+	requireCondition(t, got, oecorev1.ConditionReferencesResolved, metav1.ConditionFalse, oecorev1.ReasonInvalidReference)
 	assert.Equal(t, referenceRecheck, res.RequeueAfter)
 	assert.Zero(t, p.syncCalls)
 }
@@ -563,7 +563,7 @@ func TestReconcile_ResourceNotControlled(t *testing.T) {
 	p.sync = func(c *controller.Context) {
 		p.syncErr = c.Apply(&corev1.ConfigMap{ObjectMeta: c.ObjectMeta(c.Name()), Data: map[string]string{"owner": "instance"}})
 	}
-	in := readyTestInstance(func(in *v1alpha1.Instance) { in.UID = "orders-uid" })
+	in := readyTestInstance(func(in *oecorev1.Instance) { in.UID = "orders-uid" })
 	cluster := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "team-a"},
 		Data:       map[string]string{"owner": "someone else"},
@@ -571,14 +571,14 @@ func TestReconcile_ResourceNotControlled(t *testing.T) {
 	st := newStatusTest(t, p, readyTestProviderObject(), in, cluster)
 	refused := wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonResourceNotControlled,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonResourceNotControlled,
 		message:     "ConfigMap team-a/orders exists and this Instance does not control it; to hand it over, make the Instance its controller owner",
 		reconciling: true, attention: true,
 	}
 
 	got, res := st.pass()
 	requireStatus(t, got, refused)
-	synced := requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonResourceNotControlled)
+	synced := requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionFalse, oecorev1.ReasonResourceNotControlled)
 	assert.Equal(t, refused.message, synced.Message)
 	assert.Equal(t, referenceRecheck, res.RequeueAfter, "a handover may not enqueue the Instance")
 	assert.Empty(t, st.requeued, "it is not retried with backoff")
@@ -599,9 +599,9 @@ func TestReconcile_ResourceNotControlled(t *testing.T) {
 	require.NoError(t, st.r.Update(t.Context(), stored))
 	got, _ = st.pass()
 	requireStatus(t, got, wantStatus{
-		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 	})
-	requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionTrue, v1alpha1.ReasonSynced)
+	requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionTrue, oecorev1.ReasonSynced)
 	require.NoError(t, st.r.Get(t.Context(), client.ObjectKeyFromObject(cluster), stored))
 	assert.Equal(t, map[string]string{"owner": "instance"}, stored.Data)
 }
@@ -617,7 +617,7 @@ func TestReconcile_RejectedSpecStallsAtOnce(t *testing.T) {
 	st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
 	rejected := wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonValidationFailed,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonValidationFailed,
 		message: "spec.components[engine].replicas: Invalid value: 2: must be odd",
 		stalled: true, attention: true,
 	}
@@ -637,7 +637,7 @@ func TestReconcile_RejectedSpecStallsAtOnce(t *testing.T) {
 		got, _ := st.pass()
 		requireStatus(t, got, wantStatus{
 			phase: testPending, available: metav1.ConditionFalse,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCreating, reconciling: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonCreating, reconciling: true,
 		})
 	})
 }
@@ -657,23 +657,23 @@ func TestReconcile_RejectedSpecKeepsThePhase(t *testing.T) {
 
 	requireStatus(t, got, wantStatus{
 		phase: testProvisioned, available: metav1.ConditionTrue,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonValidationFailed, stalled: true, attention: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonValidationFailed, stalled: true, attention: true,
 	})
 }
 
 func TestReconcile_BackupConfiguration(t *testing.T) {
 	t.Parallel()
 
-	class := func(maxStorages int32) *backupv1alpha1.BackupClass {
+	class := func(maxStorages int32) *backupv1.BackupClass {
 		bc := compatibleBackupClass()
-		bc.Spec.ProviderManaged.Limits = &backupv1alpha1.BackupClassLimits{MaxStorages: &maxStorages}
+		bc.Spec.ProviderManaged.Limits = &backupv1.BackupClassLimits{MaxStorages: &maxStorages}
 
 		return bc
 	}
-	storage := func(name string) *backupv1alpha1.BackupStorage {
+	storage := func(name string) *backupv1.BackupStorage {
 		return testBackupStorage(name, name+"-keys", metav1.ConditionTrue)
 	}
-	instance := func(storages ...string) *v1alpha1.Instance {
+	instance := func(storages ...string) *oecorev1.Instance {
 		in := readyTestInstance(withBackup(true, storages...))
 		in.UID = "orders-uid"
 
@@ -694,7 +694,7 @@ func TestReconcile_BackupConfiguration(t *testing.T) {
 			phase: testPending, available: metav1.ConditionFalse,
 			ready: metav1.ConditionFalse, reason: controller.LimitsExceededReason, stalled: true, attention: true,
 		})
-		requireCondition(t, got, v1alpha1.ConditionBackupConfigured, metav1.ConditionFalse, controller.LimitsExceededReason)
+		requireCondition(t, got, oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, controller.LimitsExceededReason)
 		assert.Zero(t, res.RequeueAfter)
 		assert.Zero(t, p.syncs)
 	})
@@ -706,7 +706,7 @@ func TestReconcile_BackupConfiguration(t *testing.T) {
 		// The engine runs without the entry, so the database is up.
 		missing := wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonBackupStorageNotFound, reconciling: true, attention: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonBackupStorageNotFound, reconciling: true, attention: true,
 		}
 
 		got, res := st.pass()
@@ -721,32 +721,32 @@ func TestReconcile_BackupConfiguration(t *testing.T) {
 		require.NoError(t, st.r.Create(t.Context(), storage("s3-prod")))
 		got, _ = st.pass()
 		requireStatus(t, got, wantStatus{
-			phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+			phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 		})
-		requireCondition(t, got, v1alpha1.ConditionBackupConfigured, metav1.ConditionTrue, "Configured")
+		requireCondition(t, got, oecorev1.ConditionBackupConfigured, metav1.ConditionTrue, "Configured")
 	})
 
 	t.Run("a verdict of the runtime's own checks is withdrawn when they pass and Sync does not get to apply the configuration", func(t *testing.T) {
 		t.Parallel()
 		p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
-		pending := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+		pending := testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")
 		st := newStatusTest(t, p,
 			readyTestProviderObject(), instance("s3-prod"), pending, testBackupStorageClass(), storage("s3-prod"),
 		)
 		got, _ := st.pass()
-		requireCondition(t, got, v1alpha1.ConditionBackupConfigured, metav1.ConditionFalse, v1alpha1.ReasonBackupClassPending)
+		requireCondition(t, got, oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, oecorev1.ReasonBackupClassPending)
 
-		bc := &backupv1alpha1.BackupClass{}
+		bc := &backupv1.BackupClass{}
 		require.NoError(t, st.r.Get(t.Context(), client.ObjectKeyFromObject(pending), bc))
 		bc.Status = compatibleBackupClass().Status
 		require.NoError(t, st.r.Update(t.Context(), bc))
 		p.syncErr = controller.WaitFor("waiting for the operator")
 		got, _ = st.pass()
 
-		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionBackupConfigured), "the class is usable, and nothing else is known yet")
+		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionBackupConfigured), "the class is usable, and nothing else is known yet")
 		requireStatus(t, got, wantStatus{
 			phase: testPending, available: metav1.ConditionFalse,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCreating, message: "waiting for the operator", reconciling: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonCreating, message: "waiting for the operator", reconciling: true,
 		})
 	})
 
@@ -768,7 +768,7 @@ func TestReconcile_BackupConfiguration(t *testing.T) {
 			ready: metav1.ConditionFalse, reason: "BucketUnreachable", message: "bucket orders-backups cannot be reached",
 			reconciling: true, attention: true,
 		})
-		requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionTrue, v1alpha1.ReasonSynced)
+		requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionTrue, oecorev1.ReasonSynced)
 		assert.Equal(t, summary.DefaultProblemDeadline, res.RequeueAfter)
 
 		st.advance(time.Minute)
@@ -791,23 +791,23 @@ func TestReconcile_ProviderWaits(t *testing.T) {
 	require.NoError(t, err)
 	requireStatus(t, got, wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCreating,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonCreating,
 		message:     "hidden members start once the volumes of earlier ones are deleted",
 		reconciling: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionTrue, v1alpha1.ReasonSynced)
+	requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionTrue, oecorev1.ReasonSynced)
 	assert.Equal(t, 7*time.Second, res.RequeueAfter)
 
 	t.Run("on an Instance that was Ready", func(t *testing.T) {
 		p.syncErr = nil
 		got, _ := st.pass()
-		requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+		requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 
 		p.syncErr = controller.WaitFor("rotating certificates")
 		got, res := st.pass()
 		requireStatus(t, got, wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonApplyingChanges, message: "rotating certificates", reconciling: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonApplyingChanges, message: "rotating certificates", reconciling: true,
 		})
 		assert.Equal(t, 10*time.Second, res.RequeueAfter)
 	})
@@ -836,13 +836,13 @@ func TestReconcile_ProviderFailsWhileConverging(t *testing.T) {
 			// gave none.
 			converging := wantStatus{
 				phase: testPending, available: metav1.ConditionFalse,
-				ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCreating, message: "admission webhook unreachable",
+				ready: metav1.ConditionFalse, reason: oecorev1.ReasonCreating, message: "admission webhook unreachable",
 				reconciling: true,
 			}
 			got, _, err := st.reconcile()
 			require.ErrorIs(t, err, failure)
 			requireStatus(t, got, converging)
-			requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionUnknown, v1alpha1.ReasonReconcileError)
+			requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionUnknown, oecorev1.ReasonReconcileError)
 			assert.Equal(t, syncGrace, st.lastRequeue(), "the retry backoff may be longer than the time left")
 
 			st.advance(syncGrace - time.Second)
@@ -858,10 +858,10 @@ func TestReconcile_ProviderFailsWhileConverging(t *testing.T) {
 			require.ErrorIs(t, err, failure)
 			failing := wantStatus{
 				phase: testPending, available: metav1.ConditionFalse,
-				ready: metav1.ConditionFalse, reason: v1alpha1.ReasonReconcileError, reconciling: true, attention: true,
+				ready: metav1.ConditionFalse, reason: oecorev1.ReasonReconcileError, reconciling: true, attention: true,
 			}
 			requireStatus(t, got, failing)
-			requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonReconcileError)
+			requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionFalse, oecorev1.ReasonReconcileError)
 			assert.Equal(t, summary.DefaultProblemDeadline, st.lastRequeue())
 
 			// And stalls like any other.
@@ -876,9 +876,9 @@ func TestReconcile_ProviderFailsWhileConverging(t *testing.T) {
 			fail(nil)
 			got, _ = st.pass()
 			requireStatus(t, got, wantStatus{
-				phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+				phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 			})
-			requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionTrue, v1alpha1.ReasonSynced)
+			requireCondition(t, got, oecorev1.ConditionSynced, metav1.ConditionTrue, oecorev1.ReasonSynced)
 		})
 	}
 }
@@ -891,7 +891,7 @@ func TestReconcile_ProviderFailsAfterConverging(t *testing.T) {
 	failure := errors.New("the object has been modified")
 	p := &readyTestProvider{status: controller.Ready().WithAvailable(controller.Available)}
 	st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
-	ready := wantStatus{phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady}
+	ready := wantStatus{phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady}
 	got, _ := st.pass()
 	requireStatus(t, got, ready)
 	require.Equal(t, 1, st.writes)
@@ -915,10 +915,10 @@ func TestReconcile_ProviderFailsAfterConverging(t *testing.T) {
 	require.ErrorIs(t, err, failure)
 	requireStatus(t, got, wantStatus{
 		phase: testProvisioned, available: metav1.ConditionTrue,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonReconcileError, message: "the object has been modified",
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonReconcileError, message: "the object has been modified",
 		reconciling: true, attention: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionAvailable, metav1.ConditionTrue, v1alpha1.ReasonAvailable)
+	requireCondition(t, got, oecorev1.ConditionAvailable, metav1.ConditionTrue, oecorev1.ReasonAvailable)
 
 	t.Run("a single success in between starts the minute again", func(t *testing.T) {
 		p.syncErr = nil
@@ -952,14 +952,14 @@ func TestReconcile_Problems(t *testing.T) {
 			ready: metav1.ConditionFalse, reason: "ReplicaSetNoPrimary", message: "rs0 has no primary\nrs0-2 is 40s behind",
 			reconciling: true, attention: true,
 		})
-		requireCondition(t, got, v1alpha1.ConditionAvailable, metav1.ConditionFalse, "NoPrimary")
-		requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, "ReplicaSetNoPrimary")
+		requireCondition(t, got, oecorev1.ConditionAvailable, metav1.ConditionFalse, "NoPrimary")
+		requireCondition(t, got, oecorev1.ConditionEngineHealthy, metav1.ConditionFalse, "ReplicaSetNoPrimary")
 		assert.Equal(t, summary.DefaultProblemDeadline, res.RequeueAfter)
 
 		p.status = controller.Ready()
 		got, _ = st.pass()
-		requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionTrue, v1alpha1.ReasonHealthy)
-		requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+		requireCondition(t, got, oecorev1.ConditionEngineHealthy, metav1.ConditionTrue, oecorev1.ReasonHealthy)
+		requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 	})
 
 	t.Run("a problem the provider calls terminal stalls at once, and holds while the provider cannot be asked", func(t *testing.T) {
@@ -975,7 +975,7 @@ func TestReconcile_Problems(t *testing.T) {
 
 		got, res := st.pass()
 		requireStatus(t, got, blocked)
-		requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, "TopologyChangeUnsupported")
+		requireCondition(t, got, oecorev1.ConditionEngineHealthy, metav1.ConditionFalse, "TopologyChangeUnsupported")
 		assert.Zero(t, res.RequeueAfter)
 
 		p.syncErr = errors.New("conflict")
@@ -991,20 +991,20 @@ func TestReconcile_Problems(t *testing.T) {
 
 		got, _ := st.pass()
 
-		requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, v1alpha1.ReasonEngineError)
+		requireCondition(t, got, oecorev1.ConditionEngineHealthy, metav1.ConditionFalse, oecorev1.ReasonEngineError)
 	})
 
 	t.Run("a reason reserved for the summary conditions is not taken from a provider", func(t *testing.T) {
 		t.Parallel()
 		for _, reserved := range []string{
-			v1alpha1.ReasonConverged, v1alpha1.ReasonReconciling, v1alpha1.ReasonStalled, v1alpha1.ReasonNoProblems,
+			oecorev1.ReasonConverged, oecorev1.ReasonReconciling, oecorev1.ReasonStalled, oecorev1.ReasonNoProblems,
 		} {
 			p := &readyTestProvider{status: controller.Progressing("electing").WithProblem(reserved, "rs0 has no primary")}
 			st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
 
 			got, _ := st.pass()
 
-			requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, v1alpha1.ReasonEngineError)
+			requireCondition(t, got, oecorev1.ConditionEngineHealthy, metav1.ConditionFalse, oecorev1.ReasonEngineError)
 			require.NoError(t, contractsummary.CheckConditions(got.Status.Conditions), reserved)
 		}
 	})
@@ -1012,10 +1012,10 @@ func TestReconcile_Problems(t *testing.T) {
 	t.Run("exhausted maintenance retries stall at once", func(t *testing.T) {
 		t.Parallel()
 		p := &readyTestProvider{status: controller.Ready()}
-		in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in := readyTestInstance(func(in *oecorev1.Instance) {
 			in.Status.Conditions = []metav1.Condition{{
-				Type: v1alpha1.ConditionMaintenancePending, Status: metav1.ConditionTrue,
-				Reason: v1alpha1.ReasonRetriesExhausted, Message: "1 action(s) held", LastTransitionTime: metav1.Now(),
+				Type: oecorev1.ConditionMaintenancePending, Status: metav1.ConditionTrue,
+				Reason: oecorev1.ReasonRetriesExhausted, Message: "1 action(s) held", LastTransitionTime: metav1.Now(),
 			}}
 		})
 		// The provider keeps requesting the action, and the breaker keeps holding it.
@@ -1029,7 +1029,7 @@ func TestReconcile_Problems(t *testing.T) {
 
 		requireStatus(t, got, wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonRetriesExhausted, stalled: true, attention: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonRetriesExhausted, stalled: true, attention: true,
 		})
 	})
 }
@@ -1042,7 +1042,7 @@ func TestReconcile_Operations(t *testing.T) {
 		p := &readyTestProvider{status: controller.Ready().WithAvailable(controller.Available)}
 		st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
 		got, _ := st.pass()
-		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionUpgrading), "an operation that never ran is absent")
+		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUpgrading), "an operation that never ran is absent")
 
 		// A change to the spec that the provider carries out as an upgrade.
 		st.editSpec()
@@ -1050,29 +1050,29 @@ func TestReconcile_Operations(t *testing.T) {
 		st.advance(time.Minute)
 		p.status = controller.Progressing("Rolling out 8.0.12").
 			WithAvailable(controller.Available).
-			WithOperation(v1alpha1.ConditionUpgrading, "MinorVersionRolling", "1 of 3 pods updated").
+			WithOperation(oecorev1.ConditionUpgrading, "MinorVersionRolling", "1 of 3 pods updated").
 			WithOperation("Defragmenting", "Compacting", "an operation the runtime does not know")
 		got, res := st.pass()
 		requireStatus(t, got, wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ConditionUpgrading, message: "1 of 3 pods updated", reconciling: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ConditionUpgrading, message: "1 of 3 pods updated", reconciling: true,
 		})
-		upgrading := requireCondition(t, got, v1alpha1.ConditionUpgrading, metav1.ConditionTrue, "MinorVersionRolling")
+		upgrading := requireCondition(t, got, oecorev1.ConditionUpgrading, metav1.ConditionTrue, "MinorVersionRolling")
 		assert.True(t, started.Equal(upgrading.LastTransitionTime.Time), "it started at %s, not at %s", started, upgrading.LastTransitionTime)
 		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, "Defragmenting"))
 		assert.Zero(t, res.RequeueAfter, "a named operation has no deadline")
 
 		st.advance(2 * time.Hour)
 		got, _ = st.pass()
-		requireReady(t, got, metav1.ConditionFalse, v1alpha1.ConditionUpgrading)
-		assert.False(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled), "however long it takes")
+		requireReady(t, got, metav1.ConditionFalse, oecorev1.ConditionUpgrading)
+		assert.False(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled), "however long it takes")
 
 		p.status = controller.Ready().WithAvailable(controller.Available)
 		got, _ = st.pass()
 		requireStatus(t, got, wantStatus{
-			phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+			phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 		})
-		finished := requireCondition(t, got, v1alpha1.ConditionUpgrading, metav1.ConditionFalse, v1alpha1.ReasonSucceeded)
+		finished := requireCondition(t, got, oecorev1.ConditionUpgrading, metav1.ConditionFalse, oecorev1.ReasonSucceeded)
 		assert.True(t, st.now.Equal(finished.LastTransitionTime.Time), "it finished at %s, not at %s", st.now, finished.LastTransitionTime)
 	})
 
@@ -1082,40 +1082,40 @@ func TestReconcile_Operations(t *testing.T) {
 		st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
 		st.pass()
 
-		p.status = controller.Ready().WithOperation(v1alpha1.ConditionStorageResizing, "ExpansionTriggered", "Expanding volumes to 50Gi")
+		p.status = controller.Ready().WithOperation(oecorev1.ConditionStorageResizing, "ExpansionTriggered", "Expanding volumes to 50Gi")
 		got, _ := st.pass()
 
 		requireStatus(t, got, wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionTrue, reason: v1alpha1.ConditionStorageResizing, message: "Expanding volumes to 50Gi",
+			ready: metav1.ConditionTrue, reason: oecorev1.ConditionStorageResizing, message: "Expanding volumes to 50Gi",
 		})
 	})
 
 	t.Run("a Restore keeps the Instance from being Ready though its spec did not change", func(t *testing.T) {
 		t.Parallel()
 		p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
-		restore := &backupv1alpha1.Restore{
+		restore := &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "orders-0412", Namespace: "team-a"},
-			Spec:       backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
-			Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStateRunning},
+			Spec:       backupv1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
+			Status:     backupv1.RestoreStatus{State: backupv1.RestoreStateRunning},
 		}
 		st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil), restore)
 		st.pass()
 
 		// The engine reports itself converged for a moment while it restores.
-		p.status = controller.Ready().WithOperation(v1alpha1.ConditionRestoring, "Restoring", "Restore orders-0412 is running")
+		p.status = controller.Ready().WithOperation(oecorev1.ConditionRestoring, "Restoring", "Restore orders-0412 is running")
 		got, _ := st.pass()
 		requireStatus(t, got, wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ConditionRestoring, reconciling: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ConditionRestoring, reconciling: true,
 		})
 
-		restore.Status.State = backupv1alpha1.RestoreStateSucceeded
+		restore.Status.State = backupv1.RestoreStateSucceeded
 		require.NoError(t, st.r.Update(t.Context(), restore))
 		p.status = controller.Ready()
 		got, _ = st.pass()
-		requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
-		requireCondition(t, got, v1alpha1.ConditionRestoring, metav1.ConditionFalse, v1alpha1.ReasonSucceeded)
+		requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
+		requireCondition(t, got, oecorev1.ConditionRestoring, metav1.ConditionFalse, oecorev1.ReasonSucceeded)
 	})
 }
 
@@ -1130,33 +1130,33 @@ func TestReconcile_Seeding(t *testing.T) {
 	// The source cannot be read: a problem, not progress.
 	staged = controller.DataSourceStatus{
 		State: controller.DataSourceStateWaiting, Blocked: true,
-		Reason: v1alpha1.ReasonDataSourceSourceBackupNotFound, Message: `source Backup "nightly" not found`,
+		Reason: oecorev1.ReasonDataSourceSourceBackupNotFound, Message: `source Backup "nightly" not found`,
 	}
 	p.status = controller.Progressing("Cluster is being created")
 	got, _ := st.pass()
 	requireStatus(t, got, wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonDataSourceSourceBackupNotFound, reconciling: true, attention: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonDataSourceSourceBackupNotFound, reconciling: true, attention: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionDataSourceReady, metav1.ConditionFalse, v1alpha1.ReasonDataSourceSourceBackupNotFound)
-	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionRestoring), "nothing is being restored")
+	requireCondition(t, got, oecorev1.ConditionDataSourceReady, metav1.ConditionFalse, oecorev1.ReasonDataSourceSourceBackupNotFound)
+	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionRestoring), "nothing is being restored")
 
 	// The engine is not up yet, then the data is loaded. Both are seeding.
 	// The provider reports nothing but that it has not converged.
 	for _, step := range []controller.DataSourceStatus{
-		{State: controller.DataSourceStateWaiting, Reason: v1alpha1.ReasonDataSourceWaitingForCluster, Message: "Waiting for the cluster"},
-		{State: controller.DataSourceStateRestoring, Reason: v1alpha1.ReasonDataSourceRestoring, Message: "Restore orders-datasource is running"},
+		{State: controller.DataSourceStateWaiting, Reason: oecorev1.ReasonDataSourceWaitingForCluster, Message: "Waiting for the cluster"},
+		{State: controller.DataSourceStateRestoring, Reason: oecorev1.ReasonDataSourceRestoring, Message: "Restore orders-datasource is running"},
 	} {
 		staged = step
 		st.advance(time.Minute)
 		got, res := st.pass()
 		requireStatus(t, got, wantStatus{
 			phase: testPending, available: metav1.ConditionFalse,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ConditionRestoring, message: step.Message, reconciling: true,
+			ready: metav1.ConditionFalse, reason: oecorev1.ConditionRestoring, message: step.Message, reconciling: true,
 		})
-		requireCondition(t, got, v1alpha1.ConditionDataSourceReady, metav1.ConditionUnknown, step.Reason)
-		requireCondition(t, got, v1alpha1.ConditionRestoring, metav1.ConditionTrue, v1alpha1.ReasonSeeding)
-		requireCondition(t, got, v1alpha1.ConditionAvailable, metav1.ConditionFalse, v1alpha1.ReasonLoadingData)
+		requireCondition(t, got, oecorev1.ConditionDataSourceReady, metav1.ConditionUnknown, step.Reason)
+		requireCondition(t, got, oecorev1.ConditionRestoring, metav1.ConditionTrue, oecorev1.ReasonSeeding)
+		requireCondition(t, got, oecorev1.ConditionAvailable, metav1.ConditionFalse, oecorev1.ReasonLoadingData)
 		assert.Zero(t, res.RequeueAfter, "loading data has no deadline")
 	}
 
@@ -1164,31 +1164,31 @@ func TestReconcile_Seeding(t *testing.T) {
 		p.syncErr = errors.New("conflict")
 		got, _, err := st.reconcile()
 		require.Error(t, err)
-		requireCondition(t, got, v1alpha1.ConditionRestoring, metav1.ConditionTrue, v1alpha1.ReasonSeeding)
-		requireReady(t, got, metav1.ConditionFalse, v1alpha1.ConditionRestoring)
+		requireCondition(t, got, oecorev1.ConditionRestoring, metav1.ConditionTrue, oecorev1.ReasonSeeding)
+		requireReady(t, got, metav1.ConditionFalse, oecorev1.ConditionRestoring)
 		p.syncErr = nil
 	})
 
 	t.Run("the engine being reachable does not make it available while data loads", func(t *testing.T) {
 		p.status = controller.Progressing("Restoring").WithAvailable(controller.Available)
 		got, _ := st.pass()
-		requireCondition(t, got, v1alpha1.ConditionAvailable, metav1.ConditionFalse, v1alpha1.ReasonLoadingData)
+		requireCondition(t, got, oecorev1.ConditionAvailable, metav1.ConditionFalse, oecorev1.ReasonLoadingData)
 		assert.Equal(t, testPending, got.Status.Phase)
 	})
 
 	t.Run("seeded", func(t *testing.T) {
 		staged = controller.DataSourceStatus{
 			Done: true, State: controller.DataSourceStateSucceeded,
-			Reason: v1alpha1.ReasonDataSourceSucceeded, Message: "Instance seeded",
+			Reason: oecorev1.ReasonDataSourceSucceeded, Message: "Instance seeded",
 		}
 		p.status = controller.Ready()
 		st.advance(time.Minute)
 		got, _ := st.pass()
 		requireStatus(t, got, wantStatus{
-			phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+			phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 		})
-		requireCondition(t, got, v1alpha1.ConditionDataSourceReady, metav1.ConditionTrue, v1alpha1.ReasonDataSourceSucceeded)
-		finished := requireCondition(t, got, v1alpha1.ConditionRestoring, metav1.ConditionFalse, v1alpha1.ReasonSucceeded)
+		requireCondition(t, got, oecorev1.ConditionDataSourceReady, metav1.ConditionTrue, oecorev1.ReasonDataSourceSucceeded)
+		finished := requireCondition(t, got, oecorev1.ConditionRestoring, metav1.ConditionFalse, oecorev1.ReasonSucceeded)
 		assert.True(t, st.now.Equal(finished.LastTransitionTime.Time), "it finished at %s, not at %s", st.now, finished.LastTransitionTime)
 	})
 }
@@ -1196,7 +1196,7 @@ func TestReconcile_Seeding(t *testing.T) {
 func TestReconcile_SeedingFailed(t *testing.T) {
 	t.Parallel()
 	staged := controller.DataSourceStatus{
-		State: controller.DataSourceStateRestoring, Reason: v1alpha1.ReasonDataSourceRestoring, Message: "Restore is running",
+		State: controller.DataSourceStateRestoring, Reason: oecorev1.ReasonDataSourceRestoring, Message: "Restore is running",
 	}
 	p := &readyTestProvider{
 		status: controller.Progressing("Restore is running"),
@@ -1204,21 +1204,21 @@ func TestReconcile_SeedingFailed(t *testing.T) {
 	}
 	st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
 	got, _ := st.pass()
-	requireCondition(t, got, v1alpha1.ConditionRestoring, metav1.ConditionTrue, v1alpha1.ReasonSeeding)
+	requireCondition(t, got, oecorev1.ConditionRestoring, metav1.ConditionTrue, oecorev1.ReasonSeeding)
 
 	staged = controller.DataSourceStatus{
 		Done: true, State: controller.DataSourceStateFailed,
-		Reason: v1alpha1.ReasonDataSourceUserSecretMismatch, Message: "the users in the backup differ from spec.userSecretRef",
+		Reason: oecorev1.ReasonDataSourceUserSecretMismatch, Message: "the users in the backup differ from spec.userSecretRef",
 	}
 	p.status = controller.Progressing("Seeding failed")
 	got, _ = st.pass()
 
 	requireStatus(t, got, wantStatus{
 		phase: testPending, available: metav1.ConditionFalse,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonDataSourceUserSecretMismatch, reconciling: true, attention: true,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonDataSourceUserSecretMismatch, reconciling: true, attention: true,
 	})
-	requireCondition(t, got, v1alpha1.ConditionDataSourceReady, metav1.ConditionFalse, v1alpha1.ReasonDataSourceUserSecretMismatch)
-	requireCondition(t, got, v1alpha1.ConditionRestoring, metav1.ConditionFalse, v1alpha1.ReasonDataSourceFailed)
+	requireCondition(t, got, oecorev1.ConditionDataSourceReady, metav1.ConditionFalse, oecorev1.ReasonDataSourceUserSecretMismatch)
+	requireCondition(t, got, oecorev1.ConditionRestoring, metav1.ConditionFalse, oecorev1.ReasonDataSourceFailed)
 }
 
 // A pod that keeps crashing is seen whether or not the provider can be
@@ -1251,7 +1251,7 @@ func TestReconcile_CrashLoop(t *testing.T) {
 	st.r.pods.Store(client.Reader(fake.NewClientBuilder().WithScheme(scheme).WithObjects(pod).Build()))
 	crashing := wantStatus{
 		phase: testProvisioned, available: metav1.ConditionTrue,
-		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonCrashLoopBackOff,
+		ready: metav1.ConditionFalse, reason: oecorev1.ReasonCrashLoopBackOff,
 		message:     "engine: 1 of 1 pods keep crashing: container mongod last exited with Error (exit code 14)",
 		reconciling: true, attention: true,
 	}
@@ -1260,7 +1260,7 @@ func TestReconcile_CrashLoop(t *testing.T) {
 	st.advance(30 * time.Second)
 	got, res := st.pass()
 	requireStatus(t, got, crashing)
-	requireCondition(t, got, v1alpha1.ConditionPodsReady, metav1.ConditionFalse, v1alpha1.ReasonCrashLoopBackOff)
+	requireCondition(t, got, oecorev1.ConditionPodsReady, metav1.ConditionFalse, oecorev1.ReasonCrashLoopBackOff)
 	assert.Equal(t, crashLoopQuiet-30*time.Second, res.RequeueAfter, "when the container has stayed up for long enough")
 
 	// The provider cannot be called. The pods are still looked at.
@@ -1276,9 +1276,9 @@ func TestReconcile_CrashLoop(t *testing.T) {
 	st.advance(crashLoopQuiet)
 	got, res = st.pass()
 	requireStatus(t, got, wantStatus{
-		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: oecorev1.ReasonReady,
 	})
-	requireCondition(t, got, v1alpha1.ConditionPodsReady, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireCondition(t, got, oecorev1.ConditionPodsReady, metav1.ConditionTrue, oecorev1.ReasonReady)
 	assert.Zero(t, res.RequeueAfter)
 }
 
@@ -1303,9 +1303,9 @@ func TestReconcile_PodsStartingLeaveTheStatusWordAlone(t *testing.T) {
 	st.r.pods.Store(client.Reader(pods))
 
 	for pass := range 6 {
-		podReady, wantPods, wantReason := corev1.ConditionFalse, metav1.ConditionUnknown, v1alpha1.ReasonNotReady
+		podReady, wantPods, wantReason := corev1.ConditionFalse, metav1.ConditionUnknown, oecorev1.ReasonNotReady
 		if pass%2 == 1 {
-			podReady, wantPods, wantReason = corev1.ConditionTrue, metav1.ConditionTrue, v1alpha1.ReasonReady
+			podReady, wantPods, wantReason = corev1.ConditionTrue, metav1.ConditionTrue, oecorev1.ReasonReady
 		}
 		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: podReady}}
 		require.NoError(t, pods.Status().Update(t.Context(), pod))
@@ -1313,13 +1313,13 @@ func TestReconcile_PodsStartingLeaveTheStatusWordAlone(t *testing.T) {
 
 		got, _ := st.pass()
 
-		requireCondition(t, got, v1alpha1.ConditionPodsReady, wantPods, wantReason)
+		requireCondition(t, got, oecorev1.ConditionPodsReady, wantPods, wantReason)
 		requireStatus(t, got, wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonApplyingChanges, message: "Waiting for pods to roll",
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonApplyingChanges, message: "Waiting for pods to roll",
 			reconciling: true,
 		})
-		requireCondition(t, got, v1alpha1.ConditionReconciling, metav1.ConditionTrue, v1alpha1.ReasonApplyingChanges)
+		requireCondition(t, got, oecorev1.ConditionReconciling, metav1.ConditionTrue, oecorev1.ReasonApplyingChanges)
 	}
 }
 
@@ -1343,10 +1343,10 @@ func TestReconcile_DesiredReplicas(t *testing.T) {
 		WithDesiredReplicas("arbiter", 1)}
 	p.sync = func(c *controller.Context) { c.PodLabels("engine") }
 	provider := readyTestProviderObject()
-	provider.Spec.ComponentTypes = map[string]v1alpha1.ComponentType{"mongod": {}}
-	provider.Spec.Components = map[string]v1alpha1.Component{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
-	st := newStatusTest(t, p, provider, readyTestInstance(func(in *v1alpha1.Instance) {
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
+	provider.Spec.ComponentTypes = map[string]oecorev1.ComponentType{"mongod": {}}
+	provider.Spec.Components = map[string]oecorev1.Component{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
+	st := newStatusTest(t, p, provider, readyTestInstance(func(in *oecorev1.Instance) {
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
 	}))
 	inTeamA := func(p *corev1.Pod) { p.Namespace = "team-a" }
 	scheme := runtime.NewScheme()
@@ -1359,16 +1359,16 @@ func TestReconcile_DesiredReplicas(t *testing.T) {
 		componentPod("orders-rs0-hidden-0", "orders", "hidden", false, inTeamA),
 	).Build()
 	st.r.pods.Store(client.Reader(pods))
-	pass := func() *v1alpha1.Instance {
+	pass := func() *oecorev1.Instance {
 		t.Helper()
 		_, err := st.r.Reconcile(ctx, reconcile.Request{NamespacedName: st.key()})
 		require.NoError(t, err)
-		got := &v1alpha1.Instance{}
+		got := &oecorev1.Instance{}
 		require.NoError(t, st.r.Get(ctx, st.key(), got))
 		return got
 	}
 	type counts struct{ replicas, desired *int32 }
-	components := func(in *v1alpha1.Instance) map[string]counts {
+	components := func(in *oecorev1.Instance) map[string]counts {
 		out := make(map[string]counts, len(in.Status.Components))
 		for _, c := range in.Status.Components {
 			out[c.Name] = counts{replicas: c.Replicas, desired: c.DesiredReplicas}
@@ -1383,7 +1383,7 @@ func TestReconcile_DesiredReplicas(t *testing.T) {
 		"hidden": {replicas: new(int32(1)), desired: new(int32(2))},
 	}, components(got), "copied; a component the Instance does not have is left out",
 	)
-	requireCondition(t, got, v1alpha1.ConditionPodsReady, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireCondition(t, got, oecorev1.ConditionPodsReady, metav1.ConditionTrue, oecorev1.ReasonReady)
 	assert.Equal(t, int32(1), ignored.Load())
 
 	pass()
@@ -1398,7 +1398,7 @@ func TestReconcile_DesiredReplicas(t *testing.T) {
 		"hidden": {replicas: new(int32(1)), desired: new(int32(2))},
 	}, components(got), "carried within the generation",
 	)
-	requireCondition(t, got, v1alpha1.ConditionPodsReady, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireCondition(t, got, oecorev1.ConditionPodsReady, metav1.ConditionTrue, oecorev1.ReasonReady)
 
 	restart()
 	got = pass()
@@ -1460,10 +1460,10 @@ func TestReconcile_StorageSize(t *testing.T) {
 		WithStorageSize("arbiter", resource.MustParse("1Gi"))}
 	p.sync = func(c *controller.Context) { c.PodLabels("engine") }
 	provider := readyTestProviderObject()
-	provider.Spec.ComponentTypes = map[string]v1alpha1.ComponentType{"mongod": {}}
-	provider.Spec.Components = map[string]v1alpha1.Component{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
-	st := newStatusTest(t, p, provider, readyTestInstance(func(in *v1alpha1.Instance) {
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
+	provider.Spec.ComponentTypes = map[string]oecorev1.ComponentType{"mongod": {}}
+	provider.Spec.Components = map[string]oecorev1.Component{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
+	st := newStatusTest(t, p, provider, readyTestInstance(func(in *oecorev1.Instance) {
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
 	}))
 	inTeamA := func(p *corev1.Pod) { p.Namespace = "team-a" }
 	scheme := runtime.NewScheme()
@@ -1472,15 +1472,15 @@ func TestReconcile_StorageSize(t *testing.T) {
 		componentPod("orders-rs0-0", "orders", "engine", true, inTeamA),
 	).Build()
 	st.r.pods.Store(client.Reader(pods))
-	pass := func() *v1alpha1.Instance {
+	pass := func() *oecorev1.Instance {
 		t.Helper()
 		_, err := st.r.Reconcile(ctx, reconcile.Request{NamespacedName: st.key()})
 		require.NoError(t, err)
-		got := &v1alpha1.Instance{}
+		got := &oecorev1.Instance{}
 		require.NoError(t, st.r.Get(ctx, st.key(), got))
 		return got
 	}
-	sizes := func(in *v1alpha1.Instance) map[string]string {
+	sizes := func(in *oecorev1.Instance) map[string]string {
 		out := make(map[string]string, len(in.Status.Components))
 		for _, c := range in.Status.Components {
 			out[c.Name] = ""
@@ -1496,7 +1496,7 @@ func TestReconcile_StorageSize(t *testing.T) {
 	assert.Equal(t, map[string]string{"engine": "10Gi", "hidden": "5Gi"}, sizes(got),
 		"copied, with an entry for a component it labelled no pods of; a component the Instance does not have is left out",
 	)
-	requireCondition(t, got, v1alpha1.ConditionPodsReady, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireCondition(t, got, oecorev1.ConditionPodsReady, metav1.ConditionTrue, oecorev1.ReasonReady)
 	assert.Equal(t, int32(1), unknown.Load())
 
 	pass()
@@ -1542,11 +1542,11 @@ func TestReconcile_StorageSize(t *testing.T) {
 func TestReconcile_Deletion(t *testing.T) {
 	t.Parallel()
 
-	deleting := func(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
-		return readyTestInstance(func(in *v1alpha1.Instance) {
+	deleting := func(mutate func(*oecorev1.Instance)) *oecorev1.Instance {
+		return readyTestInstance(func(in *oecorev1.Instance) {
 			now := metav1.Now()
 			in.DeletionTimestamp = &now
-			in.Status.Phase = v1alpha1.InstancePhaseProvisioned
+			in.Status.Phase = oecorev1.InstancePhaseProvisioned
 			if mutate != nil {
 				mutate(in)
 			}
@@ -1558,13 +1558,13 @@ func TestReconcile_Deletion(t *testing.T) {
 		p := &readyTestProvider{cleanupErr: controller.WaitFor("volumes are being released")}
 		st := newStatusTest(t, p, readyTestProviderObject(), deleting(nil))
 		waiting := wantStatus{
-			phase: v1alpha1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonDeleting, message: "volumes are being released", reconciling: true,
+			phase: oecorev1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonDeleting, message: "volumes are being released", reconciling: true,
 		}
 
 		got, res := st.pass()
 		requireStatus(t, got, waiting)
-		requireCondition(t, got, v1alpha1.ConditionAvailable, metav1.ConditionUnknown, v1alpha1.ReasonDeleting)
+		requireCondition(t, got, oecorev1.ConditionAvailable, metav1.ConditionUnknown, oecorev1.ReasonDeleting)
 		assert.Equal(t, 10*time.Second, res.RequeueAfter)
 		writes := st.writes
 
@@ -1576,8 +1576,8 @@ func TestReconcile_Deletion(t *testing.T) {
 		st.advance(summary.DefaultProgressDeadline)
 		got, _ = st.pass()
 		requireStatus(t, got, wantStatus{
-			phase: v1alpha1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonProgressDeadlineExceeded,
+			phase: oecorev1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonProgressDeadlineExceeded,
 			message: "No progress for 30m0s: volumes are being released",
 			stalled: true, attention: true,
 		})
@@ -1585,7 +1585,7 @@ func TestReconcile_Deletion(t *testing.T) {
 		p.cleanupErr = nil
 		_, err := st.r.Reconcile(t.Context(), reconcile.Request{NamespacedName: st.key()})
 		require.NoError(t, err)
-		err = st.r.Get(t.Context(), st.key(), &v1alpha1.Instance{})
+		err = st.r.Get(t.Context(), st.key(), &oecorev1.Instance{})
 		assert.True(t, apierrors.IsNotFound(err), "the finalizer is removed once cleanup is done")
 	})
 
@@ -1593,14 +1593,14 @@ func TestReconcile_Deletion(t *testing.T) {
 		t.Parallel()
 		p := &readyTestProvider{cleanupErr: controller.WaitFor("volumes are being released")}
 		podsReady := metav1.Condition{
-			Type: v1alpha1.ConditionPodsReady, Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonReady,
+			Type: oecorev1.ConditionPodsReady, Status: metav1.ConditionTrue, Reason: oecorev1.ReasonReady,
 			ObservedGeneration: 2, LastTransitionTime: metav1.NewTime(time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)),
 		}
 		const selector = "core.openeverest.io/component=engine,core.openeverest.io/instance=orders"
-		st := newStatusTest(t, p, readyTestProviderObject(), deleting(func(in *v1alpha1.Instance) {
-			in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {}}
+		st := newStatusTest(t, p, readyTestProviderObject(), deleting(func(in *oecorev1.Instance) {
+			in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {}}
 			in.Status.ObservedGeneration = in.Generation
-			in.Status.Components = []v1alpha1.ComponentStatus{{
+			in.Status.Components = []oecorev1.ComponentStatus{{
 				Name: "engine", Selector: selector,
 				Replicas: new(int32(3)), ReadyReplicas: new(int32(3)), DesiredReplicas: new(int32(3)),
 			}}
@@ -1619,12 +1619,12 @@ func TestReconcile_Deletion(t *testing.T) {
 			}),
 		).Build()
 		st.r.pods.Store(client.Reader(pods))
-		want := []v1alpha1.ComponentStatus{{
+		want := []oecorev1.ComponentStatus{{
 			Name: "engine", Selector: selector, Replicas: new(int32(2)), ReadyReplicas: new(int32(1)),
 		}}
-		var firstWrite []v1alpha1.ComponentStatus
+		var firstWrite []oecorev1.ComponentStatus
 		p.cleanup = func(*controller.Context) {
-			stored := &v1alpha1.Instance{}
+			stored := &oecorev1.Instance{}
 			require.NoError(t, st.r.Get(t.Context(), st.key(), stored))
 			firstWrite = stored.Status.Components
 		}
@@ -1633,7 +1633,7 @@ func TestReconcile_Deletion(t *testing.T) {
 
 		assert.Equal(t, want, firstWrite, "the write that says the Instance is being deleted")
 		assert.Equal(t, want, got.Status.Components)
-		ready := requireCondition(t, got, v1alpha1.ConditionPodsReady, metav1.ConditionTrue, v1alpha1.ReasonReady)
+		ready := requireCondition(t, got, oecorev1.ConditionPodsReady, metav1.ConditionTrue, oecorev1.ReasonReady)
 		assert.True(t, podsReady.LastTransitionTime.Equal(&ready.LastTransitionTime), "PodsReady is not judged")
 
 		require.NoError(t, pods.Delete(t.Context(), componentPod("orders-rs0-0", "orders", "engine", true, inTeamA)))
@@ -1646,20 +1646,20 @@ func TestReconcile_Deletion(t *testing.T) {
 	t.Run("it waits for the Instance's backups first", func(t *testing.T) {
 		t.Parallel()
 		p := &backupTestProvider{}
-		backup := &backupv1alpha1.Backup{
+		backup := &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: "team-a", Finalizers: []string{"example.com/purge"}},
-			Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
-				Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &common.ObjectRef{Name: "orders"},
+			Spec: backupv1.BackupSpec{Origin: backupv1.BackupOrigin{
+				Type: backupv1.BackupOriginTypeInstance, InstanceRef: &common.ObjectRef{Name: "orders"},
 			}},
 		}
-		in := deleting(func(in *v1alpha1.Instance) { in.Spec.DeletionPolicy = v1alpha1.InstanceDeletionPolicyCascade })
+		in := deleting(func(in *oecorev1.Instance) { in.Spec.DeletionPolicy = oecorev1.InstanceDeletionPolicyCascade })
 		st := newStatusTest(t, p, readyTestProviderObject(), in, backup)
 
 		got, res := st.pass()
 
 		requireStatus(t, got, wantStatus{
-			phase: v1alpha1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonWaitingForBackups, message: "Waiting for 1 backup to be deleted",
+			phase: oecorev1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonWaitingForBackups, message: "Waiting for 1 backup to be deleted",
 			reconciling: true,
 		})
 		assert.Equal(t, childrenRecheck, res.RequeueAfter)
@@ -1673,8 +1673,8 @@ func TestReconcile_Deletion(t *testing.T) {
 		got, _, err := st.reconcile()
 		require.Error(t, err)
 		requireStatus(t, got, wantStatus{
-			phase: v1alpha1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonDeleting, reconciling: true,
+			phase: oecorev1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonDeleting, reconciling: true,
 		})
 		assert.Equal(t, syncGrace, st.lastRequeue())
 
@@ -1682,8 +1682,8 @@ func TestReconcile_Deletion(t *testing.T) {
 		got, _, err = st.reconcile()
 		require.Error(t, err)
 		requireStatus(t, got, wantStatus{
-			phase: v1alpha1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonReconcileError, message: "delete cluster: forbidden",
+			phase: oecorev1.InstancePhaseTerminating, available: metav1.ConditionUnknown,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonReconcileError, message: "delete cluster: forbidden",
 			reconciling: true, attention: true,
 		})
 	})
@@ -1696,10 +1696,10 @@ func TestWaitingForChildren(t *testing.T) {
 		backups, restores int
 		want              summary.Cause
 	}{
-		{1, 0, summary.Cause{Reason: v1alpha1.ReasonWaitingForBackups, Message: "Waiting for 1 backup to be deleted"}},
-		{2, 0, summary.Cause{Reason: v1alpha1.ReasonWaitingForBackups, Message: "Waiting for 2 backups to be deleted"}},
-		{0, 1, summary.Cause{Reason: v1alpha1.ReasonWaitingForRestores, Message: "Waiting for 1 restore to be deleted"}},
-		{3, 2, summary.Cause{Reason: v1alpha1.ReasonWaitingForBackups, Message: "Waiting for 3 backups and 2 restores to be deleted"}},
+		{1, 0, summary.Cause{Reason: oecorev1.ReasonWaitingForBackups, Message: "Waiting for 1 backup to be deleted"}},
+		{2, 0, summary.Cause{Reason: oecorev1.ReasonWaitingForBackups, Message: "Waiting for 2 backups to be deleted"}},
+		{0, 1, summary.Cause{Reason: oecorev1.ReasonWaitingForRestores, Message: "Waiting for 1 restore to be deleted"}},
+		{3, 2, summary.Cause{Reason: oecorev1.ReasonWaitingForBackups, Message: "Waiting for 3 backups and 2 restores to be deleted"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want.Message, func(t *testing.T) {
@@ -1714,7 +1714,7 @@ func TestWaitingForChildren(t *testing.T) {
 func TestTracker(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-	in := readyTestInstance(func(in *v1alpha1.Instance) { in.UID = "a" })
+	in := readyTestInstance(func(in *oecorev1.Instance) { in.UID = "a" })
 	var tr tracker
 
 	first := tr.track(in, now)
@@ -1733,7 +1733,7 @@ func TestTracker(t *testing.T) {
 
 	tr.forget(client.ObjectKeyFromObject(in))
 	in.Status.Conditions = []metav1.Condition{{
-		Type: v1alpha1.ConditionReady, Status: metav1.ConditionTrue, ObservedGeneration: in.Generation,
+		Type: oecorev1.ConditionReady, Status: metav1.ConditionTrue, ObservedGeneration: in.Generation,
 	}}
 	restarted := tr.track(in, now.Add(3*time.Hour))
 	assert.True(t, restarted.converged, "a generation stored as Ready had converged")
@@ -1749,11 +1749,11 @@ func TestTracker(t *testing.T) {
 func TestTracker_DesiredReplicas(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-	stored := func(observed int64) *v1alpha1.Instance {
-		return readyTestInstance(func(in *v1alpha1.Instance) {
-			in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {}, "proxy": {}}
+	stored := func(observed int64) *oecorev1.Instance {
+		return readyTestInstance(func(in *oecorev1.Instance) {
+			in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {}, "proxy": {}}
 			in.Status.ObservedGeneration = observed
-			in.Status.Components = []v1alpha1.ComponentStatus{
+			in.Status.Components = []oecorev1.ComponentStatus{
 				{Name: "engine", DesiredReplicas: new(int32(3))},
 				{Name: "proxy", DesiredReplicas: new(int32(0))},
 				{Name: "arbiter", DesiredReplicas: new(int32(1))},
@@ -1793,17 +1793,17 @@ func TestTracker_DesiredReplicas(t *testing.T) {
 func TestTracker_StorageSize(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-	size := func(s string) *v1alpha1.ComponentStorageStatus {
+	size := func(s string) *oecorev1.ComponentStorageStatus {
 		q := resource.MustParse(s)
-		return &v1alpha1.ComponentStorageStatus{Size: &q}
+		return &oecorev1.ComponentStorageStatus{Size: &q}
 	}
-	stored := func(observed int64) *v1alpha1.Instance {
-		return readyTestInstance(func(in *v1alpha1.Instance) {
-			in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {}, "proxy": {}, "hidden": {}}
+	stored := func(observed int64) *oecorev1.Instance {
+		return readyTestInstance(func(in *oecorev1.Instance) {
+			in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {}, "proxy": {}, "hidden": {}}
 			in.Status.ObservedGeneration = observed
-			in.Status.Components = []v1alpha1.ComponentStatus{
+			in.Status.Components = []oecorev1.ComponentStatus{
 				{Name: "engine", Storage: size("10Gi")},
-				{Name: "proxy", Storage: &v1alpha1.ComponentStorageStatus{}},
+				{Name: "proxy", Storage: &oecorev1.ComponentStorageStatus{}},
 				{Name: "arbiter", Storage: size("1Gi")},
 				{Name: "hidden"},
 			}
@@ -1838,16 +1838,16 @@ func TestSettleConditions(t *testing.T) {
 	t0 := metav1.NewTime(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
 	t1 := metav1.NewTime(t0.Add(time.Hour))
 	stored := []metav1.Condition{
-		{Type: v1alpha1.ConditionPodsReady, Status: metav1.ConditionTrue, LastTransitionTime: t0},
-		{Type: v1alpha1.ConditionReady, Status: metav1.ConditionTrue, LastTransitionTime: t0},
+		{Type: oecorev1.ConditionPodsReady, Status: metav1.ConditionTrue, LastTransitionTime: t0},
+		{Type: oecorev1.ConditionReady, Status: metav1.ConditionTrue, LastTransitionTime: t0},
 	}
 	conditions := []metav1.Condition{
 		{Type: "SomethingElse", Status: metav1.ConditionTrue, LastTransitionTime: t1},
-		{Type: v1alpha1.ConditionUpgrading, Status: metav1.ConditionTrue, LastTransitionTime: t1},
+		{Type: oecorev1.ConditionUpgrading, Status: metav1.ConditionTrue, LastTransitionTime: t1},
 		// Set to False and back to True during the pass.
-		{Type: v1alpha1.ConditionPodsReady, Status: metav1.ConditionTrue, LastTransitionTime: t1},
-		{Type: v1alpha1.ConditionReady, Status: metav1.ConditionFalse, LastTransitionTime: t1},
-		{Type: v1alpha1.ConditionAvailable, Status: metav1.ConditionTrue, LastTransitionTime: t1},
+		{Type: oecorev1.ConditionPodsReady, Status: metav1.ConditionTrue, LastTransitionTime: t1},
+		{Type: oecorev1.ConditionReady, Status: metav1.ConditionFalse, LastTransitionTime: t1},
+		{Type: oecorev1.ConditionAvailable, Status: metav1.ConditionTrue, LastTransitionTime: t1},
 	}
 
 	settleConditions(stored, conditions)
@@ -1857,8 +1857,8 @@ func TestSettleConditions(t *testing.T) {
 		types = append(types, c.Type)
 	}
 	want := []string{
-		v1alpha1.ConditionAvailable, v1alpha1.ConditionReady, v1alpha1.ConditionPodsReady,
-		v1alpha1.ConditionUpgrading, "SomethingElse",
+		oecorev1.ConditionAvailable, oecorev1.ConditionReady, oecorev1.ConditionPodsReady,
+		oecorev1.ConditionUpgrading, "SomethingElse",
 	}
 	assert.Equal(t, want, types, "the summary first, then checks, operations and the rest")
 	assert.Equal(t, t0, conditions[2].LastTransitionTime, "PodsReady is what it was")

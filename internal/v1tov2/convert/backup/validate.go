@@ -31,7 +31,7 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 )
@@ -48,8 +48,8 @@ var (
 		return crdSchema("core.openeverest.io_instances.yaml", "spec", "backup")
 	})
 	//nolint:gochecknoglobals // decoded once, read-only after
-	s3StorageClass = sync.OnceValues(func() (*backupv1alpha1.BackupStorageClass, error) {
-		class := &backupv1alpha1.BackupStorageClass{}
+	s3StorageClass = sync.OnceValues(func() (*backupv1.BackupStorageClass, error) {
+		class := &backupv1.BackupStorageClass{}
 		if err := yaml.UnmarshalStrict(s3class.Manifest(), class); err != nil {
 			return nil, fmt.Errorf("decode the s3 BackupStorageClass: %w", err)
 		}

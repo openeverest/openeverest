@@ -15,6 +15,7 @@
 package scaffold
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -278,6 +279,38 @@ func TestScaffoldKeepsDevelopmentToolsOutOfGoMod(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(makefile), "go tool -modfile=$(CURDIR)/tools/go.mod")
 	assert.NotContains(t, string(makefile), "GOBIN=", "the Makefile must not go install the tools")
+}
+
+// A new provider installs core, and itself, into openeverest-system, the
+// namespace of a fresh install, unless OPENEVEREST_NAMESPACE says otherwise.
+func TestScaffoldInstallsIntoOpenEverestSystem(t *testing.T) {
+	t.Parallel()
+
+	dest := filepath.Join(t.TempDir(), "provider-test-db")
+	require.NoError(t, Scaffold(&Config{ProviderName: "test-db", ModulePath: "github.com/example/provider-test-db"}, dest))
+
+	for file, want := range map[string]string{
+		"dev/Tiltfile":                   `os.getenv('OPENEVEREST_NAMESPACE', 'openeverest-system')`,
+		"dev/.env.example":               "OPENEVEREST_NAMESPACE=openeverest-system",
+		".github/workflows/release.yaml": "-n openeverest-system",
+	} {
+		data, err := os.ReadFile(filepath.Clean(filepath.Join(dest, file)))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), want, file)
+	}
+	project := os.DirFS(dest)
+	err := fs.WalkDir(project, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(project, path)
+		if err != nil {
+			return err
+		}
+		assert.NotRegexp(t, `(^|[^-\w])everest-system`, string(data), path)
+		return nil
+	})
+	require.NoError(t, err)
 }
 
 func TestScaffoldMonitoringExampleIsValid(t *testing.T) {

@@ -36,7 +36,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -58,7 +59,7 @@ type delegationFixture struct {
 	kc     kubernetes.KubernetesConnector
 }
 
-func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1alpha1.Plugin) *delegationFixture {
+func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1.Plugin) *delegationFixture {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -75,22 +76,22 @@ func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1alpha
 }
 
 // pluginState returns the state of a plugin that is enabled or not.
-func pluginState(enabled bool) pluginv1alpha1.PluginState {
+func pluginState(enabled bool) pluginv1.PluginState {
 	if enabled {
-		return pluginv1alpha1.PluginStateEnabled
+		return pluginv1.PluginStateEnabled
 	}
-	return pluginv1alpha1.PluginStateDisabled
+	return pluginv1.PluginStateDisabled
 }
 
-func testPlugin(name string, enabled bool, backendURL string) *pluginv1alpha1.Plugin {
-	return &pluginv1alpha1.Plugin{
+func testPlugin(name string, enabled bool, backendURL string) *pluginv1.Plugin {
+	return &pluginv1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid")},
-		Spec: pluginv1alpha1.PluginSpec{
+		Spec: pluginv1.PluginSpec{
 			DisplayName: name,
 			State:       pluginState(enabled),
-			Backend:     &pluginv1alpha1.PluginBackend{ExternalURL: backendURL},
-			Access: &pluginv1alpha1.PluginAccess{Delegated: &pluginv1alpha1.PluginDelegatedAccess{
-				Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "instances"}},
+			Backend:     &pluginv1.PluginBackend{ExternalURL: backendURL},
+			Access: &pluginv1.PluginAccess{Delegated: &pluginv1.PluginDelegatedAccess{
+				Permissions: []pluginv1.PluginPermission{{Verb: "read", Resource: "instances"}},
 			}},
 		},
 	}
@@ -368,12 +369,14 @@ func TestDelegatedTokenMiddleware_NoTokenPassesThrough(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
 
-// headerBackend records the X-Everest-User header of every request.
+// headerBackend records the OpenEverest-Delegated-Token header of every
+// request, and every reserved header it carries.
 type headerBackend struct {
 	*httptest.Server
 
-	mu     sync.Mutex
-	tokens []string
+	mu       sync.Mutex
+	tokens   []string
+	reserved []http.Header
 }
 
 func newHeaderBackend(t *testing.T) *headerBackend {
@@ -382,7 +385,14 @@ func newHeaderBackend(t *testing.T) *headerBackend {
 	b.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		b.tokens = append(b.tokens, r.Header.Get(delegatedUserHeader))
+		b.tokens = append(b.tokens, r.Header.Get(delegatedTokenHeader)) //nolint:canonicalheader // the contract spells it OpenEverest-
+		reserved := http.Header{}
+		for name, values := range r.Header {
+			if contract.IsReservedHeader(name) {
+				reserved[name] = values
+			}
+		}
+		b.reserved = append(b.reserved, reserved)
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(b.Close)
@@ -393,6 +403,24 @@ func (b *headerBackend) received() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]string(nil), b.tokens...)
+}
+
+// receivedReserved returns the reserved headers of every request.
+func (b *headerBackend) receivedReserved() []http.Header {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]http.Header(nil), b.reserved...)
+}
+
+// forgeReservedHeaders sets on req the headers a caller could forge to pass
+// as the proxy: the current delegated token header, in two spellings, and
+// the names earlier releases and plugin backends used.
+func forgeReservedHeaders(req *http.Request) {
+	req.Header.Set(delegatedTokenHeader, "forged-by-the-caller") //nolint:canonicalheader // the contract spells it OpenEverest-
+	req.Header["openeverest-delegated-token"] = []string{"forged-lowercase"}
+	req.Header.Set("X-Everest-User", "forged-legacy-user")
+	req.Header.Set("Everest-Anything", "forged-anything")
+	req.Header.Set("X-Openeverest-Anything", "forged-x-anything")
 }
 
 func TestPluginProxy_MintsDelegatedToken(t *testing.T) {
@@ -421,7 +449,7 @@ g, alice, role:user`
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPluginPath+"/api/query", nil)
 		req.Header.Set("Authorization", "Bearer "+userSession)
-		req.Header.Set(delegatedUserHeader, "forged-by-the-caller")
+		forgeReservedHeaders(req)
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)
 
@@ -429,6 +457,10 @@ g, alice, role:user`
 		got := backend.received()
 		require.Len(t, got, 1)
 		require.NotEqual(t, "forged-by-the-caller", got[0])
+		reserved := backend.receivedReserved()
+		require.Len(t, reserved, 1)
+		assert.Equal(t, http.Header{"Openeverest-Delegated-Token": {got[0]}}, reserved[0],
+			"the backend gets the minted token and no other reserved header")
 		require.NotEqual(t, userSession, got[0], "the session token must never be the delegated token")
 
 		delegated, err := session.Parse(got[0], func(*jwt.Token) (any, error) { return f.key.Public(), nil }, session.KindDelegated)
@@ -451,12 +483,13 @@ g, alice, role:user`
 		_, backend, e := setup(t)
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testPluginPath+"/main.js", nil)
-		req.Header.Set(delegatedUserHeader, "forged-by-the-caller")
+		forgeReservedHeaders(req)
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, []string{""}, backend.received())
+		assert.Equal(t, []http.Header{{}}, backend.receivedReserved())
 	})
 
 	t.Run("delegated token cannot use the proxy", func(t *testing.T) {

@@ -17,11 +17,11 @@ package controller
 import (
 	corev1 "k8s.io/api/core/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/contract/definitions"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // The identifiers below moved to the contract packages, which core and the
@@ -128,7 +128,7 @@ const (
 //
 // Deprecated: use contract/referents.RestoreStreamInstanceName; removed in the
 // next release.
-func RestoreStreamInstanceName(restore *backupv1alpha1.Restore) string {
+func RestoreStreamInstanceName(restore *backupv1.Restore) string {
 	return referents.RestoreStreamInstanceName(restore)
 }
 
@@ -137,7 +137,7 @@ func RestoreStreamInstanceName(restore *backupv1alpha1.Restore) string {
 //
 // Deprecated: use contract/referents.ValidateBackupSucceeded; removed in the
 // next release.
-func ValidateBackupSucceeded(backup *backupv1alpha1.Backup) error {
+func ValidateBackupSucceeded(backup *backupv1.Backup) error {
 	return referents.ValidateBackupSucceeded(backup)
 }
 
@@ -146,7 +146,7 @@ func ValidateBackupSucceeded(backup *backupv1alpha1.Backup) error {
 //
 // Deprecated: use contract/referents.ValidateBackupImportSupported; removed in
 // the next release.
-func ValidateBackupImportSupported(bc *backupv1alpha1.BackupClass) error {
+func ValidateBackupImportSupported(bc *backupv1.BackupClass) error {
 	return referents.ValidateBackupImportSupported(bc)
 }
 
@@ -155,7 +155,7 @@ func ValidateBackupImportSupported(bc *backupv1alpha1.BackupClass) error {
 //
 // Deprecated: use contract/referents.ValidateRestorePITR; removed in the next
 // release.
-func ValidateRestorePITR(restore *backupv1alpha1.Restore, bc *backupv1alpha1.BackupClass) error {
+func ValidateRestorePITR(restore *backupv1.Restore, bc *backupv1.BackupClass) error {
 	return referents.ValidateRestorePITR(restore, bc)
 }
 
@@ -164,7 +164,7 @@ func ValidateRestorePITR(restore *backupv1alpha1.Restore, bc *backupv1alpha1.Bac
 //
 // Deprecated: use contract/referents.ValidatePITRStorage; removed in the next
 // release.
-func ValidatePITRStorage(pitr *backupv1alpha1.DataSourcePointInTime, instance *corev1alpha1.Instance) error {
+func ValidatePITRStorage(pitr *backupv1.DataSourcePointInTime, instance *oecorev1.Instance) error {
 	return referents.ValidatePITRStorage(pitr, instance)
 }
 
@@ -187,7 +187,7 @@ var ErrConfigMapSchemaValidation = definitions.ErrConfigMapSchemaValidation
 //
 // Deprecated: use contract/definitions.ValidateSecretSchema; removed in the
 // next release.
-func ValidateSecretSchema(secret *corev1.Secret, providerSpec *corev1alpha1.ProviderSpec) error {
+func ValidateSecretSchema(secret *corev1.Secret, providerSpec *oecorev1.ProviderSpec) error {
 	return definitions.ValidateSecretSchema(secret, providerSpec)
 }
 
@@ -196,6 +196,6 @@ func ValidateSecretSchema(secret *corev1.Secret, providerSpec *corev1alpha1.Prov
 //
 // Deprecated: use contract/definitions.ValidateConfigMapSchema; removed in the
 // next release.
-func ValidateConfigMapSchema(configMap *corev1.ConfigMap, providerSpec *corev1alpha1.ProviderSpec) error {
+func ValidateConfigMapSchema(configMap *corev1.ConfigMap, providerSpec *oecorev1.ProviderSpec) error {
 	return definitions.ValidateConfigMapSchema(configMap, providerSpec)
 }

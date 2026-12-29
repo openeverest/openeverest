@@ -33,9 +33,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // CoreInterpreted lists the kinds of objects an extension applies that
@@ -45,11 +45,11 @@ import (
 // stamped too: those of a newer provider must not land next to an older
 // Provider.
 var CoreInterpreted = map[schema.GroupKind]string{
-	{Group: corev1alpha1.GroupVersion.Group, Kind: "Provider"}:              "providers." + corev1alpha1.GroupVersion.Group,
-	{Group: corev1alpha1.GroupVersion.Group, Kind: "ClusterInstancePreset"}: "clusterinstancepresets." + corev1alpha1.GroupVersion.Group,
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupClass"}:         "backupclasses." + backupv1alpha1.GroupVersion.Group,
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupStorageClass"}:  "backupstorageclasses." + backupv1alpha1.GroupVersion.Group,
-	{Group: monitoringv1alpha1.GroupVersion.Group, Kind: "MonitoringClass"}: "monitoringclasses." + monitoringv1alpha1.GroupVersion.Group,
+	{Group: oecorev1.GroupVersion.Group, Kind: "Provider"}:              "providers." + oecorev1.GroupVersion.Group,
+	{Group: oecorev1.GroupVersion.Group, Kind: "ClusterInstancePreset"}: "clusterinstancepresets." + oecorev1.GroupVersion.Group,
+	{Group: backupv1.GroupVersion.Group, Kind: "BackupClass"}:           "backupclasses." + backupv1.GroupVersion.Group,
+	{Group: backupv1.GroupVersion.Group, Kind: "BackupStorageClass"}:    "backupstorageclasses." + backupv1.GroupVersion.Group,
+	{Group: monitoringv1.GroupVersion.Group, Kind: "MonitoringClass"}:   "monitoringclasses." + monitoringv1.GroupVersion.Group,
 }
 
 // Object is an object a chart renders.

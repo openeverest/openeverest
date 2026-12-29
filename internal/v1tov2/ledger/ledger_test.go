@@ -49,7 +49,7 @@ func survey(t *testing.T, objs ...client.Object) *Survey {
 	return s
 }
 
-func names(refs []kube.ObjRef) []string {
+func refNames(refs []kube.ObjRef) []string {
 	out := make([]string, len(refs))
 	for i, r := range refs {
 		out[i] = r.Kind + " " + r.Key()
@@ -77,18 +77,18 @@ func TestBuild(t *testing.T) {
 		"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration",
 		"Secret everest-system/everest-jwt", "ConfigMap everest-system/everest-settings",
 	}
-	assert.Equal(t, want, names(r.Objects),
+	assert.Equal(t, want, refNames(r.Objects),
 		"the live objects of the manifest, namespaced in the release's namespace by default; everest-gone is gone",
 	)
 
-	assert.Equal(t, []string{"Namespace everest-monitoring"}, names(s.Namespaces))
-	assert.ElementsMatch(t, []string{"Namespace everest", "Namespace everest-system"}, names(s.KeptNamespaces))
+	assert.Equal(t, []string{"Namespace everest-monitoring"}, refNames(s.Namespaces))
+	assert.ElementsMatch(t, []string{"Namespace everest", "Namespace everest-system"}, refNames(s.KeptNamespaces))
 	assert.Len(t, l.Workloads, 2)
 	for _, w := range l.Workloads {
 		assert.Equal(t, int32(1), w.Replicas)
 	}
-	assert.Equal(t, []string{"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration"}, names(l.Webhooks))
-	assert.Equal(t, []string{"CustomResourceDefinition databaseclusters.everest.percona.com"}, names(s.CRDs))
+	assert.Equal(t, []string{"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration"}, refNames(l.Webhooks))
+	assert.Equal(t, []string{"CustomResourceDefinition databaseclusters.everest.percona.com"}, refNames(s.CRDs))
 	assert.False(t, s.OLMInstalledByV1)
 
 	kinds := make(map[string]int)
@@ -100,7 +100,7 @@ func TestBuild(t *testing.T) {
 		"DatabaseClusterRestore": 1, "DataImportJob": 1,
 	}
 	assert.Equal(t, wantKinds, kinds)
-	assert.Equal(t, []string{"BackupStorage everest/mig-s3"}, names(s.InUse), "finalize strips in-use-protection")
+	assert.Equal(t, []string{"BackupStorage everest/mig-s3"}, refNames(s.InUse), "finalize strips in-use-protection")
 	finalized := make([]string, 0, len(s.Finalized))
 	for _, f := range s.Finalized {
 		finalized = append(finalized, f.Object.Kind+" "+f.Object.Key())
@@ -160,11 +160,19 @@ func TestActions(t *testing.T) {
 	)
 	assert.Equal(t, "switch/remove-v1-release patch", steps(by("Namespace everest-system")), "the system namespace is kept")
 	assert.Equal(t, "switch/remove-v1-release delete", steps(by("Namespace everest-monitoring")))
-	assert.Equal(t, "switch/create-platform patch", steps(by("Secret everest-system/everest-jwt")), "a platform Secret is carried over")
-	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
-	assert.Equal(t, "switch/create-platform patch", steps(by("Secret everest-system/everest-blocklist")),
-		"a platform object the release doesn't render is handed over too",
+	assert.Equal(t, "switch/remove-v1-release keep", steps(by("Secret everest-system/everest-jwt")), "v1's platform Secret is left as it is")
+	assert.Equal(t, "switch/create-platform create", steps(by("Secret everest-system/openeverest-accounts")), "v2's accounts are created from v1's")
+	assert.Equal(t, "switch/create-platform create", steps(by("ConfigMap everest-system/openeverest-rbac")))
+	assert.Equal(t, "switch/remove-v1-release patch, switch/create-platform patch", all("Namespace everest-system"),
+		"the system namespace is kept, and marked as switched",
 	)
+	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
+	for _, a := range actions {
+		assert.NotEqual(t, "Secret everest-system/everest-blocklist", a.Object.Kind+" "+a.Object.Key(),
+			"switch leaves v1's revoked sessions, which its release doesn't render, alone",
+		)
+		assert.NotEqual(t, "Secret everest-system/openeverest-jwt", a.Object.Kind+" "+a.Object.Key(), "v2 makes its own JWT key")
+	}
 	for _, a := range actions {
 		if a.Step == StepRemoveV1Release {
 			assert.NotEqual(t, V1Group, groupOf(a.Object), "v1's objects are left to finalize: %s", a.Object)
@@ -333,7 +341,7 @@ func TestOperatorLeftovers(t *testing.T) {
 	for _, rec := range s.Ledger.OLM {
 		leftovers = append(leftovers, rec.Leftovers...)
 	}
-	assert.Equal(t, []string{"Lease everest/08db0feb.percona.com", "Secret everest/pxc-webhook-ssl"}, names(leftovers),
+	assert.Equal(t, []string{"Lease everest/08db0feb.percona.com", "Secret everest/pxc-webhook-ssl"}, refNames(leftovers),
 		"the Lease the operator's pod holds and its webhook certificate, not another application's Lease",
 	)
 	for _, r := range leftovers {

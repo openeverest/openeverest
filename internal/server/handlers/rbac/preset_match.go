@@ -25,7 +25,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -89,7 +89,7 @@ func (e *PresetMismatchError) Causes() []handlers.Cause {
 // copy of the preset: the same spec, and no metadata but what
 // metadataOutsideAllowlist allows. annotation is the key of the annotation
 // naming the preset.
-func presetMismatch(instance *corev1alpha1.Instance, preset corev1alpha1.InstanceSpec, kind, name, annotation string) error {
+func presetMismatch(instance *oecorev1.Instance, preset oecorev1.InstanceSpec, kind, name, annotation string) error {
 	fields := specDifferences(preset, instance.Spec)
 	metadata := metadataOutsideAllowlist(instance.ObjectMeta, annotation)
 	if len(fields) == 0 && len(metadata) == 0 {
@@ -100,7 +100,7 @@ func presetMismatch(instance *corev1alpha1.Instance, preset corev1alpha1.Instanc
 
 // specDifferences returns the JSON path of every field at which spec differs
 // from preset, in the order the fields are compared.
-func specDifferences(preset, spec corev1alpha1.InstanceSpec) []string {
+func specDifferences(preset, spec oecorev1.InstanceSpec) []string {
 	r := &fieldPathReporter{}
 	cmp.Equal(preset, spec, cmp.Reporter(r))
 	return r.paths

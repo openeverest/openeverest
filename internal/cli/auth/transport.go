@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
+	"github.com/openeverest/openeverest/v2/internal/cli/skew"
 )
 
 // ErrTokenRefresh is returned when token refresh fails after a 401 or proactive expiry
@@ -45,10 +47,14 @@ type tokenSource struct {
 }
 
 // token returns a valid access token, refreshing first if within 30s of expiry.
+// A token from the environment is returned as it is.
 func (ts *tokenSource) token(ctx context.Context) (string, error) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 
+	if ts.sess.FromEnv {
+		return ts.sess.User.AccessToken, nil
+	}
 	if time.Now().After(ts.sess.User.ExpiresAt.Add(-30 * time.Second)) {
 		newSess, err := ts.login.Refresh(ctx, ts.cfgPath, ts.contextName)
 		if err != nil {
@@ -58,6 +64,14 @@ func (ts *tokenSource) token(ctx context.Context) (string, error) {
 	}
 
 	return ts.sess.User.AccessToken, nil
+}
+
+// refreshable reports whether the token can be refreshed: a token from the
+// environment cannot.
+func (ts *tokenSource) refreshable() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return !ts.sess.FromEnv
 }
 
 // forceRefresh unconditionally fetches a new token pair, ignoring the cached expiry.
@@ -104,8 +118,9 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return resp, nil
 	}
 
-	// 401 — only retry when the body can be replayed.
-	if req.GetBody == nil && req.Body != nil {
+	// 401 — only retry when the token can be refreshed and the body can be
+	// replayed.
+	if !t.source.refreshable() || (req.GetBody == nil && req.Body != nil) {
 		return resp, nil
 	}
 
@@ -130,10 +145,13 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(retryReq)
 }
 
-// NewAPIClient returns a ClientWithResponses wired with automatic token refresh.
-// Proactive rotation (30s before expiry) and 401 retry are transparent to callers.
-func NewAPIClient(cfg Config, l *zap.SugaredLogger, cfgPath, contextName string) (*client.ClientWithResponses, error) {
-	sess, err := cli.LoadSession(cfgPath, contextName)
+// NewAPIClient returns a ClientWithResponses for the session ResolveSession
+// resolves, wired with automatic token refresh. Proactive rotation (30s
+// before expiry) and 401 retry are transparent to callers; a token from the
+// environment is used as it is. Every API command calls it once per run,
+// and it checks the server's version then (checkServer).
+func NewAPIClient(ctx context.Context, cfg Config, l *zap.SugaredLogger, cfgPath, contextName string) (*client.ClientWithResponses, error) {
+	sess, err := cli.ResolveSession(cfgPath, contextName)
 	if err != nil {
 		return nil, err
 	}
@@ -154,5 +172,22 @@ func NewAPIClient(cfg Config, l *zap.SugaredLogger, cfgPath, contextName string)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API client: %w", err)
 	}
+	checkServer(ctx, c, os.Stderr, l)
 	return c, nil
+}
+
+// checkServer reads the server's version, once per run of an API command,
+// and when the server is outside the range this CLI supports, prints a
+// notice on w, standard error, so that -o json and -o yaml output stays
+// parseable. The command goes on either way. A failed read is only logged:
+// the command's own request reports an unreachable server better.
+func checkServer(ctx context.Context, c client.ClientWithResponsesInterface, w io.Writer, l *zap.SugaredLogger) {
+	server, err := cli.ServerVersion(ctx, c)
+	if err != nil {
+		l.Debugf("Skipping the server version check: %v", err)
+		return
+	}
+	if notice := skew.BuiltInNotice(server); notice != "" {
+		fmt.Fprintln(w, notice)
+	}
 }

@@ -32,9 +32,9 @@ var (
 	accountsDeleteCmd = &cobra.Command{
 		Use:     "delete [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts delete --username user1",
-		Short:   "Delete an existing Everest user account",
-		Long:    "Delete an existing Everest user account",
+		Example: "openeverest accounts delete --username user1",
+		Short:   "Delete an existing OpenEverest user account",
+		Long:    "Delete an existing OpenEverest user account",
 		PreRun:  accountsDeletePreRun,
 		Run:     accountsDeleteRun,
 	}

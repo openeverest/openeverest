@@ -178,7 +178,7 @@ func run(crdDir, out string) error {
 			}
 		}
 		obj := map[string]any{
-			"apiVersion": "backup.openeverest.io/v1alpha1",
+			"apiVersion": "backup.openeverest.io/v1",
 			"kind":       "BackupStorageClass",
 			"metadata":   map[string]any{"name": c.name},
 			"spec":       spec,

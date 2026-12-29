@@ -68,6 +68,7 @@ func TestWrite(t *testing.T) {
 		"objects/everest/pxc.percona.com/perconaxtradbcluster/mig-pxc.yaml",
 		"objects/everest/operators.coreos.com/clusterserviceversion/percona-xtradb-cluster-operator.v1.20.0.yaml",
 		"objects/everest-system/apps/deployment/everest-operator.yaml",
+		"objects/everest-system/core/service/everest-operator-webhook-service.yaml",
 		"objects/_cluster/admissionregistration.k8s.io/validatingwebhookconfiguration/everest-operator-validating-webhook-configuration.yaml",
 	} {
 		assert.Contains(t, e.Files, p)

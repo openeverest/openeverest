@@ -171,3 +171,39 @@ func TestBuildTopologySpecOmitsUndeclaredSupportedFields(t *testing.T) {
 	assert.NotContains(t, engine, "supportedFields",
 		"an absent declaration must stay absent, since it means unconstrained")
 }
+
+// A Provider is named after its bare engine: provider-<x> names its
+// repository, chart and image, never the Provider.
+func TestAssembleChecksTheProviderName(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		wantErr string
+	}{
+		{name: "percona-postgresql"},
+		{name: "providers-x"},
+		{
+			name: "provider-percona-postgresql",
+			wantErr: `invalid provider.yaml: name "provider-percona-postgresql": a Provider is named after its bare engine, ` +
+				`without the "provider-" prefix of its repository and chart; name it "percona-postgresql"`,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := writeDefinition(t, "versions: []\n")
+			providerYAML := "name: " + tc.name + "\ncomponents:\n  engine:\n    type: mongod\n"
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "provider.yaml"), []byte(providerYAML), 0o600))
+
+			cfg, err := Assemble(dir)
+
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.name, cfg.Name)
+		})
+	}
+}

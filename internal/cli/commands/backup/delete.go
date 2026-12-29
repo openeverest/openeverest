@@ -35,7 +35,7 @@ var (
 		Use:   "delete [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Delete a backup",
-		Long: `Delete a Backup through the Everest API.
+		Long: `Delete a Backup through the OpenEverest API.
 
 The name and namespace flags are required. What deletion means is governed by
 the backup's own spec.deletionPolicy: Delete (the default) removes both the
@@ -63,16 +63,16 @@ or wait for. If --wait times out, cleanup (engine resource and, for policy
 Delete, the storage artifact) is still running server-side behind a
 finalizer.`,
 		Example: `  # Delete a backup (policy Delete: type-the-name; policy Retain: y/N)
-  everestctl backup delete --name pre-upgrade --namespace everest
+  openeverest backup delete --name pre-upgrade --namespace everest
 
   # Scripted retention pruning
-  everestctl backup delete --name nightly-20260701 --namespace everest -y --ignore-not-found
+  openeverest backup delete --name nightly-20260701 --namespace everest -y --ignore-not-found
 
   # Abort and delete a backup that is still running
-  everestctl backup delete --name hung-backup --namespace everest -y --force
+  openeverest backup delete --name hung-backup --namespace everest -y --force
 
   # Wait until the artifact cleanup finished
-  everestctl backup delete --name pre-upgrade --namespace everest -y --wait --timeout 10m`,
+  openeverest backup delete --name pre-upgrade --namespace everest -y --wait --timeout 10m`,
 		PreRun: deletePreRun,
 		Run:    deleteRun,
 	}
@@ -84,7 +84,7 @@ func init() {
 	deleteCmd.Flags().StringVar(&deleteOpts.Name, cli.FlagBackupName, "", "Backup name (required)")
 	deleteCmd.Flags().StringVarP(&deleteOpts.Namespace, cli.FlagBackupNamespace, "n", "", "Namespace the backup is in (required)")
 	deleteCmd.Flags().StringVar(&deleteOpts.Cluster, cli.FlagBackupCluster, "main", "Cluster name")
-	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagBackupContext, "", "Context to use (default: current context)")
+	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagBackupContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	deleteCmd.Flags().BoolVarP(&deleteOpts.Yes, cli.FlagYes, "y", false, "Skip the confirmation prompt")
 	deleteCmd.Flags().BoolVar(&deleteOpts.Force, cli.FlagBackupForce, false, "Override the in-flight (Pending/Running/Error/no status yet) delete guard; does not skip the confirmation prompt")
 	deleteCmd.Flags().BoolVar(&deleteOpts.IgnoreNotFound, cli.FlagBackupIgnoreNotFound, false, "Treat \"backup already gone\" as a successful delete instead of an error")
@@ -102,7 +102,7 @@ func deletePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func deleteRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), deleteCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)
@@ -118,8 +118,8 @@ func deleteRun(cmd *cobra.Command, _ []string) {
 	bd := backupcli.NewDeleter(*deleteCfg, logger.GetLogger())
 	runErr := bd.Run(cmd.Context(), *deleteOpts, cfgPath)
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), deleteCfg.Pretty,
-		fmt.Sprintf("wait cancelled; backup %q deletion continues in the background — check with 'everestctl backup list --namespace %s --instance <instance>'", deleteOpts.Name, deleteOpts.Namespace),
-		fmt.Sprintf("timed out after %s waiting for backup %q to be deleted; cleanup is still running server-side, check with 'everestctl backup list --namespace %s --instance <instance>'",
+		fmt.Sprintf("wait cancelled; backup %q deletion continues in the background — check with 'openeverest backup list --namespace %s --instance <instance>'", deleteOpts.Name, deleteOpts.Namespace),
+		fmt.Sprintf("timed out after %s waiting for backup %q to be deleted; cleanup is still running server-side, check with 'openeverest backup list --namespace %s --instance <instance>'",
 			deleteOpts.Timeout, deleteOpts.Name, deleteOpts.Namespace),
 	))
 }

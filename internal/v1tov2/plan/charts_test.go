@@ -59,12 +59,12 @@ func chartWithDependencies() *chart.Chart {
 {{- $operator := "" }}
 {{- range .Chart.Dependencies }}{{ if eq .Name "operator" }}{{ $operator = .Version }}{{ end }}{{ end }}
 {{- if not $operator }}{{ fail "operator dependency not found in .Chart.Dependencies" }}{{ end }}
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: provider-test
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: provider-test

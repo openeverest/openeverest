@@ -157,7 +157,7 @@ func TestHandoverOps(t *testing.T) {
 
 	cr := newCR("orders")
 	cr.SetResourceVersion("42")
-	const owner = `{"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",` +
+	const owner = `{"apiVersion":"core.openeverest.io/v1","kind":"Instance","name":"orders",` +
 		`"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}`
 	const guards = `{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
 		{"op":"test","path":"/metadata/resourceVersion","value":"42"},`
@@ -615,7 +615,7 @@ func TestAdoptHandsTheClusterOver(t *testing.T) {
 	cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
 	require.NoError(t, err)
 	want := []metav1.OwnerReference{{
-		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: in.GetUID(),
+		APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "orders", UID: in.GetUID(),
 		Controller: new(true), BlockOwnerDeletion: new(true),
 	}}
 	assert.Equal(t, want, cr.GetOwnerReferences())

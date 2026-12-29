@@ -24,8 +24,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -40,40 +40,40 @@ const (
 // storageProvider returns a provider named valkey whose standalone topology,
 // the default one, declares the engine's supportedFields as the YAML
 // supportedFields, or nothing when it is empty.
-func storageProvider(t *testing.T, supportedFields string) *v1alpha1.Provider {
+func storageProvider(t *testing.T, supportedFields string) *oecorev1.Provider {
 	t.Helper()
-	member := v1alpha1.TopologyComponent{}
+	member := oecorev1.TopologyComponent{}
 	if supportedFields != "" {
 		member.SupportedFields = &common.ParametersSchema{}
 		schema := "openAPIV3Schema:\n  " + strings.ReplaceAll(supportedFields, "\n", "\n  ")
 		require.NoError(t, yaml.Unmarshal([]byte(schema), member.SupportedFields))
 	}
-	return &v1alpha1.Provider{Spec: v1alpha1.ProviderSpec{
-		ComponentTypes:  map[string]v1alpha1.ComponentType{"valkey": {}, "valkey-sentinel": {}},
-		Components:      map[string]v1alpha1.Component{"engine": {Type: "valkey"}},
+	return &oecorev1.Provider{Spec: oecorev1.ProviderSpec{
+		ComponentTypes:  map[string]oecorev1.ComponentType{"valkey": {}, "valkey-sentinel": {}},
+		Components:      map[string]oecorev1.Component{"engine": {Type: "valkey"}},
 		DefaultTopology: "standalone",
-		Topologies: map[string]v1alpha1.Topology{
-			"standalone": {Components: map[string]v1alpha1.TopologyComponent{"engine": member}},
+		Topologies: map[string]oecorev1.Topology{
+			"standalone": {Components: map[string]oecorev1.TopologyComponent{"engine": member}},
 		},
 	}}
 }
 
 // storageInstance returns a standalone valkey Instance whose engine has
 // storage.
-func storageInstance(storage *v1alpha1.Storage) *v1alpha1.Instance {
-	return &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{
+func storageInstance(storage *oecorev1.Storage) *oecorev1.Instance {
+	return &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
 		ProviderRef: common.ObjectRef{Name: "valkey"},
-		Topology:    &v1alpha1.TopologySpec{Type: "standalone"},
-		Components:  map[string]v1alpha1.ComponentSpec{"engine": {Storage: storage}},
+		Topology:    &oecorev1.TopologySpec{Type: "standalone"},
+		Components:  map[string]oecorev1.ComponentSpec{"engine": {Storage: storage}},
 	}}
 }
 
-func sized(size string) *v1alpha1.Storage {
-	return &v1alpha1.Storage{Size: resource.MustParse(size)}
+func sized(size string) *oecorev1.Storage {
+	return &oecorev1.Storage{Size: resource.MustParse(size)}
 }
 
-func typed(storageType v1alpha1.StorageType, size string) *v1alpha1.Storage {
-	s := &v1alpha1.Storage{Type: storageType}
+func typed(storageType oecorev1.StorageType, size string) *oecorev1.Storage {
+	s := &oecorev1.Storage{Type: storageType}
 	if size != "" {
 		s.Size = resource.MustParse(size)
 	}
@@ -85,11 +85,11 @@ func TestRun_StorageSize(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		storage *v1alpha1.Storage
+		storage *oecorev1.Storage
 		want    []string
 	}{
 		{name: "a positive size", storage: sized("10Gi")},
-		{name: "a positive size of type Persistent", storage: typed(v1alpha1.StorageTypePersistent, "1")},
+		{name: "a positive size of type Persistent", storage: typed(oecorev1.StorageTypePersistent, "1")},
 		{name: "no storage", storage: nil},
 		// The spellings of zero the CRD's rule lets through.
 		{name: "0m", storage: sized("0m"), want: []string{sizeNotPositive}},
@@ -101,9 +101,9 @@ func TestRun_StorageSize(t *testing.T) {
 		}},
 		// Stored before the size was required, or by a client that skipped
 		// CRD defaulting.
-		{name: "no size", storage: &v1alpha1.Storage{}, want: []string{sizeNotPositive}},
-		{name: "no size of type Persistent", storage: typed(v1alpha1.StorageTypePersistent, ""), want: []string{sizeNotPositive}},
-		{name: "Ephemeral needs no size", storage: typed(v1alpha1.StorageTypeEphemeral, "")},
+		{name: "no size", storage: &oecorev1.Storage{}, want: []string{sizeNotPositive}},
+		{name: "no size of type Persistent", storage: typed(oecorev1.StorageTypePersistent, ""), want: []string{sizeNotPositive}},
+		{name: "Ephemeral needs no size", storage: typed(oecorev1.StorageTypeEphemeral, "")},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,48 +124,48 @@ func TestRun_StorageTypeOptIn(t *testing.T) {
 	tests := []struct {
 		name            string
 		supportedFields string
-		storage         *v1alpha1.Storage
+		storage         *oecorev1.Storage
 		// noTopology leaves spec.topology.type unset, so the provider's
 		// default topology runs.
 		noTopology bool
 		want       []string
 	}{
 		// Persistent, the default, is accepted whatever is declared.
-		{name: "Persistent with nothing declared", storage: typed(v1alpha1.StorageTypePersistent, "1Gi")},
-		{name: "Persistent with storage declared whole", supportedFields: "properties:\n  storage: {}", storage: typed(v1alpha1.StorageTypePersistent, "1Gi")},
+		{name: "Persistent with nothing declared", storage: typed(oecorev1.StorageTypePersistent, "1Gi")},
+		{name: "Persistent with storage declared whole", supportedFields: "properties:\n  storage: {}", storage: typed(oecorev1.StorageTypePersistent, "1Gi")},
 		{
 			name:            "Persistent with size and storageClass declared but not type",
 			supportedFields: "properties:\n  storage:\n    properties:\n      size: {}\n      storageClass: {}",
-			storage:         &v1alpha1.Storage{Type: v1alpha1.StorageTypePersistent, Size: resource.MustParse("1Gi"), StorageClass: new("fast")},
+			storage:         &oecorev1.Storage{Type: oecorev1.StorageTypePersistent, Size: resource.MustParse("1Gi"), StorageClass: new("fast")},
 		},
 		{
 			name:            "Persistent with an enum that lists only Ephemeral",
 			supportedFields: "properties:\n  storage:\n    properties:\n      type: {enum: [Ephemeral]}\n      size: {}",
-			storage:         typed(v1alpha1.StorageTypePersistent, "1Gi"),
+			storage:         typed(oecorev1.StorageTypePersistent, "1Gi"),
 		},
 
 		// Ephemeral must be listed.
-		{name: "Ephemeral with nothing declared", storage: typed(v1alpha1.StorageTypeEphemeral, ""), want: []string{ephemeralUnsupported}},
+		{name: "Ephemeral with nothing declared", storage: typed(oecorev1.StorageTypeEphemeral, ""), want: []string{ephemeralUnsupported}},
 		{
 			name:            "Ephemeral with storage declared whole",
 			supportedFields: "properties:\n  storage: {}",
-			storage:         typed(v1alpha1.StorageTypeEphemeral, ""),
+			storage:         typed(oecorev1.StorageTypeEphemeral, ""),
 			want:            []string{ephemeralUnsupported},
 		},
 		{
 			name:            "Ephemeral with size and storageClass declared but not type",
 			supportedFields: "properties:\n  storage:\n    properties:\n      size: {}\n      storageClass: {}",
-			storage:         typed(v1alpha1.StorageTypeEphemeral, ""),
+			storage:         typed(oecorev1.StorageTypeEphemeral, ""),
 			want:            []string{ephemeralUnsupported},
 		},
 		{
 			name:            "Ephemeral with an enum without it",
 			supportedFields: "properties:\n  storage:\n    properties:\n      type: {enum: [Persistent]}\n      size: {}",
-			storage:         typed(v1alpha1.StorageTypeEphemeral, ""),
+			storage:         typed(oecorev1.StorageTypeEphemeral, ""),
 			want:            []string{ephemeralUnsupported},
 		},
-		{name: "Ephemeral with an enum with it", supportedFields: ephemeralDeclared, storage: typed(v1alpha1.StorageTypeEphemeral, "")},
-		{name: "Ephemeral in the default topology", supportedFields: ephemeralDeclared, storage: typed(v1alpha1.StorageTypeEphemeral, ""), noTopology: true},
+		{name: "Ephemeral with an enum with it", supportedFields: ephemeralDeclared, storage: typed(oecorev1.StorageTypeEphemeral, "")},
+		{name: "Ephemeral in the default topology", supportedFields: ephemeralDeclared, storage: typed(oecorev1.StorageTypeEphemeral, ""), noTopology: true},
 
 		// A type added to the API later is refused until the provider lists it.
 		{
@@ -200,14 +200,14 @@ func TestRun_StorageTypeChange(t *testing.T) {
 
 	tests := []struct {
 		name string
-		old  *v1alpha1.Instance
-		in   *v1alpha1.Instance
+		old  *oecorev1.Instance
+		in   *oecorev1.Instance
 		want []string
 	}{
 		{
 			name: "Persistent to Ephemeral",
 			old:  storageInstance(sized("10Gi")),
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 			want: []string{
 				"spec.components[engine].storage.type: Forbidden: " +
 					"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent",
@@ -215,8 +215,8 @@ func TestRun_StorageTypeChange(t *testing.T) {
 		},
 		{
 			name: "Ephemeral to Persistent",
-			old:  storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
-			in:   storageInstance(typed(v1alpha1.StorageTypePersistent, "10Gi")),
+			old:  storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
+			in:   storageInstance(typed(oecorev1.StorageTypePersistent, "10Gi")),
 			want: []string{
 				"spec.components[engine].storage.type: Forbidden: " +
 					"storage.type cannot change from Ephemeral to Persistent: set it back to Ephemeral",
@@ -225,38 +225,38 @@ func TestRun_StorageTypeChange(t *testing.T) {
 		{
 			name: "a missing type is Persistent",
 			old:  storageInstance(sized("10Gi")),
-			in:   storageInstance(typed(v1alpha1.StorageTypePersistent, "20Gi")),
+			in:   storageInstance(typed(oecorev1.StorageTypePersistent, "20Gi")),
 		},
 		{
 			name: "Ephemeral stays Ephemeral",
-			old:  storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			old:  storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 		},
 		{
 			name: "in the write that changes the component's type",
 			old:  withComponentType(storageInstance(sized("10Gi")), "valkey"),
-			in:   withComponentType(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), "valkey-sentinel"),
+			in:   withComponentType(storageInstance(typed(oecorev1.StorageTypeEphemeral, "")), "valkey-sentinel"),
 		},
 		// alpha.2 had no type, so its storage: {} may move to Ephemeral.
 		{
 			name: "a storage stored without a size",
-			old:  storageInstance(&v1alpha1.Storage{}),
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			old:  storageInstance(&oecorev1.Storage{}),
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 		},
 		{
 			name: "a storage of type Persistent stored without a size",
-			old:  storageInstance(typed(v1alpha1.StorageTypePersistent, "")),
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			old:  storageInstance(typed(oecorev1.StorageTypePersistent, "")),
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 		},
 		{
 			name: "a storage added to a component",
 			old:  storageInstance(nil),
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 		},
 		{
 			name: "a component added",
-			old:  &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "valkey"}}},
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			old:  &oecorev1.Instance{Spec: oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "valkey"}}},
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 		},
 	}
 	for _, tc := range tests {
@@ -276,9 +276,9 @@ func TestRun_StorageTypeChange(t *testing.T) {
 // withRecordedPersistent records, in in's status, that the engine's storage
 // is Persistent for componentType, as the reconciler does before the
 // provider is called.
-func withRecordedPersistent(in *v1alpha1.Instance, componentType string) *v1alpha1.Instance {
-	in.Status.Components = []v1alpha1.ComponentStatus{{
-		Name: "engine", Type: componentType, Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent},
+func withRecordedPersistent(in *oecorev1.Instance, componentType string) *oecorev1.Instance {
+	in.Status.Components = []oecorev1.ComponentStatus{{
+		Name: "engine", Type: componentType, Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent},
 	}}
 	return in
 }
@@ -295,41 +295,41 @@ func TestRun_StorageTypeChangeRecorded(t *testing.T) {
 
 	tests := []struct {
 		name string
-		old  *v1alpha1.Instance
-		in   *v1alpha1.Instance
+		old  *oecorev1.Instance
+		in   *oecorev1.Instance
 		want []string
 	}{
 		{
 			name: "setting back the recorded type after a change got in",
-			old:  withRecordedPersistent(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), ""),
+			old:  withRecordedPersistent(storageInstance(typed(oecorev1.StorageTypeEphemeral, "")), ""),
 			in:   storageInstance(sized("10Gi")),
 		},
 		{
 			name: "keeping a change that got in",
-			old:  withRecordedPersistent(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), ""),
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			old:  withRecordedPersistent(storageInstance(typed(oecorev1.StorageTypeEphemeral, "")), ""),
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 			want: []string{keptEphemeral},
 		},
 		{
 			name: "a change from the recorded type, which the stored spec still has",
 			old:  withRecordedPersistent(storageInstance(sized("10Gi")), ""),
-			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			in:   storageInstance(typed(oecorev1.StorageTypeEphemeral, "")),
 			want: []string{keptEphemeral},
 		},
 		{
 			name: "in the write that changes the component's type from the recorded one",
 			old:  withRecordedPersistent(withComponentType(storageInstance(sized("10Gi")), "valkey"), "valkey"),
-			in:   withComponentType(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), "valkey-sentinel"),
+			in:   withComponentType(storageInstance(typed(oecorev1.StorageTypeEphemeral, "")), "valkey-sentinel"),
 		},
 		{
 			name: "after a change of the component's type got in",
 			old:  withRecordedPersistent(withComponentType(storageInstance(sized("10Gi")), "valkey-sentinel"), "valkey"),
-			in:   withComponentType(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), "valkey-sentinel"),
+			in:   withComponentType(storageInstance(typed(oecorev1.StorageTypeEphemeral, "")), "valkey-sentinel"),
 		},
 		{
 			name: "storage added back to a component that still has a record",
 			old:  withRecordedPersistent(withComponentType(storageInstance(nil), "valkey"), "valkey"),
-			in:   withComponentType(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), "valkey"),
+			in:   withComponentType(storageInstance(typed(oecorev1.StorageTypeEphemeral, "")), "valkey"),
 			want: []string{keptEphemeral},
 		},
 	}
@@ -349,33 +349,33 @@ func TestRun_StorageTypeChangeRecorded(t *testing.T) {
 // recorded with it.
 func TestRecordedStorageTypes(t *testing.T) {
 	t.Parallel()
-	in := &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{Components: map[string]v1alpha1.ComponentSpec{
-		"engine":    {Type: "valkey", Storage: typed(v1alpha1.StorageTypeEphemeral, "")},
+	in := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
+		"engine":    {Type: "valkey", Storage: typed(oecorev1.StorageTypeEphemeral, "")},
 		"untyped":   {Storage: sized("1Gi")},
-		"retyped":   {Type: "valkey-sentinel", Storage: typed(v1alpha1.StorageTypeEphemeral, "")},
+		"retyped":   {Type: "valkey-sentinel", Storage: typed(oecorev1.StorageTypeEphemeral, "")},
 		"stateless": {Type: "valkey"},
 		"new":       {Type: "valkey", Storage: sized("1Gi")},
 	}}}
-	recorded := []v1alpha1.ComponentStatus{
-		{Name: "engine", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
-		{Name: "untyped", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
-		{Name: "retyped", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
-		{Name: "stateless", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
+	recorded := []oecorev1.ComponentStatus{
+		{Name: "engine", Type: "valkey", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent}},
+		{Name: "untyped", Type: "valkey", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent}},
+		{Name: "retyped", Type: "valkey", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent}},
+		{Name: "stateless", Type: "valkey", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent}},
 		{Name: "new", Replicas: new(int32(1))},
-		{Name: "removed", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
+		{Name: "removed", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent}},
 	}
 
 	got := RecordedStorageTypes(in, recorded)
 
-	want := map[string]v1alpha1.StorageType{
-		"engine":  v1alpha1.StorageTypePersistent,
-		"untyped": v1alpha1.StorageTypePersistent,
+	want := map[string]oecorev1.StorageType{
+		"engine":  oecorev1.StorageTypePersistent,
+		"untyped": oecorev1.StorageTypePersistent,
 	}
 	assert.Equal(t, want, got)
 	assert.Empty(t, RecordedStorageTypes(in, nil))
 }
 
-func withComponentType(in *v1alpha1.Instance, componentType string) *v1alpha1.Instance {
+func withComponentType(in *oecorev1.Instance, componentType string) *oecorev1.Instance {
 	engine := in.Spec.Components["engine"]
 	engine.Type = componentType
 	in.Spec.Components["engine"] = engine
@@ -387,17 +387,17 @@ func withComponentType(in *v1alpha1.Instance, componentType string) *v1alpha1.In
 func TestCheckStorageTypes(t *testing.T) {
 	t.Parallel()
 	path := field.NewPath("spec", "components")
-	in := &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{Components: map[string]v1alpha1.ComponentSpec{
-		"engine":    {Storage: typed(v1alpha1.StorageTypeEphemeral, "")},
+	in := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
+		"engine":    {Storage: typed(oecorev1.StorageTypeEphemeral, "")},
 		"replica":   {Storage: sized("1Gi")},
-		"sentinel":  {Storage: typed(v1alpha1.StorageTypeEphemeral, "")},
+		"sentinel":  {Storage: typed(oecorev1.StorageTypeEphemeral, "")},
 		"stateless": {},
 	}}}
 
-	errs := CheckStorageTypes(path, in, map[string]v1alpha1.StorageType{
-		"engine":    v1alpha1.StorageTypePersistent,
+	errs := CheckStorageTypes(path, in, map[string]oecorev1.StorageType{
+		"engine":    oecorev1.StorageTypePersistent,
 		"replica":   "",
-		"stateless": v1alpha1.StorageTypePersistent,
+		"stateless": oecorev1.StorageTypePersistent,
 	})
 
 	want := []string{
@@ -422,26 +422,26 @@ func TestDeclaresStorageType(t *testing.T) {
 	tests := []struct {
 		name     string
 		schema   string
-		accepted []v1alpha1.StorageType
+		accepted []oecorev1.StorageType
 	}{
-		{name: "nothing declared", accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent}},
-		{name: "storage declared whole", schema: "properties:\n  storage: {}", accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent}},
+		{name: "nothing declared", accepted: []oecorev1.StorageType{oecorev1.StorageTypePersistent}},
+		{name: "storage declared whole", schema: "properties:\n  storage: {}", accepted: []oecorev1.StorageType{oecorev1.StorageTypePersistent}},
 		{
 			name:     "type declared without an enum",
 			schema:   "properties:\n  storage:\n    properties:\n      type: {}",
-			accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent},
+			accepted: []oecorev1.StorageType{oecorev1.StorageTypePersistent},
 		},
 		{
 			name:     "Ephemeral listed",
 			schema:   ephemeralDeclared,
-			accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent, v1alpha1.StorageTypeEphemeral},
+			accepted: []oecorev1.StorageType{oecorev1.StorageTypePersistent, oecorev1.StorageTypeEphemeral},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var accepted []v1alpha1.StorageType
-			for _, storageType := range []v1alpha1.StorageType{v1alpha1.StorageTypePersistent, v1alpha1.StorageTypeEphemeral, "Tiered"} {
+			var accepted []oecorev1.StorageType
+			for _, storageType := range []oecorev1.StorageType{oecorev1.StorageTypePersistent, oecorev1.StorageTypeEphemeral, "Tiered"} {
 				if DeclaresStorageType(declared(tc.schema), storageType) {
 					accepted = append(accepted, storageType)
 				}

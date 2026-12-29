@@ -20,10 +20,10 @@ import (
 	"regexp"
 	"strings"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
-var kindPattern = regexp.MustCompile(corev1alpha1.KindPattern)
+var kindPattern = regexp.MustCompile(oecorev1.KindPattern)
 
 // componentKinds reads the optional componentTypes block of provider.yaml,
 // which declares the kind of each component type (e.g. mongod: {kind:

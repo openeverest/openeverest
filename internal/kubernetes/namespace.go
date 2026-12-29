@@ -51,14 +51,6 @@ func GetSystemNamespaces(systemNamespace string) []string {
 	}
 }
 
-// CreateNamespace creates the given namespace.
-func (k *Kubernetes) CreateNamespace(ctx context.Context, namespace *corev1.Namespace) (*corev1.Namespace, error) {
-	if err := k.k8sClient.Create(ctx, namespace); err != nil {
-		return nil, err
-	}
-	return namespace, nil
-}
-
 // GetNamespace returns a namespace that matches the criteria.
 func (k *Kubernetes) GetNamespace(ctx context.Context, key ctrlclient.ObjectKey) (*corev1.Namespace, error) {
 	result := &corev1.Namespace{}
@@ -92,11 +84,6 @@ func isSystemNamespace(name string, systemNamespaces []string) bool {
 		name == "openshift" || strings.HasPrefix(name, "openshift-")
 }
 
-// DeleteNamespace deletes a namespace that matches the criteria.
-func (k *Kubernetes) DeleteNamespace(ctx context.Context, obj *corev1.Namespace) error {
-	return k.k8sClient.Delete(ctx, obj)
-}
-
 // ListNamespaces lists all namespaces that match the criteria.
 // This method returns a list of full objects (meta and spec).
 func (k *Kubernetes) ListNamespaces(ctx context.Context, opts ...ctrlclient.ListOption) (*corev1.NamespaceList, error) {
@@ -105,12 +92,4 @@ func (k *Kubernetes) ListNamespaces(ctx context.Context, opts ...ctrlclient.List
 		return nil, err
 	}
 	return result, nil
-}
-
-// UpdateNamespace updates the given namespace.
-func (k *Kubernetes) UpdateNamespace(ctx context.Context, namespace *corev1.Namespace) (*corev1.Namespace, error) {
-	if err := k.k8sClient.Update(ctx, namespace); err != nil {
-		return nil, err
-	}
-	return namespace, nil
 }

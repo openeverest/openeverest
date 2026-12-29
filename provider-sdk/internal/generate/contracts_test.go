@@ -31,7 +31,7 @@ import (
 	"gopkg.in/yaml.v3"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const (
@@ -308,7 +308,7 @@ func TestMonitoringFileMirrorsProviderMonitoring(t *testing.T) {
 		return names
 	}
 	assert.ElementsMatch(t,
-		jsonNames(reflect.TypeFor[corev1alpha1.ProviderMonitoring]()),
+		jsonNames(reflect.TypeFor[oecorev1.ProviderMonitoring]()),
 		jsonNames(reflect.TypeFor[monitoringFile]()),
 	)
 }

@@ -26,9 +26,10 @@ import (
 var providerCmd = &cobra.Command{
 	Use:     "provider <command> [flags]",
 	Aliases: []string{"prov"},
+	GroupID: groupAPI,
 	Args:    common.NoSubcommandArgs,
-	Short:   "Manage Everest providers",
-	Long:    "Manage Everest providers",
+	Short:   "Manage OpenEverest providers",
+	Long:    "Manage OpenEverest providers",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -37,4 +38,5 @@ var providerCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(providerCmd)
 	providerCmd.AddCommand(provider.GetListCmd())
+	markPreview(providerCmd)
 }

@@ -33,7 +33,7 @@ var (
 		Use:   "create [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Create a backup storage",
-		Long: `Create a BackupStorage resource via the Everest API.
+		Long: `Create a BackupStorage resource via the OpenEverest API.
 
 A backup storage is a bucket, and optionally a --prefix within it, of a
 BackupStorageClass: the object storage technology, "s3" by default. The
@@ -62,31 +62,31 @@ PEM bundle),
 
 Secrets the CLI created are deleted again if the backup storage is not
 created. The server checks the storage against its class afterwards: see
-the ACCEPTED column of 'everestctl backup-storage list'.`,
+the ACCEPTED column of 'openeverest backup-storage list'.`,
 		Example: `  # S3, credentials read from a KEY=VALUE file
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --region us-east-1 --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-file ./s3.env
 
   # Reference an existing credentials Secret, write under a prefix
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --prefix team-a/prod --region us-east-1 \
     --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-secret s3-prod-credentials
 
   # MinIO with a private CA, parameters spelled out
-  everestctl bs create --name minio -n team-a --bucket backups \
+  openeverest bs create --name minio -n team-a --bucket backups \
     --parameter region=us-east-1 --parameter endpointURL=https://minio.minio.svc:9000 \
     --parameter forcePathStyle=true --parameter implementation=minio \
     --credentials-file ./minio.env --ca-file ./minio-ca.pem
 
   # Have the server validate the Secret and the backup storage without creating them
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --region us-east-1 --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-file ./s3.env --dry-run=server
 
   # Specific cluster and context
-  everestctl backup-storage create --name s3-prod -n team-a --bucket my-backups \
+  openeverest backup-storage create --name s3-prod -n team-a --bucket my-backups \
     --region us-east-1 --endpoint-url https://s3.us-east-1.amazonaws.com \
     --credentials-secret s3-prod-credentials --cluster staging --context staging-ctx`,
 		PreRun: createPreRun,
@@ -110,7 +110,7 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.CASecret, cli.FlagBackupStorageCASecret, "", "Existing Secret holding the PEM CA bundle, as NAME[:KEY] (KEY defaults to ca.crt)")
 	createCmd.Flags().BoolVar(&createOpts.InsecureSkipTLSVerify, cli.FlagBackupStorageInsecureSkipTLSVerify, false, "Do not verify the server certificate of the store")
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagBackupStorageCluster, "main", "Cluster name")
-	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: current context)")
+	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	createCmd.Flags().StringVar(&createOpts.DryRun, cli.FlagBackupStorageDryRun, cli.DryRunNone,
 		`"client" prints the backup storage and the Secrets' keys without sending anything; "server" has the server validate them, without creating them`,
 	)
@@ -128,7 +128,7 @@ func createPreRun(cmd *cobra.Command, _ []string) {
 func createRun(cmd *cobra.Command, _ []string) {
 	readParameterShorthands(cmd, &createOpts.Parameters)
 
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), createCfg.Pretty)
 		os.Exit(1)

@@ -30,7 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // Field managers of the status fields core writes. Every writer applies
@@ -68,27 +68,27 @@ func BindingName(instance, entry string) string {
 // is omitted while the class is not resolved yet.
 func BindingLabels(instance, entry, destination, class string) map[string]string {
 	l := map[string]string{
-		monitoringv1alpha1.BindingInstanceLabel:    instance,
-		monitoringv1alpha1.BindingEntryLabel:       entry,
-		monitoringv1alpha1.BindingDestinationLabel: destination,
+		monitoringv1.BindingInstanceLabel:    instance,
+		monitoringv1.BindingEntryLabel:       entry,
+		monitoringv1.BindingDestinationLabel: destination,
 	}
 	if class != "" {
-		l[monitoringv1alpha1.BindingClassLabel] = class
+		l[monitoringv1.BindingClassLabel] = class
 	}
 	return l
 }
 
 // IsAccepted reports whether the binding's Accepted condition is True for
 // the binding's current generation.
-func IsAccepted(b *monitoringv1alpha1.MonitoringBinding) bool {
-	cond := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionAccepted)
+func IsAccepted(b *monitoringv1.MonitoringBinding) bool {
+	cond := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionAccepted)
 	return cond != nil && cond.Status == metav1.ConditionTrue && cond.ObservedGeneration == b.Generation
 }
 
 // ClassIsAccepted reports whether a class has been claimed by its controller
 // at its current generation. An Accepted condition observed at another
 // generation is stale and counts as not accepted.
-func ClassIsAccepted(class *monitoringv1alpha1.MonitoringClass) bool {
-	cond := meta.FindStatusCondition(class.Status.Conditions, monitoringv1alpha1.MonitoringClassConditionAccepted)
+func ClassIsAccepted(class *monitoringv1.MonitoringClass) bool {
+	cond := meta.FindStatusCondition(class.Status.Conditions, monitoringv1.MonitoringClassConditionAccepted)
 	return cond != nil && cond.Status == metav1.ConditionTrue && cond.ObservedGeneration == class.Generation
 }

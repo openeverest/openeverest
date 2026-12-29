@@ -33,9 +33,9 @@ var (
 	accountsListCmd = &cobra.Command{
 		Use:     "list [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts list --no-headers",
-		Long:    "List all Everest user accounts",
-		Short:   "List all Everest user accounts",
+		Example: "openeverest accounts list --no-headers",
+		Long:    "List all OpenEverest user accounts",
+		Short:   "List all OpenEverest user accounts",
 		PreRun:  accountsListPreRun,
 		Run:     accountsListRun,
 	}

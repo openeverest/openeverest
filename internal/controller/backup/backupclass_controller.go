@@ -28,8 +28,8 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -57,13 +57,13 @@ type BackupClassReconciler struct { //nolint:revive // named like the other reco
 
 // Reconcile publishes the class's compatibility with its executor Provider.
 func (r *BackupClassReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	class := &backupv1alpha1.BackupClass{}
+	class := &backupv1.BackupClass{}
 	if err := r.Get(ctx, req.NamespacedName, class); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	providerFound := false
 	if name := class.Spec.ExecutorProvider(); name != "" {
-		err := r.Get(ctx, types.NamespacedName{Name: name}, &corev1alpha1.Provider{})
+		err := r.Get(ctx, types.NamespacedName{Name: name}, &oecorev1.Provider{})
 		switch {
 		case err == nil:
 			providerFound = true
@@ -88,9 +88,9 @@ func (r *BackupClassReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 // SetupWithManager sets up the controller with the Manager. Status changes
 // of a class are watched too: its executor's Accepted condition is an input.
 func (r *BackupClassReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &backupv1alpha1.BackupClass{}, backupClassProviderField,
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &backupv1.BackupClass{}, backupClassProviderField,
 		func(obj client.Object) []string {
-			bc, ok := obj.(*backupv1alpha1.BackupClass)
+			bc, ok := obj.(*backupv1.BackupClass)
 			if !ok || bc.Spec.ExecutorProvider() == "" {
 				return nil
 			}
@@ -100,15 +100,15 @@ func (r *BackupClassReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return fmt.Errorf("index BackupClasses by provider: %w", err)
 	}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&backupv1alpha1.BackupClass{}).
+		For(&backupv1.BackupClass{}).
 		Named("backup-backupclass").
-		Watches(&corev1alpha1.Provider{}, handler.EnqueueRequestsFromMapFunc(r.classesOfProvider)).
+		Watches(&oecorev1.Provider{}, handler.EnqueueRequestsFromMapFunc(r.classesOfProvider)).
 		Complete(r)
 }
 
 // classesOfProvider maps a Provider to the BackupClasses it executes.
 func (r *BackupClassReconciler) classesOfProvider(ctx context.Context, obj client.Object) []reconcile.Request {
-	list := &backupv1alpha1.BackupClassList{}
+	list := &backupv1.BackupClassList{}
 	if err := r.List(ctx, list, client.MatchingFieldsSelector{Selector: fields.OneTermEqualSelector(backupClassProviderField, obj.GetName())}); err != nil {
 		logf.FromContext(ctx).Error(err, "List BackupClasses to enqueue", "provider", obj.GetName())
 		return nil

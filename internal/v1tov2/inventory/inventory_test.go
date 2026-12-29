@@ -142,7 +142,13 @@ const v1Inventory = `{
   ],
   "dataImports": [
     {"namespace": "everest", "name": "mig-pg-import", "database": "mig-pg", "state": "Succeeded", "dataImporterName": "everest-percona-pg-operator"}
-  ]
+  ],
+  "platform": {
+    "serverService": "everest",
+    "secrets": ["everest-accounts", "everest-jwt", "everest-blocklist"],
+    "configMaps": ["everest-rbac", "everest-settings"],
+    "initialAdminPassword": true
+  }
 }`
 
 func TestDiscover(t *testing.T) {

@@ -14,7 +14,7 @@
 
 import { useContext, useState } from 'react';
 import { Box, MenuItem } from '@mui/material';
-import { MenuButton } from '@percona/ui-lib';
+import { MenuButton } from '@openeverest/ui-lib';
 import { ScheduleModalContext } from '../../backups.context';
 import { isInstanceRestoring } from 'utils/instance-gating';
 import ScheduledBackupsList from './scheduled-backups-list';

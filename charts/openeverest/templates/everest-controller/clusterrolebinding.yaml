@@ -7,13 +7,13 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: kustomize
     app.kubernetes.io/name: openeverest
-  name: everest-controller-manager-rolebinding
+  name: openeverest-controller
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: everest-controller-manager-role
+  name: openeverest-controller
 subjects:
 - kind: ServiceAccount
-  name: everest-controller-manager
+  name: openeverest-controller
   namespace: {{ include "everest.namespace" . }}
 {{- end }}

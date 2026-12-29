@@ -21,11 +21,11 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListProviders returns list of providers.
-func (h *k8sHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
+func (h *k8sHandler) ListProviders(ctx context.Context, cluster string) (*oecorev1.ProviderList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func (h *k8sHandler) ListProviders(ctx context.Context, cluster string) (*corev1
 }
 
 // GetProvider returns provider that matches the criteria.
-func (h *k8sHandler) GetProvider(ctx context.Context, cluster, name string) (*corev1alpha1.Provider, error) {
+func (h *k8sHandler) GetProvider(ctx context.Context, cluster, name string) (*oecorev1.Provider, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err

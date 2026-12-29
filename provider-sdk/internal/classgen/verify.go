@@ -32,11 +32,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // coreInterprets reports whether OpenEverest interprets the objects of the
@@ -45,12 +45,12 @@ import (
 // can serve the object.
 func coreInterprets(gk schema.GroupKind) bool {
 	switch gk {
-	case schema.GroupKind{Group: monitoringv1alpha1.GroupVersion.Group, Kind: "MonitoringClass"},
-		schema.GroupKind{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupStorageClass"},
-		schema.GroupKind{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupClass"},
-		schema.GroupKind{Group: corev1alpha1.GroupVersion.Group, Kind: "Provider"},
-		schema.GroupKind{Group: corev1alpha1.GroupVersion.Group, Kind: "ClusterInstancePreset"},
-		schema.GroupKind{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "Plugin"}:
+	case schema.GroupKind{Group: monitoringv1.GroupVersion.Group, Kind: "MonitoringClass"},
+		schema.GroupKind{Group: backupv1.GroupVersion.Group, Kind: "BackupStorageClass"},
+		schema.GroupKind{Group: backupv1.GroupVersion.Group, Kind: "BackupClass"},
+		schema.GroupKind{Group: oecorev1.GroupVersion.Group, Kind: "Provider"},
+		schema.GroupKind{Group: oecorev1.GroupVersion.Group, Kind: "ClusterInstancePreset"},
+		schema.GroupKind{Group: extensionsv1.GroupVersion.Group, Kind: "Plugin"}:
 		return true
 	default:
 		return false

@@ -21,29 +21,29 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
-func withTopology(topology *v1alpha1.TopologySpec) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) { in.Spec.Topology = topology }
+func withTopology(topology *oecorev1.TopologySpec) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) { in.Spec.Topology = topology }
 }
 
 // recorded returns in with status.topology.type set to topology, as the
 // reconciler records it.
-func recorded(in *v1alpha1.Instance, topology string) *v1alpha1.Instance {
-	in.Status.Topology = &v1alpha1.TopologyStatus{Type: topology}
+func recorded(in *oecorev1.Instance, topology string) *oecorev1.Instance {
+	in.Status.Topology = &oecorev1.TopologyStatus{Type: topology}
 	return in
 }
 
 // withoutType returns in with no spec.topology.
-func withoutType(in *v1alpha1.Instance) *v1alpha1.Instance {
+func withoutType(in *oecorev1.Instance) *oecorev1.Instance {
 	in.Spec.Topology = nil
 	return in
 }
 
 // edited returns in with an edit that leaves the topology alone.
-func edited(in *v1alpha1.Instance) *v1alpha1.Instance {
+func edited(in *oecorev1.Instance) *oecorev1.Instance {
 	in.Spec.Version = "7.0"
 	return in
 }
@@ -68,8 +68,8 @@ func TestRunAdmissionTopology(t *testing.T) {
 		name            string
 		defaultTopology string
 		reconcile       bool
-		old             *v1alpha1.Instance
-		instance        *v1alpha1.Instance
+		old             *oecorev1.Instance
+		instance        *oecorev1.Instance
 		want            []string
 	}{
 		{
@@ -120,14 +120,14 @@ func TestRunAdmissionTopology(t *testing.T) {
 		{
 			name:            "a stored empty type counts as unset",
 			defaultTopology: "replicaSet",
-			old:             replicaSet(withTopology(&v1alpha1.TopologySpec{})),
+			old:             replicaSet(withTopology(&oecorev1.TopologySpec{})),
 			instance:        sharded(nil),
 			want:            []string{change("replicaSet", "sharded", true)},
 		},
 		{
 			name:            "a stored empty type may be set to the default",
 			defaultTopology: "replicaSet",
-			old:             replicaSet(withTopology(&v1alpha1.TopologySpec{})),
+			old:             replicaSet(withTopology(&oecorev1.TopologySpec{})),
 			instance:        replicaSet(nil),
 		},
 		{
@@ -147,7 +147,7 @@ func TestRunAdmissionTopology(t *testing.T) {
 			name:            "an update that keeps the type unset",
 			defaultTopology: "replicaSet",
 			old:             replicaSet(withTopology(nil)),
-			instance:        replicaSet(func(in *v1alpha1.Instance) { in.Spec.Topology = nil; scaled(in) }),
+			instance:        replicaSet(func(in *oecorev1.Instance) { in.Spec.Topology = nil; scaled(in) }),
 		},
 		{
 			name:            "never reconciled: an update that keeps a type other than the default",
@@ -203,7 +203,7 @@ func TestRunAdmissionTopology(t *testing.T) {
 			name:            "an undeclared topology is left to the catalog check",
 			defaultTopology: "replicaSet",
 			old:             recorded(replicaSet(nil), "replicaSet"),
-			instance:        recorded(replicaSet(withTopology(&v1alpha1.TopologySpec{Type: "standalone"})), "replicaSet"),
+			instance:        recorded(replicaSet(withTopology(&oecorev1.TopologySpec{Type: "standalone"})), "replicaSet"),
 			want:            []string{`spec.topology.type: Unsupported value: "standalone": supported values: "replicaSet", "sharded"`},
 		},
 		{
@@ -252,8 +252,8 @@ func TestRunResolvesTheTopology(t *testing.T) {
 	tests := []struct {
 		name            string
 		defaultTopology string
-		old             *v1alpha1.Instance
-		instance        *v1alpha1.Instance
+		old             *oecorev1.Instance
+		instance        *oecorev1.Instance
 		want            string
 		wantOld         string
 	}{

@@ -20,7 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // BindingReady derives the Ready condition of binding b from its Accepted
@@ -32,36 +32,36 @@ import (
 // is quoted, never its message, which can name Secrets or carry backend
 // errors that readers of the binding and the Instance may not see otherwise.
 func BindingReady(
-	b *monitoringv1alpha1.MonitoringBinding,
+	b *monitoringv1.MonitoringBinding,
 	accepted, configured metav1.Condition,
-	dst *monitoringv1alpha1.MonitoringDestination,
+	dst *monitoringv1.MonitoringDestination,
 ) metav1.Condition {
 	name := b.Spec.DestinationRef.Name
 	dstStatus, dstReason := DestinationReadiness(dst)
 	var (
-		reason monitoringv1alpha1.BindingReadyReason
+		reason monitoringv1.BindingReadyReason
 		msg    string
 	)
 	switch {
 	case accepted.Status == metav1.ConditionFalse:
-		reason, msg = monitoringv1alpha1.ReasonBindingNotAccepted, fmt.Sprintf("Binding is not Accepted (%s)", accepted.Reason)
+		reason, msg = monitoringv1.ReasonBindingNotAccepted, fmt.Sprintf("Binding is not Accepted (%s)", accepted.Reason)
 	case configured.Status == metav1.ConditionFalse:
-		reason, msg = monitoringv1alpha1.ReasonBindingNotConfigured, fmt.Sprintf("Binding is not Configured (%s)", configured.Reason)
+		reason, msg = monitoringv1.ReasonBindingNotConfigured, fmt.Sprintf("Binding is not Configured (%s)", configured.Reason)
 	case dstStatus == metav1.ConditionFalse:
-		reason, msg = monitoringv1alpha1.ReasonDestinationNotReady, fmt.Sprintf("MonitoringDestination %q is not Ready (%s)", name, dstReason)
+		reason, msg = monitoringv1.ReasonDestinationNotReady, fmt.Sprintf("MonitoringDestination %q is not Ready (%s)", name, dstReason)
 	case accepted.Status != metav1.ConditionTrue:
-		reason, msg = monitoringv1alpha1.ReasonBindingReadyPending, "Waiting for the binding to be Accepted"
+		reason, msg = monitoringv1.ReasonBindingReadyPending, "Waiting for the binding to be Accepted"
 	case configured.Status != metav1.ConditionTrue:
-		reason, msg = monitoringv1alpha1.ReasonBindingReadyPending, "Waiting for the binding to be Configured"
+		reason, msg = monitoringv1.ReasonBindingReadyPending, "Waiting for the binding to be Configured"
 	case dst == nil:
-		reason, msg = monitoringv1alpha1.ReasonBindingReadyPending, fmt.Sprintf("MonitoringDestination %q not found", name)
+		reason, msg = monitoringv1.ReasonBindingReadyPending, fmt.Sprintf("MonitoringDestination %q not found", name)
 	case dstStatus != metav1.ConditionTrue:
-		reason, msg = monitoringv1alpha1.ReasonBindingReadyPending, fmt.Sprintf("Waiting for MonitoringDestination %q to report Ready", name)
+		reason, msg = monitoringv1.ReasonBindingReadyPending, fmt.Sprintf("Waiting for MonitoringDestination %q to report Ready", name)
 	default:
-		reason, msg = monitoringv1alpha1.ReasonBindingReady, fmt.Sprintf("Configured, and MonitoringDestination %q is Ready", name)
+		reason, msg = monitoringv1.ReasonBindingReady, fmt.Sprintf("Configured, and MonitoringDestination %q is Ready", name)
 	}
 	return metav1.Condition{
-		Type:               monitoringv1alpha1.MonitoringBindingConditionReady,
+		Type:               monitoringv1.MonitoringBindingConditionReady,
 		Status:             reason.Status(),
 		ObservedGeneration: b.Generation,
 		Reason:             string(reason),
@@ -73,11 +73,11 @@ func BindingReady(
 // DestinationReadiness returns the status and reason of the destination's
 // Ready condition: Unknown and no reason when dst is nil, or the condition
 // is missing or was reported for an older generation.
-func DestinationReadiness(dst *monitoringv1alpha1.MonitoringDestination) (metav1.ConditionStatus, string) {
+func DestinationReadiness(dst *monitoringv1.MonitoringDestination) (metav1.ConditionStatus, string) {
 	if dst == nil {
 		return metav1.ConditionUnknown, ""
 	}
-	cond := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1alpha1.MonitoringDestinationConditionReady)
+	cond := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1.MonitoringDestinationConditionReady)
 	if cond == nil || cond.ObservedGeneration != dst.Generation {
 		return metav1.ConditionUnknown, ""
 	}

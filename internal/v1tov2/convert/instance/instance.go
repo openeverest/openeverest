@@ -35,8 +35,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
@@ -45,9 +45,9 @@ import (
 const (
 	// AnnotationAdoptedFrom names the v1 DatabaseCluster the Instance
 	// replaces, as databasecluster.everest.percona.com/<name>.
-	AnnotationAdoptedFrom = "openeverest.io/adopted-from"
+	AnnotationAdoptedFrom = "migration.openeverest.io/adopted-from"
 	// AnnotationAdoptedFromUID is the UID of that DatabaseCluster.
-	AnnotationAdoptedFromUID = "openeverest.io/adopted-from-uid"
+	AnnotationAdoptedFromUID = "migration.openeverest.io/adopted-from-uid"
 )
 
 // Component names, shared by the three Percona providers.
@@ -64,7 +64,7 @@ type Input struct {
 	// and its Percona custom resource.
 	Database *inventory.Database
 	// Provider is the Provider of the release that takes the engine over.
-	Provider *corev1alpha1.Provider
+	Provider *oecorev1.Provider
 	// LoadBalancerConfig is the v1 LoadBalancerConfig the DatabaseCluster
 	// names in spec.proxy.expose.loadBalancerConfigName, if any. The
 	// annotations come from the custom resource, where v1 rendered the
@@ -79,7 +79,7 @@ type Input struct {
 // Result is the Instance that adopts a database, and what else adopting it
 // takes.
 type Result struct {
-	Instance *corev1alpha1.Instance `json:"instance"`
+	Instance *oecorev1.Instance `json:"instance"`
 	// SecretCopies are the Secrets to copy, in the Instance's namespace,
 	// before the Instance is created: the provider reads them under other
 	// names than the cluster uses.
@@ -132,7 +132,7 @@ func Convert(in Input) (*Result, error) {
 // converter holds the state of one conversion.
 type converter struct {
 	db       *inventory.Database
-	provider *corev1alpha1.Provider
+	provider *oecorev1.Provider
 	lbc      *unstructured.Unstructured
 	psp      *unstructured.Unstructured
 	// cr is the live Percona custom resource.
@@ -141,8 +141,8 @@ type converter struct {
 	dcRef string
 
 	topology string
-	bundle   corev1alpha1.VersionBundle
-	spec     *corev1alpha1.InstanceSpec
+	bundle   oecorev1.VersionBundle
+	spec     *oecorev1.InstanceSpec
 	// The parameters of the Instance, its topology and its components,
 	// encoded once every one is set.
 	instanceParams map[string]any
@@ -268,10 +268,10 @@ func (c *converter) topologyOf() (string, error) {
 }
 
 // newInstance returns the Instance without its components.
-func (c *converter) newInstance() *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func (c *converter) newInstance() *oecorev1.Instance {
+	return &oecorev1.Instance{
 		TypeMeta: metav1.TypeMeta{
-			APIVersion: corev1alpha1.GroupVersion.String(),
+			APIVersion: oecorev1.GroupVersion.String(),
 			Kind:       "Instance",
 		},
 		ObjectMeta: metav1.ObjectMeta{
@@ -282,11 +282,11 @@ func (c *converter) newInstance() *corev1alpha1.Instance {
 				AnnotationAdoptedFromUID: string(c.db.Object.GetUID()),
 			},
 		},
-		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: commonv1alpha1.ObjectRef{Name: c.provider.Name},
+		Spec: oecorev1.InstanceSpec{
+			ProviderRef: commonv1.ObjectRef{Name: c.provider.Name},
 			Version:     c.bundle.Name,
-			Topology:    &corev1alpha1.TopologySpec{Type: c.topology},
-			Components:  make(map[string]corev1alpha1.ComponentSpec),
+			Topology:    &oecorev1.TopologySpec{Type: c.topology},
+			Components:  make(map[string]oecorev1.ComponentSpec),
 		},
 	}
 }

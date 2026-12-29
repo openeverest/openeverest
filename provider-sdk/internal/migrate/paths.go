@@ -68,6 +68,15 @@ var moves = []move{
 	{OldCoreModule + "/backupstorageclasses", StorageClassesModule, StorageClassesModule},
 }
 
+// The API groups, whose packages went from v1alpha1 to v1 in place before
+// 2.0.0, and changed name with their path.
+var apiGroups = []string{"backup", "common", "core", "extensions", "monitoring"}
+
+const (
+	oldAPIVersion = "v1alpha1"
+	newAPIVersion = "v1"
+)
+
 // The package of the generated CRDs, which changed name as well as path.
 const (
 	oldCRDsPackage = OldCoreModule + "/config/crd/bases"
@@ -120,9 +129,16 @@ func newPath(pkg string) (path, module, oldName string, ok bool) {
 		return newCRDsPackage, APIModule, oldCRDsName, true
 	}
 	for _, m := range moves {
-		if within(pkg, m.oldPrefix) {
-			return m.newPrefix + strings.TrimPrefix(pkg, m.oldPrefix), m.module, "", true
+		if !within(pkg, m.oldPrefix) {
+			continue
 		}
+		path := m.newPrefix + strings.TrimPrefix(pkg, m.oldPrefix)
+		for _, g := range apiGroups {
+			if path == APIModule+"/"+g+"/"+oldAPIVersion {
+				return APIModule + "/" + g + "/" + newAPIVersion, m.module, oldAPIVersion, true
+			}
+		}
+		return path, m.module, "", true
 	}
 	return "", "", "", false
 }

@@ -15,24 +15,3 @@
 // limitations under the License.
 
 package kubernetes
-
-import (
-	"context"
-
-	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-)
-
-// ListCRDs lists all CRDs that match the criteria.
-func (k *Kubernetes) ListCRDs(ctx context.Context, opts ...ctrlclient.ListOption) (*apiextv1.CustomResourceDefinitionList, error) {
-	result := &apiextv1.CustomResourceDefinitionList{}
-	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-// DeleteCRD deletes a CRD that matches the criteria.
-func (k *Kubernetes) DeleteCRD(ctx context.Context, obj *apiextv1.CustomResourceDefinition) error {
-	return k.k8sClient.Delete(ctx, obj)
-}

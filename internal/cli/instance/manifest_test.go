@@ -35,7 +35,7 @@ import (
 // dryRunResponse is what the API server returns for a create with
 // dryRun=All: the object it would have stored, server fields included.
 const dryRunResponse = `{
-	"apiVersion": "core.openeverest.io/v1alpha1",
+	"apiVersion": "core.openeverest.io/v1",
 	"kind": "Instance",
 	"metadata": {
 		"name": "my-db",
@@ -46,7 +46,7 @@ const dryRunResponse = `{
 		"resourceVersion": "4242",
 		"generation": 1,
 		"creationTimestamp": "2026-12-24T10:00:00Z",
-		"managedFields": [{"manager": "everest", "operation": "Update", "apiVersion": "core.openeverest.io/v1alpha1"}]
+		"managedFields": [{"manager": "everest", "operation": "Update", "apiVersion": "core.openeverest.io/v1"}]
 	},
 	"spec": {
 		"providerRef": {"name": "psmdb"},
@@ -75,7 +75,7 @@ func TestWriteManifest(t *testing.T) {
 			name: "server fields and status removed, the rest kept",
 			in:   dryRunResponse,
 			want: map[string]any{
-				"apiVersion": "core.openeverest.io/v1alpha1",
+				"apiVersion": "core.openeverest.io/v1",
 				"kind":       "Instance",
 				"metadata": map[string]any{
 					"name":        "my-db",

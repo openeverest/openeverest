@@ -75,7 +75,7 @@ vi.mock('api/session-token', () => ({
     mockCommitSsoAccessToken(token, lifecycleVersion),
   getAccessToken: (...args: unknown[]) => mockGetAccessToken(...args),
   getAuthToken: () =>
-    mockGetAccessToken() || localStorage.getItem('everestToken'),
+    mockGetAccessToken() || localStorage.getItem('openeverestToken'),
   getAuthorizationLifecycleVersion: vi.fn(() => 1),
   isAuthorizationLifecycleCurrent: vi.fn(() => true),
   getAuthorizationSessionGeneration: vi.fn(() => 0),
@@ -477,7 +477,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
     await act(async () => {
       window.dispatchEvent(
         new StorageEvent('storage', {
-          key: 'everestToken',
+          key: 'openeverestToken',
           newValue: 'rotated-token',
         })
       );

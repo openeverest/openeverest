@@ -19,11 +19,13 @@ package commands
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/cli"
+	"github.com/openeverest/openeverest/v2/internal/cli/skew"
 	"github.com/openeverest/openeverest/v2/internal/cli/utils"
 	"github.com/openeverest/openeverest/v2/internal/logger"
 	"github.com/openeverest/openeverest/v2/internal/version"
@@ -31,11 +33,12 @@ import (
 
 var (
 	versionCmd = &cobra.Command{
-		Use:   "version [flags]",
-		Args:  cobra.NoArgs,
-		Long:  "Print Everest components version info",
-		Short: "Print Everest components version info",
-		RunE:  versionRunE,
+		Use:     "version [flags]",
+		GroupID: groupAdmin,
+		Args:    cobra.NoArgs,
+		Long:    "Print OpenEverest components version info",
+		Short:   "Print OpenEverest components version info",
+		RunE:    versionRunE,
 	}
 
 	// Command flag values.
@@ -49,14 +52,43 @@ func init() {
 	versionCmd.Flags().BoolVar(&clientOnlyFlag, "client-only", false, "Print client version only")
 }
 
+// versionInfo is what version prints: the CLI's version, the servers it
+// supports and, unless --client-only, the server's version.
+type versionInfo struct {
+	version.Info
+
+	SupportedServers *skew.Range `json:"supportedServers,omitempty"`
+}
+
+// String returns the text form of the version information.
+func (v versionInfo) String() string {
+	out := []string{
+		"ProjectName: " + v.ProjectName,
+		"Version: " + v.Version,
+		"FullCommit: " + v.FullCommit,
+	}
+	if v.SupportedServers != nil {
+		out = append(out, "Supported servers: "+v.SupportedServers.String())
+	}
+	if v.ServerVersion != nil {
+		out = append(out, "ServerVersion: "+*v.ServerVersion)
+	}
+	return strings.Join(out, "\n")
+}
+
 func versionRunE(cmd *cobra.Command, _ []string) error {
-	v := version.Info{
+	v := versionInfo{Info: version.Info{
 		ProjectName: version.ProjectName,
 		Version:     version.Version,
 		FullCommit:  version.FullCommit,
+	}}
+	supported, ok := skew.BuiltIn()
+	if ok {
+		v.SupportedServers = &supported
 	}
 	cmdLogger := logger.GetLogger().With("component", "version")
 
+	var notice string
 	if !clientOnlyFlag {
 		k, err := utils.NewKubeConnector(cmdLogger, rootCmdFlags.KubeconfigPath)
 		if err != nil {
@@ -71,18 +103,24 @@ func versionRunE(cmd *cobra.Command, _ []string) error {
 		sv := "[NOT INSTALLED]"
 		if ev != nil {
 			sv = fmt.Sprintf("v%s", ev.String())
+			if ok {
+				notice = supported.Notice(version.Version, sv)
+			}
 		}
 		v.ServerVersion = &sv
 	}
 
+	var err error
 	switch rootCmdFlags.Output {
-	case cli.OutputJSON:
-		_, _ = fmt.Fprintln(os.Stdout, v.JSONString())
-		return nil
-	case cli.OutputYAML:
-		return cli.Encode(os.Stdout, v, true)
+	case cli.OutputJSON, cli.OutputYAML:
+		err = cli.Encode(os.Stdout, v, rootCmdFlags.Output == cli.OutputYAML)
 	default:
 		_, _ = fmt.Fprintln(os.Stdout, v)
-		return nil
 	}
+	// On standard error, under the server line, so that -o json and -o yaml
+	// output stays parseable.
+	if notice != "" {
+		fmt.Fprintln(os.Stderr, notice)
+	}
+	return err
 }

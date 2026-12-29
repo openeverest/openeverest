@@ -2,11 +2,11 @@ REPO_ROOT=$(shell dirname "$(realpath $(firstword $(MAKEFILE_LIST)))")
 RELEASE_VERSION ?= v0.0.0-$(shell git rev-parse --short HEAD)
 RELEASE_FULLCOMMIT ?= $(shell git rev-parse HEAD)
 IMAGE_PREFIX ?= ghcr.io/openeverest
-EVEREST_SERVER_DEV_IMAGE_NAME ?= openeverest-dev
-EVEREST_CONTROLLER_DEV_IMAGE_NAME ?= openeverest-controller-dev
+SERVER_DEV_IMAGE_NAME ?= openeverest-dev
+CONTROLLER_DEV_IMAGE_NAME ?= openeverest-controller-dev
 IMAGE_TAG ?= 0.0.0
-IMG = $(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME):$(IMAGE_TAG)
-EVEREST_CONTROLLER_IMG = $(IMAGE_PREFIX)/$(EVEREST_CONTROLLER_DEV_IMAGE_NAME):$(IMAGE_TAG)
+IMG = $(IMAGE_PREFIX)/$(SERVER_DEV_IMAGE_NAME):$(IMAGE_TAG)
+CONTROLLER_IMG = $(IMAGE_PREFIX)/$(CONTROLLER_DEV_IMAGE_NAME):$(IMAGE_TAG)
 CONTROLLER_TOOLS_VERSION ?= v0.18.0
 
 .PHONY: default
@@ -120,6 +120,11 @@ check:                  ## Run checks/linters for the whole project.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	$(call foreach_lint_module,$(TOOL) go-consistent -pedantic ./...)
 	$(call foreach_lint_module,LOG_LEVEL=error $(TOOL) golangci-lint run)
+	$(MAKE) check-api
+
+.PHONY: check-api
+check-api: ## Check the CRD types against the Kubernetes API conventions (kube-api-linter).
+	cd api && LOG_LEVEL=error $(TOOL) golangci-lint-kube-api-linter run -c .golangci-kal.yml ./...
 
 .PHONY: check-pr
 check-pr: ## Run checks/linters against main branch.
@@ -171,11 +176,7 @@ copyright-run:
 	echo "Processing copyright headers for changed files..."; \
 	python3 hack/add_copyright.py $(COPYRIGHT_FLAGS) --paths-nul-file "$$TMP_FILES_LIST"
 
-.PHONY: charts
 HELM=$(TOOL) helm
-charts:        ## Install Helm dependency charts for Everest CLI.
-	$(HELM) repo add openeverest https://openeverest.github.io/helm-charts/
-	$(HELM) repo update
 
 ##@ Build
 # GOOS and GOARCH default to the host but may be overridden from the
@@ -235,28 +236,48 @@ release: SERVER_LD_FLAGS += $(TELEMETRY_LD_FLAGS)
 release: build-server-helper	## Build Everest API server release version. (Use for building release only!)
 release: build-controller-helper	## Build Everest controller release version. (Use for building release only!)
 
-# Everest CLI
+# openeverest, the OpenEverest CLI.
+# The OpenEverest servers it supports, as the lowest and highest major.minor,
+# such as 2.0 and 2.1: set both or neither. Unset, the CLI derives them from
+# its own version, one minor either side, the rule while it is released with
+# core (#4144).
+CLI_SUPPORTED_SERVERS_LOWEST ?=
+CLI_SUPPORTED_SERVERS_HIGHEST ?=
+ifneq ($(CLI_SUPPORTED_SERVERS_LOWEST)$(CLI_SUPPORTED_SERVERS_HIGHEST),)
+ifeq ($(shell printf '%s %s' '$(CLI_SUPPORTED_SERVERS_LOWEST)' '$(CLI_SUPPORTED_SERVERS_HIGHEST)' | grep -Ex '[0-9]+[.][0-9]+ [0-9]+[.][0-9]+'),)
+$(error Set both CLI_SUPPORTED_SERVERS_LOWEST and CLI_SUPPORTED_SERVERS_HIGHEST to a major.minor such as 2.1, or neither)
+endif
+ifneq ($(shell printf '%s\n%s\n' '$(CLI_SUPPORTED_SERVERS_LOWEST)' '$(CLI_SUPPORTED_SERVERS_HIGHEST)' | sort -t. -k1,1n -k2,2n | head -1),$(CLI_SUPPORTED_SERVERS_LOWEST))
+$(error CLI_SUPPORTED_SERVERS_LOWEST is above CLI_SUPPORTED_SERVERS_HIGHEST)
+endif
+endif
 CLI_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
 	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everestctl'
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=openeverest' \
+	-X 'github.com/openeverest/openeverest/v2/internal/cli/skew.Lowest=$(CLI_SUPPORTED_SERVERS_LOWEST)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/cli/skew.Highest=$(CLI_SUPPORTED_SERVERS_HIGHEST)'
 CLI_BUILD_TAGS =
 CLI_GC_FLAGS =
+# Where build-cli-helper writes the binary; release-cli sets it per platform.
+CLI_BIN = $(LOCALBIN)/openeverest
+# The GOOS/GOARCH pairs release-cli builds, as the release assets
+# openeverest-<os>-<arch>, with .exe on Windows.
+CLI_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 
 # Helper target to build Everest CLI binary.
 .PHONY: build-cli-helper
-build-cli-helper: ensure-localbin charts
-	$(info Building Everest CLI for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(LOCALBIN)/everestctl" ./cmd/openeverest
+build-cli-helper: ensure-localbin
+	$(info Building the openeverest CLI for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
+	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(CLI_BIN)" ./cmd/openeverest
 
 .PHONY: build-cli
 build-cli: CLI_LD_FLAGS += -s -w
-build-cli: build-cli-helper	## Build Everest CLI binary.
+build-cli: build-cli-helper	## Build the openeverest CLI binary.
 
 .PHONY: build-cli-debug
-build-cli-debug: CLI_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/internal/version.EverestChannelOverride=fast-v0'
 build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
-build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
+build-cli-debug: build-cli-helper	## Build the openeverest CLI binary with debug symbols.
 
 # everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
 # v2 in place. It is removed when v1 reaches end of life (#3923).
@@ -288,16 +309,16 @@ UI_DIR = $(CWD)/ui
 build-ui:
 	$(info Building Everest UI)
 	$(MAKE) -C "$(UI_DIR)" init
-	$(MAKE) -C "$(UI_DIR)" build EVEREST_OUT_DIR="$(CWD)/public/dist"
+	$(MAKE) -C "$(UI_DIR)" build OPENEVEREST_OUT_DIR="$(CWD)/public/dist"
 
 .PHONY: release-cli
-release-cli: CLI_LD_FLAGS += -s -w
-release-cli: ## Build Everest CLI release versions for different OS and ARCH. (Use for building release only!).
-	GOOS=linux GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-amd64 ./cmd/openeverest
-	GOOS=linux GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-arm64 ./cmd/openeverest
-	GOOS=darwin GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-amd64 ./cmd/openeverest
-	GOOS=darwin GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-arm64 ./cmd/openeverest
-	GOOS=windows GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl.exe ./cmd/openeverest
+release-cli: ## Build the openeverest CLI for every platform in CLI_PLATFORMS, as dist/openeverest-<os>-<arch>, with .exe on Windows. (Use for building release only!)
+	@set -e; for platform in $(CLI_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; \
+		ext=""; if [ "$$os" = windows ]; then ext=".exe"; fi; \
+		$(MAKE) --no-print-directory build-cli GOOS=$$os GOARCH=$$arch \
+			CLI_BIN="$(CWD)/dist/openeverest-$$os-$$arch$$ext"; \
+	done
 
 # Everest controller manager
 CONTROLLER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
@@ -354,7 +375,7 @@ docker-build: ## Build docker image with Everest API server and controller.
 
 .PHONY: docker-build-controller
 docker-build-controller: build-controller ## Build docker image with Everest controller.
-	docker build -f build/package/server/Dockerfile --target controller -t ${EVEREST_CONTROLLER_IMG} .
+	docker build -f build/package/server/Dockerfile --target controller -t ${CONTROLLER_IMG} .
 
 .PHONY: docker-push
 docker-push: ## Push docker image with Everest API server and controller.
@@ -422,6 +443,31 @@ E2E_TIMEOUT ?= 110m
 test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
 	go test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v $(E2E_GOFLAGS) $(if $(E2E_RUN),-run "$$E2E_RUN") ./test/v1tov2
 
+# The core the everest-v1-to-v2 e2e suite migrates into, built from this
+# checkout, in V1_TO_V2_E2E_CORE_DIR: the image of the server and the
+# controller, saved as images.tar (E2E_CORE_IMAGES, which the suite loads
+# into its cluster), and the chart in charts/openeverest packaged to run it,
+# openeverest-<version>.tgz (E2E_CORE_CHART). The chart keeps its version
+# and appVersion, the image's tag; only the server's image repository, which
+# the controller's defaults to, changes, to one no registry has, so that v2
+# can only run the image the suite loaded.
+V1_TO_V2_E2E_CORE_DIR ?= $(LOCALBIN)/v1-to-v2-e2e-core
+V1_TO_V2_E2E_CORE_REPOSITORY ?= openeverest.local/openeverest
+V1_TO_V2_E2E_CORE_IMG = $(V1_TO_V2_E2E_CORE_REPOSITORY):$(shell sed -n 's/^appVersion: *"*\([^"]*\)"*$$/\1/p' $(CHART_DIR)/Chart.yaml)
+.PHONY: v1-to-v2-e2e-core
+v1-to-v2-e2e-core: build build-controller dev-chart ## Build the core the everest-v1-to-v2 e2e suite migrates into, from this checkout: image and chart.
+	docker build -f build/package/server/Dockerfile --target openeverest -t $(V1_TO_V2_E2E_CORE_IMG) .
+	sed 's|^    repository: ghcr.io/openeverest/openeverest$$|    repository: $(V1_TO_V2_E2E_CORE_REPOSITORY)|' \
+		"$(DEV_CHART_DIR)/values.yaml" > "$(DEV_CHART_DIR)/values.yaml.e2e"
+	grep -q '^    repository: $(V1_TO_V2_E2E_CORE_REPOSITORY)$$' "$(DEV_CHART_DIR)/values.yaml.e2e" \
+		|| { echo "$(CHART_DIR)/values.yaml no longer names the server's image repository as this target expects" >&2; exit 1; }
+	mv "$(DEV_CHART_DIR)/values.yaml.e2e" "$(DEV_CHART_DIR)/values.yaml"
+	rm -rf "$(V1_TO_V2_E2E_CORE_DIR)"
+	mkdir -p "$(V1_TO_V2_E2E_CORE_DIR)"
+	$(HELM) package "$(DEV_CHART_DIR)" --destination "$(V1_TO_V2_E2E_CORE_DIR)"
+	docker save -o "$(V1_TO_V2_E2E_CORE_DIR)/images.tar" $(V1_TO_V2_E2E_CORE_IMG)
+	@echo "E2E_CORE_CHART=$$(ls "$(V1_TO_V2_E2E_CORE_DIR)"/openeverest-*.tgz) E2E_CORE_IMAGES=$(V1_TO_V2_E2E_CORE_DIR)/images.tar"
+
 # Checks, against the live v1 releases and Plugin Hub index, that the newest
 # v1 release can be upgraded by the provider releases the tool would choose.
 .PHONY: test-v1-to-v2-drift
@@ -442,13 +488,52 @@ docker-build-compat-provider: ensure-localbin ## Build the compat e2e suite's te
 	CGO_ENABLED=0 GOOS=linux go build -o "$(LOCALBIN)/compat-e2e-provider/provider" ./test/compat/provider
 	docker build -f test/compat/provider/Dockerfile -t $(COMPAT_E2E_PROVIDER_IMG) "$(LOCALBIN)/compat-e2e-provider"
 
+# The suite's previous release runs this checkout's core built to need
+# only COMPAT_E2E_PREVIOUS_CONTRACT, the contract version of previous: core
+# refuses to start on CRDs older than its own contract version.
+COMPAT_E2E_PREVIOUS_IMG ?= $(IMAGE_PREFIX)/compat-e2e-previous:$(IMAGE_TAG)
+COMPAT_E2E_PREVIOUS_CONTRACT ?= 2.0.0-alpha.1
+COMPAT_E2E_PREVIOUS_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/upgrade.contractVersion=$(COMPAT_E2E_PREVIOUS_CONTRACT)'
+
+.PHONY: docker-build-compat-previous
+docker-build-compat-previous: ensure-localbin ## Build the compat e2e suite's previous core image, this checkout's core needing contract version COMPAT_E2E_PREVIOUS_CONTRACT.
+	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "$(COMPAT_E2E_PREVIOUS_LD_FLAGS)" \
+		-o "$(LOCALBIN)/compat-e2e-previous/openeverest-server" ./cmd/openeverest-server
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "$(COMPAT_E2E_PREVIOUS_LD_FLAGS)" \
+		-o "$(LOCALBIN)/compat-e2e-previous/openeverest-controller" ./cmd/openeverest-controller
+	docker build -f test/compat/previous/Dockerfile -t $(COMPAT_E2E_PREVIOUS_IMG) "$(LOCALBIN)/compat-e2e-previous"
+
+# The suite's controller image holds this checkout's controller built as
+# COMPAT_E2E_CONTROLLER_RELEASE, a release that needs a fresh install: only
+# a release's build checks the release record at startup. It runs on the
+# CRDs of previous, so it needs only previous's contract version too.
+COMPAT_E2E_CONTROLLER_IMG ?= $(IMAGE_PREFIX)/compat-e2e-controller:$(IMAGE_TAG)
+COMPAT_E2E_CONTROLLER_RELEASE ?= 99.0.0
+
+.PHONY: docker-build-compat-controller
+docker-build-compat-controller: ensure-localbin ## Build the compat e2e suite's controller image, this checkout's controller built as release COMPAT_E2E_CONTROLLER_RELEASE.
+	CGO_ENABLED=0 GOOS=linux go build -ldflags "\
+		-X 'github.com/openeverest/openeverest/v2/internal/version.Version=v$(COMPAT_E2E_CONTROLLER_RELEASE)' \
+		-X 'github.com/openeverest/openeverest/v2/internal/upgrade.Release=$(COMPAT_E2E_CONTROLLER_RELEASE)' \
+		-X 'github.com/openeverest/openeverest/v2/internal/upgrade.upgradableFrom=' \
+		$(COMPAT_E2E_PREVIOUS_LD_FLAGS)" \
+		-o "$(LOCALBIN)/compat-e2e-controller/openeverest-controller" ./cmd/openeverest-controller
+	docker build -f test/compat/controller/Dockerfile -t $(COMPAT_E2E_CONTROLLER_IMG) "$(LOCALBIN)/compat-e2e-controller"
+
 .PHONY: test-compat-e2e
-test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider dev-chart ## Run the compat e2e suite: install, upgrade and rollback checks with a provider built from this checkout.
+test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider docker-build-compat-previous docker-build-compat-controller dev-chart ## Run the compat e2e suite: install, upgrade and rollback checks with a provider built from this checkout.
 	$(MAKE) $(CLUSTER_PROVIDER)-upload-server-image
 	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PROVIDER_IMG)
+	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PREVIOUS_IMG)
+	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_CONTROLLER_IMG)
 	COMPAT_E2E_CHART="$(DEV_CHART_DIR)" \
 	COMPAT_E2E_IMAGE="$(IMG)" \
 	COMPAT_E2E_PROVIDER_IMAGE="$(COMPAT_E2E_PROVIDER_IMG)" \
+	COMPAT_E2E_PREVIOUS_IMAGE="$(COMPAT_E2E_PREVIOUS_IMG)" \
+	COMPAT_E2E_PREVIOUS_CONTRACT="$(COMPAT_E2E_PREVIOUS_CONTRACT)" \
+	COMPAT_E2E_CONTROLLER_IMAGE="$(COMPAT_E2E_CONTROLLER_IMG)" \
+	COMPAT_E2E_CONTROLLER_RELEASE="$(COMPAT_E2E_CONTROLLER_RELEASE)" \
 	COMPAT_E2E_HELM="$$($(TOOL) -n helm)" \
 	CLUSTER_PROVIDER=$(CLUSTER_PROVIDER) \
 	go test -tags e2e -timeout $(COMPAT_E2E_TIMEOUT) -count=1 -v ./test/compat
@@ -467,8 +552,11 @@ DB_NAMESPACES = everest
 # Comma- or space-separated; the list form is for kubectl.
 comma := ,
 DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
-# Namespace, and Helm release name, of the dev install.
-EVEREST_NAMESPACE ?= everest-system
+# Namespace of the dev install. Fresh installs use openeverest-system;
+# installs migrated from v1 stay in everest-system.
+OPENEVEREST_NAMESPACE ?= openeverest-system
+# Helm release name of the dev install.
+OPENEVEREST_RELEASE ?= openeverest
 # The Helm chart of OpenEverest.
 CHART_DIR = charts/openeverest
 DEV_CHART_DIR ?= $(LOCALBIN)/dev-chart
@@ -487,19 +575,19 @@ dev-chart: ## Copy the Helm chart in charts/openeverest to DEV_CHART_DIR and bui
 	$(HELM) dependency build "$(DEV_CHART_DIR)"
 
 .PHONY: helm-install-dev
-helm-install-dev: dev-chart ## Install the dev chart and image into EVEREST_NAMESPACE, then create DB_NAMESPACES.
-	$(info Installing OpenEverest ($(IMG)) into namespace $(EVEREST_NAMESPACE) with Helm)
-	$(HELM) upgrade --install $(EVEREST_NAMESPACE) "$(DEV_CHART_DIR)" \
-	--namespace $(EVEREST_NAMESPACE) --create-namespace \
-	--set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
+helm-install-dev: dev-chart ## Install the dev chart and image into OPENEVEREST_NAMESPACE, then create DB_NAMESPACES.
+	$(info Installing OpenEverest ($(IMG)) into namespace $(OPENEVEREST_NAMESPACE) with Helm)
+	$(HELM) upgrade --install $(OPENEVEREST_RELEASE) "$(DEV_CHART_DIR)" \
+	--namespace $(OPENEVEREST_NAMESPACE) --create-namespace \
+	--set server.image.repository=$(IMAGE_PREFIX)/$(SERVER_DEV_IMAGE_NAME) \
 	--set server.image.tag=$(IMAGE_TAG) \
-	--set versionMetadataURL=https://check-dev.percona.com \
 	--set telemetry=false \
 	--set upgrade.preflightChecks=false \
 	--set dbNamespace.enabled=false \
+	--set plugin-hub.everestAPIURL=http://openeverest-server.$(OPENEVEREST_NAMESPACE).svc.cluster.local:8080 \
 	$(HELM_ARGS)
-	kubectl rollout status deployment/everest-server --namespace $(EVEREST_NAMESPACE) --timeout=10m
-	kubectl rollout status deployment/everest-controller --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/openeverest-server --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/openeverest-controller --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
 	@for ns in $(DB_NAMESPACE_LIST); do \
 		kubectl create namespace "$$ns" --dry-run=client -o yaml | kubectl apply -f -; \
 	done
@@ -524,22 +612,12 @@ DEPLOY_ALL_DEPS += $(CLUSTER_PROVIDER)-upload-server-image deploy
 deploy-all: $(DEPLOY_ALL_DEPS) ## Helper to build Everest and its dependencies and deploy to the $(CLUSTER_PROVIDER) test cluster.
 
 .PHONY: undeploy
-undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from EVEREST_NAMESPACE.
+undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from OPENEVEREST_NAMESPACE.
 	@# The database namespaces go first, while the controller still runs to
 	@# release its in-use finalizers; the chart's pre-delete hook refuses otherwise.
 	$(if $(strip $(DB_NAMESPACE_LIST)),kubectl delete namespace $(DB_NAMESPACE_LIST) --ignore-not-found --wait)
-	$(HELM) uninstall $(EVEREST_NAMESPACE) --namespace $(EVEREST_NAMESPACE) --ignore-not-found --wait
-	kubectl delete namespace $(EVEREST_NAMESPACE) --ignore-not-found
-
-.PHONY: add-shared-everest-namespace
-add-shared-everest-namespace: ## Add shared Everest namespace with all operators (usage: DB_NAMESPACES=everest make add-shared-everest-namespace).
-	$(info Adding shared namespaces=${DB_NAMESPACES} to Everest using everestctl)
-	"$(LOCALBIN)/everestctl" namespaces add $(DB_NAMESPACES) -v \
-	--operator.mongodb=true \
-	--operator.postgresql=true \
-	--operator.mysql=true \
-	--take-ownership \
-	--skip-wizard
+	$(HELM) uninstall $(OPENEVEREST_RELEASE) --namespace $(OPENEVEREST_NAMESPACE) --ignore-not-found --wait
+	kubectl delete namespace $(OPENEVEREST_NAMESPACE) --ignore-not-found
 
 PXC_PROVIDER_DIR ?= ../provider-percona-xtradb-cluster
 PXC_PROVIDER_IMG ?= ghcr.io/openeverest/provider-percona-xtradb-cluster-dev:latest
@@ -577,7 +655,7 @@ kind-upload-pxc-provider-image:
 
 .PHONY: expose
 expose:
-	kubectl patch svc -n $(EVEREST_NAMESPACE) everest --type=merge \
+	kubectl patch svc -n $(OPENEVEREST_NAMESPACE) openeverest-server --type=merge \
 	-p '{"spec": {"type": "NodePort", "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": 8080, "nodePort": 30080}]}}'
 
 .PHONY: k3d-cluster-up
@@ -600,8 +678,8 @@ k3d-upload-server-image: ## Upload the Everest API server image to the testing k
 
 .PHONY: k3d-upload-controller-image
 k3d-upload-controller-image: ## Upload the Everest controller image to the testing k3d cluster.
-	$(info Uploading Everest controller image=$(EVEREST_CONTROLLER_IMG) to K3D testing cluster)
-	k3d image import -c everest-server-test $(EVEREST_CONTROLLER_IMG)
+	$(info Uploading Everest controller image=$(CONTROLLER_IMG) to K3D testing cluster)
+	k3d image import -c everest-server-test $(CONTROLLER_IMG)
 
 .PHONY: upload-controller-image
 upload-controller-image: $(CLUSTER_PROVIDER)-upload-controller-image ## Upload the controller image to the $(CLUSTER_PROVIDER) test cluster.
@@ -625,8 +703,8 @@ kind-upload-server-image: ## Upload the Everest API server image to the testing 
 
 .PHONY: kind-upload-controller-image
 kind-upload-controller-image: ## Upload the Everest controller image to the testing kind cluster.
-	$(info Uploading Everest controller image=$(EVEREST_CONTROLLER_IMG) to kind testing cluster)
-	kind load docker-image --name $(KIND_CLUSTER_NAME) $(EVEREST_CONTROLLER_IMG)
+	$(info Uploading Everest controller image=$(CONTROLLER_IMG) to kind testing cluster)
+	kind load docker-image --name $(KIND_CLUSTER_NAME) $(CONTROLLER_IMG)
 
 .PHONY: cert
 cert:                   ## Create dev TLS certificates.
@@ -754,7 +832,7 @@ uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified 
 
 .PHONY: deploy-controller
 deploy-controller: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
-	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
+	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" apply -f -
 
 .PHONY: undeploy-controller
@@ -769,7 +847,7 @@ build-installer: manifests kustomize ## Generate a consolidated YAML with CRDs a
 
 .PHONY: deploy-test-controller
 deploy-test-controller: manifests kustomize deploy-cert-manager
-	cd config/test && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
+	cd config/test && "$(KUSTOMIZE)" edit set image controller=${CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/crd | kubectl apply -f -
 	kubectl wait --for condition=established --timeout=30s crd backupstorageclasses.backup.openeverest.io
 	"$(KUSTOMIZE)" build config/test | kubectl apply -f -

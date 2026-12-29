@@ -10,6 +10,20 @@
 # common.ProviderName and the chart's provider.name value.
 name: [[ .ProviderName ]]
 
+# How OpenEverest shows the provider, published on the Provider CR. All four
+# are optional; clients fall back to the name above. displayName and vendor
+# take at most 63 characters, description at most 1024.
+#
+# icon is a path to a square PNG or WebP image of at most 16 KiB, relative to
+# this directory (e.g. icon.png, or ../assets/icon.png). `provider-sdk
+# generate` inlines it as spec.iconData and fails rather than resize or
+# convert an icon that does not fit; SVG is not accepted.
+#
+# displayName: My Database
+# description: Deploys and manages My Database clusters.
+# vendor: My Company
+# icon: icon.png
+
 # Components map logical component names to their type.
 # The type must match a key in versions.yaml's componentTypes.
 # Add parametersSchema to reference a Go type from components/types.go

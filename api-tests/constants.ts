@@ -16,6 +16,8 @@ import {fileURLToPath} from 'url';
 import path from 'path';
 
 export const EVEREST_CI_NAMESPACE = 'everest',
+  // The namespace core is installed into: `make deploy` uses the same variable.
+  OPENEVEREST_NAMESPACE = process.env.OPENEVEREST_NAMESPACE || 'openeverest-system',
   {
     CI_USER,
     CI_PASSWORD,

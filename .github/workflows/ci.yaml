@@ -293,6 +293,11 @@ jobs:
             (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false --path-prefix="$m")
           done | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
 
+      # The whole of api/, not only the diff: a CRD field is public API, and
+      # kube-api-linter has no backlog to ratchet.
+      - name: Run kube-api-linter on the CRD types
+        run: make check-api
+
       - name: Run go-consistent on changed code
         if: ${{ github.event_name == 'pull_request' }}
         env:
@@ -451,8 +456,6 @@ jobs:
     if: needs.prepare.outputs.backend == 'true'
     timeout-minutes: 45
     runs-on: cncf-ubuntu-16-64-x86
-    env:
-      PERCONA_VERSION_SERVICE_URL: https://check-dev.percona.com/versions/v1
     steps:
       - name: Check out code into the Go module directory
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -672,9 +675,10 @@ jobs:
 
       - name: Unit tests
         run: |
-          pnpm --filter "@percona/utils" test
-          pnpm --filter "@percona/ui-lib" test
-          pnpm --filter "@percona/everest" test:unit
+          pnpm --filter "@openeverest/utils" test
+          pnpm --filter "@openeverest/ui-lib" test
+          pnpm --filter "@openeverest/plugin-theme" test
+          pnpm --filter "@openeverest/everest" test:unit
 
   fe_browser_tests:
     name: FE Browser Tests

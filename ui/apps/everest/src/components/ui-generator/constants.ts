@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { ComponentType } from 'react';
-import { SelectInput, SwitchInput, TextInput } from '@percona/ui-lib';
+import { SelectInput, SwitchInput, TextInput } from '@openeverest/ui-lib';
 import { FieldType, GroupType, GroupWrapperProps } from './ui-generator.types';
 import AccordionWrapper from './ui-group-wrappers/accordion-wrapper';
 import { BorderedWrapper } from './ui-group-wrappers/bordered-wrapper';

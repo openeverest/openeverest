@@ -18,7 +18,7 @@ init:     ## Install tests dependencies.
 	$(info Install Chromium for Playwright)
 	npx playwright install --with-deps chromium
 
-CI_INIT_DEPS := init deploy-seaweedfs create-db-namespaces deploy-monitoring
+CI_INIT_DEPS := init deploy-seaweedfs deploy-monitoring
 .PHONY: ci-init
 ci-init: $(CI_INIT_DEPS) 	## Prepare environment for running tests.
 
@@ -41,21 +41,14 @@ deploy-monitoring:     ## Deploy monitoring instances to K3D test cluster.
 #	$(info Port-forwarding PMM instances to localhost)
 #	kubectl port-forward --namespace default svc/monitoring-service 8070:443 &
 
-.PHONY: create-db-namespaces
-# Run from the repo root so the root Makefile's LOCALBIN (repo-relative bin/)
-# resolves to <repo>/bin/everestctl, not <repo>/.e2e/bin.
-create-db-namespaces:
-	$(info Creating DB namespaces in Everest)
-	cd $(REPO_ROOT) && $(MAKE) -f $(REPO_ROOT_MAKEFILE) add-shared-everest-namespace DB_NAMESPACES=everest
-
 #EVERESTCTL=$(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))/../bin/everestctl
 #.PHONY: create-test-users
 #create-test-users: ## Create test users and add everest_ci user to admin role.
 #	$(info Creating test users in Everest)
 #	$(EVERESTCTL) accounts create -u test -p password
 #	$(EVERESTCTL) accounts create -u everest_ci -p password
-#	kubectl patch configmap everest-rbac -n everest-system --patch "$$(kubectl get configmap everest-rbac -n everest-system -o json | jq '.data["policy.csv"] += "\ng, everest_ci, role:admin"' | jq '{data: { "policy.csv": .data["policy.csv"] } }')"
-#	kubectl get configmap everest-rbac -n everest-system -ojsonpath='{.data.policy\.csv}'
+#	kubectl patch configmap openeverest-rbac -n openeverest-system --patch "$$(kubectl get configmap openeverest-rbac -n openeverest-system -o json | jq '.data["policy.csv"] += "\ng, everest_ci, role:admin"' | jq '{data: { "policy.csv": .data["policy.csv"] } }')"
+#	kubectl get configmap openeverest-rbac -n openeverest-system -ojsonpath='{.data.policy\.csv}'
 
 ##@ Test
 
@@ -79,11 +72,11 @@ test:
   	export RBAC_PASSWORD="rbac-e2e-test" ;\
     export SESSION_USER="session" ;\
     export SESSION_PASS="session1234" ;\
-	export EVEREST_BUCKETS_NAMESPACES_MAP='[["bucket-1","everest"]]' ;\
-	export EVEREST_LOCATION_ACCESS_KEY="seaweedfsadmin" ;\
-	export EVEREST_LOCATION_SECRET_KEY="seaweedfsadmin" ;\
-	export EVEREST_LOCATION_REGION="us-east-1" ;\
-	export EVEREST_LOCATION_URL="https://seaweedfs.seaweedfs.svc.cluster.local" ;\
+	export OPENEVEREST_BUCKETS_NAMESPACES_MAP='[["bucket-1","everest"]]' ;\
+	export OPENEVEREST_LOCATION_ACCESS_KEY="seaweedfsadmin" ;\
+	export OPENEVEREST_LOCATION_SECRET_KEY="seaweedfsadmin" ;\
+	export OPENEVEREST_LOCATION_REGION="us-east-1" ;\
+	export OPENEVEREST_LOCATION_URL="https://seaweedfs.seaweedfs.svc.cluster.local" ;\
 	projects=$$(echo $(PROJECT) | tr ',' ' ') ;\
 	cmd_proj="" ;\
 	for project in $${projects} ; do \

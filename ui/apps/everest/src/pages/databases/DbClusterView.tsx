@@ -23,7 +23,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import { InstanceStatusWithMaintenance } from 'components/instance-maintenance/instance-status-with-maintenance/instance-status-with-maintenance';
 import { type MRT_ColumnDef } from 'material-react-table';
 import { useMemo } from 'react';
@@ -57,6 +57,7 @@ export const DbClusterView = () => {
     namespaces,
     providersNamesFilter,
     hasCreatePermission,
+    providersListComplete,
     canAddCluster,
     hasAuthorizationError,
   } = useDatabasesView();
@@ -230,7 +231,10 @@ export const DbClusterView = () => {
         ) : state.status === 'no-namespaces' ? (
           <EmptyStateNamespaces />
         ) : state.status === 'empty' ? (
-          <EmptyStateDatabases hasCreatePermission={hasCreatePermission} />
+          <EmptyStateDatabases
+            hasCreatePermission={hasCreatePermission}
+            providersListComplete={providersListComplete}
+          />
         ) : (
           <Table
             getRowId={(row) => row.instanceName}

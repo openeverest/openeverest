@@ -5,11 +5,11 @@ dependencies:
 - name: pmm3
   repository: file://charts/pmm3
   version: 0.0.1
-- name: everest-crds
-  repository: file://charts/everest-crds
+- name: openeverest-crds
+  repository: file://charts/openeverest-crds
   version: 2.0.0-dev.2
 - name: plugin-hub
   repository: oci://ghcr.io/openeverest/charts
-  version: 0.3.1
-digest: sha256:46e6656486605a341e7808c208131c4ce4b3077e8156ab1c481f822cc2afb0a4
-generated: "2026-12-24T07:02:08.67991938Z"
+  version: 0.3.2
+digest: sha256:b0a983434463fb393aef84f6fd792ea7887e394e6066d793a5619b75ef746b5b
+generated: "2026-12-28T19:01:08.31336Z"

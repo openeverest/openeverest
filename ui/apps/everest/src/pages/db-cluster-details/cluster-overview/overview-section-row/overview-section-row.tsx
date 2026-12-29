@@ -16,7 +16,7 @@
 
 import { Grid, Typography } from '@mui/material';
 import { OverviewSectionRowProps } from './overview-section-row.types';
-import { kebabize } from '@percona/utils';
+import { kebabize } from '@openeverest/utils';
 
 export const OverviewSectionRow = ({
   label,

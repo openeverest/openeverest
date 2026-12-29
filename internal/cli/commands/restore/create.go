@@ -38,7 +38,7 @@ var (
 		Use:   "create [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Restore an instance from a backup",
-		Long: `Create a Restore for an instance from an existing Backup via the Everest API.
+		Long: `Create a Restore for an instance from an existing Backup via the OpenEverest API.
 
 The instance, namespace, and backup flags are required. The backup must be an
 existing Backup CR in the same namespace. Only full-backup restores are
@@ -49,19 +49,19 @@ terminal state (Succeeded or Failed); --timeout bounds how long --wait blocks
 for. Ctrl-C during --wait stops the CLI but leaves the restore running
 server-side.`,
 		Example: `  # Restore an instance from a backup
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup pre-upgrade
 
   # Wait for the restore to finish, bounded for CI
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup nightly-20260727 --wait --timeout 30m
 
   # Specific cluster and context
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup pre-upgrade --cluster staging --context staging-ctx
 
   # Bounded wait for CI, then grab the state (Ctrl-C only stops waiting; the restore keeps running)
-  everestctl restore create --instance my-mongo --namespace everest \
+  openeverest restore create --instance my-mongo --namespace everest \
     --backup pre-upgrade --wait --timeout 15m -o json | jq '.status.state'`,
 		PreRun: createPreRun,
 		Run:    createRun,
@@ -76,7 +76,7 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.Backup, cli.FlagRestoreBackup, "", "Backup to restore from (required)")
 	createCmd.Flags().StringVar(&createOpts.Name, cli.FlagRestoreName, "", "Restore name (default: generated from instance name)")
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagRestoreCluster, "main", "Cluster name")
-	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: current context)")
+	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	createCmd.Flags().BoolVar(&createOpts.Wait, cli.FlagRestoreWait, false, "Block until the restore reaches a terminal state; exit non-zero if it fails or times out")
 	createCmd.Flags().DurationVar(&createOpts.Timeout, cli.FlagRestoreTimeout, 30*time.Minute, "Maximum time to wait (only valid with --wait); must be positive")
 
@@ -91,7 +91,7 @@ func createPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func createRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), createCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)
@@ -117,7 +117,7 @@ func createRun(cmd *cobra.Command, _ []string) {
 	// Name omitted from the cancel message: the runner already printed it
 	// before waiting began.
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), createCfg.Pretty,
-		"wait cancelled; the restore is still running — check with 'everestctl restore list'",
+		"wait cancelled; the restore is still running — check with 'openeverest restore list'",
 		fmt.Sprintf("timed out after %s waiting for restore to complete", createOpts.Timeout),
 	))
 }

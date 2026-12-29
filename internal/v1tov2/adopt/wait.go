@@ -32,7 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -96,8 +96,8 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 // apply. notControlled and rejected track how long each has held.
 func (a *adoption) stuck(conds []metav1.Condition, cr *unstructured.Unstructured, notControlled, rejected *since) error {
 	var msg string
-	if c := meta.FindStatusCondition(conds, corev1alpha1.ConditionSynced); c != nil &&
-		c.Status == metav1.ConditionFalse && c.Reason == corev1alpha1.ReasonResourceNotControlled {
+	if c := meta.FindStatusCondition(conds, oecorev1.ConditionSynced); c != nil &&
+		c.Status == metav1.ConditionFalse && c.Reason == oecorev1.ReasonResourceNotControlled {
 		msg = c.Message
 	}
 	if notControlled.check(msg) != "" && notControlled.over(a.opts.NotControlledGrace) {
@@ -157,7 +157,7 @@ func (s *since) over(d time.Duration) bool {
 // synced reports whether the provider applied the current generation of
 // the Instance in.
 func synced(in *unstructured.Unstructured) bool {
-	c := meta.FindStatusCondition(instanceConditions(in), corev1alpha1.ConditionSynced)
+	c := meta.FindStatusCondition(instanceConditions(in), oecorev1.ConditionSynced)
 	return c != nil && c.Status == metav1.ConditionTrue && c.ObservedGeneration >= in.GetGeneration()
 }
 
@@ -180,7 +180,7 @@ func instanceConditions(in *unstructured.Unstructured) []metav1.Condition {
 // instanceReady reports whether the Instance is Ready for its current
 // generation, and says how it is.
 func instanceReady(in *unstructured.Unstructured, conds []metav1.Condition) (bool, string) {
-	c := meta.FindStatusCondition(conds, corev1alpha1.ConditionReady)
+	c := meta.FindStatusCondition(conds, oecorev1.ConditionReady)
 	switch {
 	case c == nil:
 		return false, "not ready yet"

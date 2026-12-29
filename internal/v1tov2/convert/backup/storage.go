@@ -29,8 +29,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
 	backupcontroller "github.com/openeverest/openeverest/v2/internal/controller/backup"
@@ -69,7 +69,7 @@ func V1BackupStorageGVK() schema.GroupVersionKind {
 type StoragesResult struct {
 	// Storages are the v2 BackupStorages, sorted by namespace and name. Each
 	// has the namespace and name of the v1 BackupStorage it comes from.
-	Storages []backupv1alpha1.BackupStorage `json:"storages"`
+	Storages []backupv1.BackupStorage `json:"storages"`
 	// Secrets are the changes the credentials Secrets of the storages need,
 	// sorted by namespace and name.
 	Secrets []SecretChange `json:"secrets"`
@@ -156,7 +156,7 @@ func ConvertStorages(objs []*unstructured.Unstructured, secrets []metav1.Object)
 		return cmp.Or(cmp.Compare(a.GetNamespace(), b.GetNamespace()), cmp.Compare(a.GetName(), b.GetName()))
 	})
 
-	out := &StoragesResult{Storages: []backupv1alpha1.BackupStorage{}, Secrets: []SecretChange{}}
+	out := &StoragesResult{Storages: []backupv1.BackupStorage{}, Secrets: []SecretChange{}}
 	n := &notes{}
 	metas := make(map[string]metav1.Object, len(secrets))
 	for _, m := range secrets {
@@ -188,7 +188,7 @@ func ConvertStorages(objs []*unstructured.Unstructured, secrets []metav1.Object)
 }
 
 // convertStorage converts one v1 BackupStorage and checks the result.
-func convertStorage(obj *unstructured.Unstructured, n *notes) (*backupv1alpha1.BackupStorage, error) {
+func convertStorage(obj *unstructured.Unstructured, n *notes) (*backupv1.BackupStorage, error) {
 	if gvk := obj.GroupVersionKind(); gvk != V1BackupStorageGVK() {
 		return nil, fmt.Errorf("not a v1 BackupStorage but %s", gvk)
 	}
@@ -215,13 +215,13 @@ func convertStorage(obj *unstructured.Unstructured, n *notes) (*backupv1alpha1.B
 	if err != nil {
 		return nil, err
 	}
-	bs := &backupv1alpha1.BackupStorage{
-		TypeMeta: metav1.TypeMeta{APIVersion: backupv1alpha1.GroupVersion.String(), Kind: "BackupStorage"},
+	bs := &backupv1.BackupStorage{
+		TypeMeta: metav1.TypeMeta{APIVersion: backupv1.GroupVersion.String(), Kind: "BackupStorage"},
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: obj.GetNamespace(),
 			Name:      obj.GetName(),
 		},
-		Spec: backupv1alpha1.BackupStorageSpec{
+		Spec: backupv1.BackupStorageSpec{
 			BackupStorageClassRef: common.ObjectRef{Name: s3class.ClassName},
 			Location:              location,
 			Parameters:            &runtime.RawExtension{Raw: raw},
@@ -253,13 +253,13 @@ func convertStorage(obj *unstructured.Unstructured, n *notes) (*backupv1alpha1.B
 // storageLocation returns the location of a v1 bucket. A path after the
 // bucket name, which only a BackupStorage applied without v1's API can
 // have, becomes the prefix.
-func storageLocation(bucket, object string, n *notes) backupv1alpha1.BackupStorageLocation {
+func storageLocation(bucket, object string, n *notes) backupv1.BackupStorageLocation {
 	name, prefix, _ := strings.Cut(strings.Trim(bucket, "/"), "/")
 	if prefix != "" {
 		n.changef(object, "spec.bucket", "the bucket %q is the bucket %q with the prefix %q in v2", bucket, name, prefix)
 	}
-	return backupv1alpha1.BackupStorageLocation{
-		ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: name, Prefix: prefix},
+	return backupv1.BackupStorageLocation{
+		ObjectStore: &backupv1.ObjectStoreLocation{Bucket: name, Prefix: prefix},
 	}
 }
 
@@ -328,7 +328,7 @@ func pointerTrue(b *bool) bool {
 // validations and authentication modes, which make the storage Accepted.
 // The credentials Secret isn't read: whether it has the keys the
 // AccessKey mode needs is checked when the upgrade runs.
-func checkStorage(bs *backupv1alpha1.BackupStorage) error {
+func checkStorage(bs *backupv1.BackupStorage) error {
 	v, err := backupStorageSpecSchema()
 	if err != nil {
 		return err
@@ -360,7 +360,7 @@ func checkStorage(bs *backupv1alpha1.BackupStorage) error {
 
 // assumedCredentials is a Secret with every key mode requires, standing in
 // for the credentials Secret, which the conversion doesn't read.
-func assumedCredentials(class *backupv1alpha1.BackupStorageClass, mode string) backupcontroller.SecretContent {
+func assumedCredentials(class *backupv1.BackupStorageClass, mode string) backupcontroller.SecretContent {
 	data := make(map[string][]byte)
 	if m := class.Spec.FindAuthMode(mode); m != nil && m.Credentials != nil {
 		for _, key := range m.Credentials.Required {
@@ -373,7 +373,7 @@ func assumedCredentials(class *backupv1alpha1.BackupStorageClass, mode string) b
 // addSecretChange adds to changes what the credentials Secret of bs, the
 // conversion of v1, needs. metas holds the metadata of the Secrets the
 // caller read, by namespace/name.
-func addSecretChange(changes map[string]*SecretChange, metas map[string]metav1.Object, v1 *unstructured.Unstructured, bs *backupv1alpha1.BackupStorage, n *notes) {
+func addSecretChange(changes map[string]*SecretChange, metas map[string]metav1.Object, v1 *unstructured.Unstructured, bs *backupv1.BackupStorage, n *notes) {
 	name := bs.Spec.Authentication.CredentialsSecretRef.Name
 	key := bs.Namespace + "/" + name
 	change, ok := changes[key]

@@ -25,10 +25,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 const (
@@ -38,16 +38,16 @@ const (
 
 // monitoringTestContext returns a Context for in whose client also holds
 // the Provider "test-provider", which declares the pmm integration.
-func monitoringTestContext(t *testing.T, in *v1alpha1.Instance, objs ...client.Object) *Context {
+func monitoringTestContext(t *testing.T, in *oecorev1.Instance, objs ...client.Object) *Context {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
-	require.NoError(t, v1alpha1.AddToScheme(s))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(s))
-	provider := &v1alpha1.Provider{
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, monitoringv1.AddToScheme(s))
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
-		Spec: v1alpha1.ProviderSpec{Monitoring: &v1alpha1.ProviderMonitoring{
-			Integrations: map[string]v1alpha1.MonitoringIntegration{"pmm": {}},
+		Spec: oecorev1.ProviderSpec{Monitoring: &oecorev1.ProviderMonitoring{
+			Integrations: map[string]oecorev1.MonitoringIntegration{"pmm": {}},
 		}},
 	}
 	// The fake client stamps the objects it is seeded with, and parallel
@@ -65,14 +65,14 @@ func monitoringTestContext(t *testing.T, in *v1alpha1.Instance, objs ...client.O
 
 // monitoredInstance returns the Instance "orders" with one destination entry
 // per name, each pointing at the destination "<name>-dest".
-func monitoredInstance(entries ...string) *v1alpha1.Instance {
-	in := &v1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: monitoringTestNamespace, UID: monitoringTestUID}}
+func monitoredInstance(entries ...string) *oecorev1.Instance {
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: monitoringTestNamespace, UID: monitoringTestUID}}
 	if len(entries) == 0 {
 		return in
 	}
-	in.Spec.Monitoring = &v1alpha1.InstanceMonitoringSpec{}
+	in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{}
 	for _, e := range entries {
-		in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, v1alpha1.InstanceMonitoringDestination{
+		in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, oecorev1.InstanceMonitoringDestination{
 			Name:           e,
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: e + "-dest"},
 		})
@@ -83,18 +83,18 @@ func monitoredInstance(entries ...string) *v1alpha1.Instance {
 // monitoringBinding returns the binding core creates for entry of "orders".
 // class and mode are left unset when empty; accepted adds an Accepted
 // condition for the binding's generation.
-func monitoringBinding(entry string, mode v1alpha1.MonitoringExecutionMode, class string, accepted metav1.ConditionStatus) *monitoringv1alpha1.MonitoringBinding {
-	b := &monitoringv1alpha1.MonitoringBinding{
+func monitoringBinding(entry string, mode oecorev1.MonitoringExecutionMode, class string, accepted metav1.ConditionStatus) *monitoringv1.MonitoringBinding {
+	b := &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       contractmonitoring.BindingName("orders", entry),
 			Namespace:  monitoringTestNamespace,
 			Generation: 3,
 			Labels:     contractmonitoring.BindingLabels("orders", entry, entry+"-dest", class),
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: monitoringTestUID, Controller: new(true),
+				APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "orders", UID: monitoringTestUID, Controller: new(true),
 			}},
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
+		Spec: monitoringv1.MonitoringBindingSpec{
 			InstanceRef:    common.ObjectRef{Name: "orders"},
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: entry + "-dest"},
 			ExecutionMode:  mode,
@@ -105,40 +105,40 @@ func monitoringBinding(entry string, mode v1alpha1.MonitoringExecutionMode, clas
 	}
 	if accepted != "" {
 		b.Status.Conditions = []metav1.Condition{{
-			Type: monitoringv1alpha1.MonitoringBindingConditionAccepted, Status: accepted,
+			Type: monitoringv1.MonitoringBindingConditionAccepted, Status: accepted,
 			Reason: "Test", ObservedGeneration: 3, LastTransitionTime: metav1.Now(),
 		}}
 	}
 	return b
 }
 
-func pmmDestination(name string) *monitoringv1alpha1.MonitoringDestination {
-	return &monitoringv1alpha1.MonitoringDestination{
+func pmmDestination(name string) *monitoringv1.MonitoringDestination {
+	return &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: monitoringTestNamespace},
-		Spec:       monitoringv1alpha1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
+		Spec:       monitoringv1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
 	}
 }
 
-func pmmClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func pmmClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName:  "openeverest.io/monitoring-pmm",
-			ProviderManaged: &monitoringv1alpha1.ProviderManagedFulfilment{Integration: "pmm"},
+			ProviderManaged: &monitoringv1.ProviderManagedFulfilment{Integration: "pmm"},
 		},
 	}
 }
 
-func extensionManagedClass(name string, metrics bool) *monitoringv1alpha1.MonitoringClass {
-	var requires monitoringv1alpha1.SourceRequirements
+func extensionManagedClass(name string, metrics bool) *monitoringv1.MonitoringClass {
+	var requires monitoringv1.SourceRequirements
 	if metrics {
-		requires.Metrics = &monitoringv1alpha1.MetricsRequirement{}
+		requires.Metrics = &monitoringv1.MetricsRequirement{}
 	}
-	return &monitoringv1alpha1.MonitoringClass{
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-" + name,
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
 				Requires: requires,
 			},
 		},
@@ -149,17 +149,17 @@ func TestRequiredSources(t *testing.T) {
 	t.Parallel()
 
 	const (
-		pm = v1alpha1.MonitoringExecutionModeProviderManaged
-		em = v1alpha1.MonitoringExecutionModeExtensionManaged
+		pm = oecorev1.MonitoringExecutionModeProviderManaged
+		em = oecorev1.MonitoringExecutionModeExtensionManaged
 	)
-	namingDestination := func(b *monitoringv1alpha1.MonitoringBinding, destination string) *monitoringv1alpha1.MonitoringBinding {
+	namingDestination := func(b *monitoringv1.MonitoringBinding, destination string) *monitoringv1.MonitoringBinding {
 		b.Spec.DestinationRef.Name = destination
 		return b
 	}
 	tests := []struct {
 		name             string
 		entries          []string
-		metricsPolicy    v1alpha1.MonitoringSourcePolicy
+		metricsPolicy    oecorev1.MonitoringSourcePolicy
 		rendered         []string
 		objs             []client.Object
 		wantMetrics      Requirement
@@ -167,21 +167,21 @@ func TestRequiredSources(t *testing.T) {
 	}{
 		{
 			name:             "the Always metrics policy without entries",
-			metricsPolicy:    v1alpha1.MonitoringSourcePolicyAlways,
+			metricsPolicy:    oecorev1.MonitoringSourcePolicyAlways,
 			wantMetrics:      Required,
 			wantIntegrations: map[string]Requirement{"pmm": NotRequired},
 		},
 		{
 			name:             "the Always metrics policy wins over an unresolved entry",
 			entries:          []string{"pending"},
-			metricsPolicy:    v1alpha1.MonitoringSourcePolicyAlways,
+			metricsPolicy:    oecorev1.MonitoringSourcePolicyAlways,
 			wantMetrics:      Required,
 			wantIntegrations: map[string]Requirement{"pmm": Unresolved},
 		},
 		{
 			name:          "the Always metrics policy with a class that does not require metrics",
 			entries:       []string{"logs"},
-			metricsPolicy: v1alpha1.MonitoringSourcePolicyAlways,
+			metricsPolicy: oecorev1.MonitoringSourcePolicyAlways,
 			objs: []client.Object{
 				monitoringBinding("logs", em, "logs", metav1.ConditionTrue),
 				extensionManagedClass("logs", false),
@@ -191,7 +191,7 @@ func TestRequiredSources(t *testing.T) {
 		},
 		{
 			name:             "the OnDemand metrics policy without entries",
-			metricsPolicy:    v1alpha1.MonitoringSourcePolicyOnDemand,
+			metricsPolicy:    oecorev1.MonitoringSourcePolicyOnDemand,
 			wantMetrics:      NotRequired,
 			wantIntegrations: map[string]Requirement{"pmm": NotRequired},
 		},
@@ -323,10 +323,10 @@ func TestRequiredSources(t *testing.T) {
 			in := monitoredInstance(tc.entries...)
 			if tc.metricsPolicy != "" {
 				if in.Spec.Monitoring == nil {
-					in.Spec.Monitoring = &v1alpha1.InstanceMonitoringSpec{}
+					in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{}
 				}
-				in.Spec.Monitoring.Sources = &v1alpha1.InstanceMonitoringSources{
-					Metrics: &v1alpha1.InstanceMetricsSource{Policy: tc.metricsPolicy},
+				in.Spec.Monitoring.Sources = &oecorev1.InstanceMonitoringSources{
+					Metrics: &oecorev1.InstanceMetricsSource{Policy: tc.metricsPolicy},
 				}
 			}
 			c := monitoringTestContext(t, in, tc.objs...)
@@ -344,34 +344,34 @@ func TestRequiredSources_Logs(t *testing.T) {
 	t.Parallel()
 
 	logsClass := extensionManagedClass("loki", false)
-	logsClass.Spec.ExtensionManaged.Requires.Logs = &monitoringv1alpha1.LogsRequirement{}
+	logsClass.Spec.ExtensionManaged.Requires.Logs = &monitoringv1.LogsRequirement{}
 	metricsAndOptionalLogsClass := extensionManagedClass("grafana", true)
-	metricsAndOptionalLogsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
-		Metrics: &monitoringv1alpha1.MetricsSignal{},
-		Logs:    &monitoringv1alpha1.LogsSignal{},
+	metricsAndOptionalLogsClass.Spec.ExtensionManaged.Signals = &monitoringv1.SourceSignals{
+		Metrics: &monitoringv1.MetricsSignal{},
+		Logs:    &monitoringv1.LogsSignal{},
 	}
 	requiredMetricsOutsideSignalsClass := extensionManagedClass("otel", true)
-	requiredMetricsOutsideSignalsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
-		Logs: &monitoringv1alpha1.LogsSignal{},
+	requiredMetricsOutsideSignalsClass.Spec.ExtensionManaged.Signals = &monitoringv1.SourceSignals{
+		Logs: &monitoringv1.LogsSignal{},
 	}
 	tests := []struct {
 		name        string
 		entries     []string
-		logsPolicy  v1alpha1.MonitoringSourcePolicy
+		logsPolicy  oecorev1.MonitoringSourcePolicy
 		objs        []client.Object
 		wantLogs    Requirement
 		wantMetrics Requirement
 	}{
 		{
 			name:        "the Always logs policy without entries does not require metrics",
-			logsPolicy:  v1alpha1.MonitoringSourcePolicyAlways,
+			logsPolicy:  oecorev1.MonitoringSourcePolicyAlways,
 			wantLogs:    Required,
 			wantMetrics: NotRequired,
 		},
 		{
 			name:        "the Always logs policy wins over an unresolved entry",
 			entries:     []string{"pending"},
-			logsPolicy:  v1alpha1.MonitoringSourcePolicyAlways,
+			logsPolicy:  oecorev1.MonitoringSourcePolicyAlways,
 			wantLogs:    Required,
 			wantMetrics: Unresolved,
 		},
@@ -379,7 +379,7 @@ func TestRequiredSources_Logs(t *testing.T) {
 			name:    "an ExtensionManaged class that requires logs",
 			entries: []string{"loki"},
 			objs: []client.Object{
-				monitoringBinding("loki", v1alpha1.MonitoringExecutionModeExtensionManaged, "loki", metav1.ConditionTrue),
+				monitoringBinding("loki", oecorev1.MonitoringExecutionModeExtensionManaged, "loki", metav1.ConditionTrue),
 				logsClass,
 			},
 			wantLogs:    Required,
@@ -389,7 +389,7 @@ func TestRequiredSources_Logs(t *testing.T) {
 			name:    "an ExtensionManaged class that requires only metrics",
 			entries: []string{"prometheus"},
 			objs: []client.Object{
-				monitoringBinding("prometheus", v1alpha1.MonitoringExecutionModeExtensionManaged, "prometheus", metav1.ConditionTrue),
+				monitoringBinding("prometheus", oecorev1.MonitoringExecutionModeExtensionManaged, "prometheus", metav1.ConditionTrue),
 				extensionManagedClass("prometheus", true),
 			},
 			wantLogs:    NotRequired,
@@ -399,7 +399,7 @@ func TestRequiredSources_Logs(t *testing.T) {
 			name:    "an ExtensionManaged class that uses optional logs",
 			entries: []string{"grafana"},
 			objs: []client.Object{
-				monitoringBinding("grafana", v1alpha1.MonitoringExecutionModeExtensionManaged, "grafana", metav1.ConditionTrue),
+				monitoringBinding("grafana", oecorev1.MonitoringExecutionModeExtensionManaged, "grafana", metav1.ConditionTrue),
 				metricsAndOptionalLogsClass,
 			},
 			wantLogs:    Required,
@@ -409,7 +409,7 @@ func TestRequiredSources_Logs(t *testing.T) {
 			name:    "a required signal counts even when signals leaves it out",
 			entries: []string{"otel"},
 			objs: []client.Object{
-				monitoringBinding("otel", v1alpha1.MonitoringExecutionModeExtensionManaged, "otel", metav1.ConditionTrue),
+				monitoringBinding("otel", oecorev1.MonitoringExecutionModeExtensionManaged, "otel", metav1.ConditionTrue),
 				requiredMetricsOutsideSignalsClass,
 			},
 			wantLogs:    Required,
@@ -428,10 +428,10 @@ func TestRequiredSources_Logs(t *testing.T) {
 			in := monitoredInstance(tc.entries...)
 			if tc.logsPolicy != "" {
 				if in.Spec.Monitoring == nil {
-					in.Spec.Monitoring = &v1alpha1.InstanceMonitoringSpec{}
+					in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{}
 				}
-				in.Spec.Monitoring.Sources = &v1alpha1.InstanceMonitoringSources{
-					Logs: &v1alpha1.InstanceLogsSource{Policy: tc.logsPolicy},
+				in.Spec.Monitoring.Sources = &oecorev1.InstanceMonitoringSources{
+					Logs: &oecorev1.InstanceLogsSource{Policy: tc.logsPolicy},
 				}
 			}
 			c := monitoringTestContext(t, in, tc.objs...)
@@ -447,8 +447,8 @@ func TestRequiredSources_Logs(t *testing.T) {
 func TestRequiredSources_ProviderMissing(t *testing.T) {
 	t.Parallel()
 	s := runtime.NewScheme()
-	require.NoError(t, v1alpha1.AddToScheme(s))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, monitoringv1.AddToScheme(s))
 	c := NewContext(t.Context(), fake.NewClientBuilder().WithScheme(s).Build(), monitoredInstance("pmm"), "test-provider")
 
 	got, err := c.RequiredSources()
@@ -482,10 +482,10 @@ func TestRequirementElse(t *testing.T) {
 func TestMonitoringBindings(t *testing.T) {
 	t.Parallel()
 
-	const pm = v1alpha1.MonitoringExecutionModeProviderManaged
+	const pm = oecorev1.MonitoringExecutionModeProviderManaged
 	tests := []struct {
 		name            string
-		binding         *monitoringv1alpha1.MonitoringBinding
+		binding         *monitoringv1.MonitoringBinding
 		objs            []client.Object
 		wantApply       bool
 		wantEntry       bool
@@ -503,7 +503,7 @@ func TestMonitoringBindings(t *testing.T) {
 		},
 		{
 			name: "Accepted for an older generation",
-			binding: func() *monitoringv1alpha1.MonitoringBinding {
+			binding: func() *monitoringv1.MonitoringBinding {
 				b := monitoringBinding("pmm", pm, "pmm", metav1.ConditionTrue)
 				b.Generation = 4
 				return b
@@ -537,7 +537,7 @@ func TestMonitoringBindings(t *testing.T) {
 		},
 		{
 			name: "entry names another destination",
-			binding: func() *monitoringv1alpha1.MonitoringBinding {
+			binding: func() *monitoringv1.MonitoringBinding {
 				b := monitoringBinding("pmm", pm, "pmm", metav1.ConditionTrue)
 				b.Spec.DestinationRef.Name = "old-dest"
 				return b
@@ -549,7 +549,7 @@ func TestMonitoringBindings(t *testing.T) {
 		},
 		{
 			name: "destination kind left to the CRD default",
-			binding: func() *monitoringv1alpha1.MonitoringBinding {
+			binding: func() *monitoringv1.MonitoringBinding {
 				b := monitoringBinding("pmm", pm, "pmm", metav1.ConditionTrue)
 				b.Spec.DestinationRef.Kind = ""
 				return b
@@ -562,7 +562,7 @@ func TestMonitoringBindings(t *testing.T) {
 		},
 		{
 			name:            "ExtensionManaged",
-			binding:         monitoringBinding("pmm", v1alpha1.MonitoringExecutionModeExtensionManaged, "pmm", metav1.ConditionTrue),
+			binding:         monitoringBinding("pmm", oecorev1.MonitoringExecutionModeExtensionManaged, "pmm", metav1.ConditionTrue),
 			objs:            []client.Object{pmmDestination("pmm-dest"), pmmClass()},
 			wantEntry:       true,
 			wantDestination: true,
@@ -580,7 +580,7 @@ func TestMonitoringBindings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			other := monitoringBinding("pmm", pm, "pmm", metav1.ConditionTrue)
-			other.Name, other.Labels[monitoringv1alpha1.BindingInstanceLabel] = "payments-pmm-00000000", "payments"
+			other.Name, other.Labels[monitoringv1.BindingInstanceLabel] = "payments-pmm-00000000", "payments"
 			c := monitoringTestContext(t, monitoredInstance("pmm"), append(tc.objs, tc.binding, other)...)
 
 			got, err := c.MonitoringBindings()
@@ -612,7 +612,7 @@ func TestMonitoringCredentials(t *testing.T) {
 		{Name: "ServiceAccountToken", Credentials: &common.CredentialKeys{Required: []string{"token"}}},
 		{Name: common.AuthModeAnonymous},
 	}
-	withAuth := func(auth common.Authentication) *monitoringv1alpha1.MonitoringDestination {
+	withAuth := func(auth common.Authentication) *monitoringv1.MonitoringDestination {
 		dst := pmmDestination("pmm-dest")
 		dst.Spec.Authentication = auth
 		return dst
@@ -625,7 +625,7 @@ func TestMonitoringCredentials(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		dst      *monitoringv1alpha1.MonitoringDestination
+		dst      *monitoringv1.MonitoringDestination
 		objects  []client.Object
 		wantMode string
 		wantData map[string][]byte
@@ -666,7 +666,7 @@ func TestMonitoringCredentials(t *testing.T) {
 			c := monitoringTestContext(t, monitoredInstance("pmm"), tt.objects...)
 
 			mode, data, err := c.MonitoringCredentials(ResolvedBinding{
-				Binding:     monitoringBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged, "pmm", metav1.ConditionTrue),
+				Binding:     monitoringBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged, "pmm", metav1.ConditionTrue),
 				Destination: tt.dst,
 				Class:       class,
 			})

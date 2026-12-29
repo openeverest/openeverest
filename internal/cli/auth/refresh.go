@@ -79,9 +79,10 @@ func (lo *Login) Refresh(ctx context.Context, cfgPath, contextName string) (*cli
 	}
 
 	return &cli.Session{
-		Cfg:    cfg,
-		Ctx:    currentCtx,
-		User:   updatedUser,
-		Server: srv,
+		Cfg:     cfg,
+		CtxName: sess.CtxName,
+		Ctx:     currentCtx,
+		User:    updatedUser,
+		Server:  srv,
 	}, nil
 }

@@ -21,6 +21,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -30,16 +31,27 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
-// platformNames are the platform objects of v1's server that switch may
-// create or replace in the system namespace.
-var platformNames = []string{"everest-accounts", "everest-jwt", "everest-blocklist", "everest-rbac", "everest-settings"} //nolint:gochecknoglobals // a constant list.
+// platformNames returns the platform objects of v1's server in the
+// system namespace, which switch leaves as they are.
+func platformNames() []string {
+	return append(names.V1Platform(kindSecret), names.V1Platform(kindConfigMap)...)
+}
+
+// v2PlatformNames returns the platform objects of v2's server in the
+// system namespace, of kind, which switch creates from v1's or v2 creates
+// when it starts.
+func v2PlatformNames(kind string) []string {
+	return names.V2Platform(kind)
+}
 
 // Helm's ownership metadata, which a release checks before it takes an
 // object that exists.
@@ -78,12 +90,16 @@ var (
 )
 
 // restorePlatform gives the platform objects of the system namespace back
-// to v1, and deletes those switch created that v1 didn't have. Switch kept
-// v1's accounts, JWT key, revoked sessions and certificate Secrets,
-// removing only Helm's ownership: their data may have changed under v2
-// since, e.g. a password, and stays; only that metadata is restored. The
-// Secrets switch created, and the settings and RBAC ConfigMaps, which
-// switch replaced with v2's, are restored whole from the export.
+// to v1, and deletes v2's. Switch left v1's accounts, JWT key, revoked
+// sessions, settings and RBAC policy as they were, so restoring them from
+// the export changes nothing unless something changed them since; it
+// handed the server's certificate Secret over in place, removing only
+// Helm's ownership, which is restored: its data stays. A v1 object that
+// is gone is created again from the export. v2's platform objects, those
+// switch created and those v2 created since switch started, under v2's
+// names, are deleted, and so are the objects of v1's names switch
+// created that v1 didn't have. The server's Service, which switch handed
+// over to v2, gets v1's labels and annotations back.
 func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error {
 	exported := make(map[string]bool)
 	for _, exp := range r.o.Export.Platform {
@@ -94,7 +110,7 @@ func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error
 		}
 	}
 	for _, kind := range []string{kindSecret, kindConfigMap} {
-		for _, name := range platformNames {
+		for _, name := range platformNames() {
 			if exported[kind+"/"+name] {
 				continue
 			}
@@ -115,7 +131,81 @@ func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error
 			sc.Out.Actionf("delete %s: switch created it, v1 had none", kube.RefOf(u))
 		}
 	}
+	if err := r.deleteV2Platform(ctx, sc); err != nil {
+		return err
+	}
+	return r.restoreServices(ctx, sc)
+}
+
+// deleteV2Platform deletes v2's platform objects of the system namespace
+// that switch created, or that v2 created since switch started: v2's
+// chart keeps its JWT key and settings when uninstalled, and the server
+// writes its revoked sessions at run time.
+func (r *rollback) deleteV2Platform(ctx context.Context, sc *steps.Context) error {
+	for _, kind := range []string{kindSecret, kindConfigMap} {
+		for _, name := range v2PlatformNames(kind) {
+			u, err := kube.Get(ctx, sc.Client, schemaV1(kind), r.o.SystemNamespace, name)
+			if err != nil {
+				if ignoreGone(err) == nil {
+					continue
+				}
+				return fmt.Errorf("read %s %s/%s: %w", kind, r.o.SystemNamespace, name, err)
+			}
+			var why string
+			switch {
+			case isOurs(u):
+				why = "switch created it from v1's"
+			case !r.o.SwitchStarted.IsZero() && !u.GetCreationTimestamp().Time.Before(r.o.SwitchStarted.Truncate(time.Second)):
+				why = "v2 created it"
+			default:
+				continue
+			}
+			uid := u.GetUID()
+			if err := sc.Client.Delete(ctx, u, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
+				return fmt.Errorf("delete %s: %w", kube.RefOf(u), err)
+			}
+			sc.Out.Actionf("delete %s: %s", kube.RefOf(u), why)
+		}
+	}
 	return nil
+}
+
+// restoreServices gives the Services of the system namespace that switch
+// handed over to v2 in place, the server's, v1's labels and annotations
+// back from the export. Switch gave them v2's, and v1's reinstall, which
+// adopts them, sets the labels its chart renders but leaves the others.
+// Their spec is v1's again once v1 is reinstalled.
+func (r *rollback) restoreServices(ctx context.Context, sc *steps.Context) error {
+	for _, exp := range r.o.Export.Services {
+		if exp.GetNamespace() != r.o.SystemNamespace {
+			continue
+		}
+		ref := kube.RefOf(exp)
+		live, _, err := lookupRecorded(ctx, sc, ref)
+		if err != nil {
+			return err
+		}
+		if live == nil {
+			continue // remove-v1-release deleted it: v1's reinstall creates it
+		}
+		if err := update(ctx, sc, ref, metadataMutation(exp)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// metadataMutation sets the labels and annotations of the exported object
+// exp.
+func metadataMutation(exp *unstructured.Unstructured) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
+		if maps.Equal(u.GetLabels(), exp.GetLabels()) && maps.Equal(u.GetAnnotations(), exp.GetAnnotations()) {
+			return "", nil
+		}
+		u.SetLabels(exp.GetLabels())
+		u.SetAnnotations(exp.GetAnnotations())
+		return "restore v1's labels and annotations", nil
+	}
 }
 
 func (r *rollback) exportedPlatform(exp *unstructured.Unstructured) *unstructured.Unstructured {
@@ -622,6 +712,10 @@ func helmOwnershipMutation(exp *unstructured.Unstructured) mutation {
 			annotations = make(map[string]string)
 		}
 		var set []string
+		if _, ok := annotations[contract.SwitchedAnnotation]; ok {
+			delete(annotations, contract.SwitchedAnnotation)
+			set = append(set, "no "+contract.SwitchedAnnotation)
+		}
 		if v, ok := exp.GetLabels()[managedByLabel]; ok && labels[managedByLabel] != v {
 			labels[managedByLabel] = v
 			set = append(set, managedByLabel+"="+v)

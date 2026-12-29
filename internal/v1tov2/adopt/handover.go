@@ -32,7 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -53,7 +53,7 @@ const handoverAttempts = 5
 
 // InstanceGVK is the kind of the Instance.
 func InstanceGVK() schema.GroupVersionKind {
-	return corev1alpha1.GroupVersion.WithKind("Instance")
+	return oecorev1.GroupVersion.WithKind("Instance")
 }
 
 // markCreated marks in as created by the migration.
@@ -184,7 +184,7 @@ func providerOf(in *unstructured.Unstructured) string {
 // of an object.
 func controllerRef(in *unstructured.Unstructured) metav1.OwnerReference {
 	return metav1.OwnerReference{
-		APIVersion:         corev1alpha1.GroupVersion.String(),
+		APIVersion:         oecorev1.GroupVersion.String(),
 		Kind:               "Instance",
 		Name:               in.GetName(),
 		UID:                in.GetUID(),

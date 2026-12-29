@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // fixtures is testdata/display.json: the cases every implementation of the
@@ -70,7 +70,7 @@ func TestDescribe_Fixtures(t *testing.T) {
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 
-			var inst corev1alpha1.Instance
+			var inst oecorev1.Instance
 			require.NoError(t, json.Unmarshal(tc.Instance, &inst))
 			in := FromInstance(&inst)
 
@@ -146,15 +146,15 @@ func TestDescribe(t *testing.T) {
 	// healthy is the status of a converged, available Instance.
 	healthy := func() []metav1.Condition {
 		return []metav1.Condition{
-			cond(corev1alpha1.ConditionAvailable, metav1.ConditionTrue, corev1alpha1.ReasonAvailable, 24*time.Hour),
-			cond(corev1alpha1.ConditionReady, metav1.ConditionTrue, corev1alpha1.ReasonReady, time.Hour),
-			cond(corev1alpha1.ConditionReconciling, metav1.ConditionFalse, corev1alpha1.ReasonConverged, time.Hour),
-			cond(corev1alpha1.ConditionStalled, metav1.ConditionFalse, corev1alpha1.ReasonConverged, time.Hour),
-			cond(corev1alpha1.ConditionNeedsAttention, metav1.ConditionFalse, corev1alpha1.ReasonNoProblems, time.Hour),
+			cond(oecorev1.ConditionAvailable, metav1.ConditionTrue, oecorev1.ReasonAvailable, 24*time.Hour),
+			cond(oecorev1.ConditionReady, metav1.ConditionTrue, oecorev1.ReasonReady, time.Hour),
+			cond(oecorev1.ConditionReconciling, metav1.ConditionFalse, oecorev1.ReasonConverged, time.Hour),
+			cond(oecorev1.ConditionStalled, metav1.ConditionFalse, oecorev1.ReasonConverged, time.Hour),
+			cond(oecorev1.ConditionNeedsAttention, metav1.ConditionFalse, oecorev1.ReasonNoProblems, time.Hour),
 		}
 	}
 	unattended := func(status metav1.ConditionStatus, reason string, since time.Duration) metav1.Condition {
-		return cond(corev1alpha1.ConditionUnattended, status, reason, since)
+		return cond(oecorev1.ConditionUnattended, status, reason, since)
 	}
 	deletedAt := ago(time.Second)
 
@@ -173,7 +173,7 @@ func TestDescribe(t *testing.T) {
 			name:         "no metadata and no status",
 			in:           Input{},
 			wantTone:     ToneProgress,
-			wantReason:   corev1alpha1.ReasonCreating,
+			wantReason:   oecorev1.ReasonCreating,
 			wantSentence: "Creating",
 			wantWait:     Pending,
 		},
@@ -182,10 +182,10 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 1, CreationTimestamp: ago(time.Hour)},
 				ObservedGeneration: 1,
-				Phase:              string(corev1alpha1.InstancePhasePending),
+				Phase:              string(oecorev1.InstancePhasePending),
 			},
 			wantTone:     ToneProgress,
-			wantReason:   corev1alpha1.ReasonCreating,
+			wantReason:   oecorev1.ReasonCreating,
 			wantSentence: "Creating",
 			wantWait:     Pending,
 		},
@@ -194,11 +194,11 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 2, CreationTimestamp: ago(30 * 24 * time.Hour)},
 				ObservedGeneration: 1,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions:         healthy(),
 			},
 			wantTone:     ToneProgress,
-			wantReason:   corev1alpha1.ReasonApplyingChanges,
+			wantReason:   oecorev1.ReasonApplyingChanges,
 			wantSentence: "Up · Applying changes",
 			wantStale:    true,
 			wantWait:     Pending,
@@ -208,13 +208,13 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 2},
 				ObservedGeneration: 1,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: append(healthy(),
-					unattended(metav1.ConditionUnknown, corev1alpha1.ReasonNotResponding, 2*time.Minute),
+					unattended(metav1.ConditionUnknown, oecorev1.ReasonNotResponding, 2*time.Minute),
 				),
 			},
 			wantTone:     ToneUnknown,
-			wantReason:   corev1alpha1.ReasonNotResponding,
+			wantReason:   oecorev1.ReasonNotResponding,
 			wantSentence: "Up · Provider not responding",
 			wantMessage:  "NotResponding message",
 			wantSince:    at(2 * time.Minute),
@@ -226,15 +226,15 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 3},
 				ObservedGeneration: 2,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: []metav1.Condition{
-					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, "Stopped", time.Hour),
-					cond(corev1alpha1.ConditionReady, metav1.ConditionTrue, "Stopped", time.Hour),
-					unattended(metav1.ConditionTrue, corev1alpha1.ReasonProviderNotFound, time.Minute),
+					cond(oecorev1.ConditionAvailable, metav1.ConditionFalse, "Stopped", time.Hour),
+					cond(oecorev1.ConditionReady, metav1.ConditionTrue, "Stopped", time.Hour),
+					unattended(metav1.ConditionTrue, oecorev1.ReasonProviderNotFound, time.Minute),
 				},
 			},
 			wantTone:     ToneAttention,
-			wantReason:   corev1alpha1.ReasonProviderNotFound,
+			wantReason:   oecorev1.ReasonProviderNotFound,
 			wantSentence: "Down · Provider not found",
 			wantMessage:  "ProviderNotFound message",
 			wantSince:    at(time.Minute),
@@ -246,13 +246,13 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 2},
 				ObservedGeneration: 1,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: append(healthy(),
-					unattended(metav1.ConditionFalse, corev1alpha1.ReasonNotResponding, time.Minute),
+					unattended(metav1.ConditionFalse, oecorev1.ReasonNotResponding, time.Minute),
 				),
 			},
 			wantTone:     ToneProgress,
-			wantReason:   corev1alpha1.ReasonApplyingChanges,
+			wantReason:   oecorev1.ReasonApplyingChanges,
 			wantSentence: "Up · Applying changes",
 			wantStale:    true,
 			wantWait:     Pending,
@@ -262,13 +262,13 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 3, DeletionTimestamp: &deletedAt},
 				ObservedGeneration: 2,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: append(healthy(),
-					unattended(metav1.ConditionTrue, corev1alpha1.ReasonProviderNotFound, 0),
+					unattended(metav1.ConditionTrue, oecorev1.ReasonProviderNotFound, 0),
 				),
 			},
 			wantTone:     ToneDeleting,
-			wantReason:   corev1alpha1.ReasonProviderNotFound,
+			wantReason:   oecorev1.ReasonProviderNotFound,
 			wantSentence: "Deleting · Provider not found",
 			wantMessage:  "ProviderNotFound message",
 			wantSince:    at(time.Second),
@@ -280,11 +280,11 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 3, DeletionTimestamp: &deletedAt},
 				ObservedGeneration: 2,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions:         healthy(),
 			},
 			wantTone:     ToneDeleting,
-			wantReason:   corev1alpha1.ReasonDeleting,
+			wantReason:   oecorev1.ReasonDeleting,
 			wantSentence: "Deleting",
 			wantSince:    at(time.Second),
 			wantStale:    true,
@@ -295,15 +295,15 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 3},
 				ObservedGeneration: 2,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: []metav1.Condition{
-					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, "Stopped", time.Hour),
-					cond(corev1alpha1.ConditionReady, metav1.ConditionTrue, "Stopped", time.Hour),
-					cond(corev1alpha1.ConditionStopped, metav1.ConditionTrue, "Requested", time.Hour),
+					cond(oecorev1.ConditionAvailable, metav1.ConditionFalse, "Stopped", time.Hour),
+					cond(oecorev1.ConditionReady, metav1.ConditionTrue, "Stopped", time.Hour),
+					cond(oecorev1.ConditionStopped, metav1.ConditionTrue, "Requested", time.Hour),
 				},
 			},
 			wantTone:     ToneStopped,
-			wantReason:   corev1alpha1.ReasonApplyingChanges,
+			wantReason:   oecorev1.ReasonApplyingChanges,
 			wantSentence: "Applying changes",
 			wantStale:    true,
 			wantWait:     Pending,
@@ -313,17 +313,17 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 2},
 				ObservedGeneration: 2,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: []metav1.Condition{
-					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, "Stopped", 0),
-					cond(corev1alpha1.ConditionReady, metav1.ConditionFalse, corev1alpha1.ReasonEngineError, 0),
-					cond(corev1alpha1.ConditionStopped, metav1.ConditionTrue, corev1alpha1.ReasonRequested, 0),
-					cond(corev1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, corev1alpha1.ReasonEngineError, 0),
-					cond(corev1alpha1.ConditionNeedsAttention, metav1.ConditionTrue, corev1alpha1.ReasonEngineError, 0),
+					cond(oecorev1.ConditionAvailable, metav1.ConditionFalse, "Stopped", 0),
+					cond(oecorev1.ConditionReady, metav1.ConditionFalse, oecorev1.ReasonEngineError, 0),
+					cond(oecorev1.ConditionStopped, metav1.ConditionTrue, oecorev1.ReasonRequested, 0),
+					cond(oecorev1.ConditionEngineHealthy, metav1.ConditionFalse, oecorev1.ReasonEngineError, 0),
+					cond(oecorev1.ConditionNeedsAttention, metav1.ConditionTrue, oecorev1.ReasonEngineError, 0),
 				},
 			},
 			wantTone:     ToneStopped,
-			wantReason:   corev1alpha1.ReasonStopped,
+			wantReason:   oecorev1.ReasonStopped,
 			wantSentence: "Stopped",
 			wantMessage:  "EngineError message",
 			wantSince:    at(0),
@@ -334,12 +334,12 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 1},
 				ObservedGeneration: 1,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: []metav1.Condition{
-					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, corev1alpha1.ReasonNotAvailable, time.Hour),
-					cond(corev1alpha1.ConditionReady, metav1.ConditionFalse, "DiskFull", time.Hour),
-					cond(corev1alpha1.ConditionStalled, metav1.ConditionTrue, "DiskFull", 20*time.Minute),
-					cond(corev1alpha1.ConditionNeedsAttention, metav1.ConditionTrue, "DiskFull", 30*time.Minute),
+					cond(oecorev1.ConditionAvailable, metav1.ConditionFalse, oecorev1.ReasonNotAvailable, time.Hour),
+					cond(oecorev1.ConditionReady, metav1.ConditionFalse, "DiskFull", time.Hour),
+					cond(oecorev1.ConditionStalled, metav1.ConditionTrue, "DiskFull", 20*time.Minute),
+					cond(oecorev1.ConditionNeedsAttention, metav1.ConditionTrue, "DiskFull", 30*time.Minute),
 				},
 			},
 			wantTone:     ToneError,
@@ -354,14 +354,14 @@ func TestDescribe(t *testing.T) {
 			in: Input{
 				Meta:               &metav1.ObjectMeta{Generation: 1},
 				ObservedGeneration: 1,
-				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
+				Phase:              string(oecorev1.InstancePhaseProvisioned),
 				Conditions: append(
 					healthy(),
-					cond(corev1alpha1.ConditionUpgrading, metav1.ConditionFalse, corev1alpha1.ReasonSucceeded, time.Minute),
+					cond(oecorev1.ConditionUpgrading, metav1.ConditionFalse, oecorev1.ReasonSucceeded, time.Minute),
 				),
 			},
 			wantTone:     ToneOK,
-			wantReason:   corev1alpha1.ReasonReady,
+			wantReason:   oecorev1.ReasonReady,
 			wantSentence: "Up · Ready",
 			wantMessage:  "Ready message",
 			wantSince:    at(time.Hour),

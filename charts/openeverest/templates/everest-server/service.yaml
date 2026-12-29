@@ -4,12 +4,10 @@ metadata:
   name: {{ .Values.server.service.name }}
   namespace: {{ include  "everest.namespace" . }}
   labels:
-    app.kubernetes.io/name: everest
-    app.kubernetes.io/component: everest
+    {{- include "openeverest.labels" "server" | nindent 4 }}
 spec:
   selector:
-    app.kubernetes.io/name: everest-server
-    app.kubernetes.io/component: everest-server
+    {{- include "openeverest.selectorLabels" "server" | nindent 4 }}
   type: {{ .Values.server.service.type }}
   {{- if .Values.server.service.loadBalancerClass }}
   loadBalancerClass: {{ .Values.server.service.loadBalancerClass }}

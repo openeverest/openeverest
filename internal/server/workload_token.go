@@ -30,7 +30,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -171,12 +171,12 @@ func sourceTokenExpiry(token, audience string) (time.Time, error) {
 
 // pluginForServiceAccount returns the one enabled Plugin, not being
 // deleted, whose workload names the ServiceAccount namespace/name.
-func pluginForServiceAccount(ctx context.Context, kc kubernetes.KubernetesConnector, namespace, name string) (*pluginv1alpha1.Plugin, error) {
+func pluginForServiceAccount(ctx context.Context, kc kubernetes.KubernetesConnector, namespace, name string) (*pluginv1.Plugin, error) {
 	plugins, err := kc.ListPlugins(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list plugins: %w", err)
 	}
-	var bound []*pluginv1alpha1.Plugin
+	var bound []*pluginv1.Plugin
 	for i := range plugins.Items {
 		p := &plugins.Items[i]
 		if p.Spec.IsEnabled() && p.DeletionTimestamp.IsZero() && namesServiceAccount(p, namespace, name) {
@@ -195,7 +195,7 @@ func pluginForServiceAccount(ctx context.Context, kc kubernetes.KubernetesConnec
 
 // namesServiceAccount reports whether the Plugin's workload runs as the
 // ServiceAccount namespace/name.
-func namesServiceAccount(p *pluginv1alpha1.Plugin, namespace, name string) bool {
+func namesServiceAccount(p *pluginv1.Plugin, namespace, name string) bool {
 	if p.Spec.Access == nil || p.Spec.Access.Workload == nil {
 		return false
 	}

@@ -4,7 +4,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: everest-controller-bootstrap-role
+  name: openeverest-controller-bootstrap
   namespace: {{ include "everest.namespace" . }}
 rules:
 - apiGroups:

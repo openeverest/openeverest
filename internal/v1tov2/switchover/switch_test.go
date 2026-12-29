@@ -33,10 +33,11 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -359,21 +360,47 @@ func assertSwitched(t *testing.T, f *fixture) {
 	require.NoError(t, err)
 	assert.Empty(t, dbRecords)
 
-	// The platform objects keep v1's data, without Helm's ownership, but
-	// the ConfigMaps get the plan's.
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, "my-tls"} {
+	// v1's platform objects are left as they are; v2's are created under
+	// v2's names, marked as switch's, with the accounts converted and the
+	// plan's ConfigMaps. The TLS Secret is handed over in place.
+	for _, name := range []string{names.V1(names.Accounts), names.V1(names.JWT)} {
 		s := &corev1.Secret{}
 		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: name}, s))
-		assert.NotContains(t, s.Annotations, helmReleaseNameAnnotation, name)
-		assert.Equal(t, resourcePolicyKeep, s.Annotations[resourcePolicyAnnotation], name)
+		assert.Equal(t, f.release, s.Annotations[helmReleaseNameAnnotation], "%s is v1's, untouched", name)
 	}
-	accounts := &corev1.Secret{}
-	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: common.EverestAccountsSecretName}, accounts))
-	assert.Equal(t, "admin: v1-hash", string(accounts.Data["users.yaml"]))
+	v1Accounts := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V1(names.Accounts)}, v1Accounts))
+	assert.Equal(t, "true", v1Accounts.Annotations["insecure-password/admin"])
+	assert.Contains(t, string(v1Accounts.Data["users.yaml"]), "v1-admin-password")
+	tls := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: "my-tls"}, tls))
+	assert.NotContains(t, tls.Annotations, helmReleaseNameAnnotation)
+	assert.Equal(t, resourcePolicyKeep, tls.Annotations[resourcePolicyAnnotation])
+	for _, name := range []string{names.V2(names.JWT), names.V2(names.Blocklist)} {
+		assert.Nil(t, f.get(t, schema.GroupVersionKind{Version: "v1", Kind: "Secret"}, f.sys, name), "%s isn't carried over", name)
+	}
+	progress, err := state.NewStore(c, f.sys).Load(ctx)
+	require.NoError(t, err)
+	v2Accounts := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V2(names.Accounts)}, v2Accounts))
+	assert.Equal(t, progress.MigrationID, v2Accounts.Annotations[state.CreatedByAnnotation])
+	assert.NotContains(t, v2Accounts.Annotations, "insecure-password/admin")
+	users := string(v2Accounts.Data["users.yaml"])
+	assert.NotContains(t, users, "v1-admin-password", "v2's accounts hold no plain text")
+	assert.Contains(t, users, "$pbkdf2-sha256$i=4096$", "alice's v1 hash, wrapped")
+	assert.Contains(t, users, "$pbkdf2-sha256$i=600000$", "admin's password, hashed")
+	initial := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V2(names.InitialAdminPassword)}, initial))
+	assert.Equal(t, "v1-admin-password", string(initial.Data["password"]))
+	v1RBAC := &corev1.ConfigMap{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V1(names.RBAC)}, v1RBAC))
+	assert.Equal(t, map[string]string{"enabled": "true", "policy.csv": "v1"}, v1RBAC.Data, "v1's RBAC policy is left as it is")
 	rbac := &corev1.ConfigMap{}
-	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: common.EverestRBACConfigMapName}, rbac))
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: f.sys, Name: names.V2(names.RBAC)}, rbac))
 	assert.Equal(t, map[string]string{"enabled": "true", "policy.csv": "v2"}, rbac.Data)
 	assert.NotContains(t, rbac.Annotations, helmReleaseNameAnnotation)
+	assert.Equal(t, progress.MigrationID, rbac.Annotations[state.CreatedByAnnotation])
+	assert.Equal(t, progress.MigrationID, sysNS.Annotations[contract.SwitchedAnnotation])
 
 	// v2 is installed with v1's values, without the platform objects.
 	v2 := &corev1.ConfigMap{}

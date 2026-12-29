@@ -25,9 +25,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	eventsv1 "k8s.io/api/events/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 )
@@ -43,19 +43,19 @@ type replayListHook func(ctx context.Context, sh *rbacHandler, c *replayCall, it
 //nolint:gochecknoglobals,forcetypeassert // the hooks, by name; each adapter passes its operation's body type
 var replayHooks = map[string]replayHook{
 	"monitoringDestinationsReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		instance := c.body.(*corev1alpha1.Instance)
+		instance := c.body.(*oecorev1.Instance)
 		return sh.monitoringDestinationsReadable(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"instanceReferencesAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		instance := c.body.(*corev1alpha1.Instance)
+		instance := c.body.(*oecorev1.Instance)
 		return sh.instanceReferencesAuthorized(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"userSecretReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		instance := c.body.(*corev1alpha1.Instance)
+		instance := c.body.(*oecorev1.Instance)
 		return sh.userSecretReadable(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"copiesPreset": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		instance := c.body.(*corev1alpha1.Instance)
+		instance := c.body.(*oecorev1.Instance)
 		return sh.copiesPreset(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"instanceChangeAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
@@ -64,7 +64,7 @@ var replayHooks = map[string]replayHook{
 		if err != nil {
 			return err
 		}
-		updated, isInstance := c.body.(*corev1alpha1.Instance)
+		updated, isInstance := c.body.(*oecorev1.Instance)
 		if !isInstance {
 			if updated, err = mergePatchInstance(current, c.body.([]byte)); err != nil {
 				return err
@@ -73,11 +73,11 @@ var replayHooks = map[string]replayHook{
 		return sh.ensureInstanceChangeAuthorized(ctx, c.cluster, updated, current)
 	},
 	"presetReferencesAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		preset := c.body.(*corev1alpha1.InstancePreset)
+		preset := c.body.(*oecorev1.InstancePreset)
 		return sh.presetReferencesAuthorized(ctx, c.cluster, preset.GetNamespace(), preset)
 	},
 	"presetChangeAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		preset := c.body.(*corev1alpha1.InstancePreset)
+		preset := c.body.(*oecorev1.InstancePreset)
 		current, err := sh.next.GetInstancePreset(ctx, c.cluster, preset.GetNamespace(), preset.GetName())
 		if err != nil {
 			return err
@@ -85,19 +85,19 @@ var replayHooks = map[string]replayHook{
 		return sh.ensureInstancePresetReferencesAuthorized(ctx, c.cluster, current, preset)
 	},
 	"backupClassReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		backup := c.body.(*backupv1alpha1.Backup)
+		backup := c.body.(*backupv1.Backup)
 		return sh.backupClassReadable(ctx, c.cluster, backup.GetNamespace(), backup)
 	},
 	"dataSourceReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		restore := c.body.(*backupv1alpha1.Restore)
+		restore := c.body.(*backupv1.Restore)
 		return sh.dataSourceReadable(ctx, c.cluster, restore.GetNamespace(), restore)
 	},
 	"storageClassReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		bs := c.body.(*backupv1alpha1.BackupStorage)
+		bs := c.body.(*backupv1.BackupStorage)
 		return sh.storageClassReadable(ctx, c.cluster, bs.GetNamespace(), bs)
 	},
 	"monitoringClassReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		return sh.monitoringClassReadable(ctx, c.cluster, c.params["namespace"], c.body.(*monitoringv1alpha1.MonitoringDestination))
+		return sh.monitoringClassReadable(ctx, c.cluster, c.params["namespace"], c.body.(*monitoringv1.MonitoringDestination))
 	},
 	"credentialsUsable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		return sh.credentialsUsable(ctx, c.cluster, c.params["namespace"], c.body)
@@ -106,7 +106,7 @@ var replayHooks = map[string]replayHook{
 	"credentialsUsableOnChange": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		namespace, name := c.params["namespace"], c.params["name"]
 		switch body := c.body.(type) {
-		case *backupv1alpha1.BackupStorage:
+		case *backupv1.BackupStorage:
 			current, err := sh.next.GetBackupStorage(ctx, c.cluster, namespace, name)
 			if err != nil {
 				return err
@@ -126,7 +126,7 @@ var replayHooks = map[string]replayHook{
 				return err
 			}
 			return sh.enforceUseOnStorageSpecChange(ctx, c.cluster, current, patched, patchSecretRefs(body))
-		case *monitoringv1alpha1.MonitoringDestination:
+		case *monitoringv1.MonitoringDestination:
 			stored, err := sh.next.GetMonitoringDestination(ctx, c.cluster, namespace, name)
 			if err != nil {
 				return err
@@ -157,34 +157,34 @@ var replayListHooks = map[string]replayListHook{
 // stored object it replaces, trigger the condition.
 //
 //nolint:gochecknoglobals // the predicates, by name
-var replayPredicates = map[string]func(body, stored *corev1alpha1.InstanceSpec) bool{
-	"startsBackups": func(body, stored *corev1alpha1.InstanceSpec) bool {
+var replayPredicates = map[string]func(body, stored *oecorev1.InstanceSpec) bool{
+	"startsBackups": func(body, stored *oecorev1.InstanceSpec) bool {
 		if body.Backup == nil {
 			return false
 		}
-		current := &corev1alpha1.InstanceBackupSpec{}
+		current := &oecorev1.InstanceBackupSpec{}
 		if stored != nil && stored.Backup != nil {
 			current = stored.Backup
 		}
-		storages := make(map[string]corev1alpha1.InstanceBackupStorage, len(current.Storages))
+		storages := make(map[string]oecorev1.InstanceBackupStorage, len(current.Storages))
 		for _, s := range current.Storages {
 			storages[s.StorageRef.Name] = s
 		}
-		return slices.ContainsFunc(body.Backup.Storages, func(s corev1alpha1.InstanceBackupStorage) bool {
+		return slices.ContainsFunc(body.Backup.Storages, func(s oecorev1.InstanceBackupStorage) bool {
 			return startsBackups(s, storages[s.StorageRef.Name], body.Backup.Enabled && !current.Enabled)
 		})
 	},
-	"startsVolumeSnapshotBackups": func(body, stored *corev1alpha1.InstanceSpec) bool {
+	"startsVolumeSnapshotBackups": func(body, stored *oecorev1.InstanceSpec) bool {
 		if body.Backup == nil {
 			return false
 		}
-		current := &corev1alpha1.InstanceBackupSpec{}
+		current := &oecorev1.InstanceBackupSpec{}
 		if stored != nil && stored.Backup != nil {
 			current = stored.Backup
 		}
 		return volumeSnapshotBackupsChanged(body.Backup, current)
 	},
-	"setsDataSource": func(body, stored *corev1alpha1.InstanceSpec) bool {
+	"setsDataSource": func(body, stored *oecorev1.InstanceSpec) bool {
 		if body.DataSource == nil {
 			return false
 		}

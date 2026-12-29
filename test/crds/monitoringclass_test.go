@@ -15,12 +15,14 @@
 package crds_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // TestMonitoringClassAgent checks the agent image and version a
@@ -59,9 +61,54 @@ func TestMonitoringClassAgent(t *testing.T) {
 				},
 				"authModes": []any{map[string]any{"name": "Anonymous"}},
 			}}}
-			obj.SetGroupVersionKind(monitoringv1alpha1.GroupVersion.WithKind("MonitoringClass"))
+			obj.SetGroupVersionKind(monitoringv1.GroupVersion.WithKind("MonitoringClass"))
 			obj.SetGenerateName("monitoringclass-")
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+		})
+	}
+}
+
+// TestMonitoringClassProviderVerdict checks that a status.providers entry
+// carries the verdict every class kind publishes, and how a Compatible
+// class runs only when it is Compatible.
+func TestMonitoringClassProviderVerdict(t *testing.T) {
+	t.Parallel()
+
+	const shape = "mode and disruption are set when, and only when, compatibility is Compatible"
+	tests := []struct {
+		name   string
+		entry  map[string]any
+		denied string
+	}{
+		{name: "compatible", entry: map[string]any{"compatibility": "Compatible", "mode": "ProviderManaged", "disruption": "RollingRestart"}},
+		{name: "pending", entry: map[string]any{"compatibility": "Pending", "reason": "ClassNotAccepted", "message": "waiting"}},
+		{name: "incompatible", entry: map[string]any{"compatibility": "Incompatible", "reason": "IntegrationUnsupported"}},
+		{name: "no compatibility", entry: map[string]any{"mode": "ProviderManaged", "disruption": "None"}, denied: "status.providers[0].compatibility: Required value"},
+		{name: "an unknown compatibility", entry: map[string]any{"compatibility": "Maybe"}, denied: `status.providers[0].compatibility: Unsupported value: "Maybe"`},
+		{name: "compatible without a mode", entry: map[string]any{"compatibility": "Compatible", "disruption": "None"}, denied: shape},
+		{name: "compatible without a disruption", entry: map[string]any{"compatibility": "Compatible", "mode": "ExtensionManaged"}, denied: shape},
+		{name: "pending with a mode", entry: map[string]any{"compatibility": "Pending", "mode": "ExtensionManaged", "disruption": "None"}, denied: shape},
+		{name: "incompatible with a disruption", entry: map[string]any{"compatibility": "Incompatible", "disruption": "None"}, denied: shape},
+	}
+
+	c, _ := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
+				"controllerName":   "example.com/agent",
+				"extensionManaged": map[string]any{"requires": map[string]any{"connection": map[string]any{}}},
+				"authModes":        []any{map[string]any{"name": "Anonymous"}},
+			}}}
+			obj.SetGroupVersionKind(monitoringv1.GroupVersion.WithKind("MonitoringClass"))
+			obj.SetGenerateName("monitoringclass-")
+			require.NoError(t, c.Create(t.Context(), obj))
+
+			entry := map[string]any{"name": "example", "classGeneration": int64(1)}
+			maps.Copy(entry, tt.entry)
+			require.NoError(t, unstructured.SetNestedSlice(obj.Object, []any{entry}, "status", "providers"))
+			assertDenied(t, c.Status().Update(t.Context(), obj), tt.denied)
 		})
 	}
 }

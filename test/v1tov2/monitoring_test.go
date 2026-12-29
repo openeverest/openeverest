@@ -49,9 +49,9 @@ const wantMonitoring = "0.1.2"
 //
 //nolint:gochecknoglobals // constants.
 var (
-	monitoringDestinationGVK = schema.GroupVersionKind{Group: "monitoring.openeverest.io", Version: "v1alpha1", Kind: "MonitoringDestination"}
-	monitoringBindingGVK     = schema.GroupVersionKind{Group: "monitoring.openeverest.io", Version: "v1alpha1", Kind: "MonitoringBinding"}
-	monitoringClassGVK       = schema.GroupVersionKind{Group: "monitoring.openeverest.io", Version: "v1alpha1", Kind: "MonitoringClass"}
+	monitoringDestinationGVK = schema.GroupVersionKind{Group: "monitoring.openeverest.io", Version: "v1", Kind: "MonitoringDestination"}
+	monitoringBindingGVK     = schema.GroupVersionKind{Group: "monitoring.openeverest.io", Version: "v1", Kind: "MonitoringBinding"}
+	monitoringClassGVK       = schema.GroupVersionKind{Group: "monitoring.openeverest.io", Version: "v1", Kind: "MonitoringClass"}
 )
 
 // monitoredDatabases returns the databases of the installation that v1

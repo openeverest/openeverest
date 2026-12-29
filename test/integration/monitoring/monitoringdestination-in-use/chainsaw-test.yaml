@@ -13,7 +13,7 @@ spec:
     - script:
         content: |
           kubectl apply -n $NAMESPACE -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: in-use
@@ -21,7 +21,7 @@ spec:
             classRef:
               name: in-use-test
           ---
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: unused
@@ -29,7 +29,7 @@ spec:
             classRef:
               name: in-use-test
           ---
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: orders
@@ -46,22 +46,22 @@ spec:
           ($error): ~
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: in-use
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: unused
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 0
 
@@ -83,7 +83,7 @@ spec:
           ($error != null): true
     - error:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: unused
@@ -106,13 +106,13 @@ spec:
           ($error): ~
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: in-use
             (deletionTimestamp != null): true
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - assert:
@@ -126,7 +126,7 @@ spec:
             name: in-use
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringBinding
           metadata:
             labels:
@@ -144,7 +144,7 @@ spec:
           ($error): ~
     - error:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: in-use
@@ -156,7 +156,7 @@ spec:
     - script:
         content: |
           kubectl apply -n $NAMESPACE -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: together
@@ -164,7 +164,7 @@ spec:
             classRef:
               name: in-use-test
           ---
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: payments
@@ -183,12 +183,12 @@ spec:
           ($error): ~
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: together
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - script:
@@ -198,7 +198,7 @@ spec:
     # An Instance being deleted stops counting while the destination is live.
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: together
@@ -212,13 +212,13 @@ spec:
     # uncached, states what it waits for.
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: together
             (deletionTimestamp != null): true
             finalizers:
-            - monitoring.openeverest.io/in-use-protection
+            - monitoring.openeverest.io/monitoringdestination-protection
           status:
             attachedInstances: 1
     - script:
@@ -231,13 +231,13 @@ spec:
           ($error): ~
     - error:
         resource:
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: payments
     - error:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: together
@@ -259,7 +259,7 @@ spec:
           NS=$NAMESPACE-term
           kubectl create namespace $NS
           kubectl apply -n $NS -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: kept
@@ -267,7 +267,7 @@ spec:
             classRef:
               name: in-use-test
           ---
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: stale
@@ -275,7 +275,7 @@ spec:
             classRef:
               name: in-use-test
           ---
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: payments

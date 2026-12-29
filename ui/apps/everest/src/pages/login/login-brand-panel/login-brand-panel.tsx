@@ -19,8 +19,8 @@ import {
   alpha,
   createTheme,
 } from '@mui/material';
-import { everestThemeOptions } from '@percona/design';
-import { EverestHorizontalIcon } from '@percona/ui-lib';
+import { everestThemeOptions } from '@openeverest/design';
+import { EverestHorizontalIcon } from '@openeverest/ui-lib';
 import { Messages } from 'pages/login/Login.messages';
 import { LoginLinks } from 'pages/login/login-links/login-links';
 

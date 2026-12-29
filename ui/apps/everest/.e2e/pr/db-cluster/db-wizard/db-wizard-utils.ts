@@ -20,7 +20,7 @@ import {
   technologyMap,
   TIMEOUTS,
 } from '@e2e/constants';
-import { DbType } from '@percona/types';
+import { DbType } from '@openeverest/types';
 import {
   openProviderDrawer,
   resolveCreateEntryPoint,

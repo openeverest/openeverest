@@ -22,12 +22,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // ListBackups returns list of backups that match the criteria.
-func (k *Kubernetes) ListBackups(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1alpha1.BackupList, error) {
-	result := &backupv1alpha1.BackupList{}
+func (k *Kubernetes) ListBackups(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1.BackupList, error) {
+	result := &backupv1.BackupList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -35,8 +35,8 @@ func (k *Kubernetes) ListBackups(ctx context.Context, opts ...ctrlclient.ListOpt
 }
 
 // GetBackup returns backup that matches the criteria.
-func (k *Kubernetes) GetBackup(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1alpha1.Backup, error) {
-	result := &backupv1alpha1.Backup{}
+func (k *Kubernetes) GetBackup(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1.Backup, error) {
+	result := &backupv1.Backup{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}
@@ -44,12 +44,12 @@ func (k *Kubernetes) GetBackup(ctx context.Context, key ctrlclient.ObjectKey) (*
 }
 
 // DeleteBackup deletes backup that matches the criteria.
-func (k *Kubernetes) DeleteBackup(ctx context.Context, obj *backupv1alpha1.Backup) error {
+func (k *Kubernetes) DeleteBackup(ctx context.Context, obj *backupv1.Backup) error {
 	return k.k8sClient.Delete(ctx, obj)
 }
 
 // CreateBackup creates backup.
-func (k *Kubernetes) CreateBackup(ctx context.Context, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+func (k *Kubernetes) CreateBackup(ctx context.Context, backup *backupv1.Backup) (*backupv1.Backup, error) {
 	if err := k.k8sClient.Create(ctx, backup); err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (k *Kubernetes) CreateBackup(ctx context.Context, backup *backupv1alpha1.Ba
 }
 
 // UpdateBackup updates backup.
-func (k *Kubernetes) UpdateBackup(ctx context.Context, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+func (k *Kubernetes) UpdateBackup(ctx context.Context, backup *backupv1.Backup) (*backupv1.Backup, error) {
 	if err := k.k8sClient.Update(ctx, backup); err != nil {
 		return nil, err
 	}

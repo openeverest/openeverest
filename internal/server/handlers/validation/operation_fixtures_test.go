@@ -23,31 +23,31 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 )
 
 // s3StorageClass is the BackupStorageClass of every judgedStorage.
-var s3StorageClass = &backupv1alpha1.BackupStorageClass{ //nolint:gochecknoglobals // shared test fixture
+var s3StorageClass = &backupv1.BackupStorageClass{ //nolint:gochecknoglobals // shared test fixture
 	ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-uid", Generation: 1},
 }
 
 // judgedClass returns a class executed by executor with the verdict core
 // publishes for it at the class's generation.
-func judgedClass(name, executor string, compatibility backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
-	return &backupv1alpha1.BackupClass{
+func judgedClass(name, executor string, compatibility common.Compatibility, reason string) *backupv1.BackupClass {
+	return &backupv1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid"), Generation: 1},
-		Spec: backupv1alpha1.BackupClassSpec{
-			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
+		Spec: backupv1.BackupClassSpec{
+			ExecutionMode: backupv1.BackupExecutionModeProviderManaged,
+			ProviderManaged: &backupv1.ProviderManagedSpec{
 				ProviderRef: common.ObjectRef{Name: executor},
-				PITR:        backupv1alpha1.BackupCapabilitySupported,
+				PITR:        backupv1.BackupCapabilitySupported,
 			},
-			BackupImport:         backupv1alpha1.BackupCapabilitySupported,
-			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: "s3"}},
+			BackupImport:         backupv1.BackupCapabilitySupported,
+			BackupStorageClasses: []backupv1.BackupStorageClassSupport{{Name: "s3"}},
 		},
-		Status: backupv1alpha1.BackupClassStatus{
-			Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
+		Status: backupv1.BackupClassStatus{
+			Providers: []common.ProviderVerdict{{
 				Name:            executor,
 				Compatibility:   compatibility,
 				Reason:          reason,
@@ -60,25 +60,25 @@ func judgedClass(name, executor string, compatibility backupv1alpha1.Compatibili
 
 // storageVerdict is a verdict core publishes on a storage for class.
 type storageVerdict struct {
-	class         *backupv1alpha1.BackupClass
-	compatibility backupv1alpha1.Compatibility
+	class         *backupv1.BackupClass
+	compatibility common.Compatibility
 	reason        string
 }
 
 // judgedStorage returns an s3 storage with the verdicts core publishes for
 // the current objects.
-func judgedStorage(name, namespace string, verdicts ...storageVerdict) *backupv1alpha1.BackupStorage {
-	s := &backupv1alpha1.BackupStorage{
+func judgedStorage(name, namespace string, verdicts ...storageVerdict) *backupv1.BackupStorage {
+	s := &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 1},
-		Spec:       backupv1alpha1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: s3StorageClass.Name}},
+		Spec:       backupv1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: s3StorageClass.Name}},
 	}
 	for _, v := range verdicts {
-		s.Status.BackupClasses = append(s.Status.BackupClasses, backupv1alpha1.BackupClassVerdict{
+		s.Status.BackupClasses = append(s.Status.BackupClasses, backupv1.BackupClassVerdict{
 			Name:          v.class.Name,
 			Compatibility: v.compatibility,
 			Reason:        v.reason,
 			Message:       "published by the test",
-			Observed: backupv1alpha1.BackupClassVerdictInputs{
+			Observed: backupv1.BackupClassVerdictInputs{
 				StorageGeneration:      s.Generation,
 				ClassUID:               v.class.UID,
 				ClassGeneration:        v.class.Generation,

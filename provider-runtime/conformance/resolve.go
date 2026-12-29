@@ -22,7 +22,7 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -57,13 +57,13 @@ const componentsSegment = "components"
 // parameters payload are resolved against the Instance types; below one they
 // are resolved against the schema the provider declared, since those types live
 // in the provider's own module.
-func resolveLeaf(spec *corev1alpha1.ProviderSpec, topology, path string) (leafKind, error) {
+func resolveLeaf(spec *oecorev1.ProviderSpec, topology, path string) (leafKind, error) {
 	rest, ok := strings.CutPrefix(path, "spec.")
 	if !ok {
 		return leafUnknown, fmt.Errorf("path %q does not address the Instance spec", path)
 	}
 
-	current := reflect.TypeFor[corev1alpha1.InstanceSpec]()
+	current := reflect.TypeFor[oecorev1.InstanceSpec]()
 	var walked []string
 
 	for i, segment := range strings.Split(rest, ".") {
@@ -182,7 +182,7 @@ func isStringMapSchema(schema *apiextensionsv1.JSONSchemaProps) bool {
 }
 
 // parametersSchema returns the schema governing the payload at this position.
-func parametersSchema(spec *corev1alpha1.ProviderSpec, topology string, walked []string) *apiextensionsv1.JSONSchemaProps {
+func parametersSchema(spec *oecorev1.ProviderSpec, topology string, walked []string) *apiextensionsv1.JSONSchemaProps {
 	switch {
 	case len(walked) == 3 && walked[0] == componentsSegment:
 		if c, ok := spec.Components[walked[1]]; ok && c.ParametersSchema != nil {
@@ -212,7 +212,7 @@ const stringToken = "everest-conformance-7919"
 // sentinel returns a value recognisable wherever it surfaces, and the token to
 // search for. Integers get a distinctive prime so a bare number is unlikely to
 // collide with an unrelated default.
-func sentinel(spec *corev1alpha1.ProviderSpec, path string, kind leafKind) (any, string, error) {
+func sentinel(spec *oecorev1.ProviderSpec, path string, kind leafKind) (any, string, error) {
 	if path == versionPath {
 		alternative := nonDefaultBundle(spec)
 		if alternative == "" {
@@ -256,7 +256,7 @@ func sentinel(spec *corev1alpha1.ProviderSpec, path string, kind leafKind) (any,
 }
 
 // nonDefaultBundle returns a bundle the baseline render would not have used.
-func nonDefaultBundle(spec *corev1alpha1.ProviderSpec) string {
+func nonDefaultBundle(spec *oecorev1.ProviderSpec) string {
 	for _, bundle := range spec.Versions {
 		if bundle.Name != spec.DefaultVersion {
 			return bundle.Name
@@ -280,7 +280,7 @@ func componentVersion(path string) (string, bool) {
 // nonDefaultComponentVersion returns a catalog version of the component's type
 // that neither the type's default nor the default bundle selects, so the
 // baseline render would not have used it.
-func nonDefaultComponentVersion(spec *corev1alpha1.ProviderSpec, component string) string {
+func nonDefaultComponentVersion(spec *oecorev1.ProviderSpec, component string) string {
 	componentType := spec.ComponentTypes[spec.Components[component].Type]
 	baseline := map[string]bool{componentType.DefaultVersion: true}
 	if bundle := controller.GetDefaultVersionBundle(spec); bundle != nil {

@@ -392,9 +392,10 @@ func Can(ctx context.Context, filePath string, k kubernetes.KubernetesConnector,
 	}
 	user, action, resource, object := req[0], req[1], req[2], req[3]
 	if object == "*" || object == "all" {
-		object = "/"
-		if IsGlobalResource(resource) {
-			object = ""
+		// Every object of the resource: a `*` for each of its segments,
+		// such as */*/* for a resource in a namespace.
+		if arity, ok := objectArity(resource); ok {
+			object = strings.TrimSuffix(strings.Repeat("*/", arity), "/")
 		}
 	}
 	snapshot, _, err := loadKubeOrFileSnapshot(ctx, k, filePath)

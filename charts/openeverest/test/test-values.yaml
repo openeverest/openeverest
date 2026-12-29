@@ -56,7 +56,8 @@ server:
       whenUnsatisfiable: DoNotSchedule
       labelSelector:
         matchLabels:
-          app.kubernetes.io/name: everest-server
+          app.kubernetes.io/name: openeverest
+          app.kubernetes.io/component: server
 
 controller:
   replicas: 3
@@ -65,7 +66,8 @@ controller:
       requiredDuringSchedulingIgnoredDuringExecution:
         - labelSelector:
             matchLabels:
-              app: everest-controller
+              app.kubernetes.io/name: openeverest
+              app.kubernetes.io/component: controller
           topologyKey: topology.kubernetes.io/zone
 
 ingress:
@@ -85,8 +87,6 @@ ingress:
 
 upgrade:
   crdChecks: false
-
-versionMetadataURL: "https://check.percona.com"
 
 secretProtection:
   enabled: false

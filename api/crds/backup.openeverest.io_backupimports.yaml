@@ -37,7 +37,7 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1
     schema:
       openAPIV3Schema:
         description: BackupImport is the Schema for the backupimports API.
@@ -164,6 +164,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -185,6 +186,7 @@ spec:
               message:
                 description: Message is a human-readable message about the current
                   state.
+                maxLength: 32768
                 type: string
               observedGeneration:
                 description: |-

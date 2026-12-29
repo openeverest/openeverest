@@ -23,6 +23,6 @@ import "embed"
 // whose links embed.FS can't hold (the Makefile's link-crds recreates them).
 //
 //go:embed Chart.yaml Chart.lock values.yaml .helmignore Makefile
-//go:embed all:templates all:charts/everest-crds
+//go:embed all:templates all:charts/openeverest-crds
 //go:embed charts/pmm3/Chart.yaml charts/pmm3/Chart.lock charts/pmm3/values.yaml
 var Chart embed.FS

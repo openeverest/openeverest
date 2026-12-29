@@ -22,9 +22,6 @@ import (
 )
 
 const (
-	// Everest ...
-	Everest = "everest"
-
 	// MySQLProductName holds the name of the product.
 	MySQLProductName = "MySQL"
 	// MySQLOperatorName holds operator name in k8s.
@@ -44,31 +41,37 @@ const (
 	DefaultDBNamespaceName = "everest"
 	// MonitoringNamespace is the namespace the Helm chart creates for monitoring components.
 	MonitoringNamespace = "everest-monitoring"
-	// PerconaEverestDeploymentName stores the name of everest API Server deployment.
-	PerconaEverestDeploymentName = "everest-server"
+	// PerconaEverestDeploymentName is the name of the API server's Deployment.
+	PerconaEverestDeploymentName = "openeverest-server"
 	// PerconaEverestDeploymentNameLegacy stores the legacy name (> 1.4.0) of everest API Server deployment.
 	// This is kept only for backward compatibility.
 	PerconaEverestDeploymentNameLegacy = "percona-everest"
 	// PerconaEverestCatalogName is the name of the Everest catalog source.
 	PerconaEverestCatalogName = "everest-catalog"
 	// PerconaEverestOperatorDeploymentName stores the name of everest operator deployment.
+	// It is also v1's operator Deployment, in V1SystemNamespace, which
+	// internal/upgrade looks for to refuse running next to v1.
 	PerconaEverestOperatorDeploymentName = "everest-operator"
-	// EverestContainerNameInDeployment is the name of the Everest container in the deployment.
-	EverestContainerNameInDeployment = "everest"
-	// PerconaEverestCRDLabel is the label used to identify Everest CRDs.
-	PerconaEverestCRDLabel = "everest.percona.com/crd"
+	// ControllerDeploymentName is the name of the controller's Deployment,
+	// which owns its release record.
+	ControllerDeploymentName = "openeverest-controller"
+	// V1SystemNamespace is the namespace OpenEverest v1 runs in: its chart
+	// always installs there. A v2 install migrated from v1 keeps it.
+	V1SystemNamespace = "everest-system"
+	// EverestContainerNameInDeployment is the name of the API server's container in its Deployment.
+	EverestContainerNameInDeployment = "server"
 
 	// EverestOperatorName holds the name for Everest operator.
 	EverestOperatorName = "everest-operator"
 
 	// EverestAccountsSecretName is the name of the secret that holds accounts.
-	EverestAccountsSecretName = "everest-accounts"
+	EverestAccountsSecretName = "openeverest-accounts"
 	// EverestJWTSecretName is the name of the secret that holds JWT secret.
-	EverestJWTSecretName = "everest-jwt"
+	EverestJWTSecretName = "openeverest-jwt"
 	// EverestBlocklistSecretName is the name of the secret that holds JWT blocklist.
-	EverestBlocklistSecretName = "everest-blocklist"
+	EverestBlocklistSecretName = "openeverest-session-blocklist"
 	// EverestAuthTokensSecretName is the name of the secret that holds the auth token registry
-	EverestAuthTokensSecretName = "everest-auth-tokens"
+	EverestAuthTokensSecretName = "openeverest-auth-tokens"
 	// EverestJWTPrivateKeyFile is the path to the JWT private key.
 	EverestJWTPrivateKeyFile = "/etc/jwt/id_rsa"
 	// EverestJWTPublicKeyFile is the path to the JWT public key.
@@ -80,7 +83,7 @@ const (
 	EverestAdminUser = "admin"
 	// EverestAdminRole is the name of the admin role.
 	EverestAdminRole = EverestRBACRolePrefix + "admin"
-	// EverestAccountsFileName is the key used in everest-accounts secret.
+	// EverestAccountsFileName is the key used in the accounts Secret.
 	EverestAccountsFileName = "users.yaml"
 	// InitialAdminPasswordSecretName is the name of the Secret that holds the
 	// initial password of the admin user, until it is changed.
@@ -88,12 +91,15 @@ const (
 	// InitialAdminPasswordKey is the key of the password in that Secret.
 	InitialAdminPasswordKey = "password"
 
-	// EverestSettingsConfigMapName is the name of the Everest settings ConfigMap.
-	EverestSettingsConfigMapName = "everest-settings"
-	// EverestRBACConfigMapName is the name of the Everest RBAC ConfigMap.
-	EverestRBACConfigMapName = "everest-rbac"
-	// KubernetesManagedByLabel is the label used to identify resources managed by Everest.
-	KubernetesManagedByLabel = "app.kubernetes.io/managed-by"
+	// EverestSettingsConfigMapName is the name of the settings ConfigMap.
+	EverestSettingsConfigMapName = "openeverest-settings"
+	// EverestRBACConfigMapName is the name of the RBAC ConfigMap.
+	EverestRBACConfigMapName = "openeverest-rbac"
+	// ManagedNamespaceLabel marks, with the value ManagedNamespaceValue, the
+	// namespaces OpenEverest manages databases in.
+	ManagedNamespaceLabel = "openeverest.io/managed-namespace"
+	// ManagedNamespaceValue is the value of ManagedNamespaceLabel.
+	ManagedNamespaceValue = "true"
 	// DatabaseClusterNameLabel is the label used to identify resources by DB cluster name.
 	DatabaseClusterNameLabel = "clusterName"
 	// InstanceNameLabel is the label used to identify resources by instance name.
@@ -107,9 +113,9 @@ const (
 	// LocalClusterName is the name of the Kubernetes cluster this server serves.
 	LocalClusterName = "main"
 
-	// EverestAPIExtnResourceName is the name of the Everest API extension header
-	// that holds the name of the resource being served by an API endpoint.
-	EverestAPIExtnResourceName = "x-everest-resource-name"
+	// EverestAPIExtnResourceName is the name of the OpenAPI extension that
+	// holds the name of the resource served by an API endpoint.
+	EverestAPIExtnResourceName = "x-openeverest-resource-name"
 
 	// OpenEverestManagedLabel marks a Secret or ConfigMap created through the OpenEverest API.
 	// For a Secret it gates changing the data through the API, not whether the API shows it.
@@ -149,7 +155,7 @@ const (
 // InitialPasswordWarningMessage is the message that is shown to the user after the installation/upgrade,
 // regarding insecure admin password.
 const InitialPasswordWarningMessage = "Run the following command to get the initial admin password:\n\n" +
-	"\teverestctl accounts initial-admin-password\n\n" +
+	"\topeneverest accounts initial-admin-password\n\n" +
 	"NOTE: The initial password is stored in plain text in the Secret " + InitialAdminPasswordSecretName + " until it is changed." +
 	" For security, change it immediately using the following command, which deletes that Secret:\n\n" +
-	"\teverestctl accounts set-password --username admin"
+	"\topeneverest accounts set-password --username admin"

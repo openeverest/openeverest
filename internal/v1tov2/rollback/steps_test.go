@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -78,10 +79,10 @@ func TestDeleteV2Objects(t *testing.T) {
 	t.Parallel()
 
 	ours := map[string]string{state.ManagedByLabel: state.ManagedBy}
-	bsOurs := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "s3", "bs-1")
+	bsOurs := obj("backup.openeverest.io/v1", "BackupStorage", "db", "s3", "bs-1")
 	bsOurs.SetLabels(ours)
-	bsTheirs := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "theirs", "bs-2")
-	mdOurs := obj("monitoring.openeverest.io/v1alpha1", "MonitoringDestination", "db", "pmm", "md-1")
+	bsTheirs := obj("backup.openeverest.io/v1", "BackupStorage", "db", "theirs", "bs-2")
+	mdOurs := obj("monitoring.openeverest.io/v1", "MonitoringDestination", "db", "pmm", "md-1")
 	mdOurs.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
 	token := secret("db", "pmm-pmm-token", "s-1", ours)
 	blob := secret(sysNS, "everest-v1-to-v2-export-1-0", "s-2", map[string]string{state.ManagedByLabel: state.ManagedBy, state.BlobLabel: "export"})
@@ -113,7 +114,7 @@ func TestDeleteV2Objects(t *testing.T) {
 // convertedBackup returns a Backup adopt converted from the v1 backup
 // name, or the user's when not ours.
 func convertedBackup(name string, uid types.UID, policy string, ours bool) *unstructured.Unstructured {
-	b := obj("backup.openeverest.io/v1alpha1", "Backup", "db", name, uid)
+	b := obj("backup.openeverest.io/v1", "Backup", "db", name, uid)
 	if ours {
 		b.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: name})
 		b.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
@@ -480,6 +481,92 @@ func TestRestorePlatform(t *testing.T) {
 	assert.Len(t, f.writes.list(), n, "running again changes nothing")
 }
 
+func TestRestorePlatformRestoresTheServerService(t *testing.T) {
+	t.Parallel()
+
+	v1Labels := map[string]string{"app.kubernetes.io/name": "everest", "app.kubernetes.io/component": "everest", managedByLabel: "Helm"}
+	v1Annotations := map[string]string{helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: sysNS}
+	exported := obj("v1", "Service", sysNS, "everest", "svc-uid")
+	exported.SetLabels(v1Labels)
+	exported.SetAnnotations(v1Annotations)
+	gone := obj("v1", "Service", sysNS, "everest-operator-metrics", "metrics-uid")
+	elsewhere := obj("v1", "Service", "everest", "everest", "db-uid")
+	// switch handed it over to v2's release, with v2's labels.
+	live := &corev1.Service{ObjectMeta: metav1.ObjectMeta{
+		Namespace: sysNS, Name: "everest", UID: "svc-uid",
+		Labels: map[string]string{
+			"app.kubernetes.io/name": "openeverest", "app.kubernetes.io/component": "server",
+			"app.kubernetes.io/part-of": "openeverest", managedByLabel: "Helm",
+		},
+		Annotations: map[string]string{helmReleaseNameAnnotation: "openeverest", helmReleaseNamespaceAnnotation: sysNS},
+	}}
+	other := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "everest", UID: "db-uid", Labels: map[string]string{"team": "a"}}}
+
+	f := newFixture(t, nil, live, other)
+	o := (&fakeHelm{}).options(Options{Export: &Export{Services: []*unstructured.Unstructured{exported, gone, elsewhere}}})
+	run := stepByID(t, o, StepRestorePlatform)
+	require.NoError(t, run(t.Context(), f))
+
+	got := &corev1.Service{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(live), got))
+	assert.Equal(t, v1Labels, got.Labels)
+	assert.Equal(t, v1Annotations, got.Annotations)
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(other), got))
+	assert.Equal(t, map[string]string{"team": "a"}, got.Labels, "not of the system namespace")
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
+// TestRestorePlatformDeletesV2s checks that restore-platform deletes v2's
+// platform objects that switch created, or v2 since switch started, and
+// leaves v1's, untouched by switch, as they are.
+func TestRestorePlatformDeletesV2s(t *testing.T) {
+	t.Parallel()
+
+	started := time.Now().Add(-time.Hour).UTC()
+	created := func(name string, at time.Time, annotations map[string]string) *corev1.Secret {
+		s := secret(sysNS, name, types.UID(name+"-uid"), nil)
+		s.CreationTimestamp = metav1.NewTime(at)
+		s.Annotations = annotations
+		return s
+	}
+	ours := map[string]string{state.CreatedByAnnotation: "mig-1"}
+	accounts := created("openeverest-accounts", started.Add(time.Minute), ours)
+	initial := created("openeverest-initial-admin-password", started.Add(time.Minute), ours)
+	jwt := created("openeverest-jwt", started.Add(2*time.Minute), map[string]string{resourcePolicyAnnotation: "keep"})
+	blocklist := created("openeverest-session-blocklist", started.Add(3*time.Minute), nil)
+	before := created("openeverest-auth-tokens", started.Add(-time.Hour), nil)
+	rbac := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "openeverest-rbac", UID: "rbac-uid", Annotations: ours}}
+	settings := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Namespace: sysNS, Name: "openeverest-settings", UID: "settings-uid", CreationTimestamp: metav1.NewTime(started.Add(-time.Hour)),
+	}}
+	v1Accounts := secret(sysNS, "everest-accounts", "v1-uid", map[string]string{managedByLabel: "Helm"})
+	v1Accounts.Annotations = map[string]string{helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: sysNS}
+	v1Accounts.Data = map[string][]byte{"users.yaml": []byte("v1")}
+	exported := obj("v1", "Secret", sysNS, "everest-accounts", "v1-uid")
+	exported.SetLabels(v1Accounts.Labels)
+	exported.SetAnnotations(v1Accounts.Annotations)
+	exported.Object["data"] = map[string]any{"users.yaml": "djE="}
+
+	f := newFixture(t, nil, accounts, initial, jwt, blocklist, before, rbac, settings, v1Accounts)
+	o := (&fakeHelm{}).options(Options{SwitchStarted: started, Export: &Export{Platform: []*unstructured.Unstructured{exported}}})
+	run := stepByID(t, o, StepRestorePlatform)
+	require.NoError(t, run(t.Context(), f))
+
+	for _, s := range []*corev1.Secret{accounts, initial, jwt, blocklist} {
+		assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(s), &corev1.Secret{})), "%s is deleted", s.Name)
+	}
+	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(rbac), &corev1.ConfigMap{})), "switch created it")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(before), &corev1.Secret{}), "it was there before switch")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(settings), &corev1.ConfigMap{}), "it was there before switch")
+	got := &corev1.Secret{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(v1Accounts), got))
+	assert.Equal(t, v1Accounts.ResourceVersion, got.ResourceVersion, "v1's accounts are left as they are")
+	assert.Equal(t, []byte("v1"), got.Data["users.yaml"])
+}
+
 func TestRestoreHelmOwnership(t *testing.T) {
 	t.Parallel()
 
@@ -489,6 +576,7 @@ func TestRestoreHelmOwnership(t *testing.T) {
 	gone := obj("v1", "Namespace", "", "everest-olm", "")
 	gone.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "everest-system"})
 	live := v1test.NewNamespace("db", map[string]string{"other": "x"})
+	live.Annotations = map[string]string{contract.SwitchedAnnotation: "mig-1"}
 
 	f := newFixture(t, nil, live)
 	run := stepByID(t, (&fakeHelm{}).options(Options{Export: &Export{Namespaces: []*unstructured.Unstructured{exp, gone}}}), StepRestoreHelmOwnership)
@@ -660,7 +748,7 @@ func TestCheckNotAdopted(t *testing.T) {
 
 	controller := true
 	adopted := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "a", "a-1")
-	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "a", UID: "i-1", Controller: &controller}})
+	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "a", UID: "i-1", Controller: &controller}})
 	free := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "b", "b-1")
 	l := &state.Ledger{PerconaCRs: []state.PerconaCRRecord{{ObjRef: ref(adopted)}, {ObjRef: ref(free)}, {ObjRef: kube.ObjRef{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: "db", Name: "gone"}}}}
 

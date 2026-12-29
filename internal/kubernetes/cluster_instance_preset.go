@@ -22,12 +22,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListClusterInstancePresets returns list of cluster instance presets that match the criteria.
-func (k *Kubernetes) ListClusterInstancePresets(ctx context.Context, opts ...ctrlclient.ListOption) (*v1alpha1.ClusterInstancePresetList, error) {
-	result := &v1alpha1.ClusterInstancePresetList{}
+func (k *Kubernetes) ListClusterInstancePresets(ctx context.Context, opts ...ctrlclient.ListOption) (*oecorev1.ClusterInstancePresetList, error) {
+	result := &oecorev1.ClusterInstancePresetList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -35,8 +35,8 @@ func (k *Kubernetes) ListClusterInstancePresets(ctx context.Context, opts ...ctr
 }
 
 // GetClusterInstancePreset returns a cluster instance preset that matches the criteria.
-func (k *Kubernetes) GetClusterInstancePreset(ctx context.Context, key ctrlclient.ObjectKey) (*v1alpha1.ClusterInstancePreset, error) {
-	result := &v1alpha1.ClusterInstancePreset{}
+func (k *Kubernetes) GetClusterInstancePreset(ctx context.Context, key ctrlclient.ObjectKey) (*oecorev1.ClusterInstancePreset, error) {
+	result := &oecorev1.ClusterInstancePreset{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}

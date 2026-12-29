@@ -34,9 +34,9 @@ var (
 	accountsSetPasswordCmd = &cobra.Command{
 		Use:     "set-password [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts set-password --username user1 --new-password $USER_PASS",
-		Long:    "Set a new password for an existing Everest user account",
-		Short:   "Set a new password for an existing Everest user account",
+		Example: "openeverest accounts set-password --username user1 --new-password $USER_PASS",
+		Long:    "Set a new password for an existing OpenEverest user account",
+		Short:   "Set a new password for an existing OpenEverest user account",
 		PreRun:  accountsSetPasswordPreRun,
 		Run:     accountsSetPasswordRun,
 	}

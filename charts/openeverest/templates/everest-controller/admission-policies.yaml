@@ -1,8 +1,9 @@
 {{- if .Values.controller.enabled }}
 # Refuses deleting a MonitoringDestination while Instances list it. The
 # controller keeps status.attachedInstances up to date, leaving out Instances
-# being deleted, and holds the monitoring.openeverest.io/in-use-protection
-# finalizer until no Instance lists the destination, those being deleted
+# being deleted, and holds the
+# monitoring.openeverest.io/monitoringdestination-protection finalizer until
+# no Instance lists the destination, those being deleted
 # included, and for a deletion admitted before the count caught up. Two
 # deletions are exempt:
 # - a repeated one of a destination already being deleted: its deletion was
@@ -190,8 +191,8 @@ spec:
   - expression: >-
       !object.metadata.?labels[?'openeverest.io/lifecycle-event'].hasValue() ||
       request.userInfo.username in [
-        {{ printf "system:serviceaccount:%s:everest-admin" (include "everest.namespace" .) | quote }},
-        {{ printf "system:serviceaccount:%s:everest-controller-manager" (include "everest.namespace" .) | quote }}
+        {{ printf "system:serviceaccount:%s:openeverest-server" (include "everest.namespace" .) | quote }},
+        {{ printf "system:serviceaccount:%s:openeverest-controller" (include "everest.namespace" .) | quote }}
       ]
     message: only Everest services may write lifecycle events
     reason: Forbidden
@@ -232,7 +233,7 @@ spec:
        oldObject.?metadata.?annotations[?'openeverest.io/last-actor-type'].orValue('') &&
        object.metadata.?annotations[?'openeverest.io/last-actor-id'].orValue('') ==
        oldObject.?metadata.?annotations[?'openeverest.io/last-actor-id'].orValue('')) ||
-      request.userInfo.username == {{ printf "system:serviceaccount:%s:everest-admin" (include "everest.namespace" .) | quote }}
+      request.userInfo.username == {{ printf "system:serviceaccount:%s:openeverest-server" (include "everest.namespace" .) | quote }}
     message: only the Everest API may set or change actor annotations
     reason: Forbidden
 ---

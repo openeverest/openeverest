@@ -233,7 +233,7 @@ func (c *Accounts) GetInitAdminPassword(ctx context.Context) (string, error) {
 
 // CreateRSAKeyPair creates a new RSA key pair for user authentication. New RSA key pair is stored in the Kubernetes secret.
 func (c *Accounts) CreateRSAKeyPair(ctx context.Context) {
-	c.l.Info("Creating/Updating JWT keys and restarting Everest.")
+	c.l.Info("Creating/Updating JWT keys and restarting OpenEverest.")
 	if err := c.kubeClient.CreateRSAKeyPair(ctx); err != nil {
 		c.l.Error(err)
 		os.Exit(1)

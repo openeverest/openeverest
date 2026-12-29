@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 const addedOrRemoved = "storageRef, volumeSnapshot, scheduleName and parameters cannot be added or removed after creation"
@@ -157,7 +157,7 @@ func TestBackupImportCountsAreNotNegative(t *testing.T) {
 				"classRef":   map[string]any{"name": "percona-server-mongodb"},
 				"storageRef": map[string]any{"name": "s3"},
 			}}}
-			obj.SetGroupVersionKind(backupv1alpha1.GroupVersion.WithKind("BackupImport"))
+			obj.SetGroupVersionKind(backupv1.GroupVersion.WithKind("BackupImport"))
 			obj.SetNamespace(namespace)
 			obj.SetGenerateName("import-")
 			require.NoError(t, c.Create(t.Context(), obj))
@@ -213,7 +213,7 @@ func TestRestoreSpecIsImmutable(t *testing.T) {
 
 		obj := restoreObject(namespace)
 		require.NoError(t, c.Create(t.Context(), obj))
-		obj.SetLabels(map[string]string{"app.kubernetes.io/managed-by": "everest"})
+		obj.SetLabels(map[string]string{"app.kubernetes.io/managed-by": "openeverest"})
 		require.NoError(t, c.Update(t.Context(), obj))
 	})
 }
@@ -224,7 +224,7 @@ func backupObject(namespace string) *unstructured.Unstructured {
 		"classRef":   map[string]any{"name": "percona-server-mongodb"},
 		"storageRef": map[string]any{"name": "s3"},
 	}}}
-	obj.SetGroupVersionKind(backupv1alpha1.GroupVersion.WithKind("Backup"))
+	obj.SetGroupVersionKind(backupv1.GroupVersion.WithKind("Backup"))
 	obj.SetNamespace(namespace)
 	obj.SetGenerateName("backup-")
 	return obj
@@ -238,7 +238,7 @@ func restoreObject(namespace string) *unstructured.Unstructured {
 			"backup": map[string]any{"backupRef": map[string]any{"name": "nightly"}},
 		},
 	}}}
-	obj.SetGroupVersionKind(backupv1alpha1.GroupVersion.WithKind("Restore"))
+	obj.SetGroupVersionKind(backupv1.GroupVersion.WithKind("Restore"))
 	obj.SetNamespace(namespace)
 	obj.SetGenerateName("restore-")
 	return obj

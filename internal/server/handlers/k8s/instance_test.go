@@ -25,7 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/events"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -39,15 +39,15 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Parallel()
 
 	replicas := int32(1)
-	seed := func() *corev1alpha1.Instance {
-		return &corev1alpha1.Instance{
+	seed := func() *oecorev1.Instance {
+		return &oecorev1.Instance{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "db1", Namespace: "ns1",
 				Annotations: map[string]string{"team.example.com/owner": "platform"},
 			},
-			Spec: corev1alpha1.InstanceSpec{
+			Spec: oecorev1.InstanceSpec{
 				Version: "8.0",
-				Components: map[string]corev1alpha1.ComponentSpec{
+				Components: map[string]oecorev1.ComponentSpec{
 					"engine": {Type: "mongod", Replicas: &replicas},
 					"proxy":  {Type: "mongos", Version: "1.2"},
 				},

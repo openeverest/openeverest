@@ -18,13 +18,16 @@
 // kustomizations into a directory, one file per object, and hands the
 // directories to this command, which turns them into chart templates:
 //
-//   - each CRD goes to charts/everest-crds/templates, under the name
+//   - each CRD goes to charts/openeverest-crds/templates, under the name
 //     kustomize gave it, with the labels the chart's upgrade checks look for
-//     (everest.percona.com/crd and openeverest.io/version, set to the
-//     everest-crds chart's appVersion). crds/ links to every one of them.
+//     (openeverest.io/crd and openeverest.io/version, set to the
+//     openeverest-crds chart's appVersion) and helm.sh/resource-policy: keep,
+//     so that neither helm uninstall nor a release that stops rendering a CRD
+//     deletes it, and every object of its kind with it. crds/ links to every
+//     one of them.
 //   - the controller's ServiceAccount, Roles and bindings go to
-//     templates/everest-controller, renamed everest-controller-*, in the
-//     release namespace and behind controller.enabled.
+//     templates/everest-controller, renamed openeverest-controller[-*], in
+//     the release namespace and behind controller.enabled.
 //   - each BackupStorageClass goes to templates/backupstorageclasses.
 //
 // Files a previous run wrote for an object that is gone are removed.
@@ -45,9 +48,14 @@ import (
 )
 
 const (
-	crdLabel     = "everest.percona.com/crd"
+	crdLabel     = "openeverest.io/crd"
 	versionLabel = "openeverest.io/version"
 	strTag       = "!!str"
+
+	// resourcePolicyAnnotation set to keepPolicy makes Helm leave an object
+	// in place when it would delete it.
+	resourcePolicyAnnotation = "helm.sh/resource-policy"
+	keepPolicy               = "keep"
 )
 
 func main() {
@@ -79,10 +87,10 @@ func run(chart, crds, rbac, classes string) error {
 	return nil
 }
 
-// crdsChart is the everest-crds chart, relative to the openeverest chart.
-const crdsChart = "charts/everest-crds"
+// crdsChart is the openeverest-crds chart, relative to the openeverest chart.
+const crdsChart = "charts/openeverest-crds"
 
-// writeCRDs replaces the CRD templates of the everest-crds chart with the
+// writeCRDs replaces the CRD templates of the openeverest-crds chart with the
 // CRDs in src, and the links in crds/ with links to them.
 func writeCRDs(chart, src string) error {
 	version, err := appVersion(filepath.Join(chart, crdsChart, "Chart.yaml"))
@@ -104,7 +112,10 @@ func writeCRDs(chart, src string) error {
 		if err != nil {
 			return err
 		}
-		out, err := setLabels(data, map[string]string{crdLabel: "true", versionLabel: version})
+		out, err := setMetadata(data,
+			map[string]string{crdLabel: "true", versionLabel: version},
+			map[string]string{resourcePolicyAnnotation: keepPolicy},
+		)
 		if err != nil {
 			return fmt.Errorf("%s: %w", filepath.Base(file), err)
 		}
@@ -159,10 +170,10 @@ func appVersion(path string) (string, error) {
 	return chart.AppVersion, nil
 }
 
-// setLabels adds labels to the metadata of the object in data, and renders
-// it with sequences indented under their key, as the chart's CRDs always
-// were.
-func setLabels(data []byte, labels map[string]string) ([]byte, error) {
+// setMetadata adds labels and annotations to the metadata of the object in
+// data, and renders it with sequences indented under their key, as the
+// chart's CRDs always were.
+func setMetadata(data []byte, labels, annotations map[string]string) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, err
@@ -174,26 +185,8 @@ func setLabels(data []byte, labels map[string]string) ([]byte, error) {
 	if metadata == nil {
 		return nil, errors.New("no metadata")
 	}
-	labelsNode := mapping(metadata, "labels")
-	if labelsNode == nil {
-		labelsNode = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		metadata.Content = append(metadata.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: strTag, Value: "labels"}, labelsNode)
-	}
-	keys := make([]string, 0, len(labels))
-	for k := range labels {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		value := &yaml.Node{Kind: yaml.ScalarNode, Tag: strTag, Value: labels[k]}
-		if v := scalar(labelsNode, k); v != nil {
-			*v = *value
-			continue
-		}
-		labelsNode.Content = append(labelsNode.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: strTag, Value: k}, value)
-	}
+	setMapping(metadata, "annotations", annotations)
+	setMapping(metadata, "labels", labels)
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
@@ -204,6 +197,30 @@ func setLabels(data []byte, labels map[string]string) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// setMapping sets each of values in the mapping under key in the mapping
+// node m, which it adds after m's other keys when m has none: a value
+// already there is replaced, the others are added in key order.
+func setMapping(m *yaml.Node, key string, values map[string]string) {
+	node := mapping(m, key)
+	if node == nil {
+		node = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: strTag, Value: key}, node)
+	}
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		value := &yaml.Node{Kind: yaml.ScalarNode, Tag: strTag, Value: values[k]}
+		if v := scalar(node, k); v != nil {
+			*v = *value
+			continue
+		}
+		node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: strTag, Value: k}, value)
+	}
 }
 
 // mapping returns the mapping under key in the mapping node m, or nil.
@@ -251,23 +268,24 @@ func controllerTemplates() []controllerTemplate {
 // renames returns the replacements made on every line of an RBAC manifest,
 // in order: each replaces the first match on the line, and an old string
 // that ends in "$" matches only at the end of the line. config/rbac names
-// its objects for kustomize's namePrefix in config/default; the chart
-// prefixes them with everest-controller- and puts them in the release
-// namespace.
+// its objects for kustomize's namePrefix in config/default; the chart gives
+// them the fixed names openeverest-controller[-<purpose>], a role and its
+// binding alike, and puts them in the release namespace.
 func renames() []struct{ old, new string } {
+	const controller = "name: openeverest-controller"
 	return []struct{ old, new string }{
-		{"name: manager-role", "name: everest-controller-manager-role"},
-		{"name: manager-rolebinding", "name: everest-controller-manager-rolebinding"},
-		{"name: controller-manager", "name: everest-controller-manager"},
-		{"name: leader-election-role$", "name: everest-controller-leader-election-role"},
-		{"name: leader-election-role-binding$", "name: everest-controller-leader-election-rolebinding"},
-		{"name: bootstrap-role$", "name: everest-controller-bootstrap-role"},
-		{"name: bootstrap-rolebinding$", "name: everest-controller-bootstrap-rolebinding"},
-		{"name: builtin-manifests-role$", "name: everest-controller-builtin-manifests-role"},
-		{"name: builtin-manifests-rolebinding$", "name: everest-controller-builtin-manifests-rolebinding"},
-		{"name: metrics-auth-role$", "name: everest-controller-metrics-auth-role"},
-		{"name: metrics-auth-rolebinding$", "name: everest-controller-metrics-auth-rolebinding"},
-		{"name: metrics-reader$", "name: everest-controller-metrics-reader"},
+		{"name: manager-role$", controller},
+		{"name: manager-rolebinding$", controller},
+		{"name: controller-manager$", controller},
+		{"name: leader-election-role$", "name: openeverest-controller-leader-election"},
+		{"name: leader-election-role-binding$", "name: openeverest-controller-leader-election"},
+		{"name: bootstrap-role$", "name: openeverest-controller-bootstrap"},
+		{"name: bootstrap-rolebinding$", "name: openeverest-controller-bootstrap"},
+		{"name: builtin-manifests-role$", "name: openeverest-controller-builtin-manifests"},
+		{"name: builtin-manifests-rolebinding$", "name: openeverest-controller-builtin-manifests"},
+		{"name: metrics-auth-role$", "name: openeverest-controller-metrics-auth"},
+		{"name: metrics-auth-rolebinding$", "name: openeverest-controller-metrics-auth"},
+		{"name: metrics-reader$", "name: openeverest-metrics-reader"},
 		{"namespace: system", `namespace: {{ include "everest.namespace" . }}`},
 	}
 }

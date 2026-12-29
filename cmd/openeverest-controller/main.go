@@ -37,10 +37,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	// +kubebuilder:scaffold:imports
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	backupcontroller "github.com/openeverest/openeverest/v2/internal/controller/backup"
 	plugincontroller "github.com/openeverest/openeverest/v2/internal/controller/extension"
 	instancecontroller "github.com/openeverest/openeverest/v2/internal/controller/instance"
@@ -49,7 +49,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
 	"github.com/openeverest/openeverest/v2/internal/events"
 	inventorymetrics "github.com/openeverest/openeverest/v2/internal/inventory/metrics"
-	webhookbackupv1alpha1 "github.com/openeverest/openeverest/v2/internal/webhook/backup/v1alpha1"
+	webhookbackupv1 "github.com/openeverest/openeverest/v2/internal/webhook/backup/v1"
 )
 
 var (
@@ -60,10 +60,10 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
-	utilruntime.Must(corev1alpha1.AddToScheme(scheme))
-	utilruntime.Must(extensionsv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(backupv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(monitoringv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(oecorev1.AddToScheme(scheme))
+	utilruntime.Must(extensionsv1.AddToScheme(scheme))
+	utilruntime.Must(backupv1.AddToScheme(scheme))
+	utilruntime.Must(monitoringv1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -86,6 +86,7 @@ func main() {
 	var secretProtection bool
 	var applyBuiltinManifests bool
 	var apiServerServiceAccount string
+	var acknowledgeUnsupportedFrom string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -112,9 +113,13 @@ func main() {
 	flag.BoolVar(&applyBuiltinManifests, "apply-builtin-manifests", true,
 		"At start and periodically, apply the admission policies and built-in BackupStorageClasses. "+
 			"Turn this off when the installer owns these objects.")
-	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "everest-admin",
-		"The name of the ServiceAccount running the Everest API server.",
+	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "openeverest-server",
+		"The name of the ServiceAccount running the OpenEverest API server.",
 	)
+	flag.StringVar(&acknowledgeUnsupportedFrom, "acknowledge-unsupported-from", "",
+		"Start anyway over this OpenEverest release, which the release record names, although this release can't "+
+			"upgrade it in place, or roll back or downgrade from it when it's newer. The chart sets it from "+
+			"upgrade.acknowledgeUnsupportedFrom.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -122,6 +127,15 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	restConfig := ctrl.GetConfigOrDie()
+	// Without a namespace, as out of a cluster without POD_NAMESPACE, the
+	// checks leave it out of their messages and skip the release record.
+	namespace, _ := controllerNamespace(serviceAccountNamespaceFile)
+	if err := runStartupCheck(restConfig, newStartupConfig(namespace, acknowledgeUnsupportedFrom)); err != nil {
+		setupLog.Error(err, "Refusing to start")
+		os.Exit(1)
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -190,7 +204,7 @@ func main() {
 		metricsServerOptions.KeyName = metricsCertKey
 	}
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
@@ -318,15 +332,15 @@ func main() {
 
 	enableWebhooks := os.Getenv("ENABLE_WEBHOOKS") != "false"
 	if enableWebhooks {
-		if err := webhookbackupv1alpha1.SetupBackupWebhookWithManager(mgr); err != nil {
+		if err := webhookbackupv1.SetupBackupWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "Backup")
 			os.Exit(1)
 		}
-		if err := webhookbackupv1alpha1.SetupRestoreWebhookWithManager(mgr); err != nil {
+		if err := webhookbackupv1.SetupRestoreWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "Restore")
 			os.Exit(1)
 		}
-		if err := webhookbackupv1alpha1.SetupBackupImportWebhookWithManager(mgr); err != nil {
+		if err := webhookbackupv1.SetupBackupImportWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "BackupImport")
 			os.Exit(1)
 		}

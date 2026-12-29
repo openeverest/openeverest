@@ -25,15 +25,19 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/upgrade"
 )
 
@@ -60,7 +64,7 @@ func TestParseUpgradeCheckFlags(t *testing.T) {
 				"--release=2.0.0",
 				"--upgradable-from=2.0.0-rc.1, 2.0.0-rc.2,,",
 				"--acknowledge-unsupported-from=2.0.0-alpha.2",
-				"--acknowledge-value=everest-crds.upgrade.acknowledgeUnsupportedFrom",
+				"--acknowledge-value=openeverest-crds.upgrade.acknowledgeUnsupportedFrom",
 				"--timeout=30s",
 				"--zap-log-level=debug",
 			},
@@ -68,7 +72,7 @@ func TestParseUpgradeCheckFlags(t *testing.T) {
 				Release:          "2.0.0",
 				UpgradableFrom:   []string{"2.0.0-rc.1", "2.0.0-rc.2"},
 				AcknowledgedFrom: "2.0.0-alpha.2",
-				AcknowledgeValue: "everest-crds.upgrade.acknowledgeUnsupportedFrom",
+				AcknowledgeValue: "openeverest-crds.upgrade.acknowledgeUnsupportedFrom",
 			},
 			wantTimeout: 30 * time.Second,
 		},
@@ -114,6 +118,10 @@ func TestUpgradeCheck(t *testing.T) {
 
 	alpha1 := &apiextensionsv1.CustomResourceDefinition{ObjectMeta: metav1.ObjectMeta{
 		Name:   "instances.core.openeverest.io",
+		Labels: map[string]string{"openeverest.io/crd": "true", "openeverest.io/version": "2.0.0-alpha.1"},
+	}}
+	stale := &apiextensionsv1.CustomResourceDefinition{ObjectMeta: metav1.ObjectMeta{
+		Name:   "providers.core.openeverest.io",
 		Labels: map[string]string{"everest.percona.com/crd": "true", "everest.percona.com/version": "2.0.0-alpha.1"},
 	}}
 	forbidden := interceptor.Funcs{
@@ -123,6 +131,11 @@ func TestUpgradeCheck(t *testing.T) {
 			)
 		},
 	}
+	v1Namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "everest-system"}}
+	v1Operator := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "everest-operator", Namespace: "everest-system"}}
+	switchedNamespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+		Name: "everest-system", Annotations: map[string]string{contract.SwitchedAnnotation: "a0b1c2"},
+	}}
 	freshInstall := upgrade.Target{Release: "2.0.0-alpha.2", AcknowledgeValue: upgrade.DefaultAcknowledgeValue}
 	testCases := []struct {
 		name       string
@@ -146,6 +159,29 @@ func TestUpgradeCheck(t *testing.T) {
 				"To try the upgrade anyway, set upgrade.acknowledgeUnsupportedFrom=2.0.0-alpha.1.\n",
 		},
 		{
+			name:     "stale CRDs",
+			objs:     []client.Object{stale},
+			wantCode: exitUpgradeRefused,
+			wantStderr: "OpenEverest 2.0.0-alpha.2 can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, " +
+				"which carry the everest.percona.com/crd or everest.percona.com/version label: providers.core.openeverest.io. " +
+				"Back up your databases, uninstall OpenEverest and delete these CRDs, then install 2.0.0-alpha.2.\n",
+		},
+		{
+			name:     "OpenEverest v1",
+			objs:     []client.Object{v1Namespace, v1Operator},
+			wantCode: exitUpgradeRefused,
+			wantStderr: "OpenEverest v1 runs in this cluster: the Deployment everest-operator is in the Namespace everest-system. " +
+				"OpenEverest 2 can't be installed next to it, nor over it with helm upgrade: " +
+				"only openeverest-v1-to-v2 moves an installation from v1 to v2. " +
+				"See https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/\n",
+		},
+		{
+			name:       "OpenEverest v1 that openeverest-v1-to-v2 switches",
+			objs:       []client.Object{switchedNamespace, v1Operator},
+			wantCode:   exitUpgradeSupported,
+			wantStdout: "OpenEverest 2.0.0-alpha.2 can replace the release this cluster runs, if any, in place.\n",
+		},
+		{
 			name:       "the check fails",
 			funcs:      forbidden,
 			wantCode:   exitError,
@@ -157,7 +193,14 @@ func TestUpgradeCheck(t *testing.T) {
 			t.Parallel()
 			testScheme := runtime.NewScheme()
 			require.NoError(t, apiextensionsv1.AddToScheme(testScheme))
-			c := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(tc.objs...).WithInterceptorFuncs(tc.funcs).Build()
+			require.NoError(t, clientgoscheme.AddToScheme(testScheme))
+			// The fake client writes to the objects it stores: give each
+			// case copies of its own.
+			objs := make([]client.Object, 0, len(tc.objs))
+			for _, o := range tc.objs {
+				objs = append(objs, o.DeepCopyObject().(client.Object)) //nolint:forcetypeassert // a copy of a client.Object
+			}
+			c := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(objs...).WithInterceptorFuncs(tc.funcs).Build()
 			var stdout, stderr bytes.Buffer
 
 			code := upgradeCheck(t.Context(), c, freshInstall, &stdout, &stderr)

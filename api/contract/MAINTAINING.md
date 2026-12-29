@@ -194,7 +194,7 @@ The CRDs are where extension tooling reads the window, because:
 - any client that can read a CRD finds the window there, without having to guess the namespace core is installed in;
 - the window changes in the same apply as the schemas it describes.
 
-The Helm chart in `charts/openeverest` gets its CRDs and built-in classes from `config/crd` and `config/backupstorageclasses`, which `make generate-chart` builds with kustomize, so the annotations travel with them, and a chart release copies them into the chart's `Chart.yaml`, where `everestctl upgrade` reads the `upgradable-from` of the release it upgrades to.
+The Helm chart in `charts/openeverest` gets its CRDs and built-in classes from `config/crd` and `config/backupstorageclasses`, which `make generate-chart` builds with kustomize, so the annotations travel with them, and a chart release copies them into the chart's `Chart.yaml`, where the chart's pre-upgrade check reads the `upgradable-from` of the release it upgrades to.
 
 `GET /v1/version` does not repeat the window. It would report the constants of the API server's binary, which can disagree with the CRDs the cluster serves, and the releases a core can be upgraded from matter only before an upgrade, from the release being upgraded to, never from the running one.
 

@@ -477,8 +477,8 @@ jobs:
       ARCH: ""
       OS: ""
       IMAGE_PREFIX: 'ghcr.io/${{ github.repository_owner }}'
-      EVEREST_SERVER_IMAGE_NAME: 'openeverest'
-      EVEREST_SERVER_DEV_IMAGE_NAME: 'openeverest-dev'
+      SERVER_IMAGE_NAME: 'openeverest'
+      SERVER_DEV_IMAGE_NAME: 'openeverest-dev'
     steps:
       - name: Enable /mnt (big volume) to be used by runner
         run: |
@@ -538,7 +538,7 @@ jobs:
         run: |
           cd ui
           pnpm install
-          EVEREST_OUT_DIR=${GITHUB_WORKSPACE}/public/dist/ pnpm build
+          OPENEVEREST_OUT_DIR=${GITHUB_WORKSPACE}/public/dist/ pnpm build
 
       - name: Everest - build binary
         run: |
@@ -563,8 +563,8 @@ jobs:
         id: everest_meta
         with:
           images: |
-            ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_IMAGE_NAME }},enable=${{ env.IS_RC == 0 }}
-            ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_DEV_IMAGE_NAME }}
+            ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_IMAGE_NAME }},enable=${{ env.IS_RC == 0 }}
+            ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}
           tags: |
             type=raw,value=${{ env.VERSION }}-${{ matrix.arch }}
             type=raw,value=latest-${{ matrix.arch }}
@@ -597,7 +597,7 @@ jobs:
       - name: Everest - attest Everest image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_DEV_IMAGE_NAME }}
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}
           subject-digest: ${{ steps.everest_push.outputs.digest }}
           push-to-registry: true
 
@@ -605,21 +605,21 @@ jobs:
         if: env.IS_RC == 0
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_IMAGE_NAME }}
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_IMAGE_NAME }}
           subject-digest: ${{ steps.everest_push.outputs.digest }}
           push-to-registry: true
 
       - name: Everest - generate SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
-          image: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_DEV_IMAGE_NAME }}@${{ steps.everest_push.outputs.digest }}
+          image: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}@${{ steps.everest_push.outputs.digest }}
           format: spdx-json
           output-file: everest-sbom-${{ matrix.arch }}.spdx.json
 
       - name: Everest - attest SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_DEV_IMAGE_NAME }}
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}
           subject-digest: ${{ steps.everest_push.outputs.digest }}
           sbom-path: everest-sbom-${{ matrix.arch }}.spdx.json
           push-to-registry: true
@@ -628,7 +628,7 @@ jobs:
         if: env.IS_RC == 0
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_IMAGE_NAME }}
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_IMAGE_NAME }}
           subject-digest: ${{ steps.everest_push.outputs.digest }}
           sbom-path: everest-sbom-${{ matrix.arch }}.spdx.json
           push-to-registry: true
@@ -644,7 +644,7 @@ jobs:
         if: matrix.arch == 'amd64'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_DEV_IMAGE_NAME }}
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}
           subject-digest: ${{ steps.everest_push.outputs.digest }}
           sbom-path: everest-source-sbom.spdx.json
           push-to-registry: true
@@ -653,7 +653,7 @@ jobs:
         if: matrix.arch == 'amd64' && env.IS_RC == 0
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_IMAGE_NAME }}
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_IMAGE_NAME }}
           subject-digest: ${{ steps.everest_push.outputs.digest }}
           sbom-path: everest-source-sbom.spdx.json
           push-to-registry: true
@@ -692,38 +692,38 @@ jobs:
         run: |
           # Determine image names based on RC or Release
           if [[ "$IS_RC" == "true" ]]; then
-            EVEREST_IMAGE="openeverest-dev"
+            SERVER_IMAGE="openeverest-dev"
           else
-            EVEREST_IMAGE="openeverest"
+            SERVER_IMAGE="openeverest"
           fi
           
           # Everest - version tag
-          docker buildx imagetools create -t $IMAGE_PREFIX/$EVEREST_IMAGE:$VERSION \
-            $IMAGE_PREFIX/$EVEREST_IMAGE:$VERSION-amd64 \
-            $IMAGE_PREFIX/$EVEREST_IMAGE:$VERSION-arm64
+          docker buildx imagetools create -t $IMAGE_PREFIX/$SERVER_IMAGE:$VERSION \
+            $IMAGE_PREFIX/$SERVER_IMAGE:$VERSION-amd64 \
+            $IMAGE_PREFIX/$SERVER_IMAGE:$VERSION-arm64
           
           # Everest - latest tag
-          docker buildx imagetools create -t $IMAGE_PREFIX/$EVEREST_IMAGE:latest \
-            $IMAGE_PREFIX/$EVEREST_IMAGE:latest-amd64 \
-            $IMAGE_PREFIX/$EVEREST_IMAGE:latest-arm64
+          docker buildx imagetools create -t $IMAGE_PREFIX/$SERVER_IMAGE:latest \
+            $IMAGE_PREFIX/$SERVER_IMAGE:latest-amd64 \
+            $IMAGE_PREFIX/$SERVER_IMAGE:latest-arm64
           
           # Everest - floating tag (only for releases)
           if [[ "$IS_RC" != "true" ]]; then
-            docker buildx imagetools create -t $IMAGE_PREFIX/$EVEREST_IMAGE:$FLOATING_TAG \
-              $IMAGE_PREFIX/$EVEREST_IMAGE:$FLOATING_TAG-amd64 \
-              $IMAGE_PREFIX/$EVEREST_IMAGE:$FLOATING_TAG-arm64
+            docker buildx imagetools create -t $IMAGE_PREFIX/$SERVER_IMAGE:$FLOATING_TAG \
+              $IMAGE_PREFIX/$SERVER_IMAGE:$FLOATING_TAG-amd64 \
+              $IMAGE_PREFIX/$SERVER_IMAGE:$FLOATING_TAG-arm64
           fi
 
       - name: Get multi-arch manifest digest
         id: manifest_digest
         run: |
           if [[ "$IS_RC" == "true" ]]; then
-            EVEREST_IMAGE="openeverest-dev"
+            SERVER_IMAGE="openeverest-dev"
           else
-            EVEREST_IMAGE="openeverest"
+            SERVER_IMAGE="openeverest"
           fi
-          echo "everest_image=$EVEREST_IMAGE" >> $GITHUB_OUTPUT
-          echo "everest_digest=$(docker buildx imagetools inspect $IMAGE_PREFIX/$EVEREST_IMAGE:$VERSION --format '{{.Manifest.Digest}}')" >> $GITHUB_OUTPUT
+          echo "everest_image=$SERVER_IMAGE" >> $GITHUB_OUTPUT
+          echo "everest_digest=$(docker buildx imagetools inspect $IMAGE_PREFIX/$SERVER_IMAGE:$VERSION --format '{{.Manifest.Digest}}')" >> $GITHUB_OUTPUT
 
       - name: Everest - attest multi-arch manifest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -731,6 +731,22 @@ jobs:
           subject-name: ${{ env.IMAGE_PREFIX }}/${{ steps.manifest_digest.outputs.everest_image }}
           subject-digest: ${{ steps.manifest_digest.outputs.everest_digest }}
           push-to-registry: true
+
+  # openeverest, the CLI, is released with core under core's version, by its
+  # own workflow so that it can move to its own repository unchanged (#4144):
+  # binaries for every platform in CLI_PLATFORMS, with their checksums and
+  # provenance, attached to the GitHub release of the tag.
+  release-cli:
+    name: Release openeverest
+    needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release-cli.yml
+    with:
+      tag: v${{ github.event.inputs.version }}
 
   # everest-v1-to-v2 upgrades an OpenEverest v1 installation to the core it is
   # built from, so every release publishes it, built from its tag. The build
@@ -809,6 +825,11 @@ jobs:
     name: Publish everest-v1-to-v2
     needs: build-v1-to-v2
     runs-on: ubuntu-latest
+    # Shared with release-cli.yml's publish-cli, which attaches the CLI to
+    # the same release: only one of them may create its draft.
+    concurrency:
+      group: release-assets-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -856,6 +877,311 @@ jobs:
           set -euo pipefail
 
           assets=(dist/everest-v1-to-v2-* "$CHECKSUMS" "$PROVENANCE")
+          if draft=$(gh release view "$GH_TAG" --json isDraft --jq .isDraft 2>&1); then
+            if [[ $draft == true ]]; then
+              gh release upload "$GH_TAG" "${assets[@]}" --clobber
+            else
+              # Users may have downloaded the assets of a published release
+              # already, so they are never replaced: the upload fails if they
+              # are there.
+              gh release upload "$GH_TAG" "${assets[@]}"
+            fi
+          elif [[ $draft == "release not found" ]]; then
+            flags=(--draft --verify-tag)
+            if [[ $VERSION == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$GH_TAG" "${assets[@]}" "${flags[@]}"
+          else
+            echo "::error::Could not look up the release $GH_TAG: $draft"
+            exit 1
+          fi
+
+  # The core chart and its CRD chart are packaged once, from the tag, and
+  # published two ways from those same .tgz files: to OCI, for pinning and
+  # GitOps, and on the GitHub release of the tag, whose assets the Helm
+  # repository on this repository's Pages site lists once the release is
+  # published (pages.yml). The packaging runs with a read-only token.
+  build-chart:
+    name: Build the chart
+    needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      CHART_DIR: charts/openeverest
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/tags/v${{ github.event.inputs.version }}
+          persist-credentials: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.17.0
+
+      - name: Set up Go release
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      # version and appVersion become the release version, and the chart gets
+      # the images the release built, the CRDs' version label and the
+      # compatibility window annotations. A pre-release runs the
+      # openeverest-dev images, which are the only ones the build job pushes
+      # for it, and gets the upgrade check too.
+      - name: Prepare the chart
+        run: |
+          set -euo pipefail
+          if [[ $VERSION == *-* ]]; then
+            make -C "$CHART_DIR" release-dev VERSION="$VERSION" UPGRADE_CHECK=true
+          else
+            make -C "$CHART_DIR" release VERSION="$VERSION"
+          fi
+
+      # Runs on the prepared chart: its window and its locked dependencies are
+      # the ones the next step packages.
+      - name: Check bundled extensions
+        run: make -C "$CHART_DIR" check-bundled-compat
+
+      - name: Package the charts
+        run: |
+          set -euo pipefail
+          # The CRD chart is the subchart named *-crds, whatever its name.
+          shopt -s nullglob
+          crds=("$CHART_DIR"/charts/*-crds)
+          if (( ${#crds[@]} != 1 )); then
+            echo "::error::Expected one CRD chart, $CHART_DIR/charts/*-crds, and found ${#crds[@]}: ${crds[*]}"
+            exit 1
+          fi
+          mkdir dist
+          helm package "$CHART_DIR" "${crds[0]}" --destination dist
+          for tgz in dist/*.tgz; do
+            got=$(helm show chart "$tgz" | yq -r '.version + " " + .appVersion')
+            if [[ $got != "$VERSION $VERSION" ]]; then
+              echo "::error::$tgz has version and appVersion $got, not $VERSION."
+              exit 1
+            fi
+          done
+          ls -l dist
+
+      - name: Upload the charts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart
+          path: dist/*.tgz
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # Pushes the charts to oci://ghcr.io/openeverest/charts once the images
+  # they run exist, and signs each pushed digest with keyless cosign. A tag
+  # is pushed once: a re-run finds it, pulls the chart it holds and publishes
+  # that one, so that a tag never moves to another digest and the release
+  # carries the bytes the registry serves.
+  push-chart:
+    name: Push the chart to OCI
+    needs: [build-chart, create-manifests]
+    runs-on: ubuntu-latest
+    # Two runs of one release must not both find a tag missing and push it.
+    concurrency:
+      group: release-chart-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      charts: ${{ steps.push.outputs.charts }}
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      REGISTRY_REPO: ${{ github.repository_owner }}/charts
+    steps:
+      - name: Download the charts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: chart
+          path: dist
+
+      - name: Install Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.17.0
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+          echo "$GH_TOKEN" | cosign login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push the charts
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # Prints the digest the registry has for name:VERSION, or nothing
+          # when it has no such tag. Any other answer fails.
+          digest_of() {
+            local name=$1 token headers status
+            token=$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" \
+              "https://$REGISTRY/token?service=$REGISTRY&scope=repository:$REGISTRY_REPO/$name:pull" | jq -r .token)
+            headers=$(mktemp)
+            status=$(curl -sS -o /dev/null -D "$headers" -w '%{http_code}' -I \
+              -H "Authorization: Bearer $token" \
+              -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+              "https://$REGISTRY/v2/$REGISTRY_REPO/$name/manifests/$VERSION")
+            case $status in
+              200) tr -d '\r' < "$headers" | awk 'tolower($1) == "docker-content-digest:" { print $2 }' ;;
+              404) ;;
+              *) echo "::error::Could not look up $REGISTRY/$REGISTRY_REPO/$name:$VERSION: HTTP $status" >&2; return 1 ;;
+            esac
+          }
+
+          charts=()
+          for tgz in dist/*.tgz; do
+            name=$(helm show chart "$tgz" | yq -r .name)
+            ref=$REGISTRY/$REGISTRY_REPO/$name
+            digest=$(digest_of "$name")
+            if [[ -n $digest ]]; then
+              echo "::notice::$ref:$VERSION exists already, as $digest: it is kept, and the release gets the chart it holds."
+              rm "$tgz"
+              helm pull "oci://$ref" --version "$VERSION" --destination dist
+            else
+              digest=$(helm push "$tgz" "oci://$REGISTRY/$REGISTRY_REPO" 2>&1 | tee /dev/stderr | awk '$1 == "Digest:" { print $2 }')
+              if [[ $(digest_of "$name") != "$digest" ]]; then
+                echo "::error::$ref:$VERSION does not resolve to $digest, the digest helm pushed."
+                exit 1
+              fi
+            fi
+            if [[ ! -f dist/$name-$VERSION.tgz ]]; then
+              echo "::error::dist/$name-$VERSION.tgz is missing."
+              exit 1
+            fi
+            charts+=("$(jq -cn --arg name "$name" --arg ref "$ref" --arg digest "$digest" '$ARGS.named')")
+          done
+          echo "charts=$(jq -cs . <<< "${charts[*]}")" >> "$GITHUB_OUTPUT"
+
+      # The certificate names this workflow and the ref it ran from. Check a
+      # chart with:
+      # cosign verify ghcr.io/openeverest/charts/<chart>:<version>
+      #   --certificate-identity-regexp '^https://github.com/openeverest/openeverest/.github/workflows/release.yml@'
+      #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Sign the charts
+        env:
+          CHARTS: ${{ steps.push.outputs.charts }}
+          IDENTITY: https://github.com/${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          jq -r '.[] | .ref + "@" + .digest' <<< "$CHARTS" | while read -r image; do
+            cosign sign --yes "$image"
+            cosign verify "$image" \
+              --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            echo "Signed and verified $image"
+          done
+
+      - name: Upload the published charts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart-published
+          path: dist/*.tgz
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # Attests the build provenance of each chart push-chart published, in the
+  # registry, as the images' is. actions/attest takes one subject name a
+  # call, hence a job per chart.
+  attest-chart:
+    name: Attest ${{ matrix.chart.name }}
+    needs: push-chart
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        chart: ${{ fromJSON(needs.push-chart.outputs.charts) }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ matrix.chart.ref }}
+          subject-digest: ${{ matrix.chart.digest }}
+          push-to-registry: true
+
+  # Attaches the charts the registry holds to the GitHub release of the tag,
+  # with publish-v1-to-v2's rules: with no release yet it creates a draft, and
+  # it never replaces the assets of a published release. Their provenance is
+  # stored with the repository's attestations:
+  # gh attestation verify <chart>-<version>.tgz --repo openeverest/openeverest
+  #   --signer-workflow openeverest/openeverest/.github/workflows/release.yml
+  attach-chart:
+    name: Attach the chart to the release
+    needs: push-chart
+    runs-on: ubuntu-latest
+    # Every job that attaches assets to a release runs in this group, so
+    # only one of them can find no release and create the draft.
+    concurrency:
+      group: release-assets-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      GH_TAG: v${{ github.event.inputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the published charts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: chart-published
+          path: dist
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.tgz
+
+      - name: Verify the attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for tgz in dist/*.tgz; do
+            gh attestation verify "$tgz" --repo "$GH_REPO" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+          done
+
+      - name: Attach the charts to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          assets=(dist/*.tgz)
           if draft=$(gh release view "$GH_TAG" --json isDraft --jq .isDraft 2>&1); then
             if [[ $draft == true ]]; then
               gh release upload "$GH_TAG" "${assets[@]}" --clobber

@@ -18,7 +18,7 @@ package restore
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/internal/cli/deletion"
@@ -30,9 +30,9 @@ import (
 func restoreCondition(r *client.Restore) (wait.Outcome, string) {
 	state := restoreState(r)
 	switch state {
-	case backupv1alpha1.RestoreStateSucceeded:
+	case backupv1.RestoreStateSucceeded:
 		return wait.Succeeded, string(state)
-	case backupv1alpha1.RestoreStateFailed:
+	case backupv1.RestoreStateFailed:
 		return wait.Failed, restoreFailureMessage(r)
 	default:
 		display := string(state)

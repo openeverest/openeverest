@@ -57,9 +57,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
@@ -132,7 +132,7 @@ type Options struct {
 	// authentication mode, and each destination's parameters and each
 	// Instance entry's parameters are checked against its schemas, as core
 	// checks them. Nil skips that.
-	Class *monitoringv1alpha1.MonitoringClass
+	Class *monitoringv1.MonitoringClass
 }
 
 // TokenCopy is a copy of the PMM token of a v1 MonitoringConfig to the
@@ -161,13 +161,13 @@ type Result struct {
 	// Destinations are the v2 MonitoringDestinations, sorted by namespace
 	// and name. Each has the namespace and name of the v1 MonitoringConfig
 	// it comes from.
-	Destinations []monitoringv1alpha1.MonitoringDestination `json:"destinations"`
+	Destinations []monitoringv1.MonitoringDestination `json:"destinations"`
 	// TokenCopies are the copies of the tokens to the Secrets the
 	// destinations reference, sorted by namespace and target.
 	TokenCopies []TokenCopy `json:"tokenCopies"`
 	// Instances maps the namespace/name of each monitored database to the
 	// spec.monitoring of its Instance.
-	Instances map[string]*corev1alpha1.InstanceMonitoringSpec `json:"instances"`
+	Instances map[string]*oecorev1.InstanceMonitoringSpec `json:"instances"`
 	// Dropped are the v1 settings v2 won't keep.
 	Dropped []Note `json:"dropped,omitempty"`
 	// Changed are the values the conversion changed.
@@ -229,9 +229,9 @@ func Convert(configs []*unstructured.Unstructured, dbs []*inventory.Database, op
 	sortedDBs := sortDatabases(dbs)
 	byKey, used, errs := usedConfigs(configs, sortedDBs)
 	out := &Result{
-		Destinations: []monitoringv1alpha1.MonitoringDestination{},
+		Destinations: []monitoringv1.MonitoringDestination{},
 		TokenCopies:  []TokenCopy{},
-		Instances:    make(map[string]*corev1alpha1.InstanceMonitoringSpec),
+		Instances:    make(map[string]*oecorev1.InstanceMonitoringSpec),
 	}
 	n := &notes{}
 	for _, key := range slices.Sorted(maps.Keys(byKey)) {
@@ -313,7 +313,7 @@ func sortDatabases(dbs []*inventory.Database) []*inventory.Database {
 
 // tokenCopy returns the copy of the token of the v1 MonitoringConfig c to
 // the Secret d, its conversion, references.
-func tokenCopy(c *unstructured.Unstructured, d *monitoringv1alpha1.MonitoringDestination, className string) TokenCopy {
+func tokenCopy(c *unstructured.Unstructured, d *monitoringv1.MonitoringDestination, className string) TokenCopy {
 	source, _, _ := unstructured.NestedString(c.Object, "spec", "credentialsSecretName")
 	return TokenCopy{
 		Namespace: d.Namespace,
@@ -377,7 +377,7 @@ func resolveClassName(opts Options) (string, error) {
 }
 
 // convertConfig converts one v1 MonitoringConfig and checks the result.
-func convertConfig(obj *unstructured.Unstructured, className string, class *monitoringv1alpha1.MonitoringClass, object string, n *notes) (*monitoringv1alpha1.MonitoringDestination, error) {
+func convertConfig(obj *unstructured.Unstructured, className string, class *monitoringv1.MonitoringClass, object string, n *notes) (*monitoringv1.MonitoringDestination, error) {
 	var v1 v1MonitoringConfig
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), &v1); err != nil {
 		return nil, fmt.Errorf("decode: %w", err)
@@ -404,13 +404,13 @@ func convertConfig(obj *unstructured.Unstructured, className string, class *moni
 		return nil, err
 	}
 	target := TokenSecretName(obj.GetName())
-	d := &monitoringv1alpha1.MonitoringDestination{
-		TypeMeta: metav1.TypeMeta{APIVersion: monitoringv1alpha1.GroupVersion.String(), Kind: "MonitoringDestination"},
+	d := &monitoringv1.MonitoringDestination{
+		TypeMeta: metav1.TypeMeta{APIVersion: monitoringv1.GroupVersion.String(), Kind: "MonitoringDestination"},
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: obj.GetNamespace(),
 			Name:      obj.GetName(),
 		},
-		Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+		Spec: monitoringv1.MonitoringDestinationSpec{
 			ClassRef: common.ObjectRef{Name: className},
 			Authentication: common.Authentication{
 				Mode:                 AuthModeServiceAccountToken,
@@ -441,7 +441,7 @@ func convertConfig(obj *unstructured.Unstructured, className string, class *moni
 }
 
 // agentImage describes the pmm-client image class runs.
-func agentImage(class *monitoringv1alpha1.MonitoringClass) string {
+func agentImage(class *monitoringv1.MonitoringClass) string {
 	if class == nil || class.Spec.ProviderManaged == nil {
 		return "its spec.providerManaged.agentImage"
 	}
@@ -486,8 +486,8 @@ func checkTokenCopies(copies []TokenCopy) []error {
 
 // convertInstance converts the monitoring of db, which names a
 // MonitoringConfig that converted, and checks the result.
-func convertInstance(db *inventory.Database, class *monitoringv1alpha1.MonitoringClass, n *notes) (*corev1alpha1.InstanceMonitoringSpec, error) {
-	entry := corev1alpha1.InstanceMonitoringDestination{
+func convertInstance(db *inventory.Database, class *monitoringv1.MonitoringClass, n *notes) (*oecorev1.InstanceMonitoringSpec, error) {
+	entry := oecorev1.InstanceMonitoringDestination{
 		Name:           db.MonitoringConfigName,
 		DestinationRef: common.MonitoringDestinationRef{Name: db.MonitoringConfigName},
 	}
@@ -498,7 +498,7 @@ func convertInstance(db *inventory.Database, class *monitoringv1alpha1.Monitorin
 		}
 		entry.Parameters = params
 	}
-	spec := &corev1alpha1.InstanceMonitoringSpec{Destinations: []corev1alpha1.InstanceMonitoringDestination{entry}}
+	spec := &oecorev1.InstanceMonitoringSpec{Destinations: []oecorev1.InstanceMonitoringDestination{entry}}
 	if err := checkInstanceMonitoring(spec, class); err != nil {
 		return nil, err
 	}

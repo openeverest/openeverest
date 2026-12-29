@@ -42,7 +42,7 @@ const (
 	secretProtectionBinding   = "secret-in-use.openeverest.io"
 )
 
-// defaultRBAC is the everest-rbac ConfigMap a fresh install starts with:
+// defaultRBAC is the openeverest-rbac ConfigMap a fresh install starts with:
 // RBAC off, and the admin user given the admin role for when it is turned on.
 func defaultRBAC() map[string]string {
 	return map[string]string{

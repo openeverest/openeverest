@@ -32,9 +32,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/events"
 )
@@ -68,8 +68,8 @@ func newTestRecorder(t *testing.T) (*Recorder, *recordingEmitter) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	emitter := &recordingEmitter{}
 	r := NewRecorder(nil, scheme, emitter, DefaultKinds(), logr.Discard())
 	r.now = func() time.Time { return now }
@@ -78,8 +78,8 @@ func newTestRecorder(t *testing.T) (*Recorder, *recordingEmitter) {
 
 // instance returns an Instance whose status word, the reason of its Ready
 // condition, is status. An empty status means no provider reported on it.
-func instance(generation int64, status string, createdAgo time.Duration) *corev1alpha1.Instance {
-	in := &corev1alpha1.Instance{
+func instance(generation int64, status string, createdAgo time.Duration) *oecorev1.Instance {
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "team-a", Name: "db1", UID: "uid-1", Generation: generation,
 			ResourceVersion:   "100",
@@ -89,18 +89,18 @@ func instance(generation int64, status string, createdAgo time.Duration) *corev1
 	}
 	if status != "" {
 		ready := metav1.ConditionFalse
-		if status == corev1alpha1.ReasonReady {
+		if status == oecorev1.ReasonReady {
 			ready = metav1.ConditionTrue
 		}
-		meta.SetStatusCondition(&in.Status.Conditions, metav1.Condition{Type: corev1alpha1.ConditionReady, Status: ready, Reason: status})
+		meta.SetStatusCondition(&in.Status.Conditions, metav1.Condition{Type: oecorev1.ConditionReady, Status: ready, Reason: status})
 	}
 	return in
 }
 
 // needingAttention marks in as needing attention.
-func needingAttention(in *corev1alpha1.Instance) *corev1alpha1.Instance {
+func needingAttention(in *oecorev1.Instance) *oecorev1.Instance {
 	meta.SetStatusCondition(&in.Status.Conditions, metav1.Condition{
-		Type: corev1alpha1.ConditionNeedsAttention, Status: metav1.ConditionTrue, Reason: "CrashLoopBackOff",
+		Type: oecorev1.ConditionNeedsAttention, Status: metav1.ConditionTrue, Reason: "CrashLoopBackOff",
 	})
 	return in
 }
@@ -131,7 +131,7 @@ func TestRecorder_Add(t *testing.T) {
 		assert.Equal(t, events.ReasonCreated, rec.Reason)
 		assert.Equal(t, events.Actor{Type: "user", ID: "alice"}, rec.Actor)
 		wantRegarding := corev1.ObjectReference{
-			APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance",
+			APIVersion: "core.openeverest.io/v1", Kind: "Instance",
 			Namespace: "team-a", Name: "db1", UID: "uid-1", ResourceVersion: "100",
 		}
 		assert.Equal(t, wantRegarding, rec.Regarding)
@@ -248,7 +248,7 @@ func TestRecorder_Provider(t *testing.T) {
 	r, emitter := newTestRecorder(t)
 	var providerKind Kind
 	for _, k := range DefaultKinds() {
-		if _, ok := k.New().(*corev1alpha1.Provider); ok {
+		if _, ok := k.New().(*oecorev1.Provider); ok {
 			providerKind = k
 			break
 		}
@@ -256,7 +256,7 @@ func TestRecorder_Provider(t *testing.T) {
 	require.NotNil(t, providerKind.New)
 
 	handler := r.handlerFor(context.Background(), providerKind)
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "percona-server-mongodb",
 			UID:  "provider-uid",
@@ -288,7 +288,7 @@ func TestRecorder_Include(t *testing.T) {
 	handler.OnAdd(namespace(nil), false)
 	assert.Empty(t, emitter.records, "namespaces not managed by OpenEverest are ignored")
 
-	managed := namespace(map[string]string{common.KubernetesManagedByLabel: common.Everest})
+	managed := namespace(map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue})
 	handler.OnAdd(managed, false)
 	assert.Equal(t, []events.Reason{events.ReasonCreated}, emitter.reasons())
 
@@ -314,19 +314,19 @@ func kindOf[T client.Object](t *testing.T) Kind {
 func TestRecorder_Owner(t *testing.T) {
 	t.Parallel()
 
-	backup := func(origin backupv1alpha1.BackupOrigin) *backupv1alpha1.Backup {
-		return &backupv1alpha1.Backup{
+	backup := func(origin backupv1.BackupOrigin) *backupv1.Backup {
+		return &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "b1", UID: "uid-b1"},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin: origin, StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+			Spec: backupv1.BackupSpec{
+				Origin: origin, StorageRef: commonv1.ObjectRef{Name: "s3"},
 			},
 		}
 	}
-	fromDB1 := backupv1alpha1.BackupOrigin{
-		Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &commonv1alpha1.ObjectRef{Name: "db1"},
+	fromDB1 := backupv1.BackupOrigin{
+		Type: backupv1.BackupOriginTypeInstance, InstanceRef: &commonv1.ObjectRef{Name: "db1"},
 	}
 	db1 := instance(1, "Ready", time.Hour)
-	db1.Spec.ProviderRef = commonv1alpha1.ObjectRef{Name: "percona-server-mysql"}
+	db1.Spec.ProviderRef = commonv1.ObjectRef{Name: "percona-server-mysql"}
 
 	t.Run("an Instance carries its own name and provider, even once deleted", func(t *testing.T) {
 		t.Parallel()
@@ -341,7 +341,7 @@ func TestRecorder_Owner(t *testing.T) {
 		t.Parallel()
 		r, emitter := newTestRecorder(t)
 		r.reader = fake.NewClientBuilder().WithScheme(r.scheme).WithObjects(db1.DeepCopy()).Build()
-		r.handlerFor(context.Background(), kindOf[*backupv1alpha1.Backup](t)).OnAdd(backup(fromDB1), false)
+		r.handlerFor(context.Background(), kindOf[*backupv1.Backup](t)).OnAdd(backup(fromDB1), false)
 		require.Len(t, emitter.records, 1)
 		assert.Equal(t, "db1", emitter.records[0].Instance)
 		assert.Equal(t, "percona-server-mysql", emitter.records[0].Provider)
@@ -352,11 +352,11 @@ func TestRecorder_Owner(t *testing.T) {
 		t.Parallel()
 		r, emitter := newTestRecorder(t)
 		r.reader = fake.NewClientBuilder().WithScheme(r.scheme).Build()
-		restore := &backupv1alpha1.Restore{
+		restore := &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "r1", UID: "uid-r1"},
-			Spec:       backupv1alpha1.RestoreSpec{InstanceRef: commonv1alpha1.ObjectRef{Name: "db1"}},
+			Spec:       backupv1.RestoreSpec{InstanceRef: commonv1.ObjectRef{Name: "db1"}},
 		}
-		r.handlerFor(context.Background(), kindOf[*backupv1alpha1.Restore](t)).OnAdd(restore, false)
+		r.handlerFor(context.Background(), kindOf[*backupv1.Restore](t)).OnAdd(restore, false)
 		require.Len(t, emitter.records, 1)
 		assert.Equal(t, "db1", emitter.records[0].Instance)
 		assert.Empty(t, emitter.records[0].Provider)
@@ -366,8 +366,8 @@ func TestRecorder_Owner(t *testing.T) {
 		t.Parallel()
 		r, emitter := newTestRecorder(t)
 		r.reader = fake.NewClientBuilder().WithScheme(r.scheme).WithObjects(db1.DeepCopy()).Build()
-		external := backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeExternal}
-		r.handlerFor(context.Background(), kindOf[*backupv1alpha1.Backup](t)).OnAdd(backup(external), false)
+		external := backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeExternal}
+		r.handlerFor(context.Background(), kindOf[*backupv1.Backup](t)).OnAdd(backup(external), false)
 		require.Len(t, emitter.records, 1)
 		assert.Empty(t, emitter.records[0].Instance)
 		assert.Empty(t, emitter.records[0].Provider)

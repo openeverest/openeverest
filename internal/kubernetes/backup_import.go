@@ -20,12 +20,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // GetBackupImport returns backup import that matches the criteria.
-func (k *Kubernetes) GetBackupImport(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1alpha1.BackupImport, error) {
-	result := &backupv1alpha1.BackupImport{}
+func (k *Kubernetes) GetBackupImport(ctx context.Context, key ctrlclient.ObjectKey) (*backupv1.BackupImport, error) {
+	result := &backupv1.BackupImport{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}
@@ -33,8 +33,8 @@ func (k *Kubernetes) GetBackupImport(ctx context.Context, key ctrlclient.ObjectK
 }
 
 // ListBackupImports returns a list of backup imports in a given namespace.
-func (k *Kubernetes) ListBackupImports(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1alpha1.BackupImportList, error) {
-	result := &backupv1alpha1.BackupImportList{}
+func (k *Kubernetes) ListBackupImports(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1.BackupImportList, error) {
+	result := &backupv1.BackupImportList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func (k *Kubernetes) ListBackupImports(ctx context.Context, opts ...ctrlclient.L
 }
 
 // CreateBackupImport creates backup import.
-func (k *Kubernetes) CreateBackupImport(ctx context.Context, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
+func (k *Kubernetes) CreateBackupImport(ctx context.Context, backupImport *backupv1.BackupImport) (*backupv1.BackupImport, error) {
 	if err := k.k8sClient.Create(ctx, backupImport); err != nil {
 		return nil, err
 	}
@@ -50,6 +50,6 @@ func (k *Kubernetes) CreateBackupImport(ctx context.Context, backupImport *backu
 }
 
 // DeleteBackupImport deletes backup import that matches the criteria.
-func (k *Kubernetes) DeleteBackupImport(ctx context.Context, obj *backupv1alpha1.BackupImport) error {
+func (k *Kubernetes) DeleteBackupImport(ctx context.Context, obj *backupv1.BackupImport) error {
 	return k.k8sClient.Delete(ctx, obj)
 }

@@ -35,6 +35,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -215,6 +216,11 @@ func TestAssess(t *testing.T) {
 		for _, d := range installation.Databases {
 			assert.Contains(t, table.Stdout, d.Key())
 		}
+		assert.Contains(t, table.Stdout, "Names that change")
+	})
+
+	t.Run("names", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		checkNames(t, a)
 	})
 
 	t.Run("pinned below the floor", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
@@ -223,7 +229,7 @@ func TestAssess(t *testing.T) {
 		writeArtifact(t, "assess.json", pinned.Stdout)
 		p := &assess.Assessment{}
 		require.NoError(t, pinned.DecodeJSON(p), pinned.String())
-		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.Index == "" {
+		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.LiveIndex() {
 			t.Skipf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
 				"pin another release in wantPinned", strings.Join(marked, ", "),
 			)
@@ -252,6 +258,36 @@ func TestAssess(t *testing.T) {
 		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll)
 	})
+}
+
+// checkNames checks that assess lists the names that change for the
+// installation: v1's platform objects with their v2 names, the server's
+// Service under its name, each database's credentials Secret, and the
+// Provider of each engine in use.
+func checkNames(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	got := make(map[string]string, len(a.Names))
+	for _, r := range a.Names {
+		got[r.Object()+" "+string(r.ID)] = r.V2Object()
+	}
+	sys := framework.SystemNamespace
+	want := map[string]string{
+		"Namespace " + sys + " " + string(names.SystemNamespace):     "Namespace " + sys,
+		"Service " + sys + "/everest " + string(names.ServerService): "Service " + sys + "/everest",
+	}
+	for _, id := range []names.ID{names.Accounts, names.JWT, names.RBAC, names.Settings} {
+		r := names.Get(id)
+		want[r.Kind+" "+sys+"/"+r.V1+" "+string(id)] = r.Kind + " " + sys + "/" + r.V2
+	}
+	for _, d := range installation.Databases {
+		secret := "Secret " + d.Namespace + "/everest-secrets-" + d.Name
+		want[secret+" "+string(names.Credentials)] = secret
+		provider, _ := names.ProviderName(string(d.Engine))
+		want["DatabaseEngine "+provider+" "+string(names.Provider)] = "Provider " + provider
+	}
+	for k, v := range want {
+		assert.Equal(t, v, got[k], "assess names %s", k)
+	}
 }
 
 // TestAssessBlocksPausedDatabase pauses a database and expects assess to

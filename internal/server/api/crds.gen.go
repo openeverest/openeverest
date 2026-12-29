@@ -1318,6 +1318,27 @@ func (e MonitoringClassStatusConditionsStatus) Valid() bool {
 	}
 }
 
+// Defines values for MonitoringClassStatusProvidersCompatibility.
+const (
+	MonitoringClassStatusProvidersCompatibilityCompatible   MonitoringClassStatusProvidersCompatibility = "Compatible"
+	MonitoringClassStatusProvidersCompatibilityIncompatible MonitoringClassStatusProvidersCompatibility = "Incompatible"
+	MonitoringClassStatusProvidersCompatibilityPending      MonitoringClassStatusProvidersCompatibility = "Pending"
+)
+
+// Valid indicates whether the value is a known member of the MonitoringClassStatusProvidersCompatibility enum.
+func (e MonitoringClassStatusProvidersCompatibility) Valid() bool {
+	switch e {
+	case MonitoringClassStatusProvidersCompatibilityCompatible:
+		return true
+	case MonitoringClassStatusProvidersCompatibilityIncompatible:
+		return true
+	case MonitoringClassStatusProvidersCompatibilityPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MonitoringClassStatusProvidersDisruption.
 const (
 	MonitoringClassStatusProvidersDisruptionNone           MonitoringClassStatusProvidersDisruption = "None"
@@ -1441,6 +1462,48 @@ func (e PluginSpecAccessWorkloadPermissionsVerb) Valid() bool {
 	case PluginSpecAccessWorkloadPermissionsVerbUpdate:
 		return true
 	case PluginSpecAccessWorkloadPermissionsVerbUse:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginSpecFrontendExtensionPointsType.
+const (
+	PluginSpecFrontendExtensionPointsTypeClusterAction             PluginSpecFrontendExtensionPointsType = "clusterAction"
+	PluginSpecFrontendExtensionPointsTypeClusterCard               PluginSpecFrontendExtensionPointsType = "clusterCard"
+	PluginSpecFrontendExtensionPointsTypeClusterDetailTab          PluginSpecFrontendExtensionPointsType = "clusterDetailTab"
+	PluginSpecFrontendExtensionPointsTypeGlobalDashboardWidget     PluginSpecFrontendExtensionPointsType = "globalDashboardWidget"
+	PluginSpecFrontendExtensionPointsTypeInstanceCreateFormSection PluginSpecFrontendExtensionPointsType = "instanceCreateFormSection"
+	PluginSpecFrontendExtensionPointsTypeInstanceEditFormSection   PluginSpecFrontendExtensionPointsType = "instanceEditFormSection"
+	PluginSpecFrontendExtensionPointsTypeProviderCatalog           PluginSpecFrontendExtensionPointsType = "providerCatalog"
+	PluginSpecFrontendExtensionPointsTypeRoute                     PluginSpecFrontendExtensionPointsType = "route"
+	PluginSpecFrontendExtensionPointsTypeSettingsPanel             PluginSpecFrontendExtensionPointsType = "settingsPanel"
+	PluginSpecFrontendExtensionPointsTypeSidebarItem               PluginSpecFrontendExtensionPointsType = "sidebarItem"
+)
+
+// Valid indicates whether the value is a known member of the PluginSpecFrontendExtensionPointsType enum.
+func (e PluginSpecFrontendExtensionPointsType) Valid() bool {
+	switch e {
+	case PluginSpecFrontendExtensionPointsTypeClusterAction:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeClusterCard:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeClusterDetailTab:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeGlobalDashboardWidget:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeInstanceCreateFormSection:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeInstanceEditFormSection:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeProviderCatalog:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeRoute:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeSettingsPanel:
+		return true
+	case PluginSpecFrontendExtensionPointsTypeSidebarItem:
 		return true
 	default:
 		return false
@@ -2387,7 +2450,10 @@ type BackupList struct {
 	} `json:"metadata,omitempty"`
 }
 
-// BackupStorage BackupStorage is the Schema for the backupstorages API.
+// BackupStorage BackupStorage is the Schema for the backupstorages API. Its name is at
+// most 63 characters: an Instance's providers use it as the storage key on
+// the engine (for example the PBM and XtraBackup storage names), and a
+// label value holds at most 63.
 type BackupStorage struct {
 	// ApiVersion APIVersion defines the versioned schema of this representation of an object.
 	// Servers should convert recognized schemas to the latest internal value, and
@@ -7602,25 +7668,30 @@ type MonitoringClass struct {
 		// Providers Providers is the compatibility of this class with every installed
 		// Provider.
 		Providers *[]struct {
-			// ClassGeneration ClassGeneration is the class's metadata.generation the entry was
-			// computed for. An entry computed for another generation is stale.
+			// ClassGeneration ClassGeneration is the generation of the class the entry was computed
+			// for. An entry for another generation counts as Pending.
 			ClassGeneration *int64 `json:"classGeneration,omitempty"`
 
+			// Compatibility Compatibility is whether Instances of the Provider can use the class.
+			Compatibility MonitoringClassStatusProvidersCompatibility `json:"compatibility"`
+
 			// Disruption Disruption is the worst that enabling the class does to the pods of
-			// one of the Provider's Instances. Set when Mode is set.
+			// one of the Provider's Instances. Set when, and only when,
+			// Compatibility is Compatible.
 			Disruption *MonitoringClassStatusProvidersDisruption `json:"disruption,omitempty"`
 
-			// Message Message is the human-readable detail for Reason.
+			// Message Message is the human-readable detail of Reason.
 			Message *string `json:"message,omitempty"`
 
 			// Mode Mode is the execution mode a binding of this class gets for the
-			// Provider's Instances. Empty when the Provider is incompatible.
+			// Provider's Instances. Set when, and only when, Compatibility is
+			// Compatible.
 			Mode *MonitoringClassStatusProvidersMode `json:"mode,omitempty"`
 
 			// Name Name is the Provider name.
 			Name string `json:"name"`
 
-			// Reason Reason explains an empty Mode.
+			// Reason Reason is why the class is not Compatible.
 			Reason *string `json:"reason,omitempty"`
 		} `json:"providers,omitempty"`
 	} `json:"status,omitempty"`
@@ -7629,12 +7700,17 @@ type MonitoringClass struct {
 // MonitoringClassStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type MonitoringClassStatusConditionsStatus string
 
+// MonitoringClassStatusProvidersCompatibility Compatibility is whether Instances of the Provider can use the class.
+type MonitoringClassStatusProvidersCompatibility string
+
 // MonitoringClassStatusProvidersDisruption Disruption is the worst that enabling the class does to the pods of
-// one of the Provider's Instances. Set when Mode is set.
+// one of the Provider's Instances. Set when, and only when,
+// Compatibility is Compatible.
 type MonitoringClassStatusProvidersDisruption string
 
 // MonitoringClassStatusProvidersMode Mode is the execution mode a binding of this class gets for the
-// Provider's Instances. Empty when the Provider is incompatible.
+// Provider's Instances. Set when, and only when, Compatibility is
+// Compatible.
 type MonitoringClassStatusProvidersMode string
 
 // MonitoringClassList MonitoringClassList is an object that contains the list of the existing monitoringclasss.
@@ -7791,7 +7867,8 @@ type ObjectMeta = metav1.ObjectMeta
 
 // Plugin Plugin is the Schema for the plugins API. It registers an external plugin
 // with the Everest platform, enabling its UI bundle to be loaded dynamically
-// and its backend to be reverse-proxied through the Everest server.
+// and its backend to be reverse-proxied through the Everest server. Its name
+// matches PluginNamePattern.
 type Plugin struct {
 	// ApiVersion APIVersion defines the versioned schema of this representation of an object.
 	// Servers should convert recognized schemas to the latest internal value, and
@@ -7888,13 +7965,20 @@ type Plugin struct {
 		// OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
 		// This is the API-compatibility gate: it guards the host application version,
 		// which bumps for backend reasons unrelated to the UI runtime.
+		//
+		// The range is one or more alternatives separated by "||", each one or
+		// more comparators separated by spaces, and a comparator an optional
+		// operator (>=, <=, >, <, =, ^ or ~) followed by a full SemVer 2.0
+		// version without a "v" prefix. Partial versions, "x" wildcards and
+		// hyphen ranges are not accepted.
 		CompatibleHostVersions *string `json:"compatibleHostVersions,omitempty"`
 
 		// CompatibleUiContractVersions CompatibleUIContractVersions is a SemVer range expression specifying which
 		// UI-contract versions this plugin's frontend supports (e.g. "^18.0.0"). The
 		// UI contract is the shared React major — the only runtime a bundled-MUI
 		// plugin shares with the host (see issue #2661) — so this is checked
-		// separately from CompatibleHostVersions at load time.
+		// separately from CompatibleHostVersions at load time. It follows the
+		// syntax of CompatibleHostVersions.
 		CompatibleUiContractVersions *string `json:"compatibleUiContractVersions,omitempty"`
 
 		// Description Description is a short human-readable description of what the plugin does.
@@ -7905,12 +7989,17 @@ type Plugin struct {
 
 		// Frontend Frontend defines the optional frontend contribution of the plugin.
 		Frontend *struct {
-			// BundleIntegrity BundleIntegrity is an optional SRI hash for verifying the bundle.
+			// BundleIntegrity BundleIntegrity is an optional Subresource Integrity hash for verifying
+			// the bundle: one SHA-256, SHA-384 or SHA-512 digest in base64, prefixed
+			// with its algorithm and a hyphen (e.g. "sha384-" and the digest).
 			BundleIntegrity *string `json:"bundleIntegrity,omitempty"`
 
 			// BundlePath BundlePath is the path on the backend that serves the plugin's
 			// frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
 			// this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+			// It is an absolute path of non-empty segments of unreserved URL
+			// characters, without "." or ".." segments, query or fragment, by the
+			// segment rule of PluginSpec.Icon.
 			BundlePath *string `json:"bundlePath,omitempty"`
 
 			// ExtensionPoints ExtensionPoints declares the UI extension points this plugin fills.
@@ -7918,33 +8007,60 @@ type Plugin struct {
 			// and enables RBAC-based filtering. The list is replaced as a whole: its
 			// entries have no natural key, and the plugin's chart owns it.
 			ExtensionPoints *[]struct {
-				// Icon Icon is an optional icon identifier.
+				// Icon Icon is the path of an image on the plugin's backend shown with the
+				// contribution (e.g. "/icon.png" for a "sidebarItem"). It is served
+				// like PluginSpec.Icon, as a declared asset of the plugin proxy, and
+				// follows the same rules.
 				Icon *string `json:"icon,omitempty"`
 
 				// Label Label is the human-readable label displayed for this contribution.
 				Label *string `json:"label,omitempty"`
 
-				// Path Path is an optional sub-path (used by "route" and tab-type extension points).
+				// Path Path is an optional sub-path (used by "route", tab-type and
+				// "providerCatalog" extension points): an absolute route (e.g.
+				// "/my-plugin") or a relative slug (e.g. "inspector" for a
+				// clusterDetailTab), with the segment rule of PluginSpec.Icon. For
+				// "providerCatalog" it is relative to the plugin's page, starts with "/"
+				// and does not repeat the plugin's name: "/providers" links to
+				// /plugins/<name>/providers, and no path links to the plugin's page.
 				Path *string `json:"path,omitempty"`
 
 				// Providers Providers is an optional list of Provider names this extension point
 				// applies to. Values match spec.providerRef.name on the Instance CR, e.g.
-				// "provider-percona-postgresql", "percona-server-mongodb",
-				// "percona-xtradb-cluster". Provider names are not prefix-consistent
-				// across providers; check the target provider's own definition.
+				// "percona-postgresql", "percona-server-mongodb",
+				// "percona-xtradb-cluster". A Provider is named after its bare engine,
+				// without the provider- prefix of its repository and chart.
 				// When omitted or empty, the extension point is shown for all providers.
 				Providers *[]string `json:"providers,omitempty"`
 
-				// Type Type is the kind of extension point (e.g. "route", "sidebarItem",
-				// "clusterDetailTab", "clusterAction", "clusterCard",
-				// "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
-				// "instanceEditFormSection", "themeOverride").
-				Type string `json:"type"`
+				// Type Type is the kind of extension point: one the UI implements. Types may
+				// be added, so a client ignores an extension point whose type it does
+				// not know.
+				//
+				// "providerCatalog" is only declared here, never registered by the
+				// bundle: it names a page of the plugin listing providers that aren't
+				// installed yet, and the UI links to it, using Label and Path, without
+				// loading the plugin, e.g. when no provider is installed. A catalog of
+				// anything else would be a type of its own.
+				Type PluginSpecFrontendExtensionPointsType `json:"type"`
 			} `json:"extensionPoints,omitempty"`
 		} `json:"frontend,omitempty"`
 
-		// Icon Icon is a URL to the plugin's icon image.
+		// Icon Icon is the path of the plugin's icon image on its backend (e.g.
+		// "/icon.png"). The plugin proxy serves it under
+		// /v1/clusters/<cluster>/plugins/<name>/ without authentication, as a
+		// declared asset. URLs of other servers are not accepted. Prefer
+		// IconData, which needs no request to the backend.
+		//
+		// The pattern accepts a relative or absolute path of non-empty segments
+		// of unreserved URL characters, without "." or ".." segments: a segment
+		// is up to two dots and then a character other than a dot, or three
+		// dots or more. It has no scheme, host, query, fragment or escapes, so
+		// it always names a file of this plugin.
 		Icon *string `json:"icon,omitempty"`
+
+		// IconData IconData is the plugin's icon, inlined as a PNG or WebP data URL.
+		IconData *string `json:"iconData,omitempty"`
 
 		// State State controls whether the plugin is active. A Disabled plugin is
 		// not returned by the list endpoint, its proxy routes are inactive and
@@ -7955,7 +8071,8 @@ type Plugin struct {
 		// Vendor Vendor is the name of the plugin author or organisation.
 		Vendor *string `json:"vendor,omitempty"`
 
-		// Version Version is the SemVer version of the plugin.
+		// Version Version is the SemVer 2.0 version of the plugin (e.g. "1.2.0"), without
+		// a "v" prefix.
 		Version *string `json:"version,omitempty"`
 	} `json:"spec"`
 
@@ -7996,6 +8113,17 @@ type PluginSpecAccessDelegatedPermissionsVerb string
 
 // PluginSpecAccessWorkloadPermissionsVerb Verb is the exact RBAC action.
 type PluginSpecAccessWorkloadPermissionsVerb string
+
+// PluginSpecFrontendExtensionPointsType Type is the kind of extension point: one the UI implements. Types may
+// be added, so a client ignores an extension point whose type it does
+// not know.
+//
+// "providerCatalog" is only declared here, never registered by the
+// bundle: it names a page of the plugin listing providers that aren't
+// installed yet, and the UI links to it, using Label and Path, without
+// loading the plugin, e.g. when no provider is installed. A catalog of
+// anything else would be a type of its own.
+type PluginSpecFrontendExtensionPointsType string
 
 // PluginSpecState State controls whether the plugin is active. A Disabled plugin is
 // not returned by the list endpoint, its proxy routes are inactive and
@@ -8122,6 +8250,17 @@ type Provider struct {
 		// DefaultVersion DefaultVersion names the bundle in Versions used when an Instance
 		// omits Spec.Version.
 		DefaultVersion *string `json:"defaultVersion,omitempty"`
+
+		// Description Description is a short human-readable description of the provider.
+		Description *string `json:"description,omitempty"`
+
+		// DisplayName DisplayName is the human-readable name of the provider (e.g.
+		// "Percona Server for MongoDB"). Clients fall back to the object's name.
+		DisplayName *string `json:"displayName,omitempty"`
+
+		// IconData IconData is the provider's icon, inlined as a PNG or WebP data URL so
+		// clients can show it without fetching anything.
+		IconData *string `json:"iconData,omitempty"`
 
 		// Lifecycle Lifecycle declares the lifecycle operations supported by the provider.
 		// Unset means the provider cannot stop Instances, and Instances asking
@@ -8293,6 +8432,9 @@ type Provider struct {
 
 		// UiSchema UISchema holds the UI rendering hints for each topology.
 		UiSchema *map[string]any `json:"uiSchema,omitempty"`
+
+		// Vendor Vendor is the name of the provider's author or organisation.
+		Vendor *string `json:"vendor,omitempty"`
 
 		// Versions Versions defines curated version bundles — named sets of component
 		// versions that are known to be mutually compatible. Users reference

@@ -29,9 +29,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -50,23 +50,21 @@ const (
 const discoveryTimeout = 2 * time.Minute
 
 // platformObjects returns the objects of the system namespace that
-// create-platform hands over to v2 rather than switch deleting them: the
-// accounts, the JWT key, the revoked sessions, the settings, the RBAC
-// policy, the server's certificate, and the server's Service, whose
-// address must stay.
+// remove-v1-release keeps: v1's accounts, JWT key, revoked sessions,
+// settings and RBAC policy, which rollback gives back to v1 as they are
+// and finalize deletes, and the server's certificate and Service, whose
+// address must stay, which create-platform hands over to v2.
 func platformObjects(systemNamespace, tlsSecret, serverService string) []kube.ObjRef {
 	ref := func(kind, name string) kube.ObjRef {
 		return kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: systemNamespace, Name: name}
 	}
-	return []kube.ObjRef{
-		ref(kindSecret, common.EverestAccountsSecretName),
-		ref(kindSecret, common.EverestJWTSecretName),
-		ref(kindSecret, common.EverestBlocklistSecretName),
-		ref(kindSecret, tlsSecret),
-		ref("ConfigMap", common.EverestRBACConfigMapName),
-		ref("ConfigMap", common.EverestSettingsConfigMapName),
-		ref(kindService, serverService),
+	var out []kube.ObjRef
+	for _, kind := range []string{kindSecret, kindConfigMap} {
+		for _, name := range names.V1Platform(kind) {
+			out = append(out, ref(kind, name))
+		}
 	}
+	return append(out, ref(kindSecret, tlsSecret), ref(kindService, serverService))
 }
 
 // deleteReason says why remove-v1-release deletes r, where the user must
@@ -76,6 +74,19 @@ func deleteReason(r kube.ObjRef) string {
 		return "v2 creates it again; the ingress controller usually gives it the same address"
 	}
 	return ""
+}
+
+// createdPlatform returns v2's platform objects that create-platform
+// creates from v1's, under their v2 names: the accounts, the initial
+// admin password, the settings and the RBAC policy.
+func createdPlatform(systemNamespace string) []kube.ObjRef {
+	var out []kube.ObjRef
+	for _, r := range names.Platform() {
+		if r.Fate == names.Copied {
+			out = append(out, kube.ObjRef{APIVersion: "v1", Kind: r.Kind, Namespace: systemNamespace, Name: r.V2})
+		}
+	}
+	return out
 }
 
 func isPlatformObject(r kube.ObjRef, platform []kube.ObjRef) bool {
@@ -97,7 +108,8 @@ const (
 	// actionKeepV1Object: finalize deletes v1's objects, orphaning what
 	// they own.
 	actionKeepV1Object
-	// actionKeepPlatform: create-platform hands them over to v2.
+	// actionKeepPlatform: create-platform hands them over to v2, or
+	// leaves them to rollback and finalize.
 	actionKeepPlatform
 	// actionNamespace: decided once every other object is gone.
 	actionNamespace

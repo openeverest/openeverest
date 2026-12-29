@@ -49,7 +49,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -116,7 +116,7 @@ func Run(ctx context.Context, provider controller.ProviderInterface, opts Option
 // loadTargetSpec reads the target Provider spec from path. Both a bare
 // `spec:` document (the generated provider-spec.yaml) and a full Provider
 // manifest are accepted.
-func loadTargetSpec(path string) (*v1alpha1.ProviderSpec, error) {
+func loadTargetSpec(path string) (*oecorev1.ProviderSpec, error) {
 	if path == "" {
 		return nil, errors.New("preflight: target spec file not set")
 	}
@@ -125,7 +125,7 @@ func loadTargetSpec(path string) (*v1alpha1.ProviderSpec, error) {
 		return nil, fmt.Errorf("preflight: reading target spec: %w", err)
 	}
 	var manifest struct {
-		Spec v1alpha1.ProviderSpec `json:"spec"`
+		Spec oecorev1.ProviderSpec `json:"spec"`
 	}
 	if err := yaml.UnmarshalStrict(data, &manifest); err != nil {
 		// Full Provider manifests carry apiVersion/kind/metadata; retry
@@ -147,7 +147,7 @@ func newClient(provider controller.ProviderInterface) (client.Client, error) {
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return nil, fmt.Errorf("preflight: building scheme: %w", err)
 	}
-	if err := v1alpha1.AddToScheme(scheme); err != nil {
+	if err := oecorev1.AddToScheme(scheme); err != nil {
 		return nil, fmt.Errorf("preflight: building scheme: %w", err)
 	}
 	if typesFn := provider.Types(); typesFn != nil {
@@ -170,8 +170,8 @@ func newClient(provider controller.ProviderInterface) (client.Client, error) {
 // installedProviderSpec fetches the currently-installed Provider CR. A
 // missing CR is not an error: the hook may run before the provider was ever
 // installed, and CheckUpgradePath degrades to a warning.
-func installedProviderSpec(ctx context.Context, cl client.Client, name string) (*v1alpha1.ProviderSpec, error) {
-	installed := &v1alpha1.Provider{}
+func installedProviderSpec(ctx context.Context, cl client.Client, name string) (*oecorev1.ProviderSpec, error) {
+	installed := &oecorev1.Provider{}
 	if err := cl.Get(ctx, client.ObjectKey{Name: name}, installed); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil //nolint:nilnil // absence is a valid state, handled by CheckUpgradePath
@@ -183,12 +183,12 @@ func installedProviderSpec(ctx context.Context, cl client.Client, name string) (
 
 // providerInstances lists all Instances managed by the named provider,
 // sorted for deterministic reports.
-func providerInstances(ctx context.Context, cl client.Client, providerName string) ([]v1alpha1.Instance, error) {
-	list := &v1alpha1.InstanceList{}
+func providerInstances(ctx context.Context, cl client.Client, providerName string) ([]oecorev1.Instance, error) {
+	list := &oecorev1.InstanceList{}
 	if err := cl.List(ctx, list); err != nil {
 		return nil, fmt.Errorf("preflight: listing Instances: %w", err)
 	}
-	instances := make([]v1alpha1.Instance, 0, len(list.Items))
+	instances := make([]oecorev1.Instance, 0, len(list.Items))
 	for _, in := range list.Items {
 		if in.Spec.ProviderRef.Name == providerName {
 			instances = append(instances, in)
@@ -203,7 +203,7 @@ func providerInstances(ctx context.Context, cl client.Client, providerName strin
 	return instances, nil
 }
 
-func writeReport(w io.Writer, providerName string, current, target *v1alpha1.ProviderSpec, instanceCount int, issues []controller.UpgradeIssue) {
+func writeReport(w io.Writer, providerName string, current, target *oecorev1.ProviderSpec, instanceCount int, issues []controller.UpgradeIssue) {
 	fmt.Fprintf(w, "Provider %s: %s → %s\n", providerName, releaseVersion(current), releaseVersion(target))
 	fmt.Fprintf(w, "Checked %d instance(s).\n\n", instanceCount)
 
@@ -236,7 +236,7 @@ func issueSubject(issue controller.UpgradeIssue) string {
 	return fmt.Sprintf("[%s/%s] ", issue.Namespace, issue.InstanceName)
 }
 
-func releaseVersion(spec *v1alpha1.ProviderSpec) string {
+func releaseVersion(spec *oecorev1.ProviderSpec) string {
 	if spec == nil || spec.Release == nil || spec.Release.Version == "" {
 		return "unknown"
 	}

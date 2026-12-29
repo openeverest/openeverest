@@ -2,7 +2,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: "everest-rbac"
+  name: openeverest-rbac
   namespace: {{ include  "everest.namespace" . }}
   annotations:
     helm.sh/resource-policy: keep
