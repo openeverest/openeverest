@@ -45,10 +45,11 @@ func accountsResetJWTKeysPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsResetJWTKeysCfg.Pretty = cli.IsPretty(cmd)
 	accountsResetJWTKeysCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsResetJWTKeysCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 }
 
 func accountsResetJWTKeysRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsResetJWTKeysCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsResetJWTKeysCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsResetJWTKeysCfg.Pretty)
 		os.Exit(1)

@@ -62,7 +62,10 @@ Its commands reach OpenEverest in one of two ways:
 
   Administration commands talk to the Kubernetes cluster OpenEverest runs
   in through your kubeconfig (--kubeconfig, or KUBECONFIG), with the
-  permissions of its current context. They work without an API session.
+  permissions of its current context. They work without an API session,
+  and find OpenEverest in the namespace --openeverest-namespace or
+  OPENEVEREST_NAMESPACE names, else openeverest-system. Installs migrated
+  from v1 run in everest-system.
 
 Install, upgrade and uninstall OpenEverest with Helm, Argo CD or Flux.`
 

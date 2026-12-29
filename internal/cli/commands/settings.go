@@ -20,6 +20,7 @@ package commands
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/openeverest/openeverest/v2/internal/cli"
 	"github.com/openeverest/openeverest/v2/internal/cli/commands/common"
 	"github.com/openeverest/openeverest/v2/internal/cli/commands/settings"
 )
@@ -37,6 +38,7 @@ var settingsCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(settingsCmd)
+	cli.AddOpenEverestNamespaceFlag(settingsCmd.PersistentFlags())
 
 	settingsCmd.AddCommand(settings.GetSettingsOIDCCmd())
 	settingsCmd.AddCommand(settings.GetSettingsRBACCmd())

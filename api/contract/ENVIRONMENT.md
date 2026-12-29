@@ -25,6 +25,7 @@ A component reads only the variables it needs. Where a component also has flags 
 - A command that calls the API uses the context its `--context` flag names. Without the flag:
   - with `OPENEVEREST_TOKEN` or `OPENEVEREST_TOKEN_FILE` set (not both), it sends that token to `OPENEVEREST_URL`, or to the server of the context below when `OPENEVEREST_URL` is unset. Such a token is used as it is: it is never refreshed or written to the config file, so a CI job needs no config file at all;
   - otherwise it uses the context `OPENEVEREST_CONTEXT` names, or the current context. If `OPENEVEREST_URL` is set too, it must name that context's server: the CLI refuses to send a context's tokens anywhere else.
+- A command that reaches the cluster through kubeconfig (`accounts`, `settings`, `version`) finds OpenEverest in the namespace its `--openeverest-namespace` flag names, then `OPENEVEREST_NAMESPACE`, then `openeverest-system`. A namespace saved with the login context may come between the variable and the default in a later release. The kube context's namespace is never used. When OpenEverest isn't in that namespace, the command says so and names the flag and the variable; installs migrated from v1 run in `everest-system`.
 - `openeverest auth logout` ends the session of the context `OPENEVEREST_CONTEXT` names, or of the current context.
 
 ### Extensions: finding core

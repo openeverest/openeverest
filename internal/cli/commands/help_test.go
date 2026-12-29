@@ -23,6 +23,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/openeverest/openeverest/v2/internal/cli"
 )
 
 // bareEverest matches "Everest" without "Open" in front.
@@ -80,4 +82,23 @@ func TestHelpText(t *testing.T) {
 			assert.True(t, strings.HasSuffix(c.Short, " (preview)"), "%s: %q", c.Name(), c.Short)
 		}
 	}
+}
+
+// Every command that reaches OpenEverest through kubeconfig takes
+// --openeverest-namespace, and no API command does: they use --namespace
+// for a database's namespace.
+//
+//nolint:paralleltest // Flag merges the persistent flags into the shared commands.
+func TestOpenEverestNamespaceFlag(t *testing.T) {
+	var walk func(c *cobra.Command, admin bool)
+	walk = func(c *cobra.Command, admin bool) {
+		if c.Runnable() && c != rootCmd {
+			got := c.Flag(cli.FlagOpenEverestNamespace) != nil
+			assert.Equal(t, admin, got, "%s: --openeverest-namespace", c.CommandPath())
+		}
+		for _, sub := range c.Commands() {
+			walk(sub, admin || sub.GroupID == groupAdmin)
+		}
+	}
+	walk(rootCmd, false)
 }

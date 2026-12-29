@@ -49,6 +49,8 @@ type OIDC struct {
 type Config struct {
 	// KubeconfigPath is a path to a kubeconfig
 	KubeconfigPath string
+	// OpenEverestNamespace is the value of --openeverest-namespace.
+	OpenEverestNamespace string
 	// Pretty print the output.
 	Pretty bool
 	// IssuerURL OIDC issuer url.
@@ -98,7 +100,7 @@ func (cfg *Config) PopulateClientID(ctx context.Context) error {
 // ---- OIDC ----
 
 // NewOIDC returns a new OIDC struct.
-func NewOIDC(c Config, l *zap.SugaredLogger) (*OIDC, error) {
+func NewOIDC(ctx context.Context, c Config, l *zap.SugaredLogger) (*OIDC, error) {
 	cli := &OIDC{
 		config: c,
 		l:      l.With("component", "oidc"),
@@ -108,7 +110,7 @@ func NewOIDC(c Config, l *zap.SugaredLogger) (*OIDC, error) {
 		cli.l = zap.NewNop().Sugar()
 	}
 
-	k, err := cliutils.NewKubeConnector(cli.l, c.KubeconfigPath)
+	k, err := cliutils.NewKubeConnector(ctx, cli.l, c.KubeconfigPath, c.OpenEverestNamespace)
 	if err != nil {
 		return nil, err
 	}

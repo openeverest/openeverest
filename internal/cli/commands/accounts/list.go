@@ -59,10 +59,11 @@ func accountsListPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsListCfg.Pretty = cli.IsPretty(cmd)
 	accountsListCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsListCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 }
 
 func accountsListRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsListCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsListCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsListCfg.Pretty)
 		os.Exit(1)
