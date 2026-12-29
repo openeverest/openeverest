@@ -19,8 +19,10 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,6 +125,7 @@ func TestMigrateProvider(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		ConfigFile,
+		"Makefile",
 		"gen.go",
 		"go.mod",
 		"internal/openeverestcompat/s3client.go",
@@ -149,8 +152,8 @@ func TestMigrateProvider(t *testing.T) {
 	for _, r := range res.References {
 		refs = append(refs, r.Pos)
 	}
-	assert.Equal(t, []string{"Makefile:2", "internal/provider/leftovers.go:17"}, refs)
-	assert.Contains(t, res.References[0].Message, "reads the CRDs from "+OldCoreModule)
+	assert.Equal(t, []string{"internal/provider/leftovers.go:17"}, refs)
+	assert.Contains(t, res.References[0].Message, "names "+OldCoreModule)
 	assert.Equal(t, []string{"tools holds a module of its own, which was not migrated: run provider-sdk migrate there too"}, res.Warnings)
 }
 
@@ -315,4 +318,149 @@ func TestCompatFilesAreFormatted(t *testing.T) {
 		require.NoError(t, err, name)
 		assert.Equal(t, src, string(formatted), name)
 	}
+}
+
+// TestMigrateModuleVersions requires a module set the release kept at an
+// earlier tag, provider-sdk with provider-runtime, at that tag, and the
+// rest at the version of the release.
+func TestMigrateModuleVersions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod": "module example.com/provider\n\ngo 1.27.1\n\nrequire " + OldCoreModule + " v2.0.0-alpha.2\n",
+		// The directive is split so that go generate does not run it here.
+		"provider.go": "package provider\n\n//go:" + "generate go run github.com/openeverest/openeverest/v2/pkg/classgen/cmd@v2.0.0-alpha.2 --package .\n\n" + `import (
+	oecorev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+)
+
+var _ = oecorev1alpha1.Instance{}
+
+var _ controller.Status
+`,
+	})
+	kept := map[string]string{SDKModule: "v2.1.0-rc.2", RuntimeModule: "v2.1.0-rc.2"}
+	_, err := Run(Options{Dir: dir, Version: "v2.1.0", ModuleVersions: kept})
+	require.NoError(t, err)
+	got := readTree(t, dir)
+	assert.Contains(t, got["go.mod"], APIModule+" v2.1.0\n")
+	assert.Contains(t, got["go.mod"], RuntimeModule+" v2.1.0-rc.2\n")
+	assert.Contains(t, got["provider.go"], "go run "+SDKModule+"/cmd/classgen@v2.1.0-rc.2 --package .")
+	assert.Contains(t, got[".provider-sdk.yaml"], "version: v2.1.0\n", "the migration records the release")
+
+	_, err = Run(Options{Dir: dir, Version: "v2.1.0", ModuleVersions: map[string]string{"example.com/other": "v1.0.0"}})
+	require.ErrorContains(t, err, "example.com/other is not a module of OpenEverest")
+	_, err = Run(Options{Dir: dir, Version: "v2.1.0", ModuleVersions: map[string]string{SDKModule: "latest"}})
+	require.ErrorContains(t, err, `version "latest" of `+SDKModule)
+}
+
+func TestMigrateAPIVersions(t *testing.T) {
+	res, dir, in, want := migrateFixture(t, "apiversions", "v2.1.0")
+	assertTree(t, dir, in, want)
+	assert.Empty(t, res.Problems)
+	assert.Empty(t, res.APIChanges)
+
+	refs := map[string]string{}
+	for _, r := range res.References {
+		refs[r.Pos] = r.Message
+	}
+	assert.Equal(t, []string{
+		"Makefile:7",
+		"api/schema.go:3",
+		"charts/provider/templates/plugin.yaml:11",
+		"internal/provider/legacy.go:4",
+		"test/integration/instance/00-instance.yaml:25",
+		"test/integration/instance/00-instance.yaml:38",
+	}, slices.Sorted(maps.Keys(refs)))
+	assert.Contains(t, refs["Makefile:7"], "names "+OldCoreModule)
+	assert.Contains(t, refs["api/schema.go:3"], "runs an old command")
+	assert.Contains(t, refs["charts/provider/templates/plugin.yaml:11"], "spec.state")
+	assert.Contains(t, refs["internal/provider/legacy.go:4"], "contract.LegacyProviderFinalizer")
+	assert.Contains(t, refs["test/integration/instance/00-instance.yaml:25"], "loadBalancerSourceRanges")
+	assert.Contains(t, refs["test/integration/instance/00-instance.yaml:38"], "instanceConstraints")
+	assert.Equal(t, []string{"api holds a module of its own, which was not migrated: run provider-sdk migrate there too"}, res.Warnings)
+
+	again, err := Run(Options{Dir: dir, Version: "v2.1.0"})
+	require.NoError(t, err)
+	assert.True(t, again.NothingToDo(), "a second run changes nothing: %v", again.Changes)
+}
+
+func TestMigrateNestedModuleCommands(t *testing.T) {
+	in, _ := fixture(t, "apiversions")
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"go.mod": in["api/go.mod"], "schema.go": in["api/schema.go"]})
+	res, err := Run(Options{Dir: dir, Version: "v2.1.0"})
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(dir, "schema.go"))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "//go:generate -command classgen go run "+SDKModule+"/cmd/classgen@v2.1.0 --package .")
+	assert.Empty(t, res.References)
+}
+
+// TestMigrateFields migrates a module that builds against the api module of
+// this repository, which the fields need: they are migrated with the types.
+func TestMigrateFields(t *testing.T) {
+	in, want := fixture(t, "fields")
+	dir := t.TempDir()
+	writeTree(t, dir, in)
+	api, err := filepath.Abs(filepath.Join("..", "..", "..", "api"))
+	require.NoError(t, err)
+	runtime, err := filepath.Abs(filepath.Join("..", "..", "..", "provider-runtime"))
+	require.NoError(t, err)
+	goMod := "module example.com/fields\n\ngo 1.27.1\n\nrequire (\n\t" + APIModule + " v2.1.0\n\t" + RuntimeModule + " v2.1.0\n)\n\n" +
+		"replace (\n\t" + APIModule + " => " + api + "\n\t" + RuntimeModule + " => " + runtime + "\n)\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644))
+	sum, err := os.ReadFile(filepath.Join("..", "..", "go.sum"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644))
+	// The module cache holds what the api module requires: provider-sdk
+	// requires it too.
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	require.NoError(t, goCommand(dir, "mod", "tidy"))
+	t.Setenv("GOFLAGS", "")
+
+	res, err := Run(Options{Dir: dir, Version: "v2.1.0", TypeCheck: true})
+	require.NoError(t, err)
+	require.Empty(t, res.Warnings)
+	got := readTree(t, dir)
+	for rel, data := range want {
+		assert.Equal(t, data, got[rel], rel)
+	}
+	changes := make([]string, 0, len(res.APIChanges))
+	for _, p := range res.APIChanges {
+		changes = append(changes, p.String())
+	}
+	assert.Equal(t, []string{
+		"leftovers.go:9: ComponentVersion.Deprecated is ComponentVersion.Stage in the v1 API; read Stage == ComponentVersionStageDeprecated",
+		"leftovers.go:10: ConnectionTLS.Required is ConnectionTLS.Mode in the v1 API; read Mode == ConnectionTLSRequired (a mode a client does not know counts as Required)",
+		"leftovers.go:11: BackupStatus.Size: it is a *resource.Quantity in the v1 API (k8s.io/apimachinery/pkg/api/resource), such as resource.NewQuantity(bytes, resource.BinarySI)",
+		"leftovers.go:12: uses oecorev1.LoadBalancerService, which the v1 API removed: Service.LoadBalancerSourceRanges holds the source ranges, which were LoadBalancerService.SourceRanges",
+		"leftovers.go:13: BackupStatus.Gone is not in the v1 API; see the entries for extensions in api/contract/CHANGES of the release",
+		"leftovers.go:14: uses backupv1.Gone, which the v1 API does not have; see the entries for extensions in api/contract/CHANGES of the release",
+		"runtime.go:6: BackupExecutionStatus.Size: it is a *resource.Quantity, as BackupStatus.Size is in the v1 API (k8s.io/apimachinery/pkg/api/resource), such as resource.NewQuantity(bytes, resource.BinarySI)",
+		"runtime.go:7: BackupExecutionStatus.Size: it is a *resource.Quantity, as BackupStatus.Size is in the v1 API (k8s.io/apimachinery/pkg/api/resource), such as resource.NewQuantity(bytes, resource.BinarySI)",
+	}, changes)
+	assert.Empty(t, res.Warnings)
+
+	again, err := Run(Options{Dir: dir, Version: "v2.1.0", TypeCheck: true})
+	require.NoError(t, err)
+	assert.True(t, again.NothingToDo(), "a second run changes nothing: %v", again.Changes)
+	assert.Len(t, again.APIChanges, len(changes), "what is left to fix is reported again")
+}
+
+// TestMigrateFieldsNeedsTheModuleToLoad reports, rather than fails, when the
+// module does not load.
+func TestMigrateFieldsNeedsTheModuleToLoad(t *testing.T) {
+	in, _ := fixture(t, "fields")
+	dir := t.TempDir()
+	writeTree(t, dir, in)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/fields\n\ngo 1.27.1\n"), 0o644))
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOFLAGS", "-mod=readonly")
+	res, err := Run(Options{Dir: dir, Version: "v2.1.0", TypeCheck: true})
+	require.NoError(t, err)
+	require.Len(t, res.Warnings, 1)
+	assert.Contains(t, res.Warnings[0], "do not load")
 }

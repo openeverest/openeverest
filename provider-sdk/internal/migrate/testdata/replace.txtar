@@ -35,6 +35,7 @@ var (
 version: v2.1.0
 migrations:
   - openeverest-modules
+  - openeverest-v1-apis
 -- want/go.mod --
 module example.com/integration
 
@@ -55,11 +56,11 @@ replace (
 package integration
 
 import (
-	v1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 var (
-	_ monitoringv1alpha1.MonitoringClass
-	_ v1alpha1.Instance
+	_ monitoringv1.MonitoringClass
+	_ oecorev1.Instance
 )

@@ -37,9 +37,10 @@ type goMod struct {
 
 // migrateGoMod migrates the go.mod data: it drops the requirements on the old
 // modules, requires the new modules of need, and of the commands it runs as
-// tools, at version, and rewrites the tool directives of the old commands.
-// It never lowers a version go.mod already requires.
-func migrateGoMod(data []byte, need map[string]bool, version string) (*goMod, error) {
+// tools, each at the version versionOf returns for it, and rewrites the
+// tool directives of the old commands. It never lowers a version go.mod
+// already requires.
+func migrateGoMod(data []byte, need map[string]bool, versionOf func(string) string) (*goMod, error) {
 	f, err := modfile.Parse("go.mod", data, nil)
 	if err != nil {
 		return nil, fmt.Errorf("parsing go.mod: %w", err)
@@ -131,6 +132,7 @@ func migrateGoMod(data []byte, need map[string]bool, version string) (*goMod, er
 		if !need[m.path] {
 			continue
 		}
+		version := versionOf(m.path)
 		switch req, ok := have[m.path]; {
 		case !ok:
 			reqs = append(reqs, &modfile.Require{Mod: module.Version{Path: m.path, Version: version}})
