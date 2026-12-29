@@ -49,7 +49,7 @@ const (
 )
 
 func main() {
-	logger := logger.MustInitLogger(true, "everest")
+	logger := logger.MustInitLogger(true, "openeverest-server")
 	defer logger.Sync() //nolint:errcheck
 	l := logger.Sugar()
 
