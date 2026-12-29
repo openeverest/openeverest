@@ -254,8 +254,11 @@ func (e *EverestServer) handleWorkloadTokenExchange(ctx echo.Context, params api
 	case errors.Is(err, errWorkloadTokenRejected):
 		e.l.Infow("plugin workload token exchange rejected", "reason", err, "remote_ip", ctx.RealIP())
 		e.workloadAttemptsStore.IncreaseTimeout(ctx.RealIP())
+		// The audience is no secret, and naming it tells a plugin whose
+		// chart projects the token with another audience, such as one for
+		// OpenEverest in another namespace, what to fix.
 		return ctx.JSON(http.StatusUnauthorized, api.Error{
-			Message: new("Invalid workload token"),
+			Message: new(fmt.Sprintf("Invalid workload token: OpenEverest accepts projected ServiceAccount tokens of a plugin's pod whose only audience is %q", e.config.WorkloadTokenAudience)),
 		})
 	case err != nil:
 		e.l.Errorw("cannot verify a plugin workload token", "error", err)

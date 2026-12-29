@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/kelseyhightower/envconfig"
+
+	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
 const (
@@ -192,9 +194,11 @@ func (c *EverestConfig) MetricsEnabled() bool {
 }
 
 // DefaultWorkloadTokenAudience returns the workload token audience of an
-// installation in namespace. The Helm chart sets the same value explicitly.
+// installation in namespace, the one extensions expect
+// (contract.DefaultWorkloadAudience). The Helm chart sets the same value
+// explicitly.
 func DefaultWorkloadTokenAudience(namespace string) string {
-	return "openeverest-workload:" + namespace
+	return contract.DefaultWorkloadAudience(namespace)
 }
 
 // kubernetesAPIAudiences are audiences a Kubernetes API server accepts by

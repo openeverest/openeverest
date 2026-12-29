@@ -124,7 +124,20 @@ provider:
   # used in other contexts where a short concise provider identifier is needed.
   shortName: [[ .ProviderShortName ]]
 
+# Where OpenEverest is, and how its objects are annotated. Keep this block
+# open to keys the chart doesn't know (no additionalProperties: false in a
+# values schema): installers such as Plugin Hub set openeverest.* values, and
+# may add more in later releases. openeverest.caBundle is reserved.
 openeverest:
+  # -- In-cluster base URL of the OpenEverest API server, scheme included,
+  # passed to the provider as OPENEVEREST_URL. Empty: the provider uses
+  # http://openeverest-server.<namespace>.svc:8080, where <namespace> is
+  # openeverest.namespace, or else this release's namespace.
+  url: ""
+  # -- The namespace OpenEverest runs in, passed to the provider as
+  # OPENEVEREST_NAMESPACE. Empty: OpenEverest runs in this release's
+  # namespace.
+  namespace: ""
   # -- Annotations to add to the objects of this chart that OpenEverest
   # interprets: the Provider, the BackupClasses, the presets, and any
   # BackupStorageClass or MonitoringClass the chart applies. Keys under

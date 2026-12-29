@@ -25,7 +25,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/modfile"
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/engine"
+	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/compat"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/generate"
 )
@@ -484,6 +489,68 @@ func TestToPascalCase(t *testing.T) {
 		t.Run(tt.input, func(t *testing.T) {
 			result := toPascalCase(tt.input)
 			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+// The scaffolded chart tells the provider where OpenEverest is through the
+// contract's values, and sets a variable only when its value is: unset, the
+// provider takes its own namespace (api/contract/ENVIRONMENT.md).
+func TestScaffoldChartPassesWhereOpenEverestIs(t *testing.T) {
+	t.Parallel()
+
+	dest := filepath.Join(t.TempDir(), "provider-test-db")
+	require.NoError(t, Scaffold(&Config{ProviderName: "test-db", ModulePath: "github.com/example/provider-test-db"}, dest))
+	chrt, err := loader.Load(filepath.Join(dest, "charts", "provider-test-db"))
+	require.NoError(t, err)
+
+	podNamespace := map[string]any{
+		"name":      contract.PodNamespaceEnv,
+		"valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "metadata.namespace"}},
+	}
+	tests := []struct {
+		name   string
+		values map[string]any
+		want   []any
+	}{
+		{name: "defaults", want: []any{podNamespace}},
+		{
+			name: "both set, and a key the chart does not know",
+			values: map[string]any{"openeverest": map[string]any{
+				"url":       "https://openeverest.example.com",
+				"namespace": "core-ns",
+				"caBundle":  "reserved",
+			}},
+			want: []any{
+				podNamespace,
+				map[string]any{"name": contract.URLEnv, "value": "https://openeverest.example.com"},
+				map[string]any{"name": contract.NamespaceEnv, "value": "core-ns"},
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			values, err := chartutil.ToRenderValues(chrt, tc.values, chartutil.ReleaseOptions{Name: "p", Namespace: "providers"}, nil)
+			require.NoError(t, err)
+			out, err := engine.Render(chrt, values)
+			require.NoError(t, err)
+
+			var dep struct {
+				Spec struct {
+					Template struct {
+						Spec struct {
+							Containers []struct {
+								Env []any `json:"env"`
+							} `json:"containers"`
+						} `json:"spec"`
+					} `json:"template"`
+				} `json:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(out["provider-test-db/templates/deployment.yaml"]), &dep))
+			containers := dep.Spec.Template.Spec.Containers
+			require.Len(t, containers, 1)
+			assert.Equal(t, tc.want, containers[0].Env)
 		})
 	}
 }
