@@ -3,7 +3,9 @@
 # OpenEverest v1 on a kind cluster, drives the tool against it, and publishes
 # a job summary (scenario x assertion) and, always, the suite's artifacts:
 # the tool's workdirs and reports, snapshots, memory and disk use, and on
-# failure or cancellation the cluster diagnostics.
+# failure or cancellation the cluster diagnostics. With api-tests, it then
+# runs the API integration suite (api-tests/) against the install the lane
+# migrated: the product's tests on a cluster that started as v1.
 #
 # Called by v1-to-v2-e2e.yml (PR smoke, tier 1, nightly), which passes the
 # core built from the checkout and the Plugin Hub index as artifacts of its
@@ -87,13 +89,28 @@ on:
         type: string
         required: false
         default: ""
+      api-tests:
+        description: >-
+          After the suite, run the API integration suite (api-tests/) against the migrated install. Only for a lane
+          that finalizes (full-smoke) into the checkout's core (core-artifact): the suite checks the server runs this
+          checkout's version. Adds up to api-tests-minutes to the job
+        type: boolean
+        required: false
+        default: false
+      api-tests-minutes:
+        description: "Minutes kept for the API suite out of timeout-minutes, with api-tests"
+        type: number
+        required: false
+        default: 35
       runner:
         description: "Runner label"
         type: string
         required: false
         default: "ubuntu-latest"
       timeout-minutes:
-        description: "Job timeout; the suite gets 12 minutes less, so that it fails, and dumps, before the job is cancelled"
+        description: >-
+          Job timeout; the suite gets 12 minutes less, and api-tests-minutes less with api-tests, so that it fails,
+          and dumps, before the job is cancelled"
         type: number
         required: false
         default: 120
@@ -120,6 +137,11 @@ jobs:
       E2E_RUN: ${{ inputs.run }}
       # Not a hidden directory: upload-artifact leaves those out.
       E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+      # Where v1 runs, and v2 after the migration, which keeps v1's
+      # namespace and the server's Service (framework.SystemNamespace,
+      # internal/v1tov2/names): what the API suite reaches.
+      MIGRATED_NAMESPACE: everest-system
+      MIGRATED_SERVICE: everest
     steps:
       - name: Check out openeverest
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -145,7 +167,7 @@ jobs:
         run: |
           name=$(printf 'e2e-%s-%s' "$RUN" "$NAME" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | cut -c1-40 | sed 's/-*$//')
           echo "E2E_CLUSTER=$name" >> "$GITHUB_ENV"
-          echo "E2E_TIMEOUT=$(( ${{ inputs.timeout-minutes }} - 12 ))m" >> "$GITHUB_ENV"
+          echo "E2E_TIMEOUT=$(( ${{ inputs.timeout-minutes }} - 12 - ${{ inputs.api-tests && inputs.api-tests-minutes || 0 }} ))m" >> "$GITHUB_ENV"
 
       # Images of the full profile take ~15 GB; the hosted image leaves
       # ~20 GB free on /, most of it toolchains the suite doesn't use.
@@ -275,6 +297,52 @@ jobs:
               END { printf "\nPeak memory used: %d MiB of %d MiB (at %s). Peak disk used on /: %d MiB.\n", m, total, at, d }' \
               "$E2E_ARTIFACTS/usage.log" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # The API suite on the install the lane migrated, as the API
+      # Integration Tests lane of ci.yaml runs it on a fresh one. What differs
+      # on a migrated install: core is where v1 was, behind v1's Service,
+      # reached through a port-forward rather than a NodePort (the cluster
+      # maps no host port), and the server gets the rate limit make deploy
+      # gives it. The tests read the namespace from OPENEVEREST_NAMESPACE
+      # and find no class they don't create, so they need nothing else.
+      - name: Set up Node and pnpm for the API suite
+        if: inputs.api-tests && inputs.core-artifact != '' && steps.e2e.outcome == 'success'
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          cache-dependency-path: api-tests/pnpm-lock.yaml
+
+      - name: Run the API suite on the migrated install
+        id: api-tests
+        if: inputs.api-tests && inputs.core-artifact != '' && steps.e2e.outcome == 'success'
+        timeout-minutes: ${{ inputs.api-tests-minutes }}
+        env:
+          OPENEVEREST_NAMESPACE: ${{ env.MIGRATED_NAMESPACE }}
+        run: |
+          make build-cli
+          kind export kubeconfig --name "$E2E_CLUSTER"
+          kubectl -n "$OPENEVEREST_NAMESPACE" set env deployment/openeverest-server API_REQUESTS_RATE_LIMIT=500
+          kubectl -n "$OPENEVEREST_NAMESPACE" rollout status deployment/openeverest-server --timeout=5m
+          # Restarted whenever it exits: a port-forward dies with the pod
+          # it picked.
+          nohup sh -c 'while :; do
+              kubectl -n "$OPENEVEREST_NAMESPACE" port-forward "svc/$MIGRATED_SERVICE" 8080:8080
+              sleep 1
+            done' > "$E2E_ARTIFACTS/api-tests-port-forward.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs -o /dev/null http://localhost:8080/healthz && break
+            [ "$i" = 30 ] && { echo "::error::the migrated API server is not reachable on http://localhost:8080"; exit 1; }
+            sleep 2
+          done
+          cd api-tests
+          make ci-init
+          make test
+
+      - name: Keep the API suite's report
+        if: always() && steps.api-tests.outcome != 'skipped'
+        run: |
+          mkdir -p "$E2E_ARTIFACTS/api-tests"
+          cp -R api-tests/playwright-report api-tests/test-results "$E2E_ARTIFACTS/api-tests/" 2>/dev/null || true
+          echo "API suite on the migrated install ($MIGRATED_NAMESPACE): ${{ steps.api-tests.outcome }}; the Playwright report is in the artifact, under api-tests/." >> "$GITHUB_STEP_SUMMARY"
 
       # The suite dumps the cluster when a test fails; this also covers a
       # cancelled or timed-out job, and a suite that died before its dump.

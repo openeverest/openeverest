@@ -45,6 +45,9 @@ import (
 // config is what the suite reads from the environment; the
 // test-compat-e2e make target sets all of it.
 type suiteConfig struct {
+	// namespace is the namespace the suite installs core into. It never
+	// names one itself, so that nothing it checks can depend on one.
+	namespace string
 	// chart is the directory of the dev chart, as make dev-chart builds it.
 	chart string
 	// image is the OpenEverest image, repository:tag, already loaded into
@@ -70,6 +73,7 @@ type suiteConfig struct {
 
 func configFromEnv() (suiteConfig, error) {
 	c := suiteConfig{
+		namespace:         os.Getenv("COMPAT_E2E_NAMESPACE"),
 		chart:             os.Getenv("COMPAT_E2E_CHART"),
 		image:             os.Getenv("COMPAT_E2E_IMAGE"),
 		providerImage:     os.Getenv("COMPAT_E2E_PROVIDER_IMAGE"),
@@ -84,6 +88,7 @@ func configFromEnv() (suiteConfig, error) {
 	}
 	var missing []string
 	for name, v := range map[string]string{
+		"COMPAT_E2E_NAMESPACE":          c.namespace,
 		"COMPAT_E2E_CHART":              c.chart,
 		"COMPAT_E2E_IMAGE":              c.image,
 		"COMPAT_E2E_PROVIDER_IMAGE":     c.providerImage,
@@ -244,13 +249,13 @@ func dumpDiagnostics(t *testing.T) {
 		out, err := exec.CommandContext(ctx, name, args...).CombinedOutput() //nolint:gosec // the suite's own commands.
 		t.Logf("$ %s %s\n%s%v", name, strings.Join(args, " "), out, errOrEmpty(err))
 	}
-	run(cfg.helm, "list", "--all", "--namespace", coreNamespace)
-	run(cfg.helm, "history", crdsRelease, "--namespace", coreNamespace)
+	run(cfg.helm, "list", "--all", "--namespace", cfg.namespace)
+	run(cfg.helm, "history", crdsRelease, "--namespace", cfg.namespace)
 	run("kubectl", "get", "crd", "-l", contract.CoreCRDLabel, "-L", contract.CoreVersionKey)
 	run("kubectl", "get", "providers", "-o", "custom-columns=NAME:.metadata.name,BUILT-FOR:.metadata.annotations.openeverest\\.io/contract-version,RUNNING:.status.contractVersion,ACKNOWLEDGED:.metadata.annotations.openeverest\\.io/compatibility-acknowledged")
-	run("kubectl", "get", "pods,jobs", "--namespace", coreNamespace, "-o", "wide")
+	run("kubectl", "get", "pods,jobs", "--namespace", cfg.namespace, "-o", "wide")
 	run("kubectl", "get", "pods", "--namespace", providerNamespace, "-o", "wide")
-	run("kubectl", "logs", "--namespace", coreNamespace, "job/"+crdsRelease+"-upgrade-check", "--tail=50")
+	run("kubectl", "logs", "--namespace", cfg.namespace, "job/"+crdsRelease+"-upgrade-check", "--tail=50")
 	run("kubectl", "logs", "--namespace", providerNamespace, "-l", "app.kubernetes.io/name=compat-e2e-provider", "--prefix", "--tail=50")
 	run("kubectl", "get", "events", "--all-namespaces", "--sort-by=.lastTimestamp")
 }

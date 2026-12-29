@@ -428,11 +428,11 @@ CONTROLLER_IMAGE_PREREQ = $(if $(SKIP_IMAGE_BUILD),,docker-build-controller)
 
 .PHONY: test-integration-backup
 test-integration-backup: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
-	chainsaw test --config test/integration/.backup.yaml test/integration/backup
+	chainsaw test --config test/integration/.backup.yaml --set-string coreNamespace=$(TEST_CONTROLLER_NAMESPACE) test/integration/backup
 
 .PHONY: test-integration-monitoring
 test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
-	chainsaw test --config test/integration/.monitoring.yaml test/integration/monitoring
+	chainsaw test --config test/integration/.monitoring.yaml --set-string coreNamespace=$(TEST_CONTROLLER_NAMESPACE) test/integration/monitoring
 
 # The openeverest-v1-to-v2 e2e suite: installs OpenEverest v1 on a kind or k3d
 # cluster and upgrades it. Environment variables in test/v1tov2/README.md;
@@ -527,6 +527,7 @@ test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider docker-buil
 	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PROVIDER_IMG)
 	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PREVIOUS_IMG)
 	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_CONTROLLER_IMG)
+	COMPAT_E2E_NAMESPACE="$(OPENEVEREST_NAMESPACE)" \
 	COMPAT_E2E_CHART="$(DEV_CHART_DIR)" \
 	COMPAT_E2E_IMAGE="$(IMG)" \
 	COMPAT_E2E_PROVIDER_IMAGE="$(COMPAT_E2E_PROVIDER_IMG)" \
@@ -555,8 +556,19 @@ DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
 # Namespace of the dev install. Fresh installs use openeverest-system;
 # installs migrated from v1 stay in everest-system.
 OPENEVEREST_NAMESPACE ?= openeverest-system
+# Name of the server's Service in the dev install, the chart's
+# server.service.name. CI sets a non-default one, and a namespace of its own
+# per run, so that a name hard-coded anywhere fails the e2e lanes.
+OPENEVEREST_SERVER_SERVICE ?= openeverest-server
+# The URL of the server's API inside the cluster.
+OPENEVEREST_URL_IN_CLUSTER = http://$(OPENEVEREST_SERVER_SERVICE).$(OPENEVEREST_NAMESPACE).svc:8080
 # Helm release name of the dev install.
 OPENEVEREST_RELEASE ?= openeverest
+
+# The api-tests read the namespace from here when it isn't set.
+.PHONY: print-openeverest-namespace
+print-openeverest-namespace:
+	@echo $(OPENEVEREST_NAMESPACE)
 # The Helm chart of OpenEverest, and the openeverest-crds chart next to it,
 # which its crds/ links to.
 CHART_DIR = charts/openeverest
@@ -585,6 +597,8 @@ helm-install-dev: dev-chart ## Install the dev chart and image into OPENEVEREST_
 	--set server.image.repository=$(IMAGE_PREFIX)/$(SERVER_DEV_IMAGE_NAME) \
 	--set server.image.tag=$(IMAGE_TAG) \
 	--set telemetry=false \
+	--set server.service.name=$(OPENEVEREST_SERVER_SERVICE) \
+	--set plugin-hub.openeverest.url=$(OPENEVEREST_URL_IN_CLUSTER) \
 	$(HELM_ARGS)
 	kubectl rollout status deployment/openeverest-server --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
 	kubectl rollout status deployment/openeverest-controller --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
@@ -629,7 +643,9 @@ deploy-pxc-provider: ## Build + Helm-install the PXC provider into the test clus
 	$(MAKE) -C "$(PXC_PROVIDER_DIR)" docker-build IMG=$(PXC_PROVIDER_IMG)
 	$(MAKE) $(CLUSTER_PROVIDER)-upload-pxc-provider-image
 	# Install the provider the way users do: on top of an already deployed
-	# Everest. OpenEverest CRDs come only from core (this checkout); the PXC
+	# Everest, in a namespace of its own, told where core is through the
+	# chart values openeverest.namespace and openeverest.url (#4203).
+	# OpenEverest CRDs come only from core (this checkout); the PXC
 	# operator CRDs come from the chart's pxc-operator dependency. Do not use the
 	# provider's `install-crds`: it applies the OpenEverest CRDs pinned in the
 	# provider's go.mod, which conflict with core's as soon as main changes a CRD.
@@ -638,6 +654,8 @@ deploy-pxc-provider: ## Build + Helm-install the PXC provider into the test clus
 	$(HELM) upgrade --install provider-percona-xtradb-cluster "$(PXC_PROVIDER_CHART_DIR)" \
 		--create-namespace \
 		--namespace $(PXC_PROVIDER_NAMESPACE) \
+		--set openeverest.namespace=$(OPENEVEREST_NAMESPACE) \
+		--set openeverest.url=$(OPENEVEREST_URL_IN_CLUSTER) \
 		--set image.repository=$(firstword $(subst :, ,$(PXC_PROVIDER_IMG))) \
 		--set image.tag=$(lastword $(subst :, ,$(PXC_PROVIDER_IMG))) \
 		--set image.pullPolicy=Never \
@@ -654,7 +672,7 @@ kind-upload-pxc-provider-image:
 
 .PHONY: expose
 expose:
-	kubectl patch svc -n $(OPENEVEREST_NAMESPACE) openeverest-server --type=merge \
+	kubectl patch svc -n $(OPENEVEREST_NAMESPACE) $(OPENEVEREST_SERVER_SERVICE) --type=merge \
 	-p '{"spec": {"type": "NodePort", "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": 8080, "nodePort": 30080}]}}'
 
 .PHONY: k3d-cluster-up
@@ -846,18 +864,23 @@ build-installer: manifests kustomize ## Generate a consolidated YAML with CRDs a
 	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${IMG}
 	"$(KUSTOMIZE)" build config/default > dist/install.yaml
 
+# The namespace deploy-test-controller deploys the controller into: the one
+# config/default sets, from which it also derives the webhook certificate's
+# names. The chainsaw suites read it as the binding $values.coreNamespace.
+TEST_CONTROLLER_NAMESPACE := $(shell sed -n 's/^namespace: *//p' config/default/kustomization.yaml)
+
 .PHONY: deploy-test-controller
 deploy-test-controller: manifests kustomize deploy-cert-manager
 	cd config/test && "$(KUSTOMIZE)" edit set image controller=${CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/crd | kubectl apply -f -
 	kubectl wait --for condition=established --timeout=30s crd backupstorageclasses.backup.openeverest.io
 	"$(KUSTOMIZE)" build config/test | kubectl apply -f -
-	kubectl delete pod -n openeverest-system -l control-plane=controller-manager
+	kubectl delete pod -n $(TEST_CONTROLLER_NAMESPACE) -l control-plane=controller-manager
 	$(MAKE) wait-test-controller
 
 .PHONY: wait-test-controller
 wait-test-controller: # Wait for the test controller deployment to be available.
-	kubectl wait --for=condition=available --timeout=60s deploy/openeverest-controller-manager -n openeverest-system
+	kubectl wait --for=condition=available --timeout=60s deploy/openeverest-controller-manager -n $(TEST_CONTROLLER_NAMESPACE)
 
 ##@ Dependencies
 
