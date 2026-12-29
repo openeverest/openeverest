@@ -1,0 +1,128 @@
+---
+# Publishes the npm packages plugins build with, @openeverest/plugin-sdk and
+# @openeverest/plugin-theme: every package under ui/packages that isn't
+# private (ui/npm-packages.mjs). Each keeps its own version, bumped with its
+# CHANGELOG in a pull request; a maintainer then runs this workflow from main,
+# or from a release-* branch for a fix to an older version (see RELEASE.md).
+#
+# It publishes the version in each package's package.json and skips any
+# version npm has already, so a re-run publishes only what is missing. A
+# pre-release goes to the dist-tag next (a dev build to dev), so latest stays
+# on the newest final release; a release of an older line than its tag holds
+# goes to release-X.Y, next-X.Y or dev-X.Y and leaves the tag alone. The
+# pack job builds with a read-only token; the publish job publishes through
+# npm trusted publishing, which names this workflow file, with provenance and
+# no npm token.
+name: Publish npm packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "The packages to publish, space-separated, such as @openeverest/plugin-theme; empty means every package under ui/packages that isn't private"
+        required: false
+        default: ""
+      dry_run:
+        description: "Pack and run npm publish --dry-run, and publish nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      PACKAGES: ${{ inputs.packages }}
+    steps:
+      # Anyone with write access can dispatch a workflow; a publish is for
+      # maintainers and admins, from a branch whose history is reviewed.
+      - name: Check who and where
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.triggering_actor }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ $REF != refs/heads/main && $REF != refs/heads/release-* ]]; then
+            echo "::error::Packages are published from main or a release-* branch, not $REF. A dry run may use any ref."
+            exit 1
+          fi
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" --jq .role_name)
+          if [[ $role != admin && $role != maintain ]]; then
+            echo "::error::$ACTOR has the $role role; publishing needs maintain or admin. A dry run needs neither."
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Build and pack
+        run: |
+          set -euo pipefail
+          read -ra names <<< "${PACKAGES//,/ }"
+          node ui/npm-packages.mjs pack "$RUNNER_TEMP/npm" "${names[@]}"
+
+      - name: Publish as a dry run
+        run: node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm" --dry-run
+
+      - name: Upload the packages
+        if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: pack
+    if: ${{ !inputs.dry_run }}
+    # npm trusted publishing works on GitHub-hosted runners only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the script
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: ui/npm-packages.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+
+      # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
+      - name: Set up npm
+        run: npm install --global npm@11.21.3
+
+      - name: Download the packages
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm
+
+      # No token: npm exchanges this job's OIDC token for a short-lived one,
+      # and attests the provenance of each package.
+      - name: Publish
+        run: node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm"
