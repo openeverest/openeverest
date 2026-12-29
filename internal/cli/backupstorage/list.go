@@ -74,7 +74,7 @@ func NewListRunner(cfg Config, l *zap.SugaredLogger) *ListRunner {
 // or as raw JSON. Credentials are never part of the response: a BackupStorage only
 // names the Secret that holds them.
 func (sl *ListRunner) Run(ctx context.Context, opts ListOptions, cfgPath string) error {
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: sl.config.Pretty}, sl.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: sl.config.Pretty}, sl.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}

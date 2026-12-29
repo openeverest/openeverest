@@ -306,6 +306,11 @@ func TestBackupStorageList_Filters(t *testing.T) {
 
 			queries := make(chan url.Values, 1)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// Every API command reads the server's version first.
+				if r.URL.Path == "/v1/version" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
 				queries <- r.URL.Query()
 				writeJSON(w, http.StatusOK, map[string]any{"items": []map[string]any{}})
 			}))

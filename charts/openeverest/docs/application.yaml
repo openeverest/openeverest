@@ -41,9 +41,9 @@ spec:
     namespace: openeverest-system
   project: default
   source:
-    chart: everest
-    repoURL: https://openeverest.github.io/helm-charts/
-    targetRevision: 1.3.0
+    chart: openeverest
+    repoURL: https://openeverest.io/openeverest
+    targetRevision: 2.0.0
   syncPolicy:
     syncOptions:
     - CreateNamespace=true

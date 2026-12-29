@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
+	"github.com/openeverest/openeverest/v2/internal/cli/skew"
 )
 
 // ErrTokenRefresh is returned when token refresh fails after a 401 or proactive expiry
@@ -146,8 +148,9 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // NewAPIClient returns a ClientWithResponses for the session ResolveSession
 // resolves, wired with automatic token refresh. Proactive rotation (30s
 // before expiry) and 401 retry are transparent to callers; a token from the
-// environment is used as it is.
-func NewAPIClient(cfg Config, l *zap.SugaredLogger, cfgPath, contextName string) (*client.ClientWithResponses, error) {
+// environment is used as it is. Every API command calls it once per run,
+// and it checks the server's version then (checkServer).
+func NewAPIClient(ctx context.Context, cfg Config, l *zap.SugaredLogger, cfgPath, contextName string) (*client.ClientWithResponses, error) {
 	sess, err := cli.ResolveSession(cfgPath, contextName)
 	if err != nil {
 		return nil, err
@@ -169,5 +172,22 @@ func NewAPIClient(cfg Config, l *zap.SugaredLogger, cfgPath, contextName string)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API client: %w", err)
 	}
+	checkServer(ctx, c, os.Stderr, l)
 	return c, nil
+}
+
+// checkServer reads the server's version, once per run of an API command,
+// and when the server is outside the range this CLI supports, prints a
+// notice on w, standard error, so that -o json and -o yaml output stays
+// parseable. The command goes on either way. A failed read is only logged:
+// the command's own request reports an unreachable server better.
+func checkServer(ctx context.Context, c client.ClientWithResponsesInterface, w io.Writer, l *zap.SugaredLogger) {
+	server, err := cli.ServerVersion(ctx, c)
+	if err != nil {
+		l.Debugf("Skipping the server version check: %v", err)
+		return
+	}
+	if notice := skew.BuiltInNotice(server); notice != "" {
+		fmt.Fprintln(w, notice)
+	}
 }

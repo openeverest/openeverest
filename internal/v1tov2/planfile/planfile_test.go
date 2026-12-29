@@ -41,7 +41,7 @@ func TestLockRoundTrip(t *testing.T) {
 	want := &Lock{
 		Cluster:   report.Cluster{UID: "u1", Namespace: "everest-system", Release: "everest-system"},
 		CreatedAt: time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC),
-		Core:      ChartLock{Release: "everest-system", Chart: "https://openeverest.github.io/helm-charts/openeverest", Version: "2.0.0", File: ChartFile("openeverest", "2.0.0")},
+		Core:      ChartLock{Release: "everest-system", Chart: "https://openeverest.io/openeverest/openeverest", Version: "2.0.0", File: ChartFile("openeverest", "2.0.0")},
 		Extensions: []ChartLock{{
 			Extension: "pxc", Release: "provider-percona-xtradb-cluster", Chart: "oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster",
 			Version: "0.6.0", File: ChartFile("provider-percona-xtradb-cluster", "0.6.0"), OperatorVersion: "1.19.0",

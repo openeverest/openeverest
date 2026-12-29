@@ -38,7 +38,7 @@ const makeInstance = (storageClass: string): Instance =>
 
 const makeStorageClasses = (
   name: string,
-  allowVolumeExpansion: boolean
+  allowVolumeExpansion?: boolean
 ): StorageClass[] => [
   {
     metadata: { name },
@@ -47,13 +47,13 @@ const makeStorageClasses = (
   },
 ];
 
-const makeSections = (): Record<string, Section> => ({
+const makeSections = (path = STORAGE_SIZE_PATH): Record<string, Section> => ({
   resources: {
     label: 'Resources',
     components: {
       diskSize: {
         uiType: FieldType.Number,
-        path: STORAGE_SIZE_PATH,
+        path,
         fieldParams: { label: 'Disk size' },
       },
     },
@@ -124,21 +124,60 @@ describe('INSTANCE_COMPONENT_API_DEFAULTS', () => {
 });
 
 describe('applyRuntimeOverrides', () => {
-  it('disables storage size field when allowVolumeExpansion is false', () => {
-    const result = applyRuntimeOverrides(
-      makeSections(),
-      makeInstance('standard'),
-      makeStorageClasses('standard', false)
-    );
+  // Kubernetes leaves the flag out when it isn't set, and doesn't expand volumes then.
+  it.each([false, undefined])(
+    'disables storage size field when allowVolumeExpansion is %s',
+    (allowVolumeExpansion) => {
+      const result = applyRuntimeOverrides(
+        makeSections(),
+        makeInstance('standard'),
+        makeStorageClasses('standard', allowVolumeExpansion)
+      );
 
-    const component = result.resources.components.diskSize;
-    expect('fieldParams' in component && component.fieldParams).toEqual(
-      expect.objectContaining({
-        disabled: true,
-        tooltip: expect.stringContaining("can't change the disk size"),
-      })
-    );
-  });
+      const component = result.resources.components.diskSize;
+      expect('fieldParams' in component && component.fieldParams).toEqual(
+        expect.objectContaining({
+          disabled: true,
+          tooltip: expect.stringContaining("can't change the disk size"),
+        })
+      );
+    }
+  );
+
+  it.each([
+    ['engine', '25Gi', '10Gi', undefined],
+    ['engine', '10Gi', '10Gi', true],
+    ['configServer', '25Gi', '10Gi', undefined],
+    ['configServer', '10Gi', '10Gi', true],
+    // It may have no volumes yet.
+    ['configServer', '10Gi', undefined, undefined],
+  ])(
+    'without volume expansion, the %s disk with %s requested and %s provisioned has disabled: %s',
+    (name, requested, provisioned, disabled) => {
+      const instance: Instance = {
+        spec: {
+          providerRef: { name: 'test' },
+          components: {
+            [name]: { storage: { storageClass: 'standard', size: requested } },
+          },
+        },
+        status: {
+          components: [{ name, storage: { size: provisioned } }],
+        },
+      };
+
+      const result = applyRuntimeOverrides(
+        makeSections(`spec.components.${name}.storage.size`),
+        instance,
+        makeStorageClasses('standard', false)
+      );
+
+      const component = result.resources.components.diskSize;
+      expect(
+        'fieldParams' in component && component.fieldParams?.disabled
+      ).toBe(disabled);
+    }
+  );
 
   it('does not modify sections when allowVolumeExpansion is true', () => {
     const sections = makeSections();

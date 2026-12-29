@@ -82,7 +82,7 @@ func (u *Updater) Run(ctx context.Context, opts UpdateOptions, cfgPath string) e
 		return u.emitClientDryRun(patch, opts.Name)
 	}
 
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: u.config.Pretty}, u.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: u.config.Pretty}, u.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}
