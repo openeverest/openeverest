@@ -262,6 +262,24 @@ func loadKubeOrFileSnapshot(
 	return newSnapshot(cm)
 }
 
+// PolicyText returns the text of the policy ValidatePolicy validates: the
+// one in the file at filePath when it is set, or else the one in the RBAC
+// ConfigMap of k's namespace.
+func PolicyText(ctx context.Context, k kubernetes.KubernetesConnector, filePath string) (string, error) {
+	if filePath != "" {
+		content, err := os.ReadFile(filePath) //nolint:gosec // the path is the CLI user's
+		if err != nil {
+			return "", err
+		}
+		return policyFromFile(content), nil
+	}
+	cm, err := k.GetConfigMap(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: common.EverestRBACConfigMapName})
+	if err != nil {
+		return "", err
+	}
+	return cm.Data["policy.csv"], nil
+}
+
 // policyFromFile returns the policy in a policy file: the policy.csv of
 // the ConfigMap it holds, or else its whole content.
 func policyFromFile(content []byte) string {

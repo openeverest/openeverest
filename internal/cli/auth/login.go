@@ -62,7 +62,10 @@ func NewLogin(cfg Config, l *zap.SugaredLogger) *Login {
 	return lo
 }
 
-// Run exchanges username/password for tokens and saves them to cfgPath.
+// Run exchanges username/password for tokens and saves them to cfgPath. It
+// saves nothing for a server that isn't an OpenEverest 2 server: a
+// *cli.NotV2ServerError when the server has no OpenEverest 2 login, and a
+// *cli.V1Error when it reports a 1.x version.
 func (lo *Login) Run(ctx context.Context, opts LoginOptions, cfgPath string) error {
 	if err := cli.ValidateServerURL(opts.Server); err != nil {
 		return err
@@ -85,6 +88,12 @@ func (lo *Login) Run(ctx context.Context, opts LoginOptions, cfgPath string) err
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
+	// OpenEverest 1.x has no POST /v1/auth/token: its request validator
+	// answers 404 to a path it doesn't serve. Its /version needs a token,
+	// so its version can't be read here.
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		return &cli.NotV2ServerError{Server: opts.Server, Status: resp.Status}
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("authentication failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
@@ -93,6 +102,17 @@ func (lo *Login) Run(ctx context.Context, opts LoginOptions, cfgPath string) err
 	var tokenResp client.AuthTokenResponse
 	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
 		return fmt.Errorf("failed to parse token response: %w", err)
+	}
+
+	// Read the server's version with the new token before saving
+	// anything: no context is saved for an OpenEverest 1.x server.
+	vc, err := client.NewClientWithResponses(cli.NormalizeServerURL(opts.Server),
+		client.WithRequestEditorFn(cli.BearerToken(tokenResp.AccessToken)))
+	if err != nil {
+		return fmt.Errorf("failed to create API client: %w", err)
+	}
+	if err := checkServer(ctx, vc, opts.Server, os.Stderr, lo.l); err != nil {
+		return err
 	}
 
 	srvName := serverName(opts.Server)

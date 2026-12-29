@@ -140,3 +140,26 @@ func TestRangeJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"lowest":"2.0","highest":"2.1"}`, string(b))
 }
+
+func TestIsV1(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{version: "v1.17.1", want: true},
+		{version: "1.0.0", want: true},
+		{version: "v1.18.0-rc.1", want: true},
+		{version: "v2.0.0"},
+		{version: "v0.0.0-abc1234"},
+		{version: "not-a-version"},
+		{version: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.version, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, IsV1(tt.version))
+		})
+	}
+}

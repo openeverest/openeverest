@@ -149,11 +149,25 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // resolves, wired with automatic token refresh. Proactive rotation (30s
 // before expiry) and 401 retry are transparent to callers; a token from the
 // environment is used as it is. Every API command calls it once per run,
-// and it checks the server's version then (checkServer).
+// and it checks the server's version then (checkServer): it returns a
+// *cli.V1Error for an OpenEverest 1.x server.
 func NewAPIClient(ctx context.Context, cfg Config, l *zap.SugaredLogger, cfgPath, contextName string) (*client.ClientWithResponses, error) {
-	sess, err := cli.ResolveSession(cfgPath, contextName)
+	c, server, err := NewSessionClient(cfg, l, cfgPath, contextName)
 	if err != nil {
 		return nil, err
+	}
+	if err := checkServer(ctx, c, server, os.Stderr, l); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// NewSessionClient returns the client NewAPIClient returns, and the URL of
+// its server, without checking the server's version.
+func NewSessionClient(cfg Config, l *zap.SugaredLogger, cfgPath, contextName string) (*client.ClientWithResponses, string, error) {
+	sess, err := cli.ResolveSession(cfgPath, contextName)
+	if err != nil {
+		return nil, "", err
 	}
 
 	ts := &tokenSource{
@@ -170,24 +184,29 @@ func NewAPIClient(ctx context.Context, cfg Config, l *zap.SugaredLogger, cfgPath
 		}),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create API client: %w", err)
+		return nil, "", fmt.Errorf("failed to create API client: %w", err)
 	}
-	checkServer(ctx, c, os.Stderr, l)
-	return c, nil
+	return c, sess.Server.URL, nil
 }
 
-// checkServer reads the server's version, once per run of an API command,
-// and when the server is outside the range this CLI supports, prints a
-// notice on w, standard error, so that -o json and -o yaml output stays
-// parseable. The command goes on either way. A failed read is only logged:
-// the command's own request reports an unreachable server better.
-func checkServer(ctx context.Context, c client.ClientWithResponsesInterface, w io.Writer, l *zap.SugaredLogger) {
-	server, err := cli.ServerVersion(ctx, c)
+// checkServer reads the version of the server at the URL server, once per
+// run of an API command. For an OpenEverest 1.x server it returns a
+// *cli.V1Error, and the command stops. For a server outside the range this
+// CLI supports, it prints a notice on w, standard error, so that -o json
+// and -o yaml output stays parseable, and the command goes on. A failed
+// read is only logged: the command's own request reports an unreachable
+// server better.
+func checkServer(ctx context.Context, c client.ClientWithResponsesInterface, server string, w io.Writer, l *zap.SugaredLogger) error {
+	version, err := cli.ServerVersion(ctx, c)
 	if err != nil {
 		l.Debugf("Skipping the server version check: %v", err)
-		return
+		return nil
 	}
-	if notice := skew.BuiltInNotice(server); notice != "" {
+	if skew.IsV1(version) {
+		return &cli.V1Error{Server: server, Version: version}
+	}
+	if notice := skew.BuiltInNotice(version); notice != "" {
 		fmt.Fprintln(w, notice)
 	}
+	return nil
 }

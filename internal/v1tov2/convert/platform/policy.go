@@ -203,6 +203,34 @@ func validateV1(lines []policyLine) error {
 	return nil
 }
 
+// IsV1Policy reports whether text is an RBAC policy of OpenEverest 1.x: v1
+// would load it, and it names only v1's resources, at least one of which
+// OpenEverest 2 doesn't have under that name (namespaces and
+// backup-storages are in both). openeverest-v1-to-v2 converts such a
+// policy. The CLI's settings rbac validate says so instead of listing the
+// resources v2 doesn't know. Lines may end in CRLF, as in a file saved on
+// Windows.
+func IsV1Policy(text string) bool {
+	lines, err := parseV1Policy(strings.ReplaceAll(text, "\r\n", "\n"))
+	if err != nil || validateV1(lines) != nil {
+		return false
+	}
+	v1Only := false
+	for _, l := range lines {
+		if l.rule == nil || l.rule[1] == "*" {
+			continue
+		}
+		r, ok := lookupV1Resource(l.rule[1])
+		if !ok {
+			return false
+		}
+		if r.v2 != r.name {
+			v1Only = true
+		}
+	}
+	return v1Only
+}
+
 func lookupV1Resource(name string) (v1Resource, bool) {
 	for _, r := range v1Resources() {
 		if r.name == name {

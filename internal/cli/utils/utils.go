@@ -29,8 +29,10 @@ import (
 
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/cli"
+	"github.com/openeverest/openeverest/v2/internal/cli/skew"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/upgrade"
 )
 
 // DefaultOpenEverestNamespace is the namespace a fresh install of
@@ -73,8 +75,9 @@ func (e *CoreNotFoundError) Error() string {
 
 // NewKubeConnector creates a Kubernetes client for the namespace OpenEverest
 // runs in, which OpenEverestNamespace works out from namespaceFlag, the value
-// of --openeverest-namespace, and checks that OpenEverest is there. It
-// returns a *CoreNotFoundError when it isn't.
+// of --openeverest-namespace, and checks that OpenEverest 2 is there. It
+// returns a *cli.V1Error when OpenEverest 1.x runs there instead, and a
+// *CoreNotFoundError when neither does.
 func NewKubeConnector(ctx context.Context, l *zap.SugaredLogger, kubeconfigPath, namespaceFlag string) (kubernetes.KubernetesConnector, error) {
 	namespace, from := OpenEverestNamespace(namespaceFlag)
 	k, err := kubernetes.New(kubeconfigPath, l, namespace)
@@ -90,15 +93,20 @@ func NewKubeConnector(ctx context.Context, l *zap.SugaredLogger, kubeconfigPath,
 }
 
 // checkCore checks that OpenEverest runs in k's namespace, which came from
-// from, by its controller's Deployment. A user allowed to manage OpenEverest
-// but not to read Deployments skips the check, and the command reports
-// whatever it fails on.
+// from, by its controller's Deployment. When it doesn't, it returns a
+// *cli.V1Error if OpenEverest 1.x runs there (v1OperatorIn), or else a
+// *CoreNotFoundError. A user allowed to manage OpenEverest but not to read
+// Deployments skips the check, and the command reports whatever it fails
+// on.
 func checkCore(ctx context.Context, l *zap.SugaredLogger, k kubernetes.KubernetesConnector, from string) error {
 	_, err := k.GetDeployment(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: common.ControllerDeploymentName})
 	switch {
 	case err == nil:
 		return nil
 	case k8serrors.IsNotFound(err):
+		if v1, ok := v1OperatorIn(ctx, l, k); ok {
+			return &cli.V1Error{Namespace: k.Namespace(), Version: v1}
+		}
 		return &CoreNotFoundError{Namespace: k.Namespace(), From: from}
 	case k8serrors.IsForbidden(err):
 		l.Debugw("Cannot check that OpenEverest runs in the namespace", "namespace", k.Namespace(), "error", err)
@@ -106,6 +114,28 @@ func checkCore(ctx context.Context, l *zap.SugaredLogger, k kubernetes.Kubernete
 	default:
 		return fmt.Errorf("check that OpenEverest runs in namespace %s: %w", k.Namespace(), err)
 	}
+}
+
+// v1OperatorIn reports whether OpenEverest 1.x runs in k's namespace: its
+// operator's Deployment is there, the signal internal/upgrade.CheckV1 and
+// the core chart use. It returns the 1.x version, the tag of the
+// operator's image, or "" when the tag isn't a version. A failed read
+// counts as no 1.x: the caller then reports that OpenEverest 2 isn't
+// there, which is true either way.
+func v1OperatorIn(ctx context.Context, l *zap.SugaredLogger, k kubernetes.KubernetesConnector) (string, bool) {
+	d, err := k.GetDeployment(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: upgrade.V1OperatorDeployment})
+	if err != nil {
+		if !k8serrors.IsNotFound(err) {
+			l.Debugw("Cannot check whether OpenEverest 1.x runs in the namespace", "namespace", k.Namespace(), "error", err)
+		}
+		return "", false
+	}
+	for _, c := range d.Spec.Template.Spec.Containers {
+		if i := strings.LastIndex(c.Image, ":"); i >= 0 && skew.IsV1(c.Image[i+1:]) {
+			return c.Image[i+1:], true
+		}
+	}
+	return "", true
 }
 
 func logUnreachable(l *zap.SugaredLogger, err error) {
