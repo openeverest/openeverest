@@ -82,7 +82,7 @@ const UI_CONTRACT_VERSION = React.version.split('.')[0];
 function getHostVersion(): string {
   return (
     document
-      .querySelector("meta[name='everest-version']")
+      .querySelector("meta[name='openeverest-version']")
       ?.getAttribute('content') || 'dev'
   );
 }

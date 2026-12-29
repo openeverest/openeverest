@@ -15,7 +15,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
-export const DEV_MODE_STORAGE_KEY = 'everest.devMode';
+export const DEV_MODE_STORAGE_KEY = 'openeverest.devMode';
 
 const readStoredDevMode = (): boolean => {
   try {

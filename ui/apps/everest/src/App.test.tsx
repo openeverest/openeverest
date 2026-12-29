@@ -25,7 +25,7 @@ import App from './App';
 // The whole app renders here, which takes longer than the default second on a busy machine.
 const APP_TIMEOUT = { timeout: 10_000 };
 
-const OIDC_USER_KEY = 'oidc.user:https://idp.example:everest-client';
+const OIDC_USER_KEY = 'oidc.user:https://idp.example:openeverest-client';
 
 const { openeverestToken } = vi.hoisted(() => {
   const claims = { iss: 'openeverest', sub: 'sso-user', exp: 9999999999 };
@@ -50,7 +50,7 @@ vi.mock('axios', async (importOriginal) => {
     if (config.url === '/settings') {
       return reply(200, {
         oidcConfig: {
-          clientId: 'everest-client',
+          clientId: 'openeverest-client',
           issuerURL: 'https://idp.example',
           scopes: ['openid'],
         },
@@ -78,7 +78,7 @@ const oidcUser = new User({
   profile: {
     iss: 'https://idp.example',
     sub: 'sso-user',
-    aud: 'everest-client',
+    aud: 'openeverest-client',
     exp: 9999999999,
     iat: 0,
   },

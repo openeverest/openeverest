@@ -68,8 +68,8 @@ import {
 } from './auth.utils';
 import type { HttpApi } from '@generated/api-types';
 
-const LOGOUT_SYNC_CHANNEL = 'everest-auth-sync';
-const LOGOUT_SYNC_STORAGE_KEY = 'everest-auth-sync';
+const LOGOUT_SYNC_CHANNEL = 'openeverest-auth-sync';
+const LOGOUT_SYNC_STORAGE_KEY = 'openeverest-auth-sync';
 
 const Provider = ({
   oidcConfig,

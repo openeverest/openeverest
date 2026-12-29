@@ -69,7 +69,7 @@ describe('PluginProvider', () => {
 
   beforeEach(() => {
     meta = document.createElement('meta');
-    meta.name = 'everest-version';
+    meta.name = 'openeverest-version';
     meta.content = 'v2.0.0';
     document.head.appendChild(meta);
     vi.spyOn(window, 'fetch').mockResolvedValue(

@@ -66,7 +66,7 @@ export default register;
 
 | Prop | Required | Value |
 |---|---|---|
-| `cacheKey` | Yes | Emotion cache key, also the class-name prefix of the plugin's styles. Use the plugin name; lowercase letters and `-` only. Must be unique across plugins and not `percona-css` (the host's). |
+| `cacheKey` | Yes | Emotion cache key, also the class-name prefix of the plugin's styles. Use the plugin name; lowercase letters and `-` only. Must be unique across plugins and not `openeverest` (the host's). |
 | `nonce` | Under the host CSP | `api.cssNonce`. Without it the browser blocks the plugin's styles. |
 | `children` | Yes | The plugin UI. |
 
