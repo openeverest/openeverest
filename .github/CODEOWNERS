@@ -57,3 +57,16 @@
 # The v1 to v2 migration tool, removed when v1 reaches end of life (#3923).
 /cmd/openeverest-v1-to-v2/                 @recharte @openeverest/maintainers
 /internal/v1tov2/                          @recharte @openeverest/maintainers
+
+# The formats that accounts and settings store, which the CLI writes through
+# kubeconfig and servers of other versions read (#4220), and their golden
+# files in testdata/formats: a changed format gets a new golden file, never
+# an edited one.
+/internal/accounts/types.go                @openeverest/maintainers
+/internal/accounts/password/               @openeverest/maintainers
+/internal/kubernetes/accounts.go           @openeverest/maintainers
+/internal/kubernetes/jwt.go                @openeverest/maintainers
+/internal/kubernetes/testdata/formats/     @openeverest/maintainers
+/internal/common/settings.go               @openeverest/maintainers
+/internal/common/testdata/formats/         @openeverest/maintainers
+/internal/session/formats_test.go          @openeverest/maintainers

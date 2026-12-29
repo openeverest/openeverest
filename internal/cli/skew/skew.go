@@ -140,6 +140,26 @@ func BuiltInNotice(serverVersion string) string {
 	return r.Notice(version.Version, serverVersion)
 }
 
+// DevelopmentBuild reports whether this CLI is a development build: it
+// has no version, one that is not a version, or a development one.
+func DevelopmentBuild() bool {
+	return version.Version == "" || !parses(version.Version) || version.IsDev(version.Version)
+}
+
+// Known reports whether serverVersion is a release this package can compare
+// with a range: not empty, parsable and not a development version.
+func Known(serverVersion string) bool {
+	_, ok := releaseOf(serverVersion)
+	return ok
+}
+
+// parses reports whether v is a version go-version parses; IsDev panics
+// on one it doesn't.
+func parses(v string) bool {
+	_, err := goversion.NewVersion(v)
+	return err == nil
+}
+
 // IsV1 reports whether serverVersion is an OpenEverest 1.x version, which
 // no openeverest supports: everestctl is the CLI of 1.x.
 func IsV1(serverVersion string) bool {

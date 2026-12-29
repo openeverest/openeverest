@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"slices"
 
 	"go.uber.org/zap"
@@ -114,6 +115,9 @@ func NewOIDC(ctx context.Context, c Config, l *zap.SugaredLogger) (*OIDC, error)
 	if err != nil {
 		return nil, err
 	}
+	if err := cliutils.CheckServer(ctx, cli.l, k, cliutils.Writes, os.Stderr); err != nil {
+		return nil, err
+	}
 	cli.kubeClient = k
 
 	return cli, nil
@@ -126,6 +130,10 @@ func (u *OIDC) Run(ctx context.Context) error {
 	}
 
 	if err := ValidateClientID(u.config.ClientID); err != nil {
+		return err
+	}
+
+	if err := CheckManaged(ctx, u.kubeClient, os.Stderr); err != nil {
 		return err
 	}
 

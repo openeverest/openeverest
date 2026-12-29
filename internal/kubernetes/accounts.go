@@ -67,11 +67,31 @@ func (k *Kubernetes) AccountsWithHasher(hasher password.Hasher) accounts.Interfa
 	return &configMapsClient{k: k, l: k.l, hasher: hasher}
 }
 
+// EncodeAccounts returns the users.yaml of the accounts Secret that holds
+// users, by name: the format the CLI writes through kubeconfig and every
+// server reads. testdata/formats pins it.
+func EncodeAccounts(users map[string]*accounts.Account) ([]byte, error) {
+	return yaml.Marshal(users)
+}
+
+// DecodeAccounts reads the users.yaml of the accounts Secret, data, into
+// the users it holds, by name. Empty data holds none.
+func DecodeAccounts(data []byte) (map[string]*accounts.Account, error) {
+	var users map[string]*accounts.Account
+	if err := yaml.Unmarshal(data, &users); err != nil {
+		return nil, err
+	}
+	if users == nil {
+		users = make(map[string]*accounts.Account)
+	}
+	return users, nil
+}
+
 // NewInitialAccountsSecret returns the openeverest-accounts Secret for
 // namespace, holding only the admin account with passwordHash, a PHC hash
 // of the initial admin password.
 func NewInitialAccountsSecret(namespace, passwordHash string) (*corev1.Secret, error) {
-	data, err := yaml.Marshal(map[string]*accounts.Account{
+	data, err := EncodeAccounts(map[string]*accounts.Account{
 		common.EverestAdminUser: {
 			Enabled:       true,
 			Capabilities:  []accounts.AccountCapability{accounts.AccountCapabilityLogin},
@@ -202,8 +222,8 @@ func (a *configMapsClient) Verify(ctx context.Context, username, pw string) erro
 		return err
 	}
 
-	users := make(map[string]*accounts.Account)
-	if err := yaml.Unmarshal(secret.Data[common.EverestAccountsFileName], users); err != nil {
+	users, err := DecodeAccounts(secret.Data[common.EverestAccountsFileName])
+	if err != nil {
 		return err
 	}
 	user, found := users[username]
@@ -313,15 +333,11 @@ func (a *configMapsClient) verifyDummy(ctx context.Context, pw string) error {
 }
 
 func (a *configMapsClient) listAllAccounts(ctx context.Context) (map[string]*accounts.Account, error) {
-	result := make(map[string]*accounts.Account)
 	secret, err := a.k.GetSecret(ctx, types.NamespacedName{Namespace: a.k.Namespace(), Name: common.EverestAccountsSecretName})
 	if err != nil {
 		return nil, err
 	}
-	if err := yaml.Unmarshal(secret.Data[common.EverestAccountsFileName], result); err != nil {
-		return nil, err
-	}
-	return result, nil
+	return DecodeAccounts(secret.Data[common.EverestAccountsFileName])
 }
 
 func (a *configMapsClient) updateAccounts(
@@ -334,8 +350,8 @@ func (a *configMapsClient) updateAccounts(
 			return err
 		}
 
-		accountsMap := make(map[string]*accounts.Account)
-		if err := yaml.Unmarshal(secret.Data[common.EverestAccountsFileName], &accountsMap); err != nil {
+		accountsMap, err := DecodeAccounts(secret.Data[common.EverestAccountsFileName])
+		if err != nil {
 			return err
 		}
 
@@ -343,7 +359,7 @@ func (a *configMapsClient) updateAccounts(
 			return err
 		}
 
-		data, err := yaml.Marshal(accountsMap)
+		data, err := EncodeAccounts(accountsMap)
 		if err != nil {
 			return err
 		}

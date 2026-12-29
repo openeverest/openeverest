@@ -82,6 +82,8 @@ func settingsRBACValidateRun(cmd *cobra.Command, _ []string) {
 			logger.GetLogger().Error(err)
 			os.Exit(1)
 		}
+		// The policy is only read: an unsupported server gets a notice.
+		_ = utils.CheckServer(cmd.Context(), l, client, utils.ReadOnly, os.Stderr)
 		k = client
 	}
 

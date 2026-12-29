@@ -40,7 +40,7 @@ var (
 		PreRun:  accountsSetPasswordPreRun,
 		Run:     accountsSetPasswordRun,
 	}
-	accountsSetPasswordCfg  = &accountscli.Config{}
+	accountsSetPasswordCfg  = &accountscli.Config{Writes: true}
 	accountsSetPasswordOpts = &accountscli.SetPasswordOptions{}
 )
 

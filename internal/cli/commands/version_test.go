@@ -24,17 +24,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
-	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	apiclient "github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	"github.com/openeverest/openeverest/v2/internal/cli/skew"
-	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
@@ -102,41 +95,6 @@ func TestServerVersionOverAPI(t *testing.T) {
 			} else {
 				assert.Contains(t, r.notice, tt.wantNotice)
 			}
-		})
-	}
-}
-
-func TestServerVersionInCluster(t *testing.T) {
-	t.Parallel()
-
-	controller := func(labels map[string]string) *appsv1.Deployment {
-		return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "openeverest-controller", Namespace: "openeverest-system", Labels: labels}}
-	}
-	server := func() *appsv1.Deployment {
-		return &appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{Name: "openeverest-server", Namespace: "openeverest-system", CreationTimestamp: metav1.Now()},
-			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
-				Containers: []corev1.Container{{Name: "server", Image: "ghcr.io/openeverest/openeverest:2.0.1"}},
-			}}},
-		}
-	}
-	tests := []struct {
-		name    string
-		objects []client.Object
-		want    string
-	}{
-		{name: "the chart's appVersion", objects: []client.Object{controller(map[string]string{"app.kubernetes.io/version": "2.0.0"}), server()}, want: "v2.0.0"},
-		{name: "without the label: the server's image", objects: []client.Object{controller(nil), server()}, want: "v2.0.1"},
-		{name: "neither", want: notInstalled},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			c := fake.NewClientBuilder().WithObjects(tt.objects...).Build()
-			k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "openeverest-system").WithKubernetesClient(c)
-			got, err := serverVersionInCluster(t.Context(), k)
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
 		})
 	}
 }

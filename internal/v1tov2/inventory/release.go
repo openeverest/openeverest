@@ -30,6 +30,8 @@ import (
 	goversion "github.com/hashicorp/go-version"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 )
 
 // Helm keeps a release as one Secret per revision, labelled with the
@@ -61,7 +63,7 @@ type Release struct {
 	AppVersion   string `json:"appVersion,omitempty"`
 	// GitOps is the GitOps controller that installs the release with Helm,
 	// as the marks it leaves on the objects of the manifest show.
-	GitOps *GitOps `json:"gitOps,omitempty"`
+	GitOps *gitops.Controller `json:"gitOps,omitempty"`
 }
 
 // helmRelease is the part of Helm's release record the tool reads.
@@ -136,7 +138,7 @@ func releaseOf(s *corev1.Secret) (*Release, error) {
 		Chart:        rel.Chart.Metadata.Name,
 		ChartVersion: rel.Chart.Metadata.Version,
 		AppVersion:   rel.Chart.Metadata.AppVersion,
-		GitOps:       gitOpsOfManifest(rel.Manifest),
+		GitOps:       gitops.OfManifest(rel.Manifest),
 	}, nil
 }
 

@@ -41,7 +41,7 @@ var (
 		Run:     accountsCreateRun,
 	}
 
-	accountsCreateCfg  = &accountscli.Config{}
+	accountsCreateCfg  = &accountscli.Config{Writes: true}
 	accountsCreateOpts = &accountscli.CreateOptions{}
 )
 
