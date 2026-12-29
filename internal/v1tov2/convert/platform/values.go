@@ -19,6 +19,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 
 	"helm.sh/helm/v3/pkg/chartutil"
@@ -33,11 +34,13 @@ const keyServer = "server"
 // the same keys and meaning, and that switch carries over: how the server
 // is exposed and run, but for those of leftValues. The platform objects
 // carry the accounts, the JWT key, the RBAC policy and OIDC over, rather
-// than values.
+// than values. server.service isn't among them: switch keeps v1's Service,
+// with its type, address and annotations, out of any Helm release, and
+// v2's chart has a Service of its own, openeverest-server, of type
+// ClusterIP, so that switch makes no second load balancer.
 func CarriedValues() [][]string {
 	return [][]string{
 		{keyServer, "tls"},
-		{keyServer, "service"},
 		{keyServer, "resources"},
 		{keyServer, "env"},
 		{keyServer, "apiRequestsRateLimit"},
@@ -56,21 +59,16 @@ func CarriedValues() [][]string {
 // value: it never renders that Secret, and its schema refuses the value.
 func tlsCertsPath() []string { return []string{keyServer, "tls", "secret", "certs"} }
 
-// servicePortPath is the port of v1's server, on which its Service exposed
-// it without TLS; with TLS, the Service exposed it on 443. v2's
-// server.service.port is the Service's port, which defaults to 443 with TLS.
-func servicePortPath() []string { return []string{keyServer, "service", "port"} }
+// servicePath is v1's server Service, which switch keeps as it is rather
+// than carry its values over.
+func servicePath() []string { return []string{keyServer, "service"} }
 
 func tlsEnabledPath() []string { return []string{keyServer, "tls", "enabled"} }
 
 // leftValues returns the paths, under CarriedValues, that CoreValues
-// leaves out of the v1 values v1.
-func leftValues(v1 map[string]any) [][]string {
-	left := [][]string{tlsCertsPath()}
-	if tlsOn(v1) {
-		left = append(left, servicePortPath())
-	}
-	return left
+// leaves out of the v1 values.
+func leftValues() [][]string {
+	return [][]string{tlsCertsPath()}
 }
 
 // tlsOn reports whether values turn the server's TLS on.
@@ -81,10 +79,9 @@ func tlsOn(values map[string]any) bool {
 }
 
 // keptNames are the values that name what a migrated install keeps from
-// v1, with v1's defaults: the server's Service, which switch hands over in
-// place, and its TLS Secret, which it hands over with the platform
-// objects. v2's chart defaults to openeverest-server and
-// openeverest-server-tls, so CoreValues sets v1's names when v1's values
+// v1 and v2's chart names, with v1's defaults: the server's TLS Secret,
+// which switch hands over with the platform objects. v2's chart defaults
+// to openeverest-server-tls, so CoreValues sets v1's name when v1's values
 // don't.
 func keptNames() []struct {
 	path []string
@@ -94,40 +91,29 @@ func keptNames() []struct {
 		path []string
 		v1   string
 	}{
-		{[]string{keyServer, "service", "name"}, names.DefaultServerService},
 		{[]string{keyServer, "tls", "secret", "name"}, names.DefaultServerTLSSecret},
 	}
 }
 
-// The ports of the server's Service in v1's chart and v2's alike, without
-// TLS and with it.
-const (
-	defaultServerPort    = 8080
-	defaultServerTLSPort = 443
-)
+// defaultServerPort is the port of v2's chart's server Service without
+// TLS; with TLS it is 443.
+const defaultServerPort = 8080
 
 // pluginHubURLPath is the core chart's value that tells the Plugin Hub
 // where the server is (contract.URLValuePath, under the plugin-hub
-// sub-chart). Unset, the Plugin Hub looks for v2's default Service,
-// openeverest-server on 8080, which a migrated install doesn't have.
+// sub-chart). The core chart refuses server TLS without it.
 func pluginHubURLPath() []string { return []string{"plugin-hub", "openeverest", "url"} }
 
-// serverURL returns the in-cluster URL of the server's Service that the v2
-// values name, as <name>.<namespace>.svc, which resolves whatever the
-// cluster's domain is: https on 443 with TLS, where v2's chart exposes it
-// (leftValues drops v1's port then), and http on the Service's port
+// serverURL returns the in-cluster URL of v2's chart's server Service,
+// names.V2ServerService, as <name>.<namespace>.svc, which resolves whatever
+// the cluster's domain is: https on 443 with TLS, and http on 8080
 // otherwise.
 func serverURL(values map[string]any) string {
-	name, _ := lookupValue(values, []string{keyServer, "service", "name"})
-	host := fmt.Sprintf("%v.%s.svc", name, SystemNamespace)
+	host := names.V2ServerService + "." + SystemNamespace + ".svc"
 	if tlsOn(values) {
 		return "https://" + host
 	}
-	port := any(defaultServerPort)
-	if p, ok := lookupValue(values, servicePortPath()); ok {
-		port = p
-	}
-	return "http://" + net.JoinHostPort(host, fmt.Sprint(port))
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(defaultServerPort))
 }
 
 // pluginHubTLSNotice says, for v1 values that turn the server's TLS on, that
@@ -193,7 +179,7 @@ func CoreValues(v1 map[string]any) (map[string]any, []string) {
 		}
 		setValue(out, path, v)
 	}
-	left := leftValues(v1)
+	left := leftValues()
 	for _, path := range left {
 		deleteOwnValue(out, path)
 	}
@@ -249,8 +235,10 @@ func droppedValueReason(path string) string {
 		return "v2's chart takes no certificate in its values: the certificate stays in v1's TLS Secret, which switch hands " +
 			"over as it is and v2's server.tls.secret.name names; to change it later, update that Secret, or use cert-manager " +
 			"with server.tls.certificate.create"
-	case path == strings.Join(servicePortPath(), "."):
-		return "with TLS on, v1's Service exposed the server on 443 whatever its port, and v2's does too"
+	case strings.HasPrefix(path, strings.Join(servicePath(), ".")+"."):
+		return "switch keeps v1's Service as it is, with its type, address and annotations, and v2's controller points it at " +
+			"v2's server; v2's chart adds a Service of its own, " + names.V2ServerService + ", of type ClusterIP: " +
+			"change v1's Service in place, not through the chart"
 	}
 	top, _, _ := strings.Cut(path, ".")
 	switch top {

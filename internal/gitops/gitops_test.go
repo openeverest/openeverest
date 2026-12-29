@@ -259,3 +259,26 @@ func TestTrackingLabel(t *testing.T) {
 	}
 	assert.Empty(t, TrackingLabel(nil))
 }
+
+func TestIsKey(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		key   string
+		label bool
+		want  bool
+	}{
+		{key: "argocd.argoproj.io/tracking-id", want: true},
+		{key: "argocd.argoproj.io/instance", label: true, want: true},
+		{key: "app.kubernetes.io/instance", label: true, want: true},
+		{key: "app.kubernetes.io/instance"},
+		{key: "kustomize.toolkit.fluxcd.io/name", label: true, want: true},
+		{key: "helm.toolkit.fluxcd.io/namespace", want: true},
+		{key: "objectset.rio.cattle.io/id", want: true},
+		{key: "fleet.cattle.io/bundle-id", label: true, want: true},
+		{key: "meta.helm.sh/release-name"},
+		{key: "app.kubernetes.io/name", label: true},
+	}
+	for _, tc := range testCases {
+		assert.Equal(t, tc.want, IsKey(tc.key, tc.label), "%s, label %t", tc.key, tc.label)
+	}
+}

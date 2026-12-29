@@ -25,6 +25,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/yaml"
 
 	chart "github.com/openeverest/openeverest/v2/charts/openeverest"
 	"github.com/openeverest/openeverest/v2/internal/common"
@@ -57,6 +58,23 @@ func TestV2NamesAreCores(t *testing.T) {
 	for _, id := range []names.ID{names.ServerDeployment, names.OperatorDeployment} {
 		assert.Contains(t, chartDeployments(t), names.V2(id), "the core chart has no Deployment %s (%s)", names.V2(id), id)
 	}
+}
+
+// TestV2ServerServiceIsTheCharts fails when the core chart's server
+// Service isn't names.V2ServerService.
+func TestV2ServerServiceIsTheCharts(t *testing.T) {
+	t.Parallel()
+	b, err := fs.ReadFile(chart.Chart, "values.yaml")
+	require.NoError(t, err)
+	var values struct {
+		Server struct {
+			Service struct {
+				Name string `json:"name"`
+			} `json:"service"`
+		} `json:"server"`
+	}
+	require.NoError(t, yaml.Unmarshal(b, &values))
+	assert.Equal(t, names.V2ServerService, values.Server.Service.Name)
 }
 
 // chartDeployments returns the names of the Deployments the core chart's

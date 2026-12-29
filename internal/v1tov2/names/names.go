@@ -164,6 +164,10 @@ const (
 // tests check.
 const (
 	v2ControllerDeployment = common.ControllerDeploymentName
+	// V2ServerService is the name of the Service of v2's chart, from its
+	// server.service.name: the one v2's server is reached at besides the
+	// Service a migrated install keeps from v1.
+	V2ServerService = "openeverest-server"
 )
 
 // Engine names, as the inventory has them.
@@ -254,8 +258,9 @@ func serverRows() []Row {
 		},
 		{
 			ID: ServerService, Kind: kindService, Namespace: sys, V1: DefaultServerService, V2: DefaultServerService, Fate: Kept,
-			When:   "under v1's server.service.name",
-			Reason: "its cluster IP, node ports and load balancer stay, so clients and Ingresses keep reaching the server",
+			When: "under v1's server.service.name",
+			Reason: "its cluster IP, node ports and load balancer stay, so clients and Ingresses keep reaching the server; " +
+				"v2's controller points it at v2's server, which v2's chart also exposes as " + V2ServerService,
 		},
 		{
 			ID: ServerTLSSecret, Kind: kindSecret, Namespace: sys, V1: DefaultServerTLSSecret, V2: DefaultServerTLSSecret, Fate: Kept,

@@ -231,6 +231,23 @@ func (c Controller) String() string {
 	return s + ")"
 }
 
+// IsKey reports whether key, of a label when label is set and of an
+// annotation otherwise, is a mark Of recognises: one of Argo CD's, Flux's
+// or Rancher Fleet's, or the label Argo CD tracks by default before Argo
+// CD 3.0. An object that keeps one stays part of what the GitOps
+// controller applies, and goes when it prunes or deletes it.
+func IsKey(key string, label bool) bool {
+	if label && key == argoCDTrackingLabel {
+		return true
+	}
+	for _, p := range slices.Concat([]string{argoCDPrefix}, fluxPrefixes, fleetPrefixes) {
+		if strings.HasPrefix(key, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // keyWithPrefix returns the first key of m, in order, with one of prefixes,
 // or "".
 func keyWithPrefix(m map[string]string, prefixes ...string) string {

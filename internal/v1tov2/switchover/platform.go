@@ -59,7 +59,8 @@ const (
 // are, for rollback, until finalize; the JWT key and the revoked sessions
 // aren't carried over, so every user logs in once more. The server's TLS
 // Secret and its Service keep v1's names, and lose Helm's ownership, so
-// that the v2 chart, which leaves them out, can't adopt them. Last, the
+// that the v2 chart, which leaves them out, can't adopt them; the Service
+// goes to v2's controller, which points it at v2's server. Last, the
 // system Namespace is marked as switched, for core's guards against
 // running next to v1.
 func (s *switcher) createPlatform(ctx context.Context, sc *steps.Context) error {

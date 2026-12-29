@@ -100,6 +100,19 @@ const (
 	ManagedNamespaceLabel = "openeverest.io/managed-namespace"
 	// ManagedNamespaceValue is the value of ManagedNamespaceLabel.
 	ManagedNamespaceValue = "true"
+
+	// ServerServiceLabel marks, with the value ServerServiceValue, a
+	// Service of core's namespace that the controller keeps pointing at
+	// the server: the Service of OpenEverest v1's server, which
+	// openeverest-v1-to-v2 keeps under its v1 name, everest by default, so
+	// that its address stays. No Helm release owns it, so no upgrade of the
+	// core chart deletes it, and the controller never deletes it either.
+	ServerServiceLabel = "migration.openeverest.io/server-service"
+	// ServerServiceValue is the value of ServerServiceLabel.
+	ServerServiceValue = "true"
+	// ServerPort is the port the server listens on, over HTTPS when its
+	// TLS is on.
+	ServerPort = 8080
 	// DatabaseClusterNameLabel is the label used to identify resources by DB cluster name.
 	DatabaseClusterNameLabel = "clusterName"
 	// InstanceNameLabel is the label used to identify resources by instance name.
@@ -159,3 +172,9 @@ const InitialPasswordWarningMessage = "Run the following command to get the init
 	"NOTE: The initial password is stored in plain text in the Secret " + InitialAdminPasswordSecretName + " until it is changed." +
 	" For security, change it immediately using the following command, which deletes that Secret:\n\n" +
 	"\topeneverest accounts set-password --username admin"
+
+// ServerSelectorLabels returns the labels the core chart's Services and
+// PodDisruptionBudget select the server's pods by.
+func ServerSelectorLabels() map[string]string {
+	return map[string]string{"app.kubernetes.io/name": "openeverest", "app.kubernetes.io/component": "server"}
+}

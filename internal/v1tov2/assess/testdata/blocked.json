@@ -410,7 +410,7 @@
       "v1": "everest",
       "v2": "everest",
       "fate": "kept",
-      "reason": "its cluster IP, node ports and load balancer stay, so clients and Ingresses keep reaching the server"
+      "reason": "its cluster IP, node ports and load balancer stay, so clients and Ingresses keep reaching the server; v2's controller points it at v2's server, which v2's chart also exposes as openeverest-server"
     },
     {
       "id": "accounts",

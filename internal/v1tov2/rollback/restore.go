@@ -171,10 +171,13 @@ func (r *rollback) deleteV2Platform(ctx context.Context, sc *steps.Context) erro
 }
 
 // restoreServices gives the Services of the system namespace that switch
-// handed over to v2 in place, the server's, v1's labels and annotations
-// back from the export. Switch gave them v2's, and v1's reinstall, which
-// adopts them, sets the labels its chart renders but leaves the others.
-// Their spec is v1's again once v1 is reinstalled.
+// handed over to v2's controller in place, the server's, v1's labels,
+// annotations, selector and target ports back from the export, so that
+// they select v1's server again and v2's controller, gone with the core
+// release by now, no longer would. Switch removed Helm's and the GitOps
+// controllers' marks, and v1's reinstall, which adopts them, sets the
+// labels its chart renders but leaves the others; it merges its selector
+// into the live one, which would keep a key of v2's.
 func (r *rollback) restoreServices(ctx context.Context, sc *steps.Context) error {
 	for _, exp := range r.o.Export.Services {
 		if exp.GetNamespace() != r.o.SystemNamespace {
@@ -188,11 +191,116 @@ func (r *rollback) restoreServices(ctx context.Context, sc *steps.Context) error
 		if live == nil {
 			continue // remove-v1-release deleted it: v1's reinstall creates it
 		}
-		if err := update(ctx, sc, ref, metadataMutation(exp)); err != nil {
+		if err := update(ctx, sc, ref, serviceMutation(exp)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// serviceMutation sets the labels, annotations and selector of the
+// exported Service exp, and the target port of each of its ports, by
+// port number. The rest is the live Service's: its cluster IP and node
+// ports are those it always had.
+func serviceMutation(exp *unstructured.Unstructured) mutation {
+	meta := metadataMutation(exp)
+	return func(u *unstructured.Unstructured) (string, error) {
+		var did []string
+		if d, err := meta(u); err != nil || d != "" {
+			if err != nil {
+				return "", err
+			}
+			did = append(did, d)
+		}
+		want, _, err := unstructured.NestedStringMap(exp.Object, "spec", "selector")
+		if err != nil {
+			return "", fmt.Errorf("read the selector of the exported %s: %w", kube.RefOf(exp), err)
+		}
+		have, _, err := unstructured.NestedStringMap(u.Object, "spec", "selector")
+		if err != nil {
+			return "", fmt.Errorf("read the selector of %s: %w", kube.RefOf(u), err)
+		}
+		if !maps.Equal(have, want) {
+			if len(want) == 0 {
+				unstructured.RemoveNestedField(u.Object, "spec", "selector")
+			} else if err := unstructured.SetNestedStringMap(u.Object, want, "spec", "selector"); err != nil {
+				return "", fmt.Errorf("set the selector of %s: %w", kube.RefOf(u), err)
+			}
+			did = append(did, "select v1's server")
+		}
+		changed, err := restoreTargetPorts(u, exp)
+		if err != nil {
+			return "", err
+		}
+		if changed {
+			did = append(did, "restore v1's target ports")
+		}
+		return strings.Join(did, ", "), nil
+	}
+}
+
+// portNumber returns the number v, a port of an object decoded from JSON,
+// is: an int64 or, decoded by encoding/json, a float64.
+func portNumber(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case float64:
+		return int64(n), true
+	default:
+		return 0, false
+	}
+}
+
+// restoreTargetPorts sets the target port of each port of u that exp has,
+// by port number, to exp's, and reports whether it changed one.
+func restoreTargetPorts(u, exp *unstructured.Unstructured) (bool, error) {
+	wantPorts, _, err := unstructured.NestedSlice(exp.Object, "spec", "ports")
+	if err != nil {
+		return false, fmt.Errorf("read the ports of the exported %s: %w", kube.RefOf(exp), err)
+	}
+	target := make(map[int64]any, len(wantPorts))
+	for _, p := range wantPorts {
+		m, ok := p.(map[string]any)
+		if !ok {
+			continue
+		}
+		if n, ok := portNumber(m["port"]); ok {
+			target[n] = m["targetPort"]
+		}
+	}
+	ports, _, err := unstructured.NestedSlice(u.Object, "spec", "ports")
+	if err != nil {
+		return false, fmt.Errorf("read the ports of %s: %w", kube.RefOf(u), err)
+	}
+	changed := false
+	for _, p := range ports {
+		m, ok := p.(map[string]any)
+		if !ok {
+			continue
+		}
+		n, ok := portNumber(m["port"])
+		if !ok {
+			continue
+		}
+		want, ok := target[n]
+		if !ok || equality.Semantic.DeepEqual(m["targetPort"], want) {
+			continue
+		}
+		if want == nil {
+			delete(m, "targetPort")
+		} else {
+			m["targetPort"] = want
+		}
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	if err := unstructured.SetNestedSlice(u.Object, ports, "spec", "ports"); err != nil {
+		return false, fmt.Errorf("set the ports of %s: %w", kube.RefOf(u), err)
+	}
+	return true, nil
 }
 
 // metadataMutation sets the labels and annotations of the exported object
