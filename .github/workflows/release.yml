@@ -192,14 +192,18 @@ jobs:
             args+=(-min "$MIN_CONTRACT_VERSION" -upgradable-from "$UPGRADABLE_FROM" -tag-repo .)
           fi
           go run ./hack/gen-contract release "${args[@]}"
-          make generate-contract
+          # generate-chart copies the stamped manifests into the chart, which
+          # then carries the release's contract window.
+          make generate-contract generate-chart
 
       # Each Go module of this repository is tagged with the prefix of its
       # directory (api/vX.Y.Z), as versions.yaml lists them: the core set at
       # every release, a companion set when it changed since its latest
       # tag. The release commit requires each module at the version it is
       # tagged with, so a module fetched at its tag requires modules that
-      # exist. Only the vX.Y.Z tag gets a GitHub release.
+      # exist. Only the vX.Y.Z tag gets a GitHub release. The plan is made
+      # once, here: once the tags exist, a set at the release's version is
+      # one this release tagged.
       - name: Plan the module tags
         id: modules
         run: |
@@ -208,6 +212,9 @@ jobs:
           {
             echo 'tags<<EOF'
             go run ./hack/release-modules tags -version "$VERSION"
+            echo EOF
+            echo 'modules<<EOF'
+            go run ./hack/release-modules modules -version "$VERSION"
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
@@ -219,9 +226,16 @@ jobs:
           set -euo pipefail
           go run ./hack/release-modules apply -version "$VERSION"
           sed -i "s/RELEASE_VERSION ?=.*/RELEASE_VERSION ?= v$VERSION/g" Makefile
-          git diff --stat
-          git diff -- '*go.mod' '*go.mod.tmpl'
-          echo "Dry run: would push $BRANCH_NAME and these tags, and nothing else:"
+          # What the tagged commit holds, the new record included.
+          git add --update
+          if [[ -d api/contract/releases ]]; then
+            git add api/contract/releases
+          fi
+          go run ./hack/release-modules unreplace -version "$VERSION"
+          git add --update
+          git diff --cached --stat
+          git diff --cached -- '*go.mod' '*go.sum' '*go.mod.tmpl' api/contract/releases
+          echo "Dry run: would push $BRANCH_NAME, with a commit after the tagged one that restores the replace directives, and these tags, and nothing else:"
           echo "$TAGS"
 
       - name: Commit and tag the release
@@ -283,10 +297,19 @@ jobs:
               exit 1
             fi
           done
+          git add --update
           if [[ -d api/contract/releases ]]; then
             git add api/contract/releases
           fi
-          git commit -a -m "update version tag" -m "Triggered by $ACTOR"
+          # The tagged commit requires the modules of this repository at
+          # their versions, not from their directories: go install and go run
+          # refuse a module whose go.mod has a replace directive, and a build
+          # from the tag needs their checksums, which unreplace adds to each
+          # go.sum. The next commit restores the replaces on the branch, which
+          # keeps building from the directories.
+          go run ./hack/release-modules unreplace -version "$VERSION"
+          git diff --binary > "$RUNNER_TEMP/replaces.patch"
+          git commit -a -s -m "update version tag" -m "Triggered by $ACTOR"
 
           # Tag first, then push the branch and every tag at once: the branch
           # never carries a record without its tags, and a refused push leaves
@@ -294,15 +317,26 @@ jobs:
           for t in "${tags[@]}"; do
             git tag "$t"
           done
+          if [[ -s $RUNNER_TEMP/replaces.patch ]]; then
+            git apply --reverse "$RUNNER_TEMP/replaces.patch"
+            git commit -a -s -m "restore the replace directives after $GH_TAG" \
+              -m "$GH_TAG requires the modules of this repository at their tags; the branch builds them from their directories."
+          fi
           git push --atomic origin "$BRANCH_NAME" "${refs[@]}"
 
       # Go users fetch the modules through proxy.golang.org, which must serve
       # each tag before the images, the chart and the release point at it.
       - name: Check that every module tag resolves through the Go proxy
         if: github.event.inputs.dry_run != 'true'
+        env:
+          MODULES: ${{ steps.modules.outputs.modules }}
         run: |
           set -euo pipefail
-          mapfile -t modules < <(go run ./hack/release-modules modules -version "$VERSION")
+          mapfile -t modules < <(grep . <<< "$MODULES")
+          if (( ${#modules[@]} == 0 )); then
+            echo "::error::The plan lists no module tag, though every release tags the core set."
+            exit 1
+          fi
           tmp=$(mktemp -d)
           for m in "${modules[@]}"; do
             for attempt in $(seq 1 30); do
@@ -379,7 +413,7 @@ jobs:
           # the record, so rebaseline adds main's, computed from the tag, which
           # is here. It changes nothing when the record holds them already.
           go run ./hack/gen-contract rebaseline -version "$VERSION"
-          make generate-contract
+          make generate-contract generate-chart
           main_scheme=$(go run ./hack/gen-contract show scheme)
           if [[ -z $(git status --porcelain) ]]; then
             echo "::notice::main has the record of release $VERSION already."
@@ -398,12 +432,12 @@ jobs:
             -m "main works out its contract version from the latest release it has
           a record of. This adds the record $tag carries, with fingerprints
           under main's scheme ($main_scheme), and regenerates what
-          make generate-contract derives from it." \
+          make generate-contract and make generate-chart derive from it." \
             -m "Opened by the Release workflow: $RUN_URL"
           git push --force origin "$PR_BRANCH"
 
           body=$(cat <<EOF
-          Records core release $VERSION in \`$record\`, as the tag $tag carries it, and regenerates what \`make generate-contract\` derives from it.
+          Records core release $VERSION in \`$record\`, as the tag $tag carries it, and regenerates what \`make generate-contract\` and \`make generate-chart\` derive from it.
 
           $schemes
 
@@ -506,15 +540,13 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@594f3bf4285d9ea8dc53c9a0c9c4092420091003 # v4.4.0
 
-      - name: Everest - check out
+      # The images are built from the tag, the commit the module tags name,
+      # not from the release branch, whose head restores the replaces.
+      - name: Everest - check out the release tag
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: refs/tags/v${{ github.event.inputs.version }}
           token: ${{ secrets.ROBOT_TOKEN }}
-
-      - name: Checkout release branch
-        run: |
-          git fetch
-          git checkout $BRANCH_NAME
 
       - name: Set up Go release
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -913,6 +945,10 @@ jobs:
       VERSION: ${{ github.event.inputs.version }}
       CHART_DIR: charts/openeverest
     steps:
+      - name: Enable /mnt (big volume) to be used by runner
+        run: |
+          sudo chown -v runner:runner /mnt
+
       - name: Check out the release tag
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
