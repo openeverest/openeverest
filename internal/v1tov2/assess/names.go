@@ -38,7 +38,7 @@ func namesOf(inv *inventory.Inventory) names.Installation {
 	}
 	splitHorizon := false
 	for _, d := range inv.Databases {
-		in.Databases = append(in.Databases, d.Key())
+		in.Databases = append(in.Databases, names.Database{Namespace: d.Namespace, Name: d.Name, Engine: string(d.Engine)})
 		splitHorizon = splitHorizon || d.SplitHorizonDNSConfigName != ""
 	}
 	for id, has := range map[names.ID]bool{

@@ -104,6 +104,11 @@ func Steps(o Options, r *Readiness, res *Result) []steps.Step {
 			Run: f.verify,
 		},
 		{
+			ID: StepRemoveV1Credentials, Title: "Delete v1's credentials Secret of each database, once its cluster reads v2's",
+			Impact: impactGone,
+			Run:    f.removeV1Credentials, Verify: f.verifyV1Credentials,
+		},
+		{
 			ID: StepCleanup, Title: "Delete the copy of v1's state the tool kept in the cluster",
 			Impact: impactGone,
 			Run:    f.cleanup,

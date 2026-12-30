@@ -31,6 +31,8 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -82,14 +84,14 @@ func TestBuild(t *testing.T) {
 	assert.Equal(t, []string{v1test.DBNamespace}, l.V1.DBNamespaces)
 	assert.Equal(t, "2.0.0-alpha.2", l.Core.Version)
 	assert.Equal(t, v1test.SystemNamespace, l.Core.Release)
-	names := make([]string, 0, len(l.Extensions))
+	providers := make([]string, 0, len(l.Extensions))
 	for _, e := range l.Extensions {
-		names = append(names, e.Extension+"="+e.ProviderName)
+		providers = append(providers, e.Extension+"="+e.ProviderName)
 		assert.NotEmpty(t, e.ArchiveSHA256)
 		require.NoError(t, planfile.VerifyChart(in.Workdir, e), "the chart is kept in the work directory")
 	}
 	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=percona-postgresql"}
-	assert.Equal(t, want, names, "in install order, with the names of the Providers they install")
+	assert.Equal(t, want, providers, "in install order, with the names of the Providers they install")
 	require.NoError(t, planfile.VerifyChart(in.Workdir, l.Core))
 	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
 
@@ -98,7 +100,14 @@ func TestBuild(t *testing.T) {
 		assert.Equal(t, []string{"mig-s3"}, d.Backup.Converts,
 			"%s: adopt converts the backups in the namespace's only storage, which prepare takes a backup to", d.Key(),
 		)
-		assert.Empty(t, d.SecretCopies, "the provider uses v1's names of the Secrets of %s", d.Key())
+		users := names.CredentialsSecret(d.Engine, d.Name)
+		if d.Engine == string(inventory.EnginePostgreSQL) {
+			assert.Empty(t, d.SecretCopies, "%s: the operator carries the postgres user's password over to %s itself", d.Key(), users)
+		} else {
+			require.Len(t, d.SecretCopies, 1, d.Key())
+			assert.Equal(t, names.V1CredentialsSecret(d.Name), d.SecretCopies[0].Source, "%s: v1's users Secret", d.Key())
+			assert.Equal(t, users, d.SecretCopies[0].Target, "%s: copied to the provider's name", d.Key())
+		}
 		for _, path := range d.StripPaths {
 			assert.NotContains(t, path, "/spec/pmm", "adopt turns v1's PMM off itself")
 		}
@@ -270,12 +279,18 @@ func TestBuildSecretCopies(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, d := range res.Plan.Databases {
+		var copies []planfile.SecretCopy
+		for _, sc := range d.SecretCopies {
+			if sc.Target != names.CredentialsSecret(d.Engine, d.Name) {
+				copies = append(copies, sc)
+			}
+		}
 		if d.Name != "mig-psmdb" {
-			assert.Empty(t, d.SecretCopies, d.Key())
+			assert.Empty(t, copies, d.Key())
 			continue
 		}
-		require.Len(t, d.SecretCopies, 1, "the copies are in the plan of their database")
-		sc := d.SecretCopies[0]
+		require.Len(t, copies, 1, "the copies are in the plan of their database")
+		sc := copies[0]
 		assert.Equal(t, v1test.DBNamespace, sc.Namespace)
 		assert.Equal(t, "mig-psmdb-key", sc.Source)
 		assert.Equal(t, "mig-psmdb-mongodb-encryption-key", sc.Target)

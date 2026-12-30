@@ -155,7 +155,7 @@ func coreChartDirApp(t *testing.T, version, appVersion string) string {
 // admits at least, where the fixtures have 500m.
 func installation(t *testing.T) []client.Object {
 	t.Helper()
-	objs := v1test.Installation(t)
+	objs := append(v1test.Installation(t), v1test.UsersSecrets()...)
 	for _, o := range objs {
 		u, ok := o.(*unstructured.Unstructured)
 		if !ok || u.GetName() != "mig-psmdb" {

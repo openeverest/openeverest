@@ -826,3 +826,84 @@ func platformObject(kind, name string) client.Object { //nolint:ireturn // a Sec
 	}
 	return &corev1.ConfigMap{ObjectMeta: meta}
 }
+
+// TestRemoveV1Credentials checks that finalize deletes v1's credentials
+// Secret of each adopted database only once its cluster reads another
+// Secret that exists, records the deletions in the ledger first, keeps the
+// others with a note, and finds nothing left to delete at its verify.
+func TestRemoveV1Credentials(t *testing.T) {
+	t.Parallel()
+	psmdbGVK := schema.GroupVersionKind{Group: "psmdb.percona.com", Version: "v1", Kind: "PerconaServerMongoDB"}
+	pgGVK := schema.GroupVersionKind{Group: "pgv2.percona.com", Version: "v2", Kind: "PerconaPGCluster"}
+	cr := func(gvk schema.GroupVersionKind, name string, path []string, value any) client.Object {
+		u := newObject(gvk, name)
+		require.NoError(t, unstructured.SetNestedField(u.Object, value, path...))
+		return u
+	}
+	secret := func(name string) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: name, UID: types.UID("Secret-" + name)}}
+	}
+	objs := []client.Object{
+		v1test.NewNamespace(systemNS, nil), v1test.NewDBNamespace(testNS),
+		// The cluster reads v2's Secret: v1's goes.
+		cr(pxcGVK, "moved", []string{"spec", "secretsName"}, "moved-credentials"),
+		secret("everest-secrets-moved"), secret("moved-credentials"),
+		// A provider that names v1's Secret: it stays.
+		cr(psmdbGVK, "stays", []string{"spec", "secrets", "users"}, "everest-secrets-stays"),
+		secret("everest-secrets-stays"),
+		// The cluster reads a Secret that doesn't exist yet: v1's stays.
+		cr(pxcGVK, "early", []string{"spec", "secretsName"}, "early-credentials"),
+		secret("everest-secrets-early"),
+		// PostgreSQL, the postgres user under the operator's default name.
+		cr(pgGVK, "pg", []string{"spec", "users"}, []any{map[string]any{"name": "postgres"}}),
+		secret("everest-secrets-pg"), secret("pg-pguser-postgres"),
+		// No v1 Secret: nothing to do.
+		cr(pxcGVK, "fresh", []string{"spec", "secretsName"}, "fresh-credentials"), secret("fresh-credentials"),
+	}
+	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), uidPreconditions())
+	sc, out := newContext(t, c)
+
+	res := &Result{}
+	db := func(name, engine string) Database { return Database{Namespace: testNS, Name: name, Engine: engine} }
+	f := &finalizer{opts: Options{SystemNamespace: systemNS}.withDefaults(), res: res, readiness: &Readiness{Adopted: []Database{
+		db("moved", "pxc"), db("stays", "psmdb"), db("early", "pxc"), db("pg", "postgresql"), db("fresh", "pxc"),
+	}}}
+	require.NoError(t, f.removeV1Credentials(t.Context(), sc))
+
+	for name, gone := range map[string]bool{
+		"everest-secrets-moved": true, "moved-credentials": false,
+		"everest-secrets-stays": false, "everest-secrets-early": false,
+		"everest-secrets-pg": true, "pg-pguser-postgres": false, "fresh-credentials": false,
+	} {
+		err := c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: name}, &corev1.Secret{})
+		assert.Equal(t, gone, apierrors.IsNotFound(err), "%s: deleted %t (%v)", name, gone, err)
+	}
+	assert.ElementsMatch(t, []string{"Secret " + testNS + "/everest-secrets-moved", "Secret " + testNS + "/everest-secrets-pg"}, res.Deleted)
+	assert.ElementsMatch(t, []string{
+		"kept Secret " + testNS + "/everest-secrets-stays: the cluster of " + testNS + "/stays still reads it, as its provider names it",
+		"kept Secret " + testNS + "/everest-secrets-early: the cluster of " + testNS + "/early reads early-credentials, which doesn't exist yet",
+	}, res.Notes)
+	assert.Contains(t, out.String(), "kept Secret "+testNS+"/everest-secrets-stays")
+
+	l, err := sc.Ledger.Load(t.Context())
+	require.NoError(t, err)
+	recorded := make([]string, 0, len(l.V1Removals))
+	for _, r := range l.V1Removals {
+		assert.True(t, r.Deleted, r.Object.Name)
+		recorded = append(recorded, r.Object.Name)
+	}
+	assert.ElementsMatch(t, []string{"everest-secrets-moved", "everest-secrets-pg"}, recorded, "recorded in the ledger")
+
+	require.NoError(t, f.verifyV1Credentials(t.Context(), sc))
+	n := len(res.Deleted)
+	require.NoError(t, f.removeV1Credentials(t.Context(), sc), "running again")
+	assert.Len(t, res.Deleted, n, "running again deletes nothing")
+
+	t.Run("verify finds a Secret left", func(t *testing.T) {
+		t.Parallel()
+		c := v1test.NewClient(t, nil, objs...)
+		sc, _ := newContext(t, c)
+		f := &finalizer{opts: f.opts, res: &Result{}, readiness: &Readiness{Adopted: []Database{db("moved", "pxc")}}}
+		assert.ErrorContains(t, f.verifyV1Credentials(t.Context(), sc), "Secret "+testNS+"/everest-secrets-moved remains")
+	})
+}

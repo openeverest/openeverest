@@ -66,6 +66,7 @@ func TestConvert(t *testing.T) {
 			provider: "percona-xtradb-cluster",
 			version:  "8.4.8",
 			topology: topologyCluster,
+			copies:   []SecretCopy{{Namespace: "everest", Source: "everest-secrets-mig-pxc", Target: "mig-pxc-credentials", Holds: holdsUsers}},
 			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "the cluster uses the operator's certificates")
@@ -94,6 +95,7 @@ func TestConvert(t *testing.T) {
 			provider: "percona-server-mongodb",
 			version:  "7.0.43",
 			topology: topologyReplicaSet,
+			copies:   []SecretCopy{{Namespace: "everest", Source: "everest-secrets-mig-psmdb", Target: "mig-psmdb-credentials", Holds: holdsUsers}},
 			check: func(t *testing.T, _ Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "v1 sets the default internal certificate name, which the provider uses too")
@@ -172,7 +174,10 @@ func TestConvert(t *testing.T) {
 				}
 				assert.Equal(t, want, proxy.Service)
 			},
-			copies: []SecretCopy{{Namespace: "team-a", Source: "pxc-sql-users", Target: "everest-secrets-pxc-sql", Holds: holdsUsers}},
+			copies: []SecretCopy{
+				{Namespace: "team-a", Source: "pxc-sql-users", Target: "pxc-sql-credentials", Holds: holdsUsers},
+				{Namespace: "team-a", Source: "pxc-sql-users", Target: "everest-secrets-pxc-sql", Holds: holdsUsers},
+			},
 			changed: []string{
 				"DatabaseCluster team-a/pxc-sql spec.podSchedulingPolicyName",
 				"DatabaseCluster team-a/pxc-sql spec.proxy.expose.loadBalancerConfigName",
@@ -209,7 +214,10 @@ func TestConvert(t *testing.T) {
 				assert.Equal(t, "mongo-shard.db.example.com", mongos.Service.Annotations["external-dns.alpha.kubernetes.io/hostname"])
 				assert.Equal(t, oecorev1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerSourceRanges)
 			},
-			copies: []SecretCopy{{Namespace: "team-b", Source: "mongo-shard-creds", Target: "everest-secrets-mongo-shard", Holds: holdsUsers}},
+			copies: []SecretCopy{
+				{Namespace: "team-b", Source: "mongo-shard-creds", Target: "mongo-shard-credentials", Holds: holdsUsers},
+				{Namespace: "team-b", Source: "mongo-shard-creds", Target: "everest-secrets-mongo-shard", Holds: holdsUsers},
+			},
 			changed: []string{
 				"DatabaseCluster team-b/mongo-shard spec.podSchedulingPolicyName",
 				"DatabaseCluster team-b/mongo-shard spec.proxy.expose.loadBalancerConfigName",

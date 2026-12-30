@@ -503,36 +503,48 @@
       "kind": "Secret",
       "namespace": "a-team",
       "v1": "everest-secrets-mig-pxc",
-      "v2": "everest-secrets-mig-pxc",
-      "fate": "kept",
-      "reason": "the database users' credentials, which the provider keeps using"
-    },
-    {
-      "id": "credentials",
-      "kind": "Secret",
-      "namespace": "everest",
-      "v1": "everest-secrets-mig-pg",
-      "v2": "everest-secrets-mig-pg",
-      "fate": "kept",
-      "reason": "the database users' credentials, which the provider keeps using"
+      "v2": "mig-pxc-credentials",
+      "engine": "pxc",
+      "fate": "copied",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "the database users' credentials, which the provider has the operator read under v2's name; finalize deletes v1's once the cluster no longer reads it"
     },
     {
       "id": "credentials",
       "kind": "Secret",
       "namespace": "everest",
       "v1": "everest-secrets-mig-psmdb",
-      "v2": "everest-secrets-mig-psmdb",
-      "fate": "kept",
-      "reason": "the database users' credentials, which the provider keeps using"
+      "v2": "mig-psmdb-credentials",
+      "engine": "psmdb",
+      "fate": "copied",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "the database users' credentials, which the provider has the operator read under v2's name; finalize deletes v1's once the cluster no longer reads it"
     },
     {
       "id": "credentials",
       "kind": "Secret",
       "namespace": "everest",
       "v1": "everest-secrets-mig-pxc",
-      "v2": "everest-secrets-mig-pxc",
-      "fate": "kept",
-      "reason": "the database users' credentials, which the provider keeps using"
+      "v2": "mig-pxc-credentials",
+      "engine": "pxc",
+      "fate": "copied",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "the database users' credentials, which the provider has the operator read under v2's name; finalize deletes v1's once the cluster no longer reads it"
+    },
+    {
+      "id": "credentials-postgresql",
+      "kind": "Secret",
+      "namespace": "everest",
+      "v1": "everest-secrets-mig-pg",
+      "v2": "mig-pg-pguser-postgres",
+      "engine": "postgresql",
+      "fate": "copied",
+      "at": "adopt",
+      "v1Deleted": "finalize",
+      "reason": "the postgres user's credentials, which the operator carries over, password and all, when the provider names the operator's default Secret; finalize deletes v1's once the cluster no longer reads it"
     },
     {
       "id": "provider",

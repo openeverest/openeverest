@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,11 @@ func monitored(t *testing.T, objs []client.Object, url string, withKey bool) []c
 	if withKey {
 		keys = append(keys, inventory.MonitoringConfigAPIKey)
 	}
+	// The users Secret holds the PMM token: it replaces the fixtures'.
+	objs = slices.DeleteFunc(objs, func(o client.Object) bool {
+		_, ok := o.(*corev1.Secret)
+		return ok && o.GetName() == "everest-secrets-mig-pxc"
+	})
 	return append(objs,
 		v1test.NewSecret(v1test.DBNamespace, "everest-secrets-mig-pxc", "pmmservertoken"),
 		v1test.NewSecret(v1test.DBNamespace, "mig-pmm", keys...),

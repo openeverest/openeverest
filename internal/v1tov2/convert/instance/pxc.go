@@ -21,6 +21,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 // The proxies of a PXC cluster, as the custom resource and the provider name
@@ -62,7 +64,7 @@ func (c *converter) convertPXC() error {
 	}
 
 	users := cmp.Or(str(c.cr, "spec", "secretsName"), c.db.Name+"-secrets")
-	c.copySecret(users, usersSecretName(c.db.Name), holdsUsers)
+	c.copyUsers(names.EnginePXC, users)
 	return nil
 }
 

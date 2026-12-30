@@ -165,8 +165,12 @@ func TestFor(t *testing.T) {
 		ConfigMaps:    []string{"everest-rbac", "everest-settings"},
 		DBNamespaces:  []string{"a-team", "everest"},
 		Engines:       []string{"psmdb", "pxc"},
-		Databases:     []string{"a-team/orders", "everest/mig-psmdb"},
-		Kinds:         []names.ID{names.DatabaseCluster, names.BackupStorage},
+		Databases: []names.Database{
+			{Namespace: "a-team", Name: "orders", Engine: "pxc"},
+			{Namespace: "everest", Name: "mig-psmdb", Engine: "psmdb"},
+			{Namespace: "everest", Name: "mig-pg", Engine: "postgresql"},
+		},
+		Kinds: []names.ID{names.DatabaseCluster, names.BackupStorage},
 	}
 	rows := names.For(in)
 	got := make([]string, 0, len(rows))
@@ -186,8 +190,9 @@ func TestFor(t *testing.T) {
 		"ConfigMap everest-system/everest-settings -> ConfigMap everest-system/openeverest-settings",
 		"Label app.kubernetes.io/managed-by=everest on Namespace a-team -> Label openeverest.io/managed-namespace=true on Namespace a-team",
 		"Label app.kubernetes.io/managed-by=everest on Namespace everest -> Label openeverest.io/managed-namespace=true on Namespace everest",
-		"Secret a-team/everest-secrets-orders -> Secret a-team/everest-secrets-orders",
-		"Secret everest/everest-secrets-mig-psmdb -> Secret everest/everest-secrets-mig-psmdb",
+		"Secret a-team/everest-secrets-orders -> Secret a-team/orders-credentials",
+		"Secret everest/everest-secrets-mig-psmdb -> Secret everest/mig-psmdb-credentials",
+		"Secret everest/everest-secrets-mig-pg -> Secret everest/mig-pg-pguser-postgres",
 		"DatabaseEngine percona-xtradb-cluster -> Provider percona-xtradb-cluster",
 		"DatabaseEngine percona-server-mongodb -> Provider percona-server-mongodb",
 		"Kind DatabaseCluster.everest.percona.com -> Kind Instance.core.openeverest.io",
@@ -216,6 +221,26 @@ func TestFor(t *testing.T) {
 			"everest-jwt -> openeverest-jwt",
 		}, got)
 	})
+}
+
+// TestCredentialsSecret checks the names of the credentials Secrets are
+// the table's.
+func TestCredentialsSecret(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "everest-secrets-orders", names.V1CredentialsSecret("orders"))
+	assert.Equal(t, "orders-credentials", names.CredentialsSecret("pxc", "orders"))
+	assert.Equal(t, "orders-credentials", names.CredentialsSecret("psmdb", "orders"))
+	assert.Equal(t, "orders-pguser-postgres", names.CredentialsSecret("postgresql", "orders"))
+	assert.Empty(t, names.CredentialsSecret("mysql", "orders"), "an engine the table doesn't know")
+	for _, id := range []names.ID{names.Credentials, names.PGCredentials} {
+		r := names.Get(id)
+		assert.Equal(t, names.Copied, r.Fate, id)
+		assert.Equal(t, names.AtAdopt, r.At, id)
+		assert.Equal(t, names.V1CredentialsSecret("<database>"), r.V1, id)
+	}
+	assert.Equal(t, names.CredentialsSecret("pxc", "<database>"), names.V2(names.Credentials))
+	assert.Equal(t, names.CredentialsSecret("postgresql", "<database>"), names.V2(names.PGCredentials))
 }
 
 // TestMarkdown renders the table for the documentation, into the golden

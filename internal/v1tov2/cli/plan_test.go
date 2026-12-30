@@ -84,7 +84,7 @@ func migratable(t *testing.T) []client.Object {
 	for _, db := range []string{"mig-pxc", "mig-pg"} {
 		objs = append(objs, v1Backup(t, db+"-recent", db, "Succeeded", testNow.Add(-time.Hour)))
 	}
-	return objs
+	return append(objs, v1test.UsersSecrets()[0])
 }
 
 // v1Backup returns a DatabaseClusterBackup of database to the storage
