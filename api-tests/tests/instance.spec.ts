@@ -347,7 +347,7 @@ test.describe('Instance deletionPolicy after deletion starts', () => {
       expect(patch.code).not.toBe(0);
       expect(patch.stderr).toContain('422 Unprocessable Entity');
       expect(patch.stderr).toContain(
-        "ValidatingAdmissionPolicy 'instance-deletion-policy-immutability' with binding 'instance-deletion-policy-immutability-binding' denied request",
+        "ValidatingAdmissionPolicy 'instance-deletion-policy.core.openeverest.io' with binding 'instance-deletion-policy.core.openeverest.io' denied request",
       );
       expect(patch.stderr).toContain('spec.deletionPolicy is immutable once deletion has started');
       expect((await cli.execute(`${KUBECTL_GET} -o jsonpath='{.spec.deletionPolicy}'`)).stdout).toBe('Cascade');

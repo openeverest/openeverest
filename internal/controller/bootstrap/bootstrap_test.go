@@ -165,7 +165,7 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 	for _, p := range policies.Items {
 		names[p.Name] = p
 	}
-	assert.Len(t, names, 5)
+	assert.Len(t, names, 6)
 	actor, ok := names["lifecycle-actor-authoring.openeverest.io"]
 	require.True(t, ok, "the lifecycle policies are applied")
 	require.Len(t, actor.Spec.Validations, 1)
@@ -213,7 +213,7 @@ func TestRunHonorsDisabledSecretProtection(t *testing.T) {
 	assert.True(t, k8serrors.IsNotFound(err))
 	bindings := &admissionregistrationv1.ValidatingAdmissionPolicyBindingList{}
 	require.NoError(t, c.List(ctx, bindings))
-	assert.Len(t, bindings.Items, 4)
+	assert.Len(t, bindings.Items, 5)
 }
 
 func TestRunCanLeaveBuiltinsToInstaller(t *testing.T) {
