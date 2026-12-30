@@ -11,9 +11,9 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
-	github.com/openeverest/openeverest/api/v2 v2.0.0-alpha.2.next
-	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-alpha.2.next
-	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-alpha.2.next
+	github.com/openeverest/openeverest/api/v2 v2.0.0-rc.1
+	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-rc.1
+	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-rc.1
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/image v0.49.0
@@ -131,11 +131,4 @@ require (
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
-)
-
-// Development placeholders: the release workflow sets the released versions.
-replace (
-	github.com/openeverest/openeverest/api/v2 => ../api
-	github.com/openeverest/openeverest/backupstorageclasses/v2 => ../backupstorageclasses
-	github.com/openeverest/openeverest/provider-runtime/v2 => ../provider-runtime
 )

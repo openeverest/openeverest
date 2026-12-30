@@ -5,7 +5,7 @@ go 1.27.1
 require (
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/oapi-codegen/runtime v1.10.1
-	github.com/openeverest/openeverest/api/v2 v2.0.0-alpha.2.next
+	github.com/openeverest/openeverest/api/v2 v2.0.0-rc.1
 	k8s.io/apimachinery v0.37.4
 )
 
@@ -37,5 +37,3 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 )
-
-replace github.com/openeverest/openeverest/api/v2 => ../api

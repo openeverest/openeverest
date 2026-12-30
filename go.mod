@@ -28,10 +28,10 @@ require (
 	github.com/oapi-codegen/runtime v1.10.1
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
-	github.com/openeverest/openeverest/api/v2 v2.0.0-alpha.2.next
-	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-alpha.2.next
-	github.com/openeverest/openeverest/client/v2 v2.0.0-alpha.2.next
-	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-alpha.2.next
+	github.com/openeverest/openeverest/api/v2 v2.0.0-rc.1
+	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-rc.1
+	github.com/openeverest/openeverest/client/v2 v2.0.0-rc.1
+	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-rc.1
 	github.com/operator-framework/api v0.47.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
@@ -235,13 +235,4 @@ require (
 	sigs.k8s.io/kustomize/kyaml v0.21.1 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
-)
-
-// The modules of this repository build from its tree. The release workflow
-// requires each at the version it tags, at the same commit.
-replace (
-	github.com/openeverest/openeverest/api/v2 => ./api
-	github.com/openeverest/openeverest/backupstorageclasses/v2 => ./backupstorageclasses
-	github.com/openeverest/openeverest/client/v2 => ./client
-	github.com/openeverest/openeverest/provider-runtime/v2 => ./provider-runtime
 )
