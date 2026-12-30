@@ -838,6 +838,35 @@ func TestRun_InstanceAlreadyExists(t *testing.T) {
 	assert.Contains(t, err.Error(), "already exists")
 }
 
+func TestRun_Forbidden_SaysWhatIsMissing(t *testing.T) {
+	t.Parallel()
+
+	provHandler := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(psmdbProvider()) //nolint:errchkjson
+	}
+	createHandler := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"reason": "Forbidden", "message": "insufficient permissions for performing the operation: missing instances:create:main/everest/my-db"}`))
+	}
+
+	srv := newRunServer(t, provHandler, createHandler)
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, newTestConfig(srv.URL).Save(cfgPath))
+
+	ic := NewInstanceCreator(Config{}, zap.NewNop().Sugar())
+	err := ic.Run(context.Background(), CreateOptions{
+		Name:      "my-db",
+		Namespace: "everest",
+		Provider:  "psmdb",
+		Cluster:   "main",
+	}, cfgPath)
+	require.EqualError(t, err, "server error: insufficient permissions for performing the operation: missing instances:create:main/everest/my-db")
+}
+
 func TestRun_InvalidTopology(t *testing.T) {
 	t.Parallel()
 
