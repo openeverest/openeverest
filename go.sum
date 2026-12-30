@@ -351,14 +351,6 @@ github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
-github.com/openeverest/openeverest/api/v2 v2.0.0-rc.1 h1:PHVP+auuvXVxVmAOeSFC/Sc2PoFcO0P3OPwUbXOSZig=
-github.com/openeverest/openeverest/api/v2 v2.0.0-rc.1/go.mod h1:n4nJhW8kyBKhvf32hmxC4hTazyYRcPwhfEHotPrWsSo=
-github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-rc.1 h1:nrKzlmrDkK+8YTt36wnbng66Pheu7Nb05mmr2J+79KU=
-github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-rc.1/go.mod h1:urKjyHVy6fyfeoOwkp79X58F/ioO+olxujLr57ntAto=
-github.com/openeverest/openeverest/client/v2 v2.0.0-rc.1 h1:fy+zXMF14zRST0eFykNOLk8gH7wCDRmrt82yTVSb8vk=
-github.com/openeverest/openeverest/client/v2 v2.0.0-rc.1/go.mod h1:a1vIzMAZy/UV/QGixU8Xa0iHqwtkEdRWDwOrEzd3g8M=
-github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-rc.1 h1:qlObVY6S2Hx9X08xa8UEnWmswgoRiuicAZJOeo5YxHA=
-github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-rc.1/go.mod h1:LLTMi/Cf/ZGe0h2z0X2VW37gMKO8tD37QHV8jKkp8H0=
 github.com/operator-framework/api v0.47.1 h1:T6Zb6IFm3ATqNUKgVSd8XopJapJWtEaVldZA9XdMKm0=
 github.com/operator-framework/api v0.47.1/go.mod h1:aocPGvG10JfwKk1UPzEpPAQtKidKB0Bgr8ckEy1elPA=
 github.com/pandatix/go-abnf v0.6.0 h1:Gg27skT9vWVrBpVdUjIt23tGAG8hBAn0K5fQGGGzs6g=
