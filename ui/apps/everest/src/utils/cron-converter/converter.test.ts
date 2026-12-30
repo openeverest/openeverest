@@ -17,6 +17,13 @@ describe('test', () => {
       '0 8-10 * * *',
     ],
     [
+      'Preserve the last day when converting without crossing midnight',
+      '30 12 L * *',
+      'Africa/Lagos',
+      'UTC',
+      '30 11 L * *',
+    ],
+    [
       'Cron "30 23 L * *" UTC to Africa/Lagos (monthly)',
       '30 23 L * *',
       'UTC',
