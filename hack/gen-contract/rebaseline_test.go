@@ -78,7 +78,7 @@ func TestExtractInputs(t *testing.T) {
 	t.Parallel()
 
 	files := testRepo()
-	files["contract/releases/README.md"] = "not an input\n"
+	files["api/contract/releases/README.md"] = "not an input\n"
 	files["ui/x.ts"] = "not an input\n"
 	root := gitRepo(t, files, "v2.1.0")
 	// The working tree moves on; the tag does not.
@@ -148,7 +148,7 @@ func TestRebaseline(t *testing.T) {
 
 	msg, err := execute([]string{"-root", root, "rebaseline", "-version", "2.1.0"}, io.Discard, io.Discard)
 	require.NoError(t, err)
-	assert.Equal(t, "added the fingerprints of v2.1.0 under scheme "+scheme+" to contract/releases/2.1.0.yaml: crds, http-api, go-api, changes", msg)
+	assert.Equal(t, "added the fingerprints of v2.1.0 under scheme "+scheme+" to api/contract/releases/2.1.0.yaml: crds, http-api, go-api, changes", msg)
 
 	fps := testFingerprints(t, testRepo())
 	var block strings.Builder
@@ -179,7 +179,7 @@ func TestRebaselineAbsentInputs(t *testing.T) {
 	t.Parallel()
 
 	files := testRepo()
-	for _, f := range []string{contractPath, "contract/check_test.go", changesFile} {
+	for _, f := range []string{contractPath, "api/contract/check_test.go", changesFile} {
 		delete(files, f)
 	}
 	// The older scheme found no Go API at the tag either.
@@ -222,7 +222,7 @@ func TestRebaselineKeepsEveryInput(t *testing.T) {
 	files[recordPath("2.1.0")] = olderRecord()
 	root := gitRepo(t, files, "v2.1.0")
 	_, err := execute([]string{"-root", root, "rebaseline", "-version", "2.1.0"}, io.Discard, io.Discard)
-	require.ErrorContains(t, err, "contract/releases/2.1.0.yaml holds fingerprints."+otherScheme+".go-api, which scheme "+scheme+
+	require.ErrorContains(t, err, "api/contract/releases/2.1.0.yaml holds fingerprints."+otherScheme+".go-api, which scheme "+scheme+
 		" does not compute from v2.1.0: comparisons under "+scheme+" would skip it",
 	)
 	assert.Equal(t, olderRecord(), readFile(t, root, recordPath("2.1.0")), "the record is left as it is")

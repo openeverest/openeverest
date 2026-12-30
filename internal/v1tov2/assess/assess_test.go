@@ -35,9 +35,30 @@ import (
 // objects are the objects of a v1 installation, which a test changes.
 type objects []client.Object
 
+// installation returns the objects of the fixtures' installation, with the
+// memory of its PXC database raised to fit its buffer pool (fitBufferPool).
 func installation(t *testing.T) objects {
 	t.Helper()
-	return v1test.Installation(t)
+	objs := v1test.Installation(t)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok {
+			fitBufferPool(t, u)
+		}
+	}
+	return objs
+}
+
+// fitBufferPool gives u, if a PerconaXtraDBCluster of the fixtures, the 2G
+// memory limit its buffer pool fits. The fixtures' PXC database has 1G and
+// the buffer pool v1 gives a cluster below 8G, which warns
+// BufferPoolExceedsMemory: TestCheckBufferPool checks that, and the tests of
+// the other checks don't see it. checkBufferPool reads the custom resource
+// only, so the DatabaseCluster, which the inventory reports, keeps its 1G.
+func fitBufferPool(t *testing.T, u *unstructured.Unstructured) {
+	t.Helper()
+	if u.GetKind() == "PerconaXtraDBCluster" {
+		require.NoError(t, unstructured.SetNestedField(u.Object, "2G", "spec", "pxc", "resources", "limits", "memory"))
+	}
 }
 
 // find returns the object of kind named name, the first of the namespaces.
@@ -87,6 +108,7 @@ func copyOf(t *testing.T, file, namespace, name string) *unstructured.Unstructur
 	u.SetNamespace(namespace)
 	u.SetName(name)
 	u.SetOwnerReferences(nil)
+	fitBufferPool(t, u)
 	return u
 }
 
@@ -201,8 +223,10 @@ func TestChecks(t *testing.T) {
 		name    string
 		objects func(t *testing.T) objects
 		want    []found
-		// message, if set, is in the message of the first finding.
+		// message, if set, is in the message of the first finding, and
+		// remedy in its remedy.
 		message string
+		remedy  string
 	}{
 		{
 			name: "no Helm release",
@@ -240,6 +264,28 @@ func TestChecks(t *testing.T) {
 				return installation(t).withReleases(t, v1test.NewHelmRelease(v1test.ReleaseName, 1, release.StatusDeployed, "1.17.0-rc2"))
 			},
 			want: []found{{installationScope, V1TooOld, Blocker}},
+		},
+		{
+			name: "v1 older than 1.17.0 by appVersion, whatever the chart version",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				r := v1test.NewHelmRelease(v1test.ReleaseName, 1, release.StatusDeployed, "1.18.0")
+				r.Chart.Metadata.AppVersion = "1.16.2"
+				return installation(t).withReleases(t, r)
+			},
+			want:    []found{{installationScope, V1TooOld, Blocker}},
+			message: "OpenEverest v1 1.16.2 is older than 1.17.0",
+		},
+		{
+			name: "a chart with no appVersion",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				r := v1test.NewHelmRelease(v1test.ReleaseName, 1, release.StatusDeployed, "1.18.0")
+				r.Chart.Metadata.AppVersion = ""
+				return installation(t).withReleases(t, r)
+			},
+			want:    []found{{installationScope, V1VersionUnknown, Blocker}},
+			message: "The chart of Helm release " + v1test.ReleaseName + ", everest 1.18.0, has no appVersion",
 		},
 		{
 			name: "v1 1.18.0",
@@ -421,6 +467,22 @@ func TestChecks(t *testing.T) {
 			},
 			want:    []found{{pxc, NotReady, Blocker}},
 			message: "The database isn't ready: its PerconaXtraDBCluster has no state.",
+		},
+		{
+			name: "a PXC cluster in error over its binlog collector",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).
+					set(t, "PerconaXtraDBCluster", "mig-pxc", "error", "status", "state").
+					set(t, "PerconaXtraDBCluster", "mig-pxc",
+						[]any{"Error: exec binlog collector pod mig-pxc-pitr-84b85db96d-2f9ql: failed to execute command in pod"},
+						"status", "message",
+					)
+			},
+			want:    []found{{pxc, NotReady, Blocker}},
+			message: "The database isn't ready: its PerconaXtraDBCluster is error.",
+			remedy: "Its binlog collector, the pod mig-pxc-pitr-…, keeps exiting, as " + inventory.PXCCollectorIssue +
+				" has it do after a restart",
 		},
 		{
 			name: "split-horizon DNS",
@@ -643,6 +705,7 @@ func TestChecks(t *testing.T) {
 			}
 			assert.Contains(t, first.Message, tc.message)
 			assert.NotEmpty(t, first.Remedy)
+			assert.Contains(t, first.Remedy, tc.remedy)
 		})
 	}
 }

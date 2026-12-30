@@ -1,0 +1,23 @@
+# The API server's rules in its own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
+  name: openeverest-server
+  namespace: {{ .Release.Namespace }}
+rules:
+  # The accounts Secret (password changes), the token blocklist, and the
+  # JWT signing key (openeverest accounts reset-jwt-keys) are updated in
+  # place.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["update"]
+  # The RBAC policy is reloaded when openeverest-rbac changes; the OIDC
+  # settings in openeverest-settings are updated in place.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["watch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get"]

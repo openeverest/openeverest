@@ -18,9 +18,9 @@ package validation
 import (
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 type validateHandler struct {

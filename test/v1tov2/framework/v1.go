@@ -16,6 +16,7 @@ package framework
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -91,13 +92,34 @@ func (v *V1Install) Install(ctx context.Context, c *Cluster) error {
 		return err
 	}
 	for _, ns := range v.DBNamespaces() {
-		if err := Eventually(ctx, 10*time.Minute, 5*time.Second, "operators in "+ns, func() error {
-			return enginesInstalled(ctx, c.Client, ns)
-		}); err != nil {
+		err := operatorsInstalled(ctx, c, ns)
+		if err != nil && v.Source == SourceHelm {
+			// The chart installed, but OLM left an operator out (#4039):
+			// clear OLM's state in ns, install the chart again and wait
+			// once more.
+			Logf("the operators of %s aren't installed, installing again once: %v\n%s", ns, err, HookDiagnostics(ctx, c, ns))
+			if clearErr := clearStuckOLM(ctx, c, ns); clearErr != nil {
+				return errors.Join(err, fmt.Errorf("clear OLM's state in %s: %w", ns, clearErr))
+			}
+			if installErr := v.helmInstallNamespace(ctx, c, ns); installErr != nil {
+				return errors.Join(err, installErr)
+			}
+			if err = operatorsInstalled(ctx, c, ns); err != nil {
+				Logf("the operators of %s still aren't installed:\n%s", ns, HookDiagnostics(ctx, c, ns))
+			}
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// operatorsInstalled waits until v1 reports every engine of ns installed.
+func operatorsInstalled(ctx context.Context, c *Cluster, ns string) error {
+	return Eventually(ctx, 10*time.Minute, 5*time.Second, "operators in "+ns, func() error {
+		return enginesInstalled(ctx, c.Client, ns)
+	})
 }
 
 func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error {
@@ -120,9 +142,7 @@ func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error
 			continue
 		}
 		Logf("adding DB namespace %s with everestctl", ns)
-		if _, err := Run(ctx, everestctl, "namespaces", "add", ns, "--kubeconfig", c.Kubeconfig,
-			"--skip-wizard",
-		); err != nil {
+		if err := addNamespaceV1(ctx, c, everestctl, ns); err != nil {
 			return err
 		}
 	}
@@ -131,21 +151,8 @@ func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error
 
 func (v *V1Install) installWithHelm(ctx context.Context, c *Cluster) error {
 	Logf("installing OpenEverest v1 %s with Helm", v.Version)
-	if err := helmInstallV1(ctx, c, v.MainNamespace, "upgrade", "--install", v.ReleaseName(), "openeverest",
-		"--repo", V1ChartRepo, "--version", v.Version,
-		"--namespace", SystemNamespace, "--create-namespace",
-		"--set", "server.initialAdminPassword="+AdminPassword,
-		"--set", "telemetry=false",
-		"--set", "dbNamespace.namespaceOverride="+v.MainNamespace,
-	); err != nil {
-		return err
-	}
-	for _, ns := range v.ExtraNamespaces {
-		Logf("adding DB namespace %s with Helm", ns)
-		if err := helmInstallV1(ctx, c, ns, "upgrade", "--install", ns, "everest-db-namespace",
-			"--repo", V1ChartRepo, "--version", v.Version,
-			"--namespace", ns, "--create-namespace",
-		); err != nil {
+	for _, ns := range v.DBNamespaces() {
+		if err := v.helmInstallNamespace(ctx, c, ns); err != nil {
 			return err
 		}
 	}
@@ -252,4 +259,24 @@ func (v *V1Install) Upgrade(ctx context.Context, c *Cluster, version string) (st
 		}
 	}
 	return out.String(), nil
+}
+
+// helmInstallNamespace installs the chart of v1 that installs the operators
+// of the DB namespace ns: v1's own for its main DB namespace, the DB
+// namespace chart for another.
+func (v *V1Install) helmInstallNamespace(ctx context.Context, c *Cluster, ns string) error {
+	if ns == v.MainNamespace {
+		return helmInstallV1(ctx, c, ns, "upgrade", "--install", v.ReleaseName(), "openeverest",
+			"--repo", V1ChartRepo, "--version", v.Version,
+			"--namespace", SystemNamespace, "--create-namespace",
+			"--set", "server.initialAdminPassword="+AdminPassword,
+			"--set", "telemetry=false",
+			"--set", "dbNamespace.namespaceOverride="+v.MainNamespace,
+		)
+	}
+	Logf("adding DB namespace %s with Helm", ns)
+	return helmInstallV1(ctx, c, ns, "upgrade", "--install", ns, "everest-db-namespace",
+		"--repo", V1ChartRepo, "--version", v.Version,
+		"--namespace", ns, "--create-namespace",
+	)
 }

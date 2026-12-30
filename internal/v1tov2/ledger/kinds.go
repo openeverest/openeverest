@@ -69,6 +69,7 @@ var (
 	InstallPlanGVK           = schema.GroupVersionKind{Group: olmGroup, Version: v1Version, Kind: "InstallPlan"}
 	OperatorGroupGVK         = schema.GroupVersionKind{Group: olmGroup, Version: "v1", Kind: "OperatorGroup"}
 	CatalogSourceGVK         = schema.GroupVersionKind{Group: olmGroup, Version: v1Version, Kind: "CatalogSource"}
+	OperatorGVK              = schema.GroupVersionKind{Group: olmGroup, Version: "v1", Kind: "Operator"}
 	APIServiceGVK            = schema.GroupVersionKind{Group: "apiregistration.k8s.io", Version: "v1", Kind: "APIService"}
 	CRDGVK                   = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: kindCRD}
 )

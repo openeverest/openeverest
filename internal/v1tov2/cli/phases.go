@@ -49,6 +49,10 @@ type phase struct {
 	// migration lock while it runs, opens a debug log, and has --yes and
 	// --break-lock.
 	mutating bool
+	// lockFree, when set, reports whether this run of a mutating phase
+	// changes nothing, so that it doesn't take the migration lock: run
+	// --until assess or plan.
+	lockFree func() bool
 	// flags adds the phase's own flags, if any.
 	flags func(fs *pflag.FlagSet)
 	// run runs the phase; nil until the phase is implemented.
@@ -132,7 +136,7 @@ func (a *app) runPhase(cmd *cobra.Command, p phase, args []string) error {
 	}
 	defer env.close()
 	ctx := cmd.Context()
-	if p.mutating {
+	if p.mutating && (p.lockFree == nil || !p.lockFree()) {
 		var release func()
 		if ctx, release, err = env.lock(ctx, p.name); err != nil {
 			return err

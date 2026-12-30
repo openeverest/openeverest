@@ -38,7 +38,9 @@ const mockUserManager = {
   getUser: vi.fn(),
 };
 
-vi.mock('oidc-react', () => ({
+vi.mock('oidc-react', async (importOriginal) => ({
+  hasCodeInUrl: (await importOriginal<typeof import('oidc-react')>())
+    .hasCodeInUrl,
   AuthProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
@@ -73,7 +75,7 @@ vi.mock('api/session-token', () => ({
     mockCommitSsoAccessToken(token, lifecycleVersion),
   getAccessToken: (...args: unknown[]) => mockGetAccessToken(...args),
   getAuthToken: () =>
-    mockGetAccessToken() || localStorage.getItem('everestToken'),
+    mockGetAccessToken() || localStorage.getItem('openeverestToken'),
   getAuthorizationLifecycleVersion: vi.fn(() => 1),
   isAuthorizationLifecycleCurrent: vi.fn(() => true),
   getAuthorizationSessionGeneration: vi.fn(() => 0),
@@ -82,7 +84,7 @@ vi.mock('api/session-token', () => ({
   clearAccessToken: vi.fn(),
   clearAuthorizationSession: () => mockClearAuthorizationSession(),
   refreshSession: (...args: unknown[]) => mockRefreshSession(...args),
-  renewSession: vi.fn(() => Promise.resolve('everest-jwt')),
+  renewSession: vi.fn(() => Promise.resolve('openeverest-jwt')),
   setSsoTokenRefresher: vi.fn(),
   subscribeAuthorizationSession: vi.fn(() => vi.fn()),
 }));
@@ -111,12 +113,12 @@ vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
 // Mock consts
 vi.mock('consts', () => ({
   DEFAULT_CLUSTER_NAME: 'main',
-  EVEREST_JWT_ISSUER: 'everest',
+  EVEREST_JWT_ISSUER: 'openeverest',
 }));
 
 // Mock jwt-decode
 vi.mock('jwt-decode', () => ({
-  jwtDecode: () => ({ iss: 'everest', sub: 'admin:', exp: 9999999999 }),
+  jwtDecode: () => ({ iss: 'openeverest', sub: 'admin:', exp: 9999999999 }),
 }));
 
 const { default: Provider } = await import('./auth.provider');
@@ -304,7 +306,7 @@ describe('AuthProvider — SSO renewal', () => {
     const { api } = await import('api/api');
     const { setSsoTokenRefresher } = await import('api/session-token');
     vi.mocked(api.post).mockResolvedValue({
-      data: { access_token: 'everest-jwt' },
+      data: { access_token: 'openeverest-jwt' },
     });
     mockUserManager.signinSilent.mockResolvedValue({
       access_token: 'idp-access-token',
@@ -312,7 +314,9 @@ describe('AuthProvider — SSO renewal', () => {
     });
 
     render(
-      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
         <div />
       </Provider>
     );
@@ -327,7 +331,7 @@ describe('AuthProvider — SSO renewal', () => {
     expect(refresher).toBeDefined();
     mockInvalidateSelfAccessReviews.mockClear();
 
-    await expect(refresher?.()).resolves.toBe('everest-jwt');
+    await expect(refresher?.()).resolves.toBe('openeverest-jwt');
     expect(api.post).toHaveBeenCalledWith(
       '/auth/token',
       expect.objectContaining({
@@ -343,14 +347,16 @@ describe('AuthProvider — SSO renewal', () => {
     const { setSsoTokenRefresher } = await import('api/session-token');
     mockCommitSsoAccessToken.mockReturnValue(false);
     vi.mocked(api.post).mockResolvedValue({
-      data: { access_token: 'late-everest-jwt' },
+      data: { access_token: 'late-openeverest-jwt' },
     });
     mockUserManager.signinSilent.mockResolvedValue({
       id_token: 'idp-id-token',
     });
 
     render(
-      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
         <div />
       </Provider>
     );
@@ -363,7 +369,7 @@ describe('AuthProvider — SSO renewal', () => {
       await expect(refresher?.()).resolves.toBeNull();
     });
     expect(mockCommitSsoAccessToken).toHaveBeenCalledWith(
-      'late-everest-jwt',
+      'late-openeverest-jwt',
       1
     );
   });
@@ -389,7 +395,9 @@ describe('AuthProvider — post-login redirect cleanup', () => {
     sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
 
     render(
-      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
         <div />
       </Provider>
     );
@@ -405,7 +413,9 @@ describe('AuthProvider — post-login redirect cleanup', () => {
 
   it('clears the pending redirect on explicit logout', async () => {
     render(
-      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
         <>
           <RedirectProbe />
           <AuthContext.Consumer>
@@ -452,7 +462,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
   const dispatchCrossTabLogout = () => {
     window.dispatchEvent(
       new StorageEvent('storage', {
-        key: 'everest-auth-sync',
+        key: 'openeverest-auth-sync',
         newValue: JSON.stringify({
           type: 'logout',
           sender: 'another-tab',
@@ -475,7 +485,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
     await act(async () => {
       window.dispatchEvent(
         new StorageEvent('storage', {
-          key: 'everestToken',
+          key: 'openeverestToken',
           newValue: 'rotated-token',
         })
       );
@@ -537,4 +547,33 @@ describe('AuthProvider — cross-tab logout redirect', () => {
       );
     }
   );
+});
+
+describe('AuthProvider — SSO callback page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    mockGetAccessToken.mockReturnValue(null);
+    mockRefreshSession.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('bootstraps the callback page when SSO is not enabled', async () => {
+    window.history.replaceState({}, '', '/login-callback?code=abc&state=xyz');
+
+    render(
+      <Provider>
+        <RedirectProbe />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').textContent).toBe('loggedOut')
+    );
+    expect(mockRefreshSession).toHaveBeenCalledOnce();
+  });
 });

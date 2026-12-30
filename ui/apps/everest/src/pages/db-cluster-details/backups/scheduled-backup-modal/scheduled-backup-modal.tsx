@@ -14,6 +14,7 @@
 
 import { useContext, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { enqueueSnackbar } from 'notistack';
 import { ScheduleFormDialog } from 'components/schedule-form-dialog/schedule-form-dialog';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
 import { ScheduleModalContext } from '../backups.context';
@@ -24,10 +25,13 @@ import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleFormData } from 'components/schedule-form-dialog/schedule-form/schedule-form-schema';
 import { getSchedulesPayload } from 'components/schedule-form-dialog/schedule-form/schedule-form.utils';
 import { Instance } from 'shared-types/api.types';
+import { WizardMode } from 'shared-types/wizard.types';
 import { flattenSchedules, scheduleToApi } from 'utils/backup-schedules';
+import { Messages } from '../backups.messages';
 import {
   applySchedulesToStorages,
   removeUnusedStorages,
+  withBackupStorages,
 } from '../backups.utils';
 
 export const ScheduledBackupModal = () => {
@@ -39,8 +43,10 @@ export const ScheduledBackupModal = () => {
     setSelectedScheduleName,
     openScheduleModal,
     setOpenScheduleModal,
-    instance,
+    instance: currentInstance,
   } = useContext(ScheduleModalContext);
+  // The page keeps polling, while the form keeps the schedule it opened with.
+  const [instance, setInstance] = useState(currentInstance);
 
   const clusterName = useClusterName();
   const { instanceName = '' } = useParams();
@@ -63,6 +69,7 @@ export const ScheduledBackupModal = () => {
       onSuccess: () => setOpenScheduleModal(false),
       onError: (error) => setSubmissionError(error),
       suppressForbiddenNotifications: true,
+      suppressConflictNotifications: true,
     });
 
   const namespace = instance.metadata?.namespace ?? '';
@@ -110,25 +117,33 @@ export const ScheduledBackupModal = () => {
       });
     }
 
-    const updatedInstance: Instance = {
-      ...instance,
-      spec: {
-        ...instance.spec,
-        backup: {
-          ...instance.spec?.backup,
-          classRef: classRef
-            ? { name: classRef }
-            : { name: data.backupClassName ?? '' },
-          enabled: instance.spec?.backup?.enabled ?? true,
-          storages: updatedStorages,
-        },
-      },
-    };
-
-    updateInstance(updatedInstance);
+    updateInstance(
+      withBackupStorages(
+        instance,
+        classRef || (data.backupClassName ?? ''),
+        updatedStorages
+      )
+    );
   };
 
   const handleClose = () => setOpenScheduleModal(false);
+
+  const handleLoadLatest = (latest: Instance) => {
+    const isDeleted =
+      mode === WizardMode.Edit &&
+      !flattenSchedules(latest).some(
+        ({ name }) => name === selectedScheduleName
+      );
+    if (isDeleted) {
+      enqueueSnackbar(Messages.scheduleDeleted(selectedScheduleName), {
+        variant: 'info',
+      });
+      handleClose();
+      return;
+    }
+    setSubmissionError(undefined);
+    setInstance(latest);
+  };
 
   if (!openScheduleModal) return null;
 
@@ -141,6 +156,7 @@ export const ScheduledBackupModal = () => {
         handleClose,
         isPending,
         submissionError,
+        onLoadLatest: handleLoadLatest,
         selectedScheduleName,
         setSelectedScheduleName,
         openScheduleModal,

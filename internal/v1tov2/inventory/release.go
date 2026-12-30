@@ -30,6 +30,8 @@ import (
 	goversion "github.com/hashicorp/go-version"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 )
 
 // Helm keeps a release as one Secret per revision, labelled with the
@@ -55,13 +57,15 @@ type Release struct {
 	Status string `json:"status"`
 	// Chart is the name of the release's chart.
 	Chart string `json:"chart"`
-	// ChartVersion is the version of the chart, which is the v1 version,
-	// e.g. 1.17.1.
+	// ChartVersion is the version of the chart, which Helm needs.
 	ChartVersion string `json:"chartVersion"`
-	AppVersion   string `json:"appVersion,omitempty"`
+	// AppVersion is the chart's appVersion: the v1 version, e.g. 1.17.1.
+	// The tool tells which OpenEverest release a chart carries by it,
+	// never by ChartVersion.
+	AppVersion string `json:"appVersion,omitempty"`
 	// GitOps is the GitOps controller that installs the release with Helm,
 	// as the marks it leaves on the objects of the manifest show.
-	GitOps *GitOps `json:"gitOps,omitempty"`
+	GitOps *gitops.Controller `json:"gitOps,omitempty"`
 }
 
 // helmRelease is the part of Helm's release record the tool reads.
@@ -78,14 +82,26 @@ type helmRelease struct {
 			Version    string `json:"version"`
 			AppVersion string `json:"appVersion"`
 		} `json:"metadata"`
+		Values map[string]any `json:"values"`
 	} `json:"chart"`
-	Manifest string `json:"manifest"`
+	Config   map[string]any `json:"config"`
+	Manifest string         `json:"manifest"`
 }
 
 // readRelease returns the latest revision of the Helm release name in
 // namespace, read from its Secret. It returns errNoRelease if the release
 // has no revision.
 func readRelease(ctx context.Context, c client.Reader, namespace, name string) (*Release, error) {
+	latest, err := latestRecord(ctx, c, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	return releaseOf(latest)
+}
+
+// latestRecord returns the Secret of the latest revision of the Helm
+// release name in namespace, or errNoRelease.
+func latestRecord(ctx context.Context, c client.Reader, namespace, name string) (*corev1.Secret, error) {
 	var l corev1.SecretList
 	labels := client.MatchingLabels{helmOwnerLabel: helmOwner, helmNameLabel: name}
 	if err := c.List(ctx, &l, client.InNamespace(namespace), labels); err != nil {
@@ -106,7 +122,7 @@ func readRelease(ctx context.Context, c client.Reader, namespace, name string) (
 	if latest == nil {
 		return nil, errNoRelease
 	}
-	return releaseOf(latest)
+	return latest, nil
 }
 
 // releaseOf decodes the revision the Secret s holds. Its namespace is the
@@ -124,7 +140,7 @@ func releaseOf(s *corev1.Secret) (*Release, error) {
 		Chart:        rel.Chart.Metadata.Name,
 		ChartVersion: rel.Chart.Metadata.Version,
 		AppVersion:   rel.Chart.Metadata.AppVersion,
-		GitOps:       gitOpsOfManifest(rel.Manifest),
+		GitOps:       gitops.OfManifest(rel.Manifest),
 	}, nil
 }
 
@@ -161,12 +177,18 @@ const (
 	dbNamespaceChart = "everest-db-namespace"
 )
 
-// isV1Main reports whether r is a release of v1's chart, of version 1.x.
+// isV1Main reports whether r is a release of v1's chart, with appVersion
+// 1.x. A release of that chart with no appVersion counts too, so that
+// assess finds it and refuses it (V1VersionUnknown) rather than report no
+// v1 at all.
 func (r *Release) isV1Main() bool {
 	if r.Chart != coreChart && r.Chart != legacyCoreChart {
 		return false
 	}
-	v, err := goversion.NewVersion(r.ChartVersion)
+	if r.AppVersion == "" {
+		return true
+	}
+	v, err := goversion.NewVersion(r.AppVersion)
 	return err == nil && v.Segments()[0] == 1
 }
 

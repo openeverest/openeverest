@@ -49,6 +49,29 @@ export const setStoragePitr = (
     storage.storageRef.name === storageName ? { ...storage, pitr } : storage
   );
 
+export const withStoragePitr = (
+  instance: Instance,
+  storageName: string,
+  pitr: InstanceBackupStorage['pitr']
+): Instance => {
+  const backup = instance.spec?.backup;
+  return backup
+    ? {
+        ...instance,
+        spec: {
+          ...instance.spec,
+          backup: {
+            ...backup,
+            // Turning PITR on means the user wants backups; a provider can
+            // leave `enabled: false` behind, which would keep PITR off.
+            enabled: backup.enabled || pitr?.enabled === true,
+            storages: setStoragePitr(backup.storages ?? [], storageName, pitr),
+          },
+        },
+      }
+    : instance;
+};
+
 export const countPitrEnabledStorages = (
   storages: InstanceBackupStorage[]
 ): number => storages.filter((storage) => storage.pitr?.enabled).length;

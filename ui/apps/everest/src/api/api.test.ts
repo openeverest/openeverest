@@ -226,7 +226,7 @@ describe('api interceptor', () => {
     adapterMock.mockImplementation((config: AdapterConfig) =>
       Promise.reject(
         buildAxiosError(config, 403, 'plugin forbidden', {
-          'everest-authz-revision': 'revision-a',
+          'openeverest-authz-revision': 'revision-a',
         })
       )
     );
@@ -244,7 +244,7 @@ describe('api interceptor', () => {
         data: {},
         status: 200,
         statusText: 'OK',
-        headers: { 'everest-authz-revision': 'revision-2' },
+        headers: { 'openeverest-authz-revision': 'revision-2' },
         config,
       })
     );
@@ -262,7 +262,7 @@ describe('api interceptor', () => {
         data: {},
         status: 200,
         statusText: 'OK',
-        headers: { 'everest-authz-revision': 'revision-a' },
+        headers: { 'openeverest-authz-revision': 'revision-a' },
         config,
       })
     );

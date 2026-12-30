@@ -200,7 +200,7 @@ func (r *rollback) removeV2() []steps.Step {
 // restoreV1 returns the steps that restore v1.
 func (r *rollback) restoreV1() []steps.Step {
 	return []steps.Step{
-		{ID: StepRestorePlatform, Title: "Restore v1's accounts, settings and RBAC", Impact: impactNoOperator, Run: r.restorePlatform},
+		{ID: StepRestorePlatform, Title: "Give the accounts, settings and RBAC back to v1", Impact: impactNoOperator, Run: r.restorePlatform},
 		{ID: StepRemovePins, Title: "Remove the init image pins", Impact: impactNoOperator, Run: r.removePins},
 		{ID: StepRestoreOwnership, Title: "Restore the owner references and finalizers of v1", Impact: impactNoOperator, Run: r.restoreOwnership},
 		{ID: StepRestoreHelmOwnership, Title: "Give the namespaces back to the v1 Helm releases", Impact: impactNoOperator, Run: r.restoreHelmOwnership},
@@ -295,7 +295,7 @@ func Archive(p *state.Progress, now time.Time, host string) {
 // LeftInPlace says what rollback leaves of v2 and of the migration, and
 // why.
 const LeftInPlace = "Left in place: the Percona CRDs, which deleting would delete every database: OLM put them back at v1's versions as it installed v1's operators again; " +
-	"the v2 operators' leader-election Leases, which expire; " +
+	"the leader-election Leases of v2's operators that still run, which expire; " +
 	"and the work directory's copy of the export, which holds v1's credentials: delete it when you no longer need it. " +
 	"v2's CRDs, and the cluster's copy of the export and the ledger, are deleted: prepare exports v1 again"
 
@@ -304,6 +304,7 @@ const (
 	kindSecret    = "Secret"
 	kindConfigMap = "ConfigMap"
 	kindNamespace = "Namespace"
+	kindService   = "Service"
 )
 
 // schemaV1 returns the kind of the core API group named kind.

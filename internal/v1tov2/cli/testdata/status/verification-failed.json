@@ -40,5 +40,5 @@
     "rerunSafe": false,
     "next": "keep the cluster as it is, and open an issue"
   },
-  "next": "keep the cluster as it is and look at the failure of db-a/orders first; everest-v1-to-v2 adopt db-a/orders checks it again"
+  "next": "keep the cluster as it is and look at the failure of db-a/orders first; openeverest-v1-to-v2 adopt db-a/orders checks it again"
 }

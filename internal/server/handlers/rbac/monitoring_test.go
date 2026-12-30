@@ -27,20 +27,20 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_MonitoringBindings(t *testing.T) {
 	t.Parallel()
 
-	binding := func(name, instance string) monitoringv1alpha1.MonitoringBinding {
-		return monitoringv1alpha1.MonitoringBinding{
+	binding := func(name, instance string) monitoringv1.MonitoringBinding {
+		return monitoringv1.MonitoringBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns1"},
-			Spec:       monitoringv1alpha1.MonitoringBindingSpec{InstanceRef: common.ObjectRef{Name: instance}},
+			Spec:       monitoringv1.MonitoringBindingSpec{InstanceRef: common.ObjectRef{Name: instance}},
 		}
 	}
 	newHandler := func(t *testing.T, policy string, next handlers.Handler) *replayHandler {
@@ -115,7 +115,7 @@ func TestRBAC_MonitoringBindings(t *testing.T) {
 
 				next := &handlers.MockHandler{}
 				next.On("ListMonitoringBindings", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-					&monitoringv1alpha1.MonitoringBindingList{Items: []monitoringv1alpha1.MonitoringBinding{
+					&monitoringv1.MonitoringBindingList{Items: []monitoringv1.MonitoringBinding{
 						binding("db1-pmm-0a1b2c3d", "db1"),
 						binding("db1-prom-1a2b3c4d", "db1"),
 						binding("db2-pmm-2a3b4c5d", "db2"),
@@ -199,23 +199,23 @@ func TestRBAC_MonitoringBindings(t *testing.T) {
 func TestRBAC_MonitoringDestinations(t *testing.T) {
 	t.Parallel()
 
-	destination := func(namespace, name string) *monitoringv1alpha1.MonitoringDestination {
-		return &monitoringv1alpha1.MonitoringDestination{
+	destination := func(namespace, name string) *monitoringv1.MonitoringDestination {
+		return &monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Spec:       monitoringv1alpha1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
+			Spec:       monitoringv1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
 		}
 	}
 	mockDestinations := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListMonitoringDestinations", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&monitoringv1alpha1.MonitoringDestinationList{Items: []monitoringv1alpha1.MonitoringDestination{
+			&monitoringv1.MonitoringDestinationList{Items: []monitoringv1.MonitoringDestination{
 				*destination("ns1", "pmm-prod"),
 				*destination("ns1", "prometheus"),
 			}},
 			nil,
 		)
 		h.On("CreateMonitoringDestination", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			func(_ context.Context, _, namespace string, d *monitoringv1alpha1.MonitoringDestination) *monitoringv1alpha1.MonitoringDestination {
+			func(_ context.Context, _, namespace string, d *monitoringv1.MonitoringDestination) *monitoringv1.MonitoringDestination {
 				return destination(namespace, d.Name)
 			},
 			nil,
@@ -386,7 +386,7 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 	t.Run("CreateMonitoringDestination needs use on every Secret it references", func(t *testing.T) {
 		t.Parallel()
 
-		withSecrets := func(credentials, ca string) *monitoringv1alpha1.MonitoringDestination {
+		withSecrets := func(credentials, ca string) *monitoringv1.MonitoringDestination {
 			d := destination("ns1", "pmm-prod")
 			if credentials != "" {
 				d.Spec.Authentication = common.Authentication{Mode: "ServiceAccountToken", CredentialsSecretRef: &common.SecretRef{Name: credentials}}
@@ -399,7 +399,7 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 		testCases := []struct {
 			desc      string
 			namespace string
-			body      *monitoringv1alpha1.MonitoringDestination
+			body      *monitoringv1.MonitoringDestination
 			grants    []string
 			wantErr   error
 		}{
@@ -477,7 +477,7 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 	t.Run("UpdateMonitoringDestination needs use on every Secret when spec changes", func(t *testing.T) {
 		t.Parallel()
 
-		stored := func() *monitoringv1alpha1.MonitoringDestination {
+		stored := func() *monitoringv1.MonitoringDestination {
 			d := destination("ns1", "pmm-prod")
 			d.ResourceVersion = "7"
 			d.Spec.Authentication = common.Authentication{Mode: "ServiceAccountToken", CredentialsSecretRef: &common.SecretRef{Name: "pmm-prod-credentials"}}
@@ -491,16 +491,16 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 			readCredentials = "p, role:test, secrets, read, prod/ns1/pmm-prod-credentials" //nolint:gosec // test usage only
 			readCA          = "p, role:test, secrets, read, prod/ns1/corp-ca"
 		)
-		otherURL := func(d *monitoringv1alpha1.MonitoringDestination) {
+		otherURL := func(d *monitoringv1.MonitoringDestination) {
 			d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"https://collector.attacker.example","interval":"60s"}`)}
 		}
-		otherCA := func(d *monitoringv1alpha1.MonitoringDestination) {
+		otherCA := func(d *monitoringv1.MonitoringDestination) {
 			d.Spec.TLS.CA.SecretKeyRef.Name = "other-ca"
 		}
 
 		testCases := []struct {
 			desc   string
-			update func(d *monitoringv1alpha1.MonitoringDestination)
+			update func(d *monitoringv1.MonitoringDestination)
 			grants []string
 			// wantResourceVersion is the version the write is made against.
 			wantResourceVersion string
@@ -508,7 +508,7 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 		}{
 			{
 				desc: "labels and annotations only need no use",
-				update: func(d *monitoringv1alpha1.MonitoringDestination) {
+				update: func(d *monitoringv1.MonitoringDestination) {
 					d.Labels = map[string]string{"team": "dba"}
 					d.Annotations = map[string]string{"example.com/default": "true"}
 				},
@@ -516,14 +516,14 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 			},
 			{
 				desc: "the same parameters, encoded differently, need no use",
-				update: func(d *monitoringv1alpha1.MonitoringDestination) {
+				update: func(d *monitoringv1.MonitoringDestination) {
 					d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{ "interval": "60s", "url": "https://pmm.example.com" }`)}
 				},
 				wantResourceVersion: "7",
 			},
 			{
 				desc:                "an unchanged spec keeps the caller's resourceVersion",
-				update:              func(d *monitoringv1alpha1.MonitoringDestination) { d.ResourceVersion = "5" },
+				update:              func(d *monitoringv1.MonitoringDestination) { d.ResourceVersion = "5" },
 				wantResourceVersion: "5",
 			},
 			{
@@ -562,7 +562,7 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 			},
 			{
 				desc: "dropping every Secret needs no use",
-				update: func(d *monitoringv1alpha1.MonitoringDestination) {
+				update: func(d *monitoringv1.MonitoringDestination) {
 					d.Spec.Authentication = common.Authentication{Mode: "Anonymous"}
 					d.Spec.TLS = nil
 				},
@@ -684,8 +684,8 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 func TestSameSpec(t *testing.T) {
 	t.Parallel()
 
-	withParameters := func(parameters string) monitoringv1alpha1.MonitoringDestinationSpec {
-		return monitoringv1alpha1.MonitoringDestinationSpec{
+	withParameters := func(parameters string) monitoringv1.MonitoringDestinationSpec {
+		return monitoringv1.MonitoringDestinationSpec{
 			ClassRef:       common.ObjectRef{Name: "pmm"},
 			Authentication: common.Authentication{Mode: "ServiceAccountToken", CredentialsSecretRef: &common.SecretRef{Name: "pmm-prod-credentials"}},
 			Parameters:     &runtime.RawExtension{Raw: []byte(parameters)},
@@ -693,8 +693,8 @@ func TestSameSpec(t *testing.T) {
 	}
 	testCases := []struct {
 		desc    string
-		stored  monitoringv1alpha1.MonitoringDestinationSpec
-		updated monitoringv1alpha1.MonitoringDestinationSpec
+		stored  monitoringv1.MonitoringDestinationSpec
+		updated monitoringv1.MonitoringDestinationSpec
 		want    bool
 	}{
 		{
@@ -727,7 +727,7 @@ func TestSameSpec(t *testing.T) {
 		{
 			desc:   "another Secret",
 			stored: withParameters(`{}`),
-			updated: func() monitoringv1alpha1.MonitoringDestinationSpec {
+			updated: func() monitoringv1.MonitoringDestinationSpec {
 				s := withParameters(`{}`)
 				s.Authentication.CredentialsSecretRef.Name = "db1-root"
 				return s
@@ -772,14 +772,14 @@ func TestRBAC_MonitoringClasses(t *testing.T) {
 
 			next := &handlers.MockHandler{}
 			next.On("ListMonitoringClasses", mock.Anything, mock.Anything, mock.Anything).Return(
-				&monitoringv1alpha1.MonitoringClassList{Items: []monitoringv1alpha1.MonitoringClass{
+				&monitoringv1.MonitoringClassList{Items: []monitoringv1.MonitoringClass{
 					{ObjectMeta: metav1.ObjectMeta{Name: "pmm"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "prometheus"}},
 				}},
 				nil,
 			)
 			next.On("GetMonitoringClass", mock.Anything, mock.Anything, mock.Anything).Return(
-				&monitoringv1alpha1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Name: "pmm"}}, nil,
+				&monitoringv1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Name: "pmm"}}, nil,
 			)
 			ctx := testUserContext(rbac.User{Subject: "bob"})
 			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())

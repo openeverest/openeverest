@@ -27,9 +27,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
 
 const uiTypeNumber = "number"
@@ -167,7 +167,7 @@ func (f uiField) submitted(value any) (any, bool) {
 
 // uiFields returns the form controls the topology's UI schema binds to a
 // single Instance path.
-func uiFields(spec *corev1alpha1.ProviderSpec, topology string) ([]uiField, error) {
+func uiFields(spec *oecorev1.ProviderSpec, topology string) ([]uiField, error) {
 	if spec.UISchema == nil || len(spec.UISchema.Raw) == 0 {
 		return nil, nil
 	}
@@ -216,7 +216,7 @@ type rejection struct {
 func checkAccepted(
 	ctx context.Context,
 	cfg Config,
-	spec *corev1alpha1.ProviderSpec,
+	spec *oecorev1.ProviderSpec,
 	topology string,
 	fields []uiField,
 ) acceptance {

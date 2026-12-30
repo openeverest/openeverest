@@ -46,8 +46,6 @@ NOTE: for MacOS tilt needs to have installed and running `docker-desktop` tool. 
    npm install -g pnpm
    ```
 
-8. Clone [helm-charts](https://github.com/openeverest/helm-charts).
-
 > **NOTE**: This Tiltfile is focused on OpenEverest **core** development (the
 > API server, controller, CRDs and UI). Database providers (PSMDB, PXC, ...) are
 > developed in their own repositories, each with its own `dev/Tiltfile`. See
@@ -93,24 +91,26 @@ gcloud auth configure-docker <REGISTRY_REGION>-docker.pkg.dev
 
 
 ### 2. Configure and start Tilt
-1. Set environment variables:
+1. Set environment variables (optional):
 
-Copy file dev/.env.example to dev/.env and set the following environment variable:
+Tilt installs the Helm chart in `charts/openeverest` of this repository. To
+install another copy of the chart, copy file dev/.env.example to dev/.env and
+set the following environment variable:
 ```sh
-EVEREST_CHART_DIR=<path to github.com/openeverest/helm-charts>/charts/everest
+OPENEVEREST_CHART_DIR=<path to the chart directory>
 ```
 
 or set it manually in the terminal:
 
 ```sh
-export EVEREST_CHART_DIR=<path to github.com/openeverest/helm-charts>/charts/everest
+export OPENEVEREST_CHART_DIR=<path to the chart directory>
 ```
 
-The chart branch must match the OpenEverest line you are developing: `main` for
-v2, `v1.x` for v1. If your Tilt environment starts with errors, make sure the
-chart checkout is up to date.
-
 2. Set namespaces for the Everest components:
+
+Tilt installs core into `openeverest-system`. To install it into another
+namespace, set `OPENEVEREST_NAMESPACE` in dev/.env or in the terminal.
+
 
 Copy file dev/config.yaml.example to dev/config.yaml and:
 
@@ -123,7 +123,7 @@ Copy file dev/config.yaml.example to dev/config.yaml and:
 
 3. (Optional) If you want to debug the Everest Server remotely, set the following environment variable in .env file or in the terminal:
 ```sh
-export EVEREST_DEBUG=true
+export OPENEVEREST_DEBUG=true
 ```
 In such a case you can setup your IDE to connect to port on your `localhost` and use debugging tools in your IDE.
 
@@ -177,7 +177,7 @@ When you need a provider to run against the core you are building from source,
 run two Tilt instances against the same cluster:
 
 1. Start this core dev environment as usual (`make dev-up`). It manages
-   `everest-system` and the core CRDs.
+   `openeverest-system` and the core CRDs.
 2. In the provider repo, start its Tilt instance on a different port with the
    core installation disabled:
 
@@ -186,7 +186,7 @@ run two Tilt instances against the same cluster:
    ```
 
 The two instances manage disjoint Kubernetes objects (core owns
-`everest-system` + the core CRDs; the provider owns its own namespace + the
+`openeverest-system` + the core CRDs; the provider owns its own namespace + the
 database operator), so they run side by side without conflicting.
 
 ## Troubleshooting

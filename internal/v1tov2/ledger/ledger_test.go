@@ -15,12 +15,17 @@
 package ledger
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
@@ -44,7 +49,7 @@ func survey(t *testing.T, objs ...client.Object) *Survey {
 	return s
 }
 
-func names(refs []kube.ObjRef) []string {
+func refNames(refs []kube.ObjRef) []string {
 	out := make([]string, len(refs))
 	for i, r := range refs {
 		out[i] = r.Kind + " " + r.Key()
@@ -72,18 +77,18 @@ func TestBuild(t *testing.T) {
 		"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration",
 		"Secret everest-system/everest-jwt", "ConfigMap everest-system/everest-settings",
 	}
-	assert.Equal(t, want, names(r.Objects),
+	assert.Equal(t, want, refNames(r.Objects),
 		"the live objects of the manifest, namespaced in the release's namespace by default; everest-gone is gone",
 	)
 
-	assert.Equal(t, []string{"Namespace everest-monitoring"}, names(s.Namespaces))
-	assert.ElementsMatch(t, []string{"Namespace everest", "Namespace everest-system"}, names(s.KeptNamespaces))
+	assert.Equal(t, []string{"Namespace everest-monitoring"}, refNames(s.Namespaces))
+	assert.ElementsMatch(t, []string{"Namespace everest", "Namespace everest-system"}, refNames(s.KeptNamespaces))
 	assert.Len(t, l.Workloads, 2)
 	for _, w := range l.Workloads {
 		assert.Equal(t, int32(1), w.Replicas)
 	}
-	assert.Equal(t, []string{"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration"}, names(l.Webhooks))
-	assert.Equal(t, []string{"CustomResourceDefinition databaseclusters.everest.percona.com"}, names(s.CRDs))
+	assert.Equal(t, []string{"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration"}, refNames(l.Webhooks))
+	assert.Equal(t, []string{"CustomResourceDefinition databaseclusters.everest.percona.com"}, refNames(s.CRDs))
 	assert.False(t, s.OLMInstalledByV1)
 
 	kinds := make(map[string]int)
@@ -95,7 +100,7 @@ func TestBuild(t *testing.T) {
 		"DatabaseClusterRestore": 1, "DataImportJob": 1,
 	}
 	assert.Equal(t, wantKinds, kinds)
-	assert.Equal(t, []string{"BackupStorage everest/mig-s3"}, names(s.InUse), "finalize strips in-use-protection")
+	assert.Equal(t, []string{"BackupStorage everest/mig-s3"}, refNames(s.InUse), "finalize strips in-use-protection")
 	finalized := make([]string, 0, len(s.Finalized))
 	for _, f := range s.Finalized {
 		finalized = append(finalized, f.Object.Kind+" "+f.Object.Key())
@@ -155,11 +160,27 @@ func TestActions(t *testing.T) {
 	)
 	assert.Equal(t, "switch/remove-v1-release patch", steps(by("Namespace everest-system")), "the system namespace is kept")
 	assert.Equal(t, "switch/remove-v1-release delete", steps(by("Namespace everest-monitoring")))
-	assert.Equal(t, "switch/create-platform patch", steps(by("Secret everest-system/everest-jwt")), "a platform Secret is carried over")
-	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
-	assert.Equal(t, "switch/create-platform patch", steps(by("Secret everest-system/everest-blocklist")),
-		"a platform object the release doesn't render is handed over too",
+	assert.Equal(t, "switch/remove-v1-release keep", steps(by("Secret everest-system/everest-jwt")), "v1's platform Secret is left as it is")
+	assert.Equal(t, "switch/create-platform create", steps(by("Secret everest-system/openeverest-accounts")), "v2's accounts are created from v1's")
+	assert.Equal(t, "switch/create-platform create", steps(by("ConfigMap everest-system/openeverest-rbac")))
+	assert.Equal(t, "switch/remove-v1-release patch, switch/create-platform patch, finalize/remove-v1-platform patch", all("Namespace everest-system"),
+		"the system namespace is kept, marked as switched, and unmarked at finalize",
 	)
+	assert.Equal(t, "switch/remove-v1-release keep, finalize/remove-v1-platform delete", all("Secret everest-system/everest-jwt"),
+		"v1's platform Secret is left as it is until finalize",
+	)
+	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
+	assert.Equal(t, "finalize/remove-v1-credentials delete", all("Secret everest/everest-secrets-mig-pxc"),
+		"v1's credentials of a database are deleted at finalize, once its cluster reads v2's",
+	)
+	for _, a := range actions {
+		if a.Phase == state.PhaseSwitch {
+			assert.NotEqual(t, "Secret everest-system/everest-blocklist", a.Object.Kind+" "+a.Object.Key(),
+				"switch leaves v1's revoked sessions, which its release doesn't render, alone",
+			)
+		}
+		assert.NotEqual(t, "Secret everest-system/openeverest-jwt", a.Object.Kind+" "+a.Object.Key(), "v2 makes its own JWT key")
+	}
 	for _, a := range actions {
 		if a.Step == StepRemoveV1Release {
 			assert.NotEqual(t, V1Group, groupOf(a.Object), "v1's objects are left to finalize: %s", a.Object)
@@ -186,7 +207,7 @@ func TestActions(t *testing.T) {
 		"an object is listed at each step that acts on it, deleted last",
 	)
 	assert.Equal(t, "switch/freeze-v1 scale, switch/remove-v1-release delete", all("Deployment everest-system/everest-operator"))
-	assert.Equal(t, "finalize/cleanup delete", all("Secret everest-system/everest-v1-to-v2-export-*"))
+	assert.Equal(t, "finalize/cleanup delete", all("Secret everest-system/openeverest-v1-to-v2-export-*"))
 
 	seen := make(map[string]bool)
 	last := -1
@@ -301,4 +322,103 @@ func TestBuildRecordsCSVPhases(t *testing.T) {
 	require.Len(t, l.OLM, 1)
 	assert.Equal(t, "everest", l.OLM[0].Namespace)
 	assert.Equal(t, phases, l.OLM[0].CSVPhases)
+}
+
+func TestOperatorLeftovers(t *testing.T) {
+	t.Parallel()
+	ns := v1test.DBNamespace
+	operator := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+		Namespace: ns, Name: pxcOperatorDeployment, UID: "pxc-operator", Labels: map[string]string{olmOwnerLabel: "percona-xtradb-cluster-operator.v1.20.0"},
+	}}
+	lease := func(name, holder string) *coordinationv1.Lease {
+		return &coordinationv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID("lease-" + name)},
+			Spec:       coordinationv1.LeaseSpec{HolderIdentity: &holder},
+		}
+	}
+	webhookCert := v1test.NewSecret(ns, pxcWebhookSecret, "tls.crt")
+	webhookCert.UID = "pxc-webhook-ssl"
+	objs := append(v1test.Rendered(t),
+		operator,
+		lease("08db0feb.percona.com", "percona-xtradb-cluster-operator-6d4f8b9c7-x2kqz_0b7c6e1e-2f43-4a7e-9a35-6b1f1e1c2d3e"),
+		lease("my-app.example.com", "my-app-5b9d7c6f4-abcde_c1d2"),
+		webhookCert,
+	)
+	s := survey(t, objs...)
+	var leftovers []kube.ObjRef
+	for _, rec := range s.Ledger.OLM {
+		leftovers = append(leftovers, rec.Leftovers...)
+	}
+	assert.Equal(t, []string{"Lease everest/08db0feb.percona.com", "Secret everest/pxc-webhook-ssl"}, refNames(leftovers),
+		"the Lease the operator's pod holds and its webhook certificate, not another application's Lease",
+	)
+	for _, r := range leftovers {
+		assert.NotEmpty(t, r.UID, "%s is recorded by UID", r.Key())
+	}
+
+	s.OLMInstalledByV1 = true
+	actions := Actions(ActionsInput{Survey: s, SystemNamespace: v1test.SystemNamespace, DBNamespaces: []string{ns}})
+	got := make(map[string]string)
+	for _, a := range actions {
+		if a.Phase == state.PhaseFinalize {
+			got[a.Object.Kind+" "+a.Object.Key()] = a.Step + " " + string(a.Verb)
+		}
+	}
+	assert.Equal(t, StepDeleteV1Leftovers+" delete", got["Lease everest/08db0feb.percona.com"])
+	assert.Equal(t, StepDeleteV1Leftovers+" delete", got["Secret everest/pxc-webhook-ssl"])
+	assert.Equal(t, StepRemoveOLMCRDs+" delete", got["ClusterRole *"], "OLM's ClusterRoles, by their rule")
+	assert.Equal(t, StepRemoveOLMCRDs+" delete", got["CustomResourceDefinition *.operators.coreos.com"])
+}
+
+func TestOperatorLeftoversWithoutOLM(t *testing.T) {
+	t.Parallel()
+	holder := "percona-xtradb-cluster-operator-6d4f8b9c7-x2kqz_0b7c"
+	webhookCert := v1test.NewSecret(v1test.DBNamespace, pxcWebhookSecret, "tls.crt")
+	objs := append(v1test.Rendered(t),
+		&coordinationv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Namespace: v1test.DBNamespace, Name: "08db0feb.percona.com"},
+			Spec:       coordinationv1.LeaseSpec{HolderIdentity: &holder},
+		},
+		webhookCert,
+	)
+	s := survey(t, objs...)
+	for _, rec := range s.Ledger.OLM {
+		assert.Empty(t, rec.Leftovers, "without an operator OLM ran in %s, nothing there is v1's operator's", rec.Namespace)
+	}
+}
+
+func TestOLMOperators(t *testing.T) {
+	t.Parallel()
+	ns := v1test.DBNamespace
+	sub := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"name": "percona-xtradb-cluster-operator"}}}
+	sub.SetGroupVersionKind(SubscriptionGVK)
+	sub.SetNamespace(ns)
+	sub.SetName("percona-xtradb-cluster-operator")
+	operator := func(name string) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
+		u.SetGroupVersionKind(OperatorGVK)
+		u.SetName(name)
+		u.SetUID(types.UID("op-" + name))
+		return u
+	}
+	objs := append(v1test.Rendered(t), sub,
+		operator("percona-xtradb-cluster-operator."+ns),
+		// Another OLM's, for a namespace v1 doesn't use.
+		operator("my-operator.elsewhere"),
+	)
+	s := survey(t, objs...)
+	var ops []kube.ObjRef
+	for _, rec := range s.Ledger.OLM {
+		ops = append(ops, rec.Operators...)
+	}
+	require.Len(t, ops, 1)
+	assert.Equal(t, "percona-xtradb-cluster-operator."+ns, ops[0].Name)
+	assert.Equal(t, types.UID("op-percona-xtradb-cluster-operator."+ns), ops[0].UID)
+
+	s.OLMInstalledByV1 = true
+	actions := Actions(ActionsInput{Survey: s, SystemNamespace: v1test.SystemNamespace, DBNamespaces: []string{ns}})
+	listed := slices.ContainsFunc(actions, func(a planfile.Action) bool {
+		return a.Step == StepRemoveOLMCRDs && a.Object.Kind == "Operator" && a.Object.Name == ops[0].Name
+	})
+	assert.True(t, listed, "the plan lists the Operator's deletion")
 }

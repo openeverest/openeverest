@@ -87,7 +87,7 @@ When converting exclusive bounds (`gt`/`lt`) to HTML attributes:
 
 ## Examples:
 
-[OpenEverest TextInput “Number type” Story](https://openeverest.io/openeverest/?path=/story/textinput--number-type)
+OpenEverest TextInput “Number type” Story: run Storybook locally with `pnpm --dir ui/packages/ui-lib storybook` and open `http://localhost:6006/?path=/story/textinput--number-type`.
 
 ### Basic Number Field
 

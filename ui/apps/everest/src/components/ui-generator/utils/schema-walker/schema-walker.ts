@@ -25,13 +25,16 @@ export interface LeafComponentInfo {
   component: Component;
   key: string;
   generatedName: string;
+  // Label of the nearest labelled group around the component.
+  groupLabel?: string;
   generatedNameSegments: string[];
 }
 
 export const walkLeafComponents = (
   components: Record<string, Component | ComponentGroup>,
   visitor: (info: LeafComponentInfo) => void | false,
-  basePath: string | readonly string[] = ''
+  basePath: string | readonly string[] = '',
+  groupLabel?: string
 ): void => {
   const basePathSegments =
     typeof basePath === 'string'
@@ -47,7 +50,12 @@ export const walkLeafComponents = (
     if (item.uiType === 'group' || item.uiType === 'hidden') {
       const group = item as ComponentGroup;
       if (group.components) {
-        walkLeafComponents(group.components, visitor, generatedNameSegments);
+        walkLeafComponents(
+          group.components,
+          visitor,
+          generatedNameSegments,
+          group.label ?? groupLabel
+        );
       }
       continue;
     }
@@ -57,6 +65,7 @@ export const walkLeafComponents = (
       key,
       generatedName,
       generatedNameSegments,
+      groupLabel,
     });
 
     if (stop === false) return;

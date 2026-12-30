@@ -62,7 +62,6 @@ const merge = (switchOn: boolean, spec = savedSpec()) =>
     spec,
     sections,
     sectionKey: 'advanced',
-    topology: 'replicaSet',
     formData: {
       [TOGGLEABLE_SWITCHES_KEY]: { 'advanced~monitoring': switchOn },
       spec: { replicas: 5, monitoring: { url: 'http://pmm-2' } },
@@ -107,7 +106,6 @@ describe('mergeSectionEdit', () => {
       },
       sections: quantitySections,
       sectionKey: 'resources',
-      topology: 'replicaSet',
       // Form numbers match the stored quantities — must not rewrite them.
       formData: { spec: { resources: { cpu: 0.5, memory: 10 } } },
     });
@@ -154,6 +152,208 @@ describe('mergeSectionEdit', () => {
       })
     ).toEqual({
       resources: { limits: { 'nvidia.com/gpu': 4, cpu: '4' } },
+    });
+  });
+
+  describe('API defaults left after a toggle is switched off', () => {
+    const storageDefaults = [
+      {
+        path: 'spec.components.*.storage.type',
+        value: 'Persistent',
+      },
+      {
+        path: 'spec.components.*.service.type',
+        value: 'ClusterIP',
+      },
+    ];
+    const { sections: componentSections } = preprocessSchema({
+      replicaSet: {
+        sections: {
+          resources: {
+            components: {
+              hiddenNodes: {
+                uiType: 'group',
+                groupType: GroupType.Toggleable,
+                components: {
+                  replicas: {
+                    uiType: FieldType.Number,
+                    path: 'spec.components.hidden.replicas',
+                    fieldParams: { label: 'Replicas' },
+                  },
+                  disk: {
+                    uiType: FieldType.Number,
+                    path: 'spec.components.hidden.storage.size',
+                    fieldParams: { label: 'Disk' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }).replicaSet;
+
+    const switchOffComponent = (
+      spec: Record<string, unknown>,
+      allSections = componentSections
+    ) =>
+      mergeSectionEdit({
+        spec,
+        sections: allSections,
+        sectionKey: 'resources',
+        formData: {
+          [TOGGLEABLE_SWITCHES_KEY]: {
+            'resources~hiddenNodes': false,
+          },
+        },
+        apiDefaults: storageDefaults,
+      });
+
+    it('removes the default and the component it otherwise keeps alive', () => {
+      expect(
+        switchOffComponent({
+          components: {
+            engine: {
+              storage: { size: '20Gi', type: 'Persistent' },
+            },
+            hidden: {
+              replicas: 2,
+              storage: {
+                size: '10Gi',
+                type: 'Persistent',
+              },
+            },
+          },
+        })
+      ).toEqual({
+        components: {
+          engine: {
+            storage: { size: '20Gi', type: 'Persistent' },
+          },
+        },
+      });
+    });
+
+    it('keeps a value that differs from the API default', () => {
+      expect(
+        switchOffComponent({
+          components: {
+            hidden: {
+              replicas: 2,
+              storage: {
+                size: '10Gi',
+                type: 'Ephemeral',
+              },
+            },
+          },
+        })
+      ).toEqual({
+        components: {
+          hidden: {
+            storage: {
+              type: 'Ephemeral',
+            },
+          },
+        },
+      });
+    });
+
+    it('keeps the default next to a value the toggle does not own', () => {
+      expect(
+        switchOffComponent({
+          components: {
+            hidden: {
+              replicas: 2,
+              storage: {
+                size: '10Gi',
+                type: 'Persistent',
+                storageClass: 'fast',
+              },
+            },
+          },
+        })
+      ).toEqual({
+        components: {
+          hidden: {
+            storage: { type: 'Persistent', storageClass: 'fast' },
+          },
+        },
+      });
+    });
+
+    it('keeps a default another form field can edit', () => {
+      const { sections } = preprocessSchema({
+        replicaSet: {
+          sections: {
+            resources: {
+              components: componentSections.resources.components,
+            },
+            advanced: {
+              components: {
+                storageType: {
+                  uiType: FieldType.Select,
+                  path: 'spec.components.hidden.storage.type',
+                  fieldParams: {
+                    label: 'Storage type',
+                    options: [
+                      { label: 'Persistent', value: 'Persistent' },
+                      { label: 'Ephemeral', value: 'Ephemeral' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      }).replicaSet;
+
+      expect(
+        switchOffComponent(
+          {
+            components: {
+              hidden: {
+                replicas: 2,
+                storage: {
+                  size: '10Gi',
+                  type: 'Persistent',
+                },
+              },
+            },
+          },
+          sections
+        )
+      ).toEqual({
+        components: {
+          hidden: {
+            storage: {
+              type: 'Persistent',
+            },
+          },
+        },
+      });
+    });
+
+    it('does not remove a default from another object', () => {
+      expect(
+        switchOffComponent({
+          components: {
+            hidden: {
+              replicas: 2,
+              service: { type: 'ClusterIP' },
+              storage: {
+                size: '10Gi',
+                type: 'Persistent',
+              },
+            },
+          },
+        })
+      ).toEqual({
+        components: {
+          hidden: {
+            service: { type: 'ClusterIP' },
+          },
+        },
+      });
     });
   });
 

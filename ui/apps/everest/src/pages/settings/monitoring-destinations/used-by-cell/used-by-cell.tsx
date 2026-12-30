@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { List, ListItem } from '@mui/material';
-import { ShowMoreDialog } from '@percona/ui-lib';
+import { ShowMoreDialog } from '@openeverest/ui-lib';
 import { Messages } from '../monitoring-destinations.messages';
 import { DestinationUsage } from '../monitoring-destinations.types';
 

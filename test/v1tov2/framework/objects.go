@@ -62,14 +62,17 @@ const (
 )
 
 // skippedResources are the resources a ClusterSnapshot leaves out: those
-// that churn on their own, those other checks cover (pods), and those
-// served by aggregated APIs that compute them.
+// that churn on their own, such as the CertificateSigningRequests the
+// kubelets make and kube-controller-manager deletes once approved for an
+// hour, those other checks cover (pods), and those served by aggregated
+// APIs that compute them.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var skippedResources = map[schema.GroupResource]bool{
 	{Resource: "events"}:                                                   true,
 	{Group: "events.k8s.io", Resource: "events"}:                           true,
 	{Group: "coordination.k8s.io", Resource: "leases"}:                     true,
+	{Group: "certificates.k8s.io", Resource: "certificatesigningrequests"}: true,
 	{Resource: "endpoints"}:                                                true,
 	{Group: "discovery.k8s.io", Resource: "endpointslices"}:                true,
 	{Resource: "pods"}:                                                     true,
@@ -128,8 +131,7 @@ func SnapshotCluster(ctx context.Context, c *Cluster) (*ClusterSnapshot, error) 
 			return nil, fmt.Errorf("parse %s: %w", l.GroupVersion, err)
 		}
 		for _, r := range l.APIResources {
-			if strings.Contains(r.Name, "/") || !slices.Contains(r.Verbs, "list") ||
-				skippedResources[schema.GroupResource{Group: gv.Group, Resource: r.Name}] {
+			if !snapshotted(gv, r) {
 				continue
 			}
 			items, err := dyn.Resource(gv.WithResource(r.Name)).List(ctx, metav1.ListOptions{})
@@ -143,6 +145,14 @@ func SnapshotCluster(ctx context.Context, c *Cluster) (*ClusterSnapshot, error) 
 		}
 	}
 	return s, nil
+}
+
+// snapshotted reports whether a ClusterSnapshot records the objects of
+// the resource r of gv: a listable resource, not a subresource, but
+// skippedResources.
+func snapshotted(gv schema.GroupVersion, r metav1.APIResource) bool {
+	return !strings.Contains(r.Name, "/") && slices.Contains(r.Verbs, "list") &&
+		!skippedResources[schema.GroupResource{Group: gv.Group, Resource: r.Name}]
 }
 
 // objectKey names an object in a ClusterSnapshot: group/Kind

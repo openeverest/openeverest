@@ -55,13 +55,13 @@ const ThemeContextProvider = ({
     [colorMode, themeOptions]
   );
 
-  // Publish the host design tokens as `--everest-*` CSS variables and the active
+  // Publish the host design tokens as `--openeverest-*` CSS variables and the active
   // color scheme so plugins (which bundle their own MUI and can't read the host
   // React context) inherit the design system and re-render on dark-mode toggle.
   useEffect(() => {
     writeEverestTokens(theme);
     document.documentElement.setAttribute(
-      'data-everest-color-scheme',
+      'data-openeverest-color-scheme',
       colorMode
     );
   }, [theme, colorMode]);

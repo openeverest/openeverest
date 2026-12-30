@@ -14,14 +14,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { APIRequestContext, expect, Page } from '@playwright/test';
+import { expect, Page } from '@playwright/test';
 import { findRowAndClickActions, waitForDbListLoad } from './table';
-import { checkError } from '@e2e/utils/generic';
 import { TIMEOUTS } from '@e2e/constants';
 import { dismissOnboarding, loginCIUser } from './user';
 
 const ensureLoggedInOnDatabasesPage = async (page: Page) => {
-  await page.goto('/databases');
+  await page.goto('/instances');
   await page.waitForLoadState('domcontentloaded');
 
   const isAuthenticated = async () =>
@@ -62,27 +61,9 @@ const ensureLoggedInOnDatabasesPage = async (page: Page) => {
   if (isOnLoginPage) {
     await loginCIUser(page);
     await dismissOnboarding(page);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await page.waitForLoadState('domcontentloaded');
   }
-};
-
-export const getDbClustersListAPI = async (
-  namespace: string,
-  request: APIRequestContext,
-  token: string
-) => {
-  const response = await request.get(
-    `/v1/namespaces/${namespace}/database-clusters`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  );
-  await checkError(response);
-
-  return response.json();
 };
 
 export const findDbAndClickRow = async (page: Page, rowValue: string) => {

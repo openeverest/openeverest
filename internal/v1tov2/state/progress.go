@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -31,13 +32,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 const (
 	// ProgressName is the name of the ConfigMap that holds the progress
 	// record, in the system namespace.
-	ProgressName = "everest-v1-to-v2-progress"
+	ProgressName = "openeverest-v1-to-v2-progress"
 	// ProgressKey is the key of the record in the ConfigMap.
 	ProgressKey = "progress.json"
 	// ProgressSchemaVersion is the version of the record's format.
@@ -122,6 +123,16 @@ type Progress struct {
 	AcceptedRestarts []AcceptedRestart `json:"acceptedRestarts,omitempty"`
 	// History holds the last events, oldest first.
 	History []Event `json:"history,omitempty"`
+	// Notes are what a phase did that the user should know of, beyond its
+	// steps, as deleting an operator pod that ran on once deleted.
+	Notes []string `json:"notes,omitempty"`
+}
+
+// AddNote adds note to the notes of p, once.
+func (p *Progress) AddNote(note string) {
+	if !slices.Contains(p.Notes, note) {
+		p.Notes = append(p.Notes, note)
+	}
 }
 
 // PhaseProgress is the progress of a phase, or of a per-database scope.
@@ -158,7 +169,15 @@ type DatabaseProgress struct {
 	InstanceUID types.UID `json:"instanceUid,omitempty"`
 	// ReplacedPods are the pods adoption replaced.
 	ReplacedPods []string `json:"replacedPods,omitempty"`
-	Error        string   `json:"error,omitempty"`
+	// HandoverAt is when adopt handed the cluster over to the Instance,
+	// and FirstV2BackupAt when v2's first full backup of it completed: v2
+	// recovers to no point in time between the two.
+	HandoverAt      *metav1.Time `json:"handoverAt,omitempty"`
+	FirstV2BackupAt *metav1.Time `json:"firstV2BackupAt,omitempty"`
+	// LeftoversRemoved records that adopt removed v1 fields the
+	// provider's apply left on the custom resource: it does so once.
+	LeftoversRemoved bool   `json:"leftoversRemoved,omitempty"`
+	Error            string `json:"error,omitempty"`
 }
 
 // Key returns namespace/name.

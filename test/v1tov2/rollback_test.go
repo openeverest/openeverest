@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,13 +37,18 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/rollback"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -74,9 +80,11 @@ const rollbackFromEnv = "E2E_ROLLBACK_FROM"
 // 1.18.0 by default; "none" skips it.
 const upgradeToEnv = "E2E_ROLLBACK_UPGRADE_TO"
 
-// adoptStepSnapshot is the step of adopt before state.CreateInstanceStep,
-// which records the database.
-const adoptStepSnapshot = "snapshot"
+// adoptStepUnmark is the step of adopt before state.CreateInstanceStep,
+// after the one that converts v1's backups: rollback deletes the Backups
+// it made, keeping v1's backups, and puts back the marks it removed from
+// the operators' backups.
+const adoptStepUnmark = adopt.StepUnmarkBackups
 
 // installTimeout bounds each Helm install of switch in the scenarios that
 // make one fail, so that they don't wait out the default.
@@ -122,7 +130,9 @@ var rollbackAllow = []framework.Allow{
 		Why: "OLM and the v1 releases create their roles and bindings again, OLM's under generated names",
 	},
 	{Kind: "ServiceAccount", Changes: []framework.Change{framework.Replaced}, Why: "the operators' service accounts are created again"},
-	{Kind: "Service", Namespace: "everest-system", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's Services are created again"},
+	// Not the server's Service, everest: switch keeps it, and rollback
+	// gives it back to v1 in place, which assertV1Back checks.
+	{Kind: "Service", Namespace: "everest-system", Name: "everest-*", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's other Services are created again"},
 	{Kind: "ConfigMap", Namespace: "everest-system", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's ConfigMaps but the platform ones are created again"},
 	{Kind: "Secret", Name: "*-token-*", Why: "service account tokens follow their accounts"},
 	{Group: "admissionregistration.k8s.io", Changes: []framework.Change{framework.Replaced, framework.Created}, Why: "the webhooks of v1's operators are created again"},
@@ -134,10 +144,8 @@ var rollbackAllow = []framework.Allow{
 	{Kind: "Service", Name: "percona-xtradb-cluster-operator", Why: "the PXC operator creates its webhook's Service when it starts"},
 	{Kind: "Secret", Namespace: "everest-system", Name: "webhook-server-cert", Changes: []framework.Change{framework.Replaced}, Why: "v1's release generates its operator's webhook certificate again"},
 	{Group: "networking.k8s.io", Kind: "IPAddress", Why: "the cluster IPs of the Services created again"},
-	{
-		Kind: "Secret", Namespace: "everest-system", Name: "everest-*", Changes: []framework.Change{framework.Changed}, Parts: []string{framework.PartAnnotations},
-		Why: "the platform Secrets get Helm's annotations back, but for the resource policy switch added in the annotations hash",
-	},
+	// None for v1's platform Secrets and ConfigMaps: switch leaves them as
+	// they are, and v2 has its own, which rollback deletes.
 }
 
 // TestRollback rolls back from a switch crashed after each step in turn, a
@@ -156,6 +164,9 @@ func TestRollback(t *testing.T) {
 	tool := newTool(t)
 	require.NotEmpty(t, subscriptionCSVs(ctx, t), "v1 runs its operators through OLM")
 	migration = planFor(ctx, t, tool)
+	// v1's backup that the setup takes can trip PXC's binlog collector
+	// (#100): the first scenario's plan would find the database in error.
+	databasesStable(ctx, t)
 
 	for _, step := range rollbackFrom() {
 		scenario(ctx, t, tool, "rollback-from/"+step, func(t *testing.T) {
@@ -172,8 +183,8 @@ func TestRollback(t *testing.T) {
 		// prepare ran with the core chart: plan again with one whose images
 		// don't exist, then prepare again for the lockfile.
 		broken := brokenCoreChart(ctx, t)
-		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins, migration.ignore)...)
-		run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins)...)
+		run(ctx, t, tool, 0, nil, "prepare", "--yes")
 		res := runSwitch(ctx, t, tool, cli.ExitFailed, "", "--install-timeout", installTimeout)
 		assert.Contains(t, res.String(), ledger.StepInstallCore, "switch fails installing v2's core")
 	})
@@ -191,9 +202,15 @@ func TestRollback(t *testing.T) {
 	scenarioIf(ctx, t, tool, adopts, "adopt-crashed-before-its-instance", func(t *testing.T) {
 		t.Helper()
 		runSwitch(ctx, t, tool, 0, "")
-		scope := state.AdoptScope(d.Namespace, d.Name)
-		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepSnapshot)}, "adopt", d.Key(), "--yes")
+		b := backedUp(t)
+		scope := state.AdoptScope(b.Namespace, b.Name)
+		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepUnmark)}, "adopt", b.Key(), "--yes")
 		assert.NotEmpty(t, managedSecrets(ctx, t), "adopt copied the credentials and took its snapshot")
+		assert.Empty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt makes no BackupImport")
+		_, err := framework.Get(ctx, cluster.Client, backupGVK, b.Namespace, framework.BackupName(b))
+		assert.NoError(t, err, "adopt converted v1's backup %s", framework.BackupName(b))
+		// The scenario checks the rollback leaves none, every object of
+		// v1 as it was, and v1 backing up again.
 	})
 	t.Run("v1 upgrades after a rollback", func(t *testing.T) {
 		upgradeV1(ctx, t)
@@ -210,6 +227,7 @@ func TestRollback(t *testing.T) {
 
 		scope := state.AdoptScope(d.Namespace, d.Name)
 		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + state.CreateInstanceStep)}, "adopt", d.Key(), "--yes")
+		require.NoError(t, operatorsSettled(ctx))
 		before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
 		res := run(ctx, t, tool, int(cli.ExitBlocked), nil, "rollback", "--yes", "--break-lock")
 		assert.Contains(t, res.Stderr, "rollback to v1 is not available: adoption started for "+d.Key())
@@ -218,12 +236,96 @@ func TestRollback(t *testing.T) {
 		assert.False(t, st.Rollback.Available)
 		assert.NotEqual(t, string(state.StateRollingBack), st.State, "a refused rollback changes nothing")
 		// The adoption crashed with the Instance created: its provider may
-		// be rolling the database's pods, which isn't rollback's doing.
-		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
+		// be rolling the database's pods, and removing the PMM token of a
+		// database it doesn't monitor, which isn't rollback's doing.
+		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true, Droppable: pmmTokenKeys},
 			framework.Allow{Name: state.ManagedBy + "*", Why: "the progress records the lock --break-lock takes"},
 			framework.Allow{Group: "apps", Namespace: d.Namespace, Why: "the provider of the Instance adopt created reconciles the database's workloads"},
 		)
 	})
+}
+
+// operatorsSettled waits until the Percona operators that run lead, and
+// the PXC operator has set up its webhook: a Lease counts when a
+// Deployment of everest-system named its holder's pod. A new operator
+// waits for the leader Lease of the one it replaced to expire, up to a
+// minute and a half after switch, and only then does the PXC operator
+// take over the Service percona-xtradb-cluster-operator the provider's
+// chart created: it sets the Service's owner and selector. That is the
+// operator settling, which a snapshot taken before it would put down to
+// whatever ran next.
+func operatorsSettled(ctx context.Context) error {
+	return framework.Eventually(ctx, 5*time.Minute, 5*time.Second, "the Percona operators to lead", func() error {
+		leases := &unstructured.UnstructuredList{}
+		leases.SetAPIVersion("coordination.k8s.io/v1")
+		leases.SetKind("LeaseList")
+		if err := cluster.Client.List(ctx, leases, client.InNamespace(framework.SystemNamespace)); err != nil {
+			return err
+		}
+		deployments := &appsv1.DeploymentList{}
+		if err := cluster.Client.List(ctx, deployments, client.InNamespace(framework.SystemNamespace)); err != nil {
+			return err
+		}
+		for _, l := range leases.Items {
+			if !strings.HasSuffix(l.GetName(), ".percona.com") {
+				continue
+			}
+			holder, _, _ := unstructured.NestedString(l.Object, "spec", "holderIdentity")
+			name, _, _ := strings.Cut(holder, "_")
+			// The Lease of an operator that is gone, as v1's
+			// everest-operator after switch, stays as it was left.
+			if !slices.ContainsFunc(deployments.Items, func(d appsv1.Deployment) bool {
+				// <deployment>-<pod template hash>-<suffix>
+				rest, ok := strings.CutPrefix(name, d.Name+"-")
+				return ok && strings.Count(rest, "-") == 1
+			}) {
+				continue
+			}
+			pod := &corev1.Pod{}
+			err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: name}, pod)
+			if err != nil {
+				return fmt.Errorf("the Lease %s is held by %q: %w", l.GetName(), holder, err)
+			}
+			if pod.DeletionTimestamp != nil {
+				return fmt.Errorf("the Lease %s is held by %q, which is deleted", l.GetName(), holder)
+			}
+		}
+		svc := &corev1.Service{}
+		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: "percona-xtradb-cluster-operator"}, svc)
+		if client.IgnoreNotFound(err) != nil {
+			return err
+		}
+		if err == nil && len(svc.OwnerReferences) == 0 {
+			return errors.New("the PXC operator hasn't set up its webhook Service yet")
+		}
+		return nil
+	})
+}
+
+// backedUp returns a database of the installation with a backup storage.
+func backedUp(t *testing.T) *framework.Database {
+	t.Helper()
+	for _, d := range installation.Databases {
+		if d.BackupStorage != "" {
+			return d
+		}
+	}
+	t.Fatal("the installation has no database with backups")
+	return nil
+}
+
+// listOf returns the objects of gvk in namespace, nil when the kind is
+// gone.
+func listOf(ctx context.Context, t *testing.T, gvk schema.GroupVersionKind, namespace string) []unstructured.Unstructured {
+	t.Helper()
+	l := &unstructured.UnstructuredList{}
+	l.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+	err := cluster.Client.List(ctx, l, client.InNamespace(namespace))
+	if meta.IsNoMatchError(err) {
+		return nil
+	}
+	require.NoError(t, err)
+	return l.Items
 }
 
 // rollbackFrom returns the steps of switch to roll back from.
@@ -265,10 +367,75 @@ func scenario(ctx context.Context, t *testing.T, tool *framework.Tool, name stri
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll, rollbackAllow...)
 		assertV1Back(ctx, t, tool, v1)
 		v1WritesAndBacksUp(ctx, t)
+		databasesStable(ctx, t)
 	})
 	if !ok {
 		t.Fatalf("v1 isn't back after the scenario %s: the next scenarios would start from a broken installation", name)
 	}
+}
+
+// stableFor is how long every database must stay ready, with no container
+// restarting, for databasesStable.
+const stableFor = time.Minute
+
+// databasesStable checks every database is ready again after the
+// scenario's backup, and stays so for stableFor, with no container of its
+// pods restarting: a database left in error fails its scenario, not the
+// next one's plan. The PXC operator removes the binlog collector's
+// timeline file each time it reconciles a succeeded backup, which races
+// the collector: it exits on "update timeline file", and its restarts
+// put the cluster in error until the operator stops (#100). That
+// settles: the wait allows it, and names it when it doesn't.
+func databasesStable(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var restarts map[string]int32
+	since := time.Time{}
+	err := framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "every database ready and stable for "+stableFor.String(), func() error {
+		if err := installation.WaitReady(ctx, cluster, 20*time.Second); err != nil {
+			since = time.Time{}
+			return err
+		}
+		now, err := containerRestarts(ctx)
+		if err != nil {
+			return err
+		}
+		if since.IsZero() || !maps.Equal(now, restarts) {
+			restarts, since = now, time.Now()
+		}
+		if time.Since(since) < stableFor {
+			return fmt.Errorf("ready since %s, no container restarted", since.Format(time.TimeOnly))
+		}
+		return nil
+	})
+	if err != nil {
+		for _, d := range installation.Databases {
+			if d.Engine == framework.PXC && collectorDown(ctx, d) {
+				t.Errorf("%s: the binlog collector crash-loops, %s", d.Key(), pxcCollectorIssue)
+			}
+		}
+	}
+	require.NoError(t, err)
+}
+
+// containerRestarts returns the restart count of each container of the
+// databases' pods, by pod/container.
+func containerRestarts(ctx context.Context) (map[string]int32, error) {
+	out := make(map[string]int32)
+	for _, d := range installation.Databases {
+		pods := &corev1.PodList{}
+		if err := cluster.Client.List(ctx, pods, client.InNamespace(d.Namespace)); err != nil {
+			return nil, err
+		}
+		for _, p := range pods.Items {
+			if !strings.HasPrefix(p.Name, d.Name+"-") || p.Status.Phase == corev1.PodSucceeded {
+				continue
+			}
+			for _, cs := range p.Status.ContainerStatuses {
+				out[p.Name+"/"+cs.Name] = cs.RestartCount
+			}
+		}
+	}
+	return out, nil
 }
 
 // scenarioIf runs scenario name when ok, and skips it otherwise: one
@@ -306,7 +473,11 @@ func runSwitch(ctx context.Context, t *testing.T, tool *framework.Tool, exit int
 	if fault != "" {
 		env = []string{fault}
 	}
-	return run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	res := run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	if exit == 0 {
+		checkCoreImages(ctx, t)
+	}
+	return res
 }
 
 // rollbackV1 rolls back, breaking the lock a crash left.
@@ -332,8 +503,6 @@ func run(ctx context.Context, t *testing.T, tool *framework.Tool, exit int, env 
 type migrationArgs struct {
 	// pins are the --provider arguments of plan.
 	pins []string
-	// ignore are the --ignore-blocker arguments of plan and prepare.
-	ignore []string
 }
 
 // migration are the arguments of the lane's plans and prepares, which
@@ -343,22 +512,15 @@ type migrationArgs struct {
 var migration migrationArgs
 
 // planFor returns the arguments that plan and prepare the migration of
-// the installation as the switch lanes do: PostgreSQL on the release
-// pinned below the adoption floor (wantPinned), until
-// provider-percona-postgresql#152, and the monitoring blocker ignored
-// with PMM. It first deletes the databases no provider release takes
+// the installation as the switch lanes do, with the releases of
+// wantPinned. It first deletes the databases no provider release takes
 // over yet.
 func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationArgs {
 	t.Helper()
 	var m migrationArgs
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		m.ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
-	var pins map[inventory.Engine]string
-	pins, m.pins = planPins(ctx, t, tool)
-	if engines := unplannable(pins); len(engines) > 0 {
+	var pins, refused map[inventory.Engine]string
+	pins, m.pins, refused = planPins(ctx, t, tool)
+	if engines := unplannable(pins, refused); len(engines) > 0 {
 		removeDatabases(ctx, t, engines)
 	}
 	require.NotEmpty(t, installation.Databases)
@@ -368,14 +530,16 @@ func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationA
 // prepare plans and prepares the migration, again after a rollback.
 func prepare(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
-	args, _ := coreChartArgs(ctx, t, t.TempDir())
-	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins, migration.ignore)...)
-	run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+	args, _ := coreChartArgs(ctx, t)
+	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins)...)
+	run(ctx, t, tool, 0, nil, "prepare", "--yes")
 }
 
 // serverImage is the server's image repository in the core chart's
-// values, which the controller's defaults to.
-var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/\S+$`)
+// values, which the controller's defaults to: the first image repository
+// set there, ghcr.io/openeverest/openeverest in a published chart and
+// openeverest.local/openeverest in the checkout's (make v1-to-v2-e2e-core).
+var serverImage = regexp.MustCompile(`(?m)^    repository: [a-z0-9.-]+/\S+$`)
 
 // brokenCoreChart returns the core chart with images that don't exist,
 // for switch to fail at install-core, as when a registry is unreachable:
@@ -383,7 +547,8 @@ var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/
 // that ran it could never uninstall v2.
 func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	in, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
+	c := coreChart(ctx, t)
+	in, err := os.ReadFile(c.Path)
 	require.NoError(t, err)
 	zr, err := gzip.NewReader(bytes.NewReader(in))
 	require.NoError(t, err)
@@ -414,7 +579,7 @@ func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	require.True(t, changed, "the core chart's values name its image repository")
 	require.NoError(t, tw.Close())
 	require.NoError(t, zw.Close())
-	p := filepath.Join(t.TempDir(), "openeverest-"+coreChartVersion()+".tgz")
+	p := filepath.Join(t.TempDir(), "openeverest-"+c.Version+".tgz")
 	require.NoError(t, os.WriteFile(p, out.Bytes(), 0o600))
 	return p
 }
@@ -477,6 +642,11 @@ func assertV1Back(ctx context.Context, t *testing.T, tool *framework.Tool, befor
 	crds, err := cluster.Kubectl(ctx, "get", "crds", "-o", "name")
 	require.NoError(t, err)
 	assert.NotContains(t, crds, ".openeverest.io", "v2's CRDs are deleted: v1's next upgrade fails on them")
+
+	svc := &corev1.Service{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: "everest"}, svc))
+	assert.NotContains(t, svc.Labels, common.ServerServiceLabel, "v2's controller no longer keeps the server's Service")
+	assert.NotEqual(t, common.ServerSelectorLabels(), svc.Spec.Selector, "the server's Service selects v1's server")
 
 	api, err := framework.LoginV1(ctx, cluster, "admin", framework.AdminPassword)
 	require.NoError(t, err, "v1's admin logs in")

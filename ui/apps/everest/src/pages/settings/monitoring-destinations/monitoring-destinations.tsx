@@ -15,7 +15,7 @@
 import { useMemo, useState } from 'react';
 import { Add } from '@mui/icons-material';
 import { Alert, Button } from '@mui/material';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import { type MRT_ColumnDef } from 'material-react-table';
 import { DeleteDestinationDialog } from './delete-destination-dialog/delete-destination-dialog';
 import { DestinationStatusCell } from './destination-status-cell/destination-status-cell';

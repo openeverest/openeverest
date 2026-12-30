@@ -5,11 +5,13 @@ corner radius and light/dark mode, switching live.
 
 The host shares only React with plugins. Each plugin bundles its own MUI, so a
 host MUI upgrade never breaks an already-built plugin. This package bridges the
-two: it reads the host's `--everest-*` design tokens (CSS variables) and builds
+two: it reads the host's `--openeverest-*` design tokens (CSS variables) and builds
 a MUI theme from them with the plugin's MUI.
 
-Requires an OpenEverest host that publishes the tokens (v2.0.0-dev.4 or later).
-Tokens the host doesn't publish fall back to MUI defaults.
+Requires an OpenEverest host that publishes the `--openeverest-*` tokens: a
+release later than v2.0.0-alpha.2. Version 0.1.x reads the
+`everest`-prefixed tokens of earlier hosts. Tokens the host doesn't publish fall
+back to MUI defaults.
 
 ## Install
 
@@ -64,7 +66,7 @@ export default register;
 
 | Prop | Required | Value |
 |---|---|---|
-| `cacheKey` | Yes | Emotion cache key, also the class-name prefix of the plugin's styles. Use the plugin name; lowercase letters and `-` only. Must be unique across plugins and not `percona-css` (the host's). |
+| `cacheKey` | Yes | Emotion cache key, also the class-name prefix of the plugin's styles. Use the plugin name; lowercase letters and `-` only. Must be unique across plugins and not `openeverest` (the host's). |
 | `nonce` | Under the host CSP | `api.cssNonce`. Without it the browser blocks the plugin's styles. |
 | `children` | Yes | The plugin UI. |
 
@@ -81,14 +83,14 @@ such as chart libraries or canvas drawing.
 
 The host publishes CSS custom properties on `:root`:
 
-- `--everest-color-<name>` and `--everest-color-<name>-<shade>`: palette, text,
+- `--openeverest-color-<name>` and `--openeverest-color-<name>-<shade>`: palette, text,
   background and divider colours;
-- `--everest-font-<variant>-<property>`: typography per MUI variant;
-- `--everest-radius`: corner radius, unitless pixels.
+- `--openeverest-font-<variant>-<property>`: typography per MUI variant;
+- `--openeverest-radius`: corner radius, unitless pixels.
 
-The mode is `data-everest-color-scheme="light" | "dark"` on `<html>`. Code that
+The mode is `data-openeverest-color-scheme="light" | "dark"` on `<html>`. Code that
 doesn't use MUI can read these directly, e.g.
-`color: var(--everest-color-text-secondary)`.
+`color: var(--openeverest-color-text-secondary)`.
 
 The full list is in
 [`everest-tokens.ts`](https://github.com/openeverest/openeverest/blob/main/ui/packages/design/src/theme-context-provider/everest-tokens.ts).

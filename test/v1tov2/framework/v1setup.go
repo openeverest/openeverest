@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // v1InstallTimeout bounds each attempt at installing a v1 chart. Its
@@ -54,6 +55,46 @@ func helmInstallV1(ctx context.Context, c *Cluster, namespace string, args ...st
 	return nil
 }
 
+// addNamespaceV1 runs everestctl namespaces add for namespace, and retries it
+// once, for the reason helmInstallV1 does. everestctl has no timeout of its
+// own and waits for the hook forever, so each attempt gets
+// v1InstallTimeout. everestctl refuses a namespace it manages already, even
+// with --take-ownership, so the retry starts from scratch: it deletes the
+// namespace, and with it the OLM objects and the Helm release in it.
+func addNamespaceV1(ctx context.Context, c *Cluster, everestctl, namespace string) error {
+	timeout, err := time.ParseDuration(v1InstallTimeout)
+	if err != nil {
+		return err
+	}
+	add := func() error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		_, err := Run(ctx, everestctl, "namespaces", "add", namespace, "--kubeconfig", c.Kubeconfig, "--skip-wizard")
+		return err
+	}
+	err = add()
+	if err == nil {
+		return nil
+	}
+	Logf("adding %s with everestctl failed, retrying once: %v\n%s", namespace, err, HookDiagnostics(ctx, c, namespace))
+	databases, listErr := c.Kubectl(ctx, "-n", namespace, "get", "databaseclusters.everest.percona.com", "-o", "name")
+	if listErr != nil {
+		return errors.Join(err, fmt.Errorf("list the databases of %s: %w", namespace, listErr))
+	}
+	if strings.TrimSpace(databases) != "" {
+		return errors.Join(err, fmt.Errorf("not deleting %s, which has databases", namespace))
+	}
+	Logf("deleting the namespace %s, to add it again", namespace)
+	if _, delErr := c.Kubectl(ctx, "delete", "namespace", namespace, wait, "--timeout", "10m"); delErr != nil {
+		return errors.Join(err, fmt.Errorf("delete the namespace %s: %w", namespace, delErr))
+	}
+	if retryErr := add(); retryErr != nil {
+		Logf("adding %s with everestctl failed again:\n%s", namespace, HookDiagnostics(ctx, c, namespace))
+		return fmt.Errorf("%w; retried: %w", err, retryErr)
+	}
+	return nil
+}
+
 // HookDiagnostics describes the Helm hook Jobs of namespace, with their pods'
 // logs, the namespace's events and its Subscriptions.
 func HookDiagnostics(ctx context.Context, c *Cluster, namespace string) string {
@@ -76,6 +117,9 @@ func HookDiagnostics(ctx context.Context, c *Cluster, namespace string) string {
 		"-o", "custom-columns=NAME:.metadata.name,STATE:.status.state,"+
 			"CURRENT:.status.currentCSV,INSTALLED:.status.installedCSV,PLAN:.status.installPlanRef.name")
 	dump("installplans", "get", "installplans.operators.coreos.com")
+	// Who last wrote each Subscription, and its conditions: OLM's
+	// resolution fails when a Subscription lost track of its CSV.
+	dump("subscriptions in full", "get", "subscriptions.operators.coreos.com", "-o", "yaml", "--show-managed-fields")
 	dump("events", "get", "events", "--sort-by=.lastTimestamp")
 	return b.String()
 }

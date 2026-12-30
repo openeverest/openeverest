@@ -10,7 +10,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -o jsonpath='{.status.conditions[?(@.type=="Accepted")].status}/{.status.conditions[?(@.type=="Accepted")].reason}' -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-defaults
@@ -18,7 +18,7 @@ spec:
             controllerName: example.com/mon-api
             extensionManaged:
               requires:
-                metrics: true
+                metrics: {}
             authModes:
             - name: Anonymous
           EOF
@@ -28,7 +28,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-no-block
@@ -43,7 +43,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-no-agent
@@ -62,7 +62,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-a-class-name-that-is-longer-than-sixty-three-characters
@@ -78,7 +78,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-no-modes
@@ -92,7 +92,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-modes
@@ -115,7 +115,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-duplicate-modes
@@ -132,7 +132,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-no-controller
@@ -147,7 +147,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-unqualified-controller
@@ -163,7 +163,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -o jsonpath='{.spec.extensionManaged.requires.kinds}' -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-kinds
@@ -171,7 +171,7 @@ spec:
             controllerName: openeverest.io/monitoring-coroot
             extensionManaged:
               requires:
-                connection: true
+                connection: {}
                 kinds: [mongodb, postgresql, microsoft.sql_server, example.com/engine]
               signals:
                 metrics: {}
@@ -185,7 +185,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-bad-kinds
@@ -204,7 +204,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-too-many-kinds
@@ -224,7 +224,7 @@ spec:
     try:
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringClass
           metadata:
             name: mon-api-cel-class
@@ -232,7 +232,7 @@ spec:
             controllerName: example.com/mon-api
             extensionManaged:
               requires:
-                metrics: true
+                metrics: {}
             authModes:
             - name: Anonymous
     - script:
@@ -277,7 +277,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}' -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: pmm-defaults
@@ -290,7 +290,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: a-destination-name-that-is-longer-than-sixty-three-characters-xyz
@@ -302,7 +302,7 @@ spec:
           (contains($stderr, 'a MonitoringDestination name must be at most 63 characters')): true
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: pmm-prod
@@ -329,7 +329,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -o jsonpath='{.spec.authentication.mode}' -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: no-authentication
@@ -342,7 +342,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: token-without-secret
@@ -356,7 +356,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: anonymous-with-secret
@@ -370,7 +370,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: ca-and-skip
@@ -387,7 +387,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: empty-ca
@@ -406,7 +406,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -o jsonpath='{.spec.destinationRef.kind}/{.status.conditions[?(@.type=="Configured")].status}/{.status.conditions[?(@.type=="Configured")].reason}' -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringBinding
           metadata:
             name: orders-defaults
@@ -420,7 +420,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringBinding
           metadata:
             name: orders-cluster-destination
@@ -433,7 +433,7 @@ spec:
           "(contains($stderr, 'spec.destinationRef.kind: Unsupported value'))": true
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringBinding
           metadata:
             name: orders-pmm
@@ -498,7 +498,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -o jsonpath='{.spec.monitoring.destinations[*].destinationRef.kind}' -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: eight-destinations
@@ -521,7 +521,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: nine-destinations
@@ -545,7 +545,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: same-destination-twice
@@ -562,7 +562,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: same-entry-twice
@@ -579,7 +579,7 @@ spec:
     - script:
         content: |
           kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: bad-names
@@ -598,7 +598,7 @@ spec:
     try:
     - apply:
         resource:
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Instance
           metadata:
             name: sources
@@ -657,7 +657,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Provider
           metadata:
             name: mon-api-cel-provider
@@ -695,7 +695,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -o jsonpath='{.spec.monitoring.componentTypes.engine.podMetadata}' -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Provider
           metadata:
             name: mon-api-cel-provider-defaults
@@ -712,7 +712,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Provider
           metadata:
             name: mon-api-cel-provider-empty-logs
@@ -730,7 +730,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
-          apiVersion: core.openeverest.io/v1alpha1
+          apiVersion: core.openeverest.io/v1
           kind: Provider
           metadata:
             name: mon-api-cel-provider-monitoring-kind

@@ -17,7 +17,9 @@ package switchover
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -33,18 +35,24 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
 // fakeBuilder returns a fake client builder with a scheme of its own: the
@@ -387,6 +395,102 @@ func TestOperatorGate(t *testing.T) {
 	require.NoError(t, s.noOperators(t.Context(), fakeContext(c, &out), keep))
 }
 
+// TestNoOperatorsDeletesStuckPods: an operator pod deleted more than a
+// margin ago, which still runs, as when it missed its SIGTERM, is deleted
+// at once when its token is bound to it, however long its grace period,
+// and the progress notes it; with a legacy token, or none, switch refuses,
+// naming the node and when the kubelet kills it. One deleted just now is
+// waited for.
+func TestNoOperatorsDeletesStuckPods(t *testing.T) {
+	t.Parallel()
+	bound := corev1.Volume{Name: "kube-api-access-x", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+		Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}}},
+	}}}
+	legacy := corev1.Volume{Name: "token", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "operator-token"}}}
+	stuck := time.Now().Add(-5 * time.Minute)
+	for _, tc := range []struct {
+		name      string
+		deletedAt time.Time
+		grace     int64
+		volumes   []corev1.Volume
+		// controller is the kind of the pod's controller, ReplicaSet by
+		// default.
+		controller string
+		wantForce  bool
+		wantErr    string
+	}{
+		{name: "past its grace period, with a bound token", deletedAt: stuck, grace: 30, volumes: []corev1.Volume{bound}, wantForce: true},
+		{name: "within a long grace period, with a bound token", deletedAt: stuck, grace: 600, volumes: []corev1.Volume{bound}, wantForce: true},
+		{
+			name: "with a legacy token", deletedAt: stuck, grace: 600, volumes: []corev1.Volume{bound, legacy},
+			wantErr: "still runs. Deleting the pod object wouldn't stop its operator: " +
+				"it mounts the legacy service account token of Secret operator-token, which stays valid. " +
+				"The kubelet on node-1 kills it at " + stuck.Add(600*time.Second).UTC().Format("15:04:05 UTC") +
+				", when its grace period of 600s ends. Next: run switch again after that; if the pod still runs then, " +
+				"restart the kubelet on node-1, or drain that node",
+		},
+		{name: "with no token", deletedAt: stuck, grace: 30, wantErr: "it has no bound service account token"},
+		{name: "deleted just now", deletedAt: time.Now(), grace: 600, volumes: []corev1.Volume{bound}, wantErr: "(deleted at "},
+		{
+			name: "of a StatefulSet", deletedAt: stuck, grace: 30, volumes: []corev1.Volume{bound}, controller: "StatefulSet",
+			wantErr: "(deleted at ",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, p := operatorDeployment("everest", "percona/percona-xtradb-cluster-operator:1.20.0", nil, true)
+			p.UID = "u1"
+			p.OwnerReferences = []metav1.OwnerReference{{
+				APIVersion: "apps/v1", Kind: cmp.Or(tc.controller, "ReplicaSet"), Name: "psmdb-operator-7d9", UID: "rs", Controller: new(true),
+			}}
+			p.Spec.NodeName = "node-1"
+			p.Spec.Volumes = tc.volumes
+			p.Finalizers = []string{"test/held"} // The fake client keeps a deleted object only with a finalizer.
+			// The API server sets the deletionTimestamp to the end of the
+			// grace period.
+			p.DeletionTimestamp = &metav1.Time{Time: tc.deletedAt.Add(time.Duration(tc.grace) * time.Second)}
+			p.DeletionGracePeriodSeconds = new(tc.grace)
+			token := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "operator-token"},
+				Type:       corev1.SecretTypeServiceAccountToken,
+			}
+			var forced []client.DeleteOption
+			c := fakeBuilder().WithObjects(p, token).WithInterceptorFuncs(interceptor.Funcs{
+				Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+					forced = opts
+					obj.SetFinalizers(nil) // Gone from the API.
+					return c.Update(ctx, obj)
+				},
+			}).Build()
+			var out bytes.Buffer
+			sc := fakeContext(c, &out)
+			sc.Progress = state.NewStore(c, "everest-system")
+			s := &switcher{o: Options{Poll: 20 * time.Millisecond}, operatorGate: 200 * time.Millisecond}
+			err := s.noOperators(t.Context(), sc, nil)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				assert.Nil(t, forced, "the pod object stays")
+				return
+			}
+			require.NoError(t, err)
+			opts := &client.DeleteOptions{}
+			opts.ApplyOptions(forced)
+			assert.Equal(t, ptr.To[int64](0), opts.GracePeriodSeconds)
+			assert.Equal(t, types.UID("u1"), *opts.Preconditions.UID)
+			assert.Contains(t, out.String(), fmt.Sprintf("delete the object of pod everest/psmdb-operator-0 (pxc) at once: deleted at %s, "+
+				"it still runs on node-1, and its grace period of %ds ends only at %s",
+				tc.deletedAt.UTC().Format("15:04:05 UTC"), tc.grace, p.DeletionTimestamp.UTC().Format("15:04:05 UTC"),
+			))
+			assert.Contains(t, out.String(), "its bound token is now rejected, so the operator can't act even if its process lingers")
+			pr, err := sc.Progress.Load(t.Context())
+			require.NoError(t, err)
+			require.Len(t, pr.Notes, 1)
+			assert.Contains(t, pr.Notes[0], "switch deleted the object of pod everest/psmdb-operator-0 (pxc), which still ran on node-1 after its deletion at")
+		})
+	}
+}
+
 func TestPinSettle(t *testing.T) {
 	t.Parallel()
 	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "db1-cfg", UID: "u", Generation: 2}}
@@ -573,42 +677,40 @@ func TestHandedOverService(t *testing.T) {
 	live := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "everest-system", Name: "everest", UID: "u",
-			Labels:      map[string]string{"app.kubernetes.io/name": "everest", managedByLabel: helmManagedBy, "user": "kept"},
-			Annotations: map[string]string{helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: "everest-system"},
+			Labels: map[string]string{
+				"app.kubernetes.io/name": "everest", managedByLabel: helmManagedBy, "user": "kept",
+				"app.kubernetes.io/instance": "everest", "kustomize.toolkit.fluxcd.io/name": "everest",
+			},
+			Annotations: map[string]string{
+				helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: "everest-system",
+				"argocd.argoproj.io/tracking-id":                    "everest:/Service:everest-system/everest",
+				"service.beta.kubernetes.io/aws-load-balancer-type": "nlb",
+			},
 		},
 		Spec: corev1.ServiceSpec{
 			Type: corev1.ServiceTypeLoadBalancer, ClusterIP: "10.0.0.10", ClusterIPs: []string{"10.0.0.10"},
 			IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol}, IPFamilyPolicy: &policy,
 			LoadBalancerIP: "203.0.113.7", ExternalTrafficPolicy: corev1.ServiceExternalTrafficPolicyLocal, HealthCheckNodePort: 31000,
-			Ports:    []corev1.ServicePort{{Name: "http", Port: 8080, NodePort: 30080}},
+			Ports:    []corev1.ServicePort{{Name: "https", Port: 443, NodePort: 30443, TargetPort: intstr.FromString("https")}},
 			Selector: map[string]string{"app.kubernetes.io/name": "everest-server"},
 		},
 	}
-	rendered := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app.kubernetes.io/name": "openeverest"}},
-		Spec: corev1.ServiceSpec{
-			Type: corev1.ServiceTypeLoadBalancer, ExternalTrafficPolicy: corev1.ServiceExternalTrafficPolicyLocal,
-			Ports:    []corev1.ServicePort{{Name: "http", Port: 8080}},
-			Selector: map[string]string{"app.kubernetes.io/name": "openeverest-server"},
-		},
-	}
-	got := handedOverService(live, rendered, "openeverest", "everest-system")
+	got := handedOverService(live)
+	assert.Equal(t, types.UID("u"), got.UID, "the same Service")
+	assert.Equal(t, corev1.ServiceTypeLoadBalancer, got.Spec.Type)
 	assert.Equal(t, "10.0.0.10", got.Spec.ClusterIP)
-	assert.Equal(t, int32(30080), got.Spec.Ports[0].NodePort)
+	assert.Equal(t, int32(443), got.Spec.Ports[0].Port)
+	assert.Equal(t, int32(30443), got.Spec.Ports[0].NodePort)
 	assert.Equal(t, "203.0.113.7", got.Spec.LoadBalancerIP)
 	assert.Equal(t, int32(31000), got.Spec.HealthCheckNodePort)
-	assert.Equal(t, rendered.Spec.Selector, got.Spec.Selector, "v2's server")
-	assert.Equal(t, "openeverest", got.Annotations[helmReleaseNameAnnotation])
-	assert.Equal(t, "openeverest", got.Labels["app.kubernetes.io/name"])
-	assert.Equal(t, "kept", got.Labels["user"])
-	assert.Equal(t, types.UID("u"), got.UID, "the same Service")
-
-	// v2 renders it as ClusterIP: no node ports to keep.
-	rendered.Spec.Type = corev1.ServiceTypeClusterIP
-	got = handedOverService(live, rendered, "openeverest", "everest-system")
-	assert.Zero(t, got.Spec.Ports[0].NodePort)
-	assert.Zero(t, got.Spec.HealthCheckNodePort)
-	assert.Equal(t, "10.0.0.10", got.Spec.ClusterIP)
+	assert.Equal(t, common.ServerSelectorLabels(), got.Spec.Selector, "v2's server")
+	assert.Equal(t, intstr.FromInt32(common.ServerPort), got.Spec.Ports[0].TargetPort)
+	assert.Equal(t, map[string]string{
+		"app.kubernetes.io/name": "everest", "user": "kept", common.ServerServiceLabel: common.ServerServiceValue,
+	}, got.Labels, "no Helm or GitOps marks, and v2's controller's")
+	assert.Equal(t, map[string]string{"service.beta.kubernetes.io/aws-load-balancer-type": "nlb"}, got.Annotations)
+	assert.Nil(t, gitops.Of(got), "no GitOps controller applies it any more")
+	assert.Equal(t, "everest", live.Labels["app.kubernetes.io/instance"], "live is left as it is")
 }
 
 func TestProvidersTimeout(t *testing.T) {
@@ -616,6 +718,18 @@ func TestProvidersTimeout(t *testing.T) {
 	o := Options{InstallTimeout: 5 * time.Minute}
 	// Every extension may take its whole install timeout, after the gate.
 	assert.Greater(t, providersTimeout(o), operatorGate+maxExtensions*(o.InstallTimeout+providerWait))
+}
+
+// TestNoV2FinalizerIsV1s fails when detach would strip a finalizer of v2:
+// v1's group, everest.percona.com, means v1 only.
+func TestNoV2FinalizerIsV1s(t *testing.T) {
+	t.Parallel()
+	for _, f := range v1test.V2Finalizers(t) {
+		for _, kind := range []string{"DatabaseCluster", "BackupStorage", "MonitoringConfig", "Instance", "Backup"} {
+			assert.False(t, v1Finalizer(kind, f), "detach would strip v2's finalizer %s from a %s", f, kind)
+		}
+		assert.False(t, backupFinalizer("", f), "detach would strip v2's finalizer %s from a backup", f)
+	}
 }
 
 // TestOwnerChangeFollowsPlan checks that owner-audit removes from a backup

@@ -36,21 +36,21 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 type fakeGetter struct {
-	providers map[string]*corev1alpha1.Provider
-	classes   map[string]*monitoringv1alpha1.MonitoringClass
-	storages  map[string]*backupv1alpha1.BackupStorageClass
+	providers map[string]*oecorev1.Provider
+	classes   map[string]*monitoringv1.MonitoringClass
+	storages  map[string]*backupv1.BackupStorageClass
 	err       error
 }
 
-func (g fakeGetter) GetProvider(_ context.Context, key ctrlclient.ObjectKey) (*corev1alpha1.Provider, error) {
+func (g fakeGetter) GetProvider(_ context.Context, key ctrlclient.ObjectKey) (*oecorev1.Provider, error) {
 	if g.err != nil {
 		return nil, g.err
 	}
@@ -60,7 +60,7 @@ func (g fakeGetter) GetProvider(_ context.Context, key ctrlclient.ObjectKey) (*c
 	return nil, k8serrors.NewNotFound(schema.GroupResource{Group: "core.openeverest.io", Resource: "providers"}, key.Name)
 }
 
-func (g fakeGetter) GetMonitoringClass(_ context.Context, key ctrlclient.ObjectKey) (*monitoringv1alpha1.MonitoringClass, error) {
+func (g fakeGetter) GetMonitoringClass(_ context.Context, key ctrlclient.ObjectKey) (*monitoringv1.MonitoringClass, error) {
 	if g.err != nil {
 		return nil, g.err
 	}
@@ -70,7 +70,7 @@ func (g fakeGetter) GetMonitoringClass(_ context.Context, key ctrlclient.ObjectK
 	return nil, k8serrors.NewNotFound(schema.GroupResource{Group: "monitoring.openeverest.io", Resource: "monitoringclasses"}, key.Name)
 }
 
-func (g fakeGetter) GetBackupStorageClass(_ context.Context, key ctrlclient.ObjectKey) (*backupv1alpha1.BackupStorageClass, error) {
+func (g fakeGetter) GetBackupStorageClass(_ context.Context, key ctrlclient.ObjectKey) (*backupv1.BackupStorageClass, error) {
 	if g.err != nil {
 		return nil, g.err
 	}
@@ -82,13 +82,13 @@ func (g fakeGetter) GetBackupStorageClass(_ context.Context, key ctrlclient.Obje
 
 func testGetter() fakeGetter {
 	return fakeGetter{
-		providers: map[string]*corev1alpha1.Provider{
+		providers: map[string]*oecorev1.Provider{
 			"psmdb": {
 				ObjectMeta: metav1.ObjectMeta{Name: "psmdb"},
-				Spec: corev1alpha1.ProviderSpec{
-					Secrets: map[string]corev1alpha1.SecretDefinition{
+				Spec: oecorev1.ProviderSpec{
+					Secrets: map[string]oecorev1.SecretDefinition{
 						"user": {
-							ParametersSchema: &commonv1alpha1.ParametersSchema{
+							ParametersSchema: &commonv1.ParametersSchema{
 								OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 									Type: "object",
 									Properties: map[string]apiextensionsv1.JSONSchemaProps{
@@ -103,35 +103,35 @@ func testGetter() fakeGetter {
 				},
 			},
 		},
-		classes: map[string]*monitoringv1alpha1.MonitoringClass{
+		classes: map[string]*monitoringv1.MonitoringClass{
 			"pmm": {
 				ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-				Spec: monitoringv1alpha1.MonitoringClassSpec{
-					AuthModes: []commonv1alpha1.AuthMode{
+				Spec: monitoringv1.MonitoringClassSpec{
+					AuthModes: []commonv1.AuthMode{
 						{
 							Name: "ServiceAccountToken",
-							Credentials: &commonv1alpha1.CredentialKeys{
+							Credentials: &commonv1.CredentialKeys{
 								Required: []string{"token"},
 								Optional: []string{"orgID"},
 							},
 						},
-						{Name: commonv1alpha1.AuthModeAnonymous},
+						{Name: commonv1.AuthModeAnonymous},
 					},
 				},
 			},
 		},
-		storages: map[string]*backupv1alpha1.BackupStorageClass{
+		storages: map[string]*backupv1.BackupStorageClass{
 			"s3": {
 				ObjectMeta: metav1.ObjectMeta{Name: "s3"},
-				Spec: backupv1alpha1.BackupStorageClassSpec{
-					AuthModes: []commonv1alpha1.AuthMode{
+				Spec: backupv1.BackupStorageClassSpec{
+					AuthModes: []commonv1.AuthMode{
 						{
 							Name: "AccessKey",
-							Credentials: &commonv1alpha1.CredentialKeys{
+							Credentials: &commonv1.CredentialKeys{
 								Required: []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"},
 							},
 						},
-						{Name: commonv1alpha1.AuthModeWorkloadIdentity},
+						{Name: commonv1.AuthModeWorkloadIdentity},
 					},
 				},
 			},
@@ -307,7 +307,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "monitoring class reserved mode takes no Secret",
 			secret: &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Labels: classLabels("pmm", commonv1alpha1.AuthModeAnonymous)},
+				ObjectMeta: metav1.ObjectMeta{Labels: classLabels("pmm", commonv1.AuthModeAnonymous)},
 				StringData: map[string]string{"token": "glsa_token"},
 			},
 			wantIs:  ErrInvalidSecret,
@@ -360,7 +360,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "backup storage class reserved mode takes no Secret",
 			secret: &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Labels: storageClassLabels("s3", commonv1alpha1.AuthModeWorkloadIdentity)},
+				ObjectMeta: metav1.ObjectMeta{Labels: storageClassLabels("s3", commonv1.AuthModeWorkloadIdentity)},
 				StringData: map[string]string{"token": "t"},
 			},
 			wantIs:  ErrInvalidSecret,

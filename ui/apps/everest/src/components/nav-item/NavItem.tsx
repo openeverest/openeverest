@@ -24,7 +24,7 @@ import {
 } from '@mui/material';
 import React, { useRef } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { OverflowTooltip } from '@percona/ui-lib';
+import { OverflowTooltip } from '@openeverest/ui-lib';
 import { NavItemProps } from './NavItem.types';
 
 export const NavItem = ({

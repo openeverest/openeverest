@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Alert, AlertTitle, Box } from '@mui/material';
-import { CodeCopyBlock } from '@percona/ui-lib';
+import { CodeCopyBlock } from '@openeverest/ui-lib';
 import { Instance } from 'shared-types/api.types';
 import { Messages } from './storage-issues.messages';
 import { describeStorageIssue } from './storage-issues.utils';

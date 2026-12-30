@@ -129,7 +129,7 @@ const zephyrMap: Record<string, string> = {
       }) => {
         expect(storageClasses.length).toBeGreaterThan(0);
 
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, db);
 
         // await page.getByTestId('toggle-button-group-input-db-type').waitFor();
@@ -188,7 +188,7 @@ const zephyrMap: Record<string, string> = {
         });
 
         await test.step('Check db list and status', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           // TODO: try re-enable after fix for: https://perconadev.atlassian.net/browse/EVEREST-1693
           if (size != 1 || db != 'psmdb') {
             await waitForStatus(page, clusterName, 'Initializing', 30000);
@@ -457,7 +457,7 @@ const zephyrMap: Record<string, string> = {
         let customProxyTestId = 'toggle-button-proxies-custom';
 
         await test.step('Change resource options', async () => {
-          await page.goto('databases');
+          await page.goto('instances');
           await findDbAndClickRow(page, clusterName);
           await page.getByTestId('edit-resources-button').click();
           if (db !== 'pxc') {
@@ -503,7 +503,7 @@ const zephyrMap: Record<string, string> = {
         });
 
         await test.step('Wait for cluster status', async () => {
-          await page.goto('databases');
+          await page.goto('instances');
           // TODO: try re-enable after fix for: https://perconadev.atlassian.net/browse/EVEREST-1693
           if (size != 1 || db != 'psmdb') {
             await waitForStatus(page, clusterName, 'Initializing', 60000);
@@ -519,7 +519,7 @@ const zephyrMap: Record<string, string> = {
         test.skip(size !== 3, 'We only enable external access for size 3');
 
         await test.step('Set ipSourceRange', async () => {
-          await page.goto('databases');
+          await page.goto('instances');
           await findDbAndClickRow(page, clusterName);
           await page.getByTestId('edit-advanced-configuration-db-btn').click();
           await page

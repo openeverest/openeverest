@@ -74,7 +74,7 @@ describe('authorization revision sync', () => {
       .mockResolvedValueOnce(
         new Response(null, {
           headers: {
-            'everest-authz-revision': 'revision-a',
+            'openeverest-authz-revision': 'revision-a',
             etag: '"revision-a"',
           },
         })
@@ -122,14 +122,14 @@ describe('authorization revision sync', () => {
       .mockResolvedValueOnce(
         new Response(null, {
           headers: {
-            'everest-authz-revision': 'revision-a',
+            'openeverest-authz-revision': 'revision-a',
             etag: '"session-a"',
           },
         })
       )
       .mockResolvedValueOnce(
         new Response(null, {
-          headers: { 'everest-authz-revision': 'revision-b' },
+          headers: { 'openeverest-authz-revision': 'revision-b' },
         })
       );
     vi.stubGlobal('fetch', fetchMock);
@@ -178,7 +178,7 @@ describe('authorization revision sync', () => {
     finishFetch?.(
       new Response(null, {
         headers: {
-          'everest-authz-revision': 'revision-a',
+          'openeverest-authz-revision': 'revision-a',
           etag: '"stale-session"',
         },
       })
@@ -193,7 +193,7 @@ describe('authorization revision sync', () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve(
         new Response(null, {
-          headers: { 'everest-authz-revision': 'revision-a' },
+          headers: { 'openeverest-authz-revision': 'revision-a' },
         })
       )
     );
