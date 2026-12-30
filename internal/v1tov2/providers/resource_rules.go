@@ -44,6 +44,14 @@ type ResourceRules struct {
 	RequestsWithinLimits bool
 }
 
+// The GA releases of the Percona providers, the first built on OpenEverest
+// v2.0.0-rc.1, which change their admission and defaults (spec 015).
+const (
+	psmdbGA      = "0.8.0"
+	pxcGA        = "0.7.0"
+	postgreSQLGA = "0.10.0"
+)
+
 // resourceRulesSince are the rules of the releases of a provider from Since
 // on, until the next entry.
 type resourceRulesSince struct {
@@ -62,11 +70,11 @@ func resourceRulesOf(e Extension) []resourceRulesSince {
 	both := ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}
 	switch e {
 	case PSMDB:
-		return []resourceRulesSince{{Since: "0.8.0", ResourceRules: both}}
+		return []resourceRulesSince{{Since: psmdbGA, ResourceRules: both}}
 	case PXC:
-		return []resourceRulesSince{{Since: "0.7.0", ResourceRules: both}}
+		return []resourceRulesSince{{Since: pxcGA, ResourceRules: both}}
 	case PostgreSQL:
-		return []resourceRulesSince{{Since: "0.10.0", ResourceRules: both}}
+		return []resourceRulesSince{{Since: postgreSQLGA, ResourceRules: both}}
 	case PMM:
 		// A monitoring plugin, which runs no Instance.
 		return nil

@@ -49,7 +49,7 @@ func (c *converter) convertPSMDB() error {
 		onlyCPUAndMemory().
 		storage(object(rs0, "volumeSpec", "persistentVolumeClaim"), path+".volumeSpec.persistentVolumeClaim").
 		configuration(str(rs0, "configuration")).
-		perconaAffinity(rs0, path, corev1.LabelHostname).
+		perconaAffinity(rs0, path, corev1.LabelHostname, nil).
 		image(str(c.cr, "spec", "image"), "spec.image")
 	if !sharded {
 		engine.service(object(rs0, "expose"), path+".expose")
@@ -172,7 +172,7 @@ func (c *converter) psmdbSharding() error {
 		onlyCPUAndMemory().
 		storage(object(cfg, "volumeSpec", "persistentVolumeClaim"), cfgPath+".volumeSpec.persistentVolumeClaim").
 		configuration(str(cfg, "configuration")).
-		perconaAffinity(cfg, cfgPath, corev1.LabelHostname).
+		perconaAffinity(cfg, cfgPath, corev1.LabelHostname, nil).
 		done()
 	if err != nil {
 		return err
@@ -195,7 +195,7 @@ func (c *converter) psmdbSharding() error {
 		onlyCPUAndMemory().
 		configuration(str(mongos, "configuration")).
 		service(object(mongos, "expose"), mongosPath+".expose").
-		perconaAffinity(mongos, mongosPath, affinityOff).
+		perconaAffinity(mongos, mongosPath, affinityOff, nil).
 		done()
 }
 

@@ -77,7 +77,7 @@ func minimumsOf(e Extension) []minimumsSince {
 			},
 		},
 		{
-			Since: "0.8.0",
+			Since: psmdbGA,
 			Minimums: Minimums{
 				CPU:            resource.MustParse("600m"),
 				Memory:         resource.MustParse("512M"),
