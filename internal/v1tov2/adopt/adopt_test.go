@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -333,9 +334,13 @@ func TestCopySecret(t *testing.T) {
 		Namespace: testNS, Source: "keys-v1", Target: "orders-mongodb-encryption-key", Holds: "the key the data is encrypted with",
 	}}
 	src := secret("keys-v1", map[string]string{"encryption-key": "k1"})
+	// ourCopy is the copy of an earlier run, whose data changed since.
+	ourCopy := secret(cp.Target, map[string]string{"encryption-key": "k2"})
+	ourCopy.Annotations = map[string]string{state.CreatedByAnnotation: migration, CopiedFromAnnotation: "keys-v1"}
 	testCases := []struct {
 		name    string
 		target  *corev1.Secret
+		reads   []string
 		dryRun  bool
 		created bool
 		err     string
@@ -346,7 +351,23 @@ func TestCopySecret(t *testing.T) {
 		{
 			name:   "refuses to replace another encryption key",
 			target: secret(cp.Target, map[string]string{"encryption-key": "k2"}),
-			err:    "exists with other data",
+			err: "the Secret db-a/orders-mongodb-encryption-key exists with other data than keys-v1, which holds the key the data is encrypted with, " +
+				"and the provider would read it instead. adopt didn't create it, and the cluster doesn't read it: " +
+				"if nothing else does either, as when it is a leftover, delete it, then run adopt again",
+		},
+		{
+			name:   "refuses to replace its own copy that changed",
+			target: ourCopy,
+			err: "adopt copied keys-v1 to it in an earlier run, and one of the two changed since. " +
+				"Neither the cluster nor the provider reads the copy until the Instance exists: " +
+				"delete it, then run adopt again, which copies keys-v1 again",
+		},
+		{
+			name:   "never says to delete a Secret the cluster reads",
+			target: ourCopy,
+			reads:  []string{"keys-v1", cp.Target},
+			err: "The cluster reads it, as its custom resource names it, while the plan has it read keys-v1: " +
+				"don't delete or change either Secret, and report it",
 		},
 	}
 	for _, tc := range testCases {
@@ -354,13 +375,16 @@ func TestCopySecret(t *testing.T) {
 			t.Parallel()
 			objs := []client.Object{src.DeepCopy()}
 			if tc.target != nil {
-				objs = append(objs, tc.target)
+				objs = append(objs, tc.target.DeepCopy())
 			}
 			c := v1test.NewClient(t, nil, objs...)
-			created, err := copySecret(t.Context(), c, cp, migration, tc.dryRun)
+			created, err := copySecret(t.Context(), c, cp, migration, tc.reads, tc.dryRun)
 			if tc.err != "" {
 				require.ErrorIs(t, err, errDifferentData)
 				assert.ErrorContains(t, err, tc.err)
+				if slices.Contains(tc.reads, cp.Target) {
+					assert.NotContains(t, err.Error(), "delete it")
+				}
 				return
 			}
 			require.NoError(t, err)
