@@ -226,10 +226,19 @@ func secretContent(ctx context.Context, secrets *secretcache.Reader, namespace, 
 
 // applyStatus server-side-applies every status field core owns, so a
 // condition or verdict left out (Deleting once the storage is no longer
-// referenced, the verdict of a deleted class) is removed.
+// referenced, the verdict of a deleted class) is removed. It writes nothing
+// when the status already holds exactly these conditions and verdicts: a
+// storage that reads a Secret the cache does not hold is reconciled every
+// secretcache.Resync, mostly with nothing changed.
 func (r *BackupStorageReconciler) applyStatus(
 	ctx context.Context, bs *backupv1.BackupStorage, conditions []metav1.Condition, verdicts []backupv1.BackupClassVerdict,
 ) error {
+	// Core writes all of the status, so a condition the status holds and
+	// conditions do not is one the apply would remove.
+	if len(bs.Status.Conditions) == len(conditions) && ssa.ConditionsCurrent(bs.Status.Conditions, conditions) &&
+		slices.Equal(bs.Status.BackupClasses, verdicts) {
+		return nil
+	}
 	conds := make([]any, 0, len(conditions))
 	for _, cond := range conditions {
 		cond.LastTransitionTime = metav1.Now()

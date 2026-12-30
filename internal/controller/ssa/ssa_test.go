@@ -140,3 +140,38 @@ func TestApplyConditionLastTransitionTime(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, got.Status)
 	assert.True(t, got.LastTransitionTime.After(since.Time), "a status change moves lastTransitionTime, got %s", got.LastTransitionTime)
 }
+
+func TestConditionsCurrent(t *testing.T) {
+	t.Parallel()
+	since := metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	existing := []metav1.Condition{
+		{Type: "Accepted", Status: metav1.ConditionTrue, Reason: "Accepted", Message: "ok", ObservedGeneration: 2, LastTransitionTime: since},
+		{Type: "Ready", Status: metav1.ConditionFalse, Reason: "Probing", ObservedGeneration: 2, LastTransitionTime: since},
+	}
+	same := existing[0]
+	same.LastTransitionTime = metav1.Now()
+	changed := func(mutate func(*metav1.Condition)) metav1.Condition {
+		c := same
+		mutate(&c)
+		return c
+	}
+
+	for _, tc := range []struct {
+		name  string
+		conds []metav1.Condition
+		want  bool
+	}{
+		{name: "unchanged but for lastTransitionTime", conds: []metav1.Condition{same}, want: true},
+		{name: "none", want: true},
+		{name: "status", conds: []metav1.Condition{changed(func(c *metav1.Condition) { c.Status = metav1.ConditionFalse })}},
+		{name: "reason", conds: []metav1.Condition{changed(func(c *metav1.Condition) { c.Reason = "Other" })}},
+		{name: "message", conds: []metav1.Condition{changed(func(c *metav1.Condition) { c.Message = "other" })}},
+		{name: "observedGeneration", conds: []metav1.Condition{changed(func(c *metav1.Condition) { c.ObservedGeneration = 3 })}},
+		{name: "a condition not there yet", conds: []metav1.Condition{same, changed(func(c *metav1.Condition) { c.Type = "Deleting" })}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, ssa.ConditionsCurrent(existing, tc.conds))
+		})
+	}
+}

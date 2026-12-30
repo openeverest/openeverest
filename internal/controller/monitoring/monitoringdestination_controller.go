@@ -128,6 +128,13 @@ func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			return ctrl.Result{}, nil
 		}
 	}
+	// A destination that reads a Secret the cache does not hold is
+	// reconciled every secretcache.Resync, mostly with nothing changed: an
+	// apply then would be a write that changes nothing.
+	if ssa.ConditionsCurrent(dst.Status.Conditions, []metav1.Condition{cond}) &&
+		int(dst.Status.AttachedInstances) == attached.Count {
+		return secrets.Result(), nil
+	}
 	// One apply for every status field this owner writes: a second apply
 	// would prune the first one's fields.
 	if err := ssa.ApplyCondition(ctx, r.Client, dst, dst.Status.Conditions, contractmonitoring.MaterializerFieldOwner, cond,

@@ -15,6 +15,7 @@
 package backup
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"testing"
@@ -31,6 +32,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
@@ -213,4 +215,99 @@ func TestBackupStorageReadsSecretsTheCacheDoesNotHold(t *testing.T) {
 			assert.Equal(t, metav1.ConditionTrue, cond.Status, cond.Message)
 		})
 	}
+}
+
+// countStatusApplies counts the status applies made through c.
+func countStatusApplies(t *testing.T, c client.Client) (client.Client, *int) { //nolint:ireturn // the reconciler takes the interface
+	t.Helper()
+	w, ok := c.(client.WithWatch)
+	require.True(t, ok)
+	applies := new(int)
+	return interceptor.NewClient(w, interceptor.Funcs{
+		SubResourceApply: func(ctx context.Context, c client.Client, sub string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+			*applies++
+			return c.SubResource(sub).Apply(ctx, obj, opts...)
+		},
+	}), applies
+}
+
+// A storage that reads a Secret the cache does not hold is reconciled
+// every secretcache.Resync, mostly with nothing changed: it then writes no
+// status. A change of Accepted, of its observedGeneration or of a verdict
+// is still written.
+func TestBackupStorageWritesStatusOnlyWhenItChanges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	storageClass := &backupv1.BackupStorageClass{
+		ObjectMeta: metav1.ObjectMeta{Name: "s3"},
+		Spec: backupv1.BackupStorageClassSpec{
+			AuthModes: []common.AuthMode{{Name: "AccessKey", Credentials: &common.CredentialKeys{Required: []string{"key"}}}},
+		},
+	}
+	storage := verdictStorage(`{}`, nil)
+	storage.Spec.Parameters = nil
+	cached, applies := countStatusApplies(t, newVerdictTestClient(t, storageClass, storage, claimedClass(1)))
+	live := newVerdictTestClient(t, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "ns"}, Data: map[string][]byte{"key": []byte("v")},
+	})
+	r := &BackupStorageReconciler{Client: cached, APIReader: live}
+	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(storage)}
+	reconcile := func() *backupv1.BackupStorage {
+		t.Helper()
+		result, err := r.Reconcile(ctx, req)
+		require.NoError(t, err)
+		require.Equal(t, ctrl.Result{RequeueAfter: secretcache.Resync}, result)
+		got := &backupv1.BackupStorage{}
+		require.NoError(t, cached.Get(ctx, req.NamespacedName, got))
+		return got
+	}
+	accepted := func(bs *backupv1.BackupStorage) metav1.Condition {
+		t.Helper()
+		cond := meta.FindStatusCondition(bs.Status.Conditions, backupv1.BackupStorageConditionAccepted)
+		require.NotNil(t, cond)
+		return *cond
+	}
+
+	first := reconcile()
+	require.Equal(t, 1, *applies)
+	require.Equal(t, metav1.ConditionTrue, accepted(first).Status, accepted(first).Message)
+	require.Len(t, first.Status.BackupClasses, 1)
+
+	again := reconcile()
+	assert.Equal(t, 1, *applies, "a requeue with nothing changed writes no status")
+	assert.Equal(t, first.ResourceVersion, again.ResourceVersion)
+	assert.Equal(t, accepted(first), accepted(again))
+
+	// The Secret the cache does not hold loses its key: no event says so,
+	// the requeue finds it.
+	secret := &corev1.Secret{}
+	require.NoError(t, live.Get(ctx, client.ObjectKey{Namespace: "ns", Name: "creds"}, secret))
+	secret.Data = map[string][]byte{"other": []byte("x")}
+	require.NoError(t, live.Update(ctx, secret))
+	broken := reconcile()
+	assert.Equal(t, 2, *applies)
+	assert.Equal(t, metav1.ConditionFalse, accepted(broken).Status)
+	reconcile()
+	assert.Equal(t, 2, *applies)
+
+	// A new Accepted class adds a verdict.
+	other := verdictClass("swift", 1, backupv1.BackupStorageClassSupport{Name: "swift.example.com", AuthModes: []string{"Token"}},
+		acceptedAt(1, metav1.ConditionTrue, "Accepted"),
+	)
+	other.UID = "uid-swift"
+	other.Status.Conditions[0].LastTransitionTime = metav1.Now()
+	require.NoError(t, cached.Create(ctx, other))
+	require.NoError(t, cached.Status().Update(ctx, other))
+	verdicts := reconcile()
+	assert.Equal(t, 3, *applies)
+	assert.Len(t, verdicts.Status.BackupClasses, 2)
+
+	verdicts.Generation++
+	require.NoError(t, cached.Update(ctx, verdicts))
+	bumped := reconcile()
+	assert.Equal(t, 4, *applies)
+	assert.Equal(t, verdicts.Generation, accepted(bumped).ObservedGeneration)
+	reconcile()
+	assert.Equal(t, 4, *applies)
 }

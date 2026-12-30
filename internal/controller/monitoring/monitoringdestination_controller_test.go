@@ -15,6 +15,7 @@
 package monitoring
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -27,13 +28,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -552,4 +556,76 @@ func TestDestinationReadsSecretsTheCacheDoesNotHold(t *testing.T) {
 			assert.Equal(t, metav1.ConditionTrue, accepted.Status, accepted.Message)
 		})
 	}
+}
+
+// countStatusApplies counts the status applies made through c.
+func countStatusApplies(t *testing.T, c client.Client) (client.Client, *int) { //nolint:ireturn // the reconciler takes the interface
+	t.Helper()
+	w, ok := c.(client.WithWatch)
+	require.True(t, ok)
+	applies := new(int)
+	return interceptor.NewClient(w, interceptor.Funcs{
+		SubResourceApply: func(ctx context.Context, c client.Client, sub string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+			*applies++
+			return c.SubResource(sub).Apply(ctx, obj, opts...)
+		},
+	}), applies
+}
+
+// A destination that reads a Secret the cache does not hold is reconciled
+// every secretcache.Resync, mostly with nothing changed: it then writes no
+// status. A change of Accepted, of its observedGeneration or of the count
+// is still written.
+func TestDestinationWritesStatusOnlyWhenItChanges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	cached, applies := countStatusApplies(t, newFakeClient(t, pmmClass(), pmmDestination("pmm-prod")))
+	live := newFakeClient(t, newSecret("pmm-prod-credentials", map[string]string{"token": "glsa_token"}))
+	r := &DestinationReconciler{Client: cached, APIReader: live, Recorder: events.NewFakeRecorder(10)}
+	key := types.NamespacedName{Namespace: testNamespace, Name: "pmm-prod"}
+	reconcile := func() *monitoringv1.MonitoringDestination {
+		t.Helper()
+		result, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+		require.NoError(t, err)
+		require.Equal(t, ctrl.Result{RequeueAfter: secretcache.Resync}, result)
+		dst := &monitoringv1.MonitoringDestination{}
+		require.NoError(t, cached.Get(ctx, key, dst))
+		return dst
+	}
+
+	first := reconcile()
+	require.Equal(t, 1, *applies)
+	accepted := findAccepted(t, first.Status.Conditions)
+	require.Equal(t, metav1.ConditionTrue, accepted.Status, accepted.Message)
+
+	again := reconcile()
+	assert.Equal(t, 1, *applies, "a requeue with nothing changed writes no status")
+	assert.Equal(t, first.ResourceVersion, again.ResourceVersion)
+	assert.Equal(t, accepted, findAccepted(t, again.Status.Conditions))
+
+	// The Secret the cache does not hold breaks: no event says so, the
+	// requeue finds it.
+	secret := &corev1.Secret{}
+	require.NoError(t, live.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "pmm-prod-credentials"}, secret))
+	secret.Data = map[string][]byte{"other": []byte("x")}
+	require.NoError(t, live.Update(ctx, secret))
+	broken := reconcile()
+	assert.Equal(t, 2, *applies)
+	assert.Equal(t, metav1.ConditionFalse, findAccepted(t, broken.Status.Conditions).Status)
+	reconcile()
+	assert.Equal(t, 2, *applies)
+
+	require.NoError(t, cached.Create(ctx, newInstance(pxcProvider(), entry("metrics", "pmm-prod"))))
+	attached := reconcile()
+	assert.Equal(t, 3, *applies)
+	assert.Equal(t, int32(1), attached.Status.AttachedInstances)
+
+	attached.Generation++
+	require.NoError(t, cached.Update(ctx, attached))
+	bumped := reconcile()
+	assert.Equal(t, 4, *applies)
+	assert.Equal(t, attached.Generation, findAccepted(t, bumped.Status.Conditions).ObservedGeneration)
+	reconcile()
+	assert.Equal(t, 4, *applies)
 }

@@ -97,6 +97,26 @@ func ApplyStatus(ctx context.Context, c client.Client, obj client.Object, fieldO
 	return nil
 }
 
+// ConditionsCurrent reports whether existing already holds every condition
+// in conds with the same status, reason, message and observedGeneration, so
+// that applying conds would change nothing. LastTransitionTime is not
+// compared: an apply keeps it when the status is unchanged. A writer that
+// skips its apply on true must also compare every other status field it
+// writes, and the conditions it would prune.
+func ConditionsCurrent(existing, conds []metav1.Condition) bool {
+	for _, cond := range conds {
+		prev := meta.FindStatusCondition(existing, cond.Type)
+		if prev == nil ||
+			prev.Status != cond.Status ||
+			prev.Reason != cond.Reason ||
+			prev.Message != cond.Message ||
+			prev.ObservedGeneration != cond.ObservedGeneration {
+			return false
+		}
+	}
+	return true
+}
+
 // NewCondition builds a condition stamped with the object's generation.
 func NewCondition(obj client.Object, condType string, status metav1.ConditionStatus, reason, message string) metav1.Condition {
 	return metav1.Condition{
