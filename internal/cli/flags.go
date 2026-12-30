@@ -215,6 +215,27 @@ const (
 	// FlagBackupStorageDryRun previews create, update or delete: "client" prints the request, "server" sends it with dryRun=All.
 	FlagBackupStorageDryRun = "dry-run"
 
+	// `backup-import` flags.
+
+	// FlagBackupImportNamespace is the name of the namespace flag.
+	FlagBackupImportNamespace = "namespace"
+	// FlagBackupImportCluster is the name of the cluster flag.
+	FlagBackupImportCluster = "cluster"
+	// FlagBackupImportContext overrides the active context for this command.
+	FlagBackupImportContext = "context"
+	// FlagBackupImportName is the name of the backup import name flag.
+	FlagBackupImportName = "name"
+	// FlagBackupImportBackupClass is the name of the BackupClass flag.
+	FlagBackupImportBackupClass = "backup-class"
+	// FlagBackupImportBackupStorage is the name of the BackupStorage flag.
+	FlagBackupImportBackupStorage = "backup-storage"
+	// FlagBackupImportWait blocks create until the import reaches a terminal state.
+	FlagBackupImportWait = "wait"
+	// FlagBackupImportTimeout bounds --wait; only valid together with --wait.
+	FlagBackupImportTimeout = "timeout"
+	// FlagBackupImportIgnoreNotFound treats an already-deleted backup import as success.
+	FlagBackupImportIgnoreNotFound = "ignore-not-found"
+
 	// `backup-class` flags.
 
 	// FlagBackupClassCluster is the name of the cluster flag.
