@@ -33,6 +33,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // backupPaths are the fields of v1's backups in the Percona custom
@@ -301,7 +302,12 @@ func restarts(db *inventory.Database, provider string) planfile.RestartImpact {
 		}
 	}
 	if db.Engine == inventory.EnginePSMDB && db.Sharding != nil {
-		r.Reasons = append(r.Reasons, "the config servers get a mongod.conf ConfigMap", "mongos loses v1's required pod anti-affinity")
+		r.Reasons = append(r.Reasons, "the config servers get a mongod.conf ConfigMap")
+		// A release with a default of its own gets the operator's
+		// anti-affinity written out by the conversion.
+		if !providers.SchedulingAt(providers.PSMDB, provider).OwnDefault {
+			r.Reasons = append(r.Reasons, "mongos loses v1's required pod anti-affinity")
+		}
 	}
 	r.SingleReplica = db.Replicas == 1
 	return r

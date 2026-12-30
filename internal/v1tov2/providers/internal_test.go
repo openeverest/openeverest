@@ -447,6 +447,30 @@ func TestClusterProblemsOfUnknownValues(t *testing.T) {
 	assert.NotEmpty(t, remedy)
 }
 
+func TestScheduling(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		extension  Extension
+		before, ga string
+		want       Scheduling
+	}{
+		{PSMDB, "0.7.3", "0.8.0", Scheduling{OwnDefault: true, FillsSelectors: true}},
+		{PXC, "0.6.3", "0.7.0", Scheduling{OwnDefault: true}},
+	} {
+		e := tc.extension
+		assert.Equal(t, Scheduling{}, SchedulingAt(e, tc.before), "%s %s: the operator's anti-affinity", e, tc.before)
+		assert.Equal(t, tc.want, SchedulingAt(e, tc.ga), "%s %s", e, tc.ga)
+		assert.Equal(t, tc.want, SchedulingAt(e, "v"+tc.ga), "%s v%s", e, tc.ga)
+		assert.Equal(t, tc.want, SchedulingAt(e, "99.0.0"), "%s: a later release", e)
+		assert.Equal(t, tc.want, SchedulingAt(e, ""), "%s: a version that isn't SemVer gets the latest release's", e)
+	}
+	for _, version := range []string{"0.9.0", "0.10.0", ""} {
+		assert.Equal(t, Scheduling{}, SchedulingAt(PostgreSQL, version), "PostgreSQL %s leaves placement to the operator", version)
+	}
+	assert.Equal(t, Scheduling{}, SchedulingAt(PMM, "1.0.0"))
+}
+
 func TestResourceRules(t *testing.T) {
 	t.Parallel()
 

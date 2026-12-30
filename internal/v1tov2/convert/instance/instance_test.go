@@ -208,7 +208,9 @@ func TestConvert(t *testing.T) {
 				mongos := spec.Components[componentProxy]
 				assert.Equal(t, int32(2), *mongos.Replicas)
 				assert.Equal(t, resources("600m", "1G", "", ""), mongos.Resources)
-				assert.Nil(t, mongos.SchedulingPolicy)
+				assert.Equal(t, requiredAntiAffinity(corev1.LabelHostname, nil), mongos.SchedulingPolicy,
+					"v1's mongos runs with the operator's anti-affinity, which 0.8.0 renders only when the Instance says it",
+				)
 				assert.Equal(t, corev1.ServiceTypeLoadBalancer, mongos.Service.Type)
 				assert.Equal(t, "mongo-shard.db.example.com", mongos.Service.Annotations["external-dns.alpha.kubernetes.io/hostname"])
 				assert.Equal(t, oecorev1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerSourceRanges)
@@ -221,9 +223,8 @@ func TestConvert(t *testing.T) {
 				"DatabaseCluster team-b/mongo-shard spec.podSchedulingPolicyName",
 				"DatabaseCluster team-b/mongo-shard spec.proxy.expose.loadBalancerConfigName",
 				"PerconaServerMongoDB team-b/mongo-shard spec.sharding.configsvrReplSet.configuration",
-				"PerconaServerMongoDB team-b/mongo-shard spec.sharding.mongos.affinity.antiAffinityTopologyKey",
 			},
-			skip: []string{"sharding.configsvrReplSet.configuration", "sharding.mongos.affinity"},
+			skip: []string{"sharding.configsvrReplSet.configuration"},
 		},
 		{
 			name:     "tuned PostgreSQL with a load balancer and a scheduling policy",
@@ -380,7 +381,7 @@ func TestConvertWithoutV1Resources(t *testing.T) {
 				componentProxy:        {},
 				componentBackupAgent:  resources("300m", "1G", "", ""),
 			},
-			skip: []string{"sharding.configsvrReplSet.configuration", "sharding.mongos.affinity"},
+			skip: []string{"sharding.configsvrReplSet.configuration"},
 		},
 		{
 			name:    "PostgreSQL",

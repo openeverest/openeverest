@@ -150,6 +150,7 @@ var scopes = map[string][]string{
 	"convert/instance.converter.convertPSMDB":              {psmdbCRD},
 	"convert/instance.converter.convertPXC":                {pxcCRD},
 	"convert/instance.converter.convertPostgreSQL":         {pgCRD},
+	"convert/instance.converter.operatorTopologyKey":       {psmdbCRD},
 	"convert/instance.converter.patroniParameters":         {pgCRD},
 	"convert/instance.converter.pgBouncer":                 {pgCRD},
 	"convert/instance.converter.pgReplicasService":         {pgCRD},

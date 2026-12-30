@@ -199,6 +199,18 @@ func TestRestarts(t *testing.T) {
 		Replicas: 1, Pods: 1, Reasons: []string{"the provider sets its own labels on the pods"}, SingleReplica: true,
 	}, restarts(pxc, "0.6.0"),
 	)
+
+	// From 0.8.0, the conversion writes mongos's anti-affinity out.
+	sharded := &inventory.Database{
+		Engine: inventory.EnginePSMDB, Replicas: 3, Proxy: inventory.Proxy{Replicas: &proxies},
+		Sharding: &inventory.Sharding{Shards: 2, ConfigServerReplicas: 3},
+	}
+	for provider, reasons := range map[string][]string{
+		"0.7.3": {"the provider sets its own labels on the pods", "the config servers get a mongod.conf ConfigMap", "mongos loses v1's required pod anti-affinity"},
+		"0.8.0": {"the provider sets its own labels on the pods", "the config servers get a mongod.conf ConfigMap"},
+	} {
+		assert.Equal(t, planfile.RestartImpact{Replicas: 3, Pods: 11, Reasons: reasons}, restarts(sharded, provider), provider)
+	}
 }
 
 func TestRestartReasonAppliesTo(t *testing.T) {
