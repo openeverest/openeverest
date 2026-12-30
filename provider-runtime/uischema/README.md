@@ -24,6 +24,10 @@ Rules are evaluated per topology `T`.
 - **Key path.** The section key followed by the group keys, joined with `.`, for example `advanced.monitoring`. A field's key path ends with its own key, for example `advanced.labels`.
 - **Overlap.** Paths `p` and `q` overlap when `p = q`, or one starts with the other followed by `.`: `spec.labels` overlaps `spec.labels` and `spec.labels.team`, but not `spec.labelsMode`.
 
+## API path rule: `path-invalid`
+
+A non-empty `path` string, or any non-empty string in a `path` list, must use the API path syntax accepted by the UI: dot-separated segments and quoted bracket segments such as `spec.resources['nvidia.com/gpu']`. Empty segments, unquoted bracket segments such as `[0]`, unclosed quotes, and text immediately following a bracket segment are invalid. A field with any invalid path is rendered as hidden by the UI and reported by the validator.
+
 ## Map rules
 
 They run first, together with the [list rules](#list-rules), on every field `m` with `uiType = map`:

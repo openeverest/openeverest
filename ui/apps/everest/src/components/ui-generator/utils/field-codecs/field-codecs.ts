@@ -25,6 +25,7 @@ import {
   deleteByPathBelowRoot,
   getByPath,
   setByPath,
+  toFormId,
 } from '../object-path';
 import {
   getComponentSourcePath,
@@ -91,8 +92,9 @@ export const withEmptyFormValues = (
   Object.values(sections).forEach((section) => {
     if (!section?.components) return;
     walkLeafComponents(section.components, ({ component }) => {
-      const path = getComponentSourcePath(component);
+      const sourcePath = getComponentSourcePath(component);
       const empty = getFieldCodec(component)?.emptyToForm?.();
+      const path = sourcePath ? toFormId(sourcePath) : undefined;
       if (
         path &&
         empty !== undefined &&
@@ -119,9 +121,9 @@ export const withoutEmptyFormValues = (
       const codec = getFieldCodec(component);
       if (!codec) return;
       getComponentTargetPaths(component).forEach((path) => {
-        const held = getByPath(result, path);
+        const held = getByPath(result, toFormId(path));
         if (held !== undefined && codec.toApi(held, undefined) === undefined) {
-          deleteByPath(result, path);
+          deleteByPath(result, toFormId(path));
         }
       });
     });
@@ -167,21 +169,21 @@ export const getCelValueReaders = (
 // objects that leaves empty.
 export const readValuesForCel = (
   values: Record<string, unknown>,
-  readers: CelValueReader[]
+  readers: CelValueReader[],
+  pathDialect: 'form' | 'api' = 'form'
 ): Record<string, unknown> => {
   if (readers.length === 0) return values;
   const result = deepClone(values);
   readers.forEach(({ path, read }) => {
-    const held = getByPath(result, path);
+    const readPath = pathDialect === 'form' ? toFormId(path) : path;
+    const held = getByPath(result, readPath);
     // Nothing is held, so there is nothing to read: reading adds no value.
     if (held === undefined) return;
     const value = read(held);
     if (value === undefined) {
-      // A path with no parent stays as the form holds it: `has()` can't ask
-      // for it, so a rule has no way to guard against its absence.
-      deleteByPathBelowRoot(result, path);
+      deleteByPathBelowRoot(result, readPath);
     } else {
-      setByPath(result, path, value);
+      setByPath(result, readPath, value);
     }
   });
   return result;

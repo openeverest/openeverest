@@ -19,7 +19,7 @@ export const convertToNestedSchema = (
 ): Record<string, z.ZodTypeAny> => {
   const nested: Record<string, unknown> = {};
 
-  // Build nested structure from flat paths
+  // Build nested structure from flat form IDs.
   Object.entries(flatSchema).forEach(([path, zodType]) => {
     const keys = path.split('.');
     let current: Record<string, unknown> = nested;

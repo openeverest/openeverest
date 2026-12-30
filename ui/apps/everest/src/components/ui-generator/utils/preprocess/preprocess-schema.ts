@@ -37,6 +37,7 @@ import {
 import { findUnguardedCelReferences } from '../toggleable/find-unguarded-cel-references';
 import { withWidgetTargets } from '../widget-targets';
 import { widgetTargetResolvers } from '../../widget-target-resolvers';
+import { parsePath } from '../object-path/object-path';
 import {
   type IgnoredRowsField,
   lintRowsFields,
@@ -77,6 +78,38 @@ const describeDegrade = (
     default:
       return undefined;
   }
+};
+
+const findMalformedPath = (
+  item: Component | ComponentGroup
+): { path: string; error: string } | undefined => {
+  const paths: string[] = [];
+
+  if ('path' in item) {
+    if (typeof item.path === 'string') {
+      paths.push(item.path);
+    } else if (Array.isArray(item.path)) {
+      paths.push(...item.path);
+    }
+  }
+
+  if ('_widgetTargets' in item) {
+    item._widgetTargets?.forEach((target) => paths.push(target.path));
+  }
+
+  for (const path of paths) {
+    if (!path) continue;
+    try {
+      parsePath(path);
+    } catch (error) {
+      return {
+        path,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  return undefined;
 };
 
 // The option named by `optionsPathConfig.defaultValuePath` (e.g. the Provider's
@@ -146,6 +179,20 @@ const preprocessComponent = (
   }
 
   const component = item as Component;
+  const malformedPath = findMalformedPath(component);
+  if (malformedPath) {
+    if (import.meta.env.DEV) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[UISchema] Field "${keyPath.join('.')}" has invalid path "${malformedPath.path}": ${malformedPath.error}; it is not rendered.`
+      );
+    }
+    return {
+      uiType: FieldType.Hidden,
+      id: keyPath.join('.'),
+      fieldParams: {},
+    };
+  }
 
   // Dev-time validation: warn if a dataSource references an unregistered provider.
   // TODO: Extract into a dedicated dev-time validation pass

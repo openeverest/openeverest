@@ -38,6 +38,16 @@ describe('rebaseEdits', () => {
     });
   });
 
+  it('formats qualified keys in conflict paths as literal API keys', () => {
+    expect(
+      rebaseEdits({
+        base: { spec: { resources: { limits: { 'nvidia.com/gpu': 2 } } } },
+        edited: { spec: { resources: { limits: { 'nvidia.com/gpu': 4 } } } },
+        latest: { spec: { resources: { limits: { 'nvidia.com/gpu': 8 } } } },
+      }).conflicts
+    ).toEqual(["spec.resources.limits['nvidia.com/gpu']"]);
+  });
+
   it.each<[string, unknown, unknown, unknown]>([
     ['a value', 1, 2, 3],
     ['a list', ['a'], ['a', 'b'], ['a', 'c']],

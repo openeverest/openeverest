@@ -14,7 +14,10 @@
 
 import { parse } from 'yaml';
 import crdYaml from '@generated/crds-openapi?raw';
-import { applyRuntimeOverrides } from './section-edit-modal.utils';
+import {
+  applyRuntimeOverrides,
+  getFieldLabels,
+} from './section-edit-modal.utils';
 import { INSTANCE_COMPONENT_API_DEFAULTS } from './section-edit-modal.constants';
 import type { Instance } from 'shared-types/api.types';
 import type { StorageClass } from 'shared-types/kubernetes.types';
@@ -189,6 +192,18 @@ describe('applyRuntimeOverrides', () => {
 
     // Should return the same reference (no enrichment needed)
     expect(result).toBe(sections);
+  });
+
+  describe('getFieldLabels', () => {
+    it('matches equivalent quoted paths for qualified keys', () => {
+      const sections = makeSections('spec.resources.limits["nvidia.com/gpu"]');
+
+      expect(
+        getFieldLabels(sections.resources, [
+          "spec.resources.limits['nvidia.com/gpu']",
+        ])
+      ).toEqual(['Disk size']);
+    });
   });
 
   it('does not modify sections when storage class is not found in cluster info', () => {

@@ -44,6 +44,64 @@ vi.mock('../../api-providers', async () => {
 });
 
 describe('preprocessSchema', () => {
+  it('degrades fields with malformed paths instead of throwing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const schema: TopologyUISchemas = {
+      single: {
+        sections: {
+          base: {
+            components: {
+              emptySegment: {
+                uiType: FieldType.Text,
+                path: 'spec..a',
+                fieldParams: { label: 'Invalid' },
+              },
+              arrayIndex: {
+                uiType: FieldType.Text,
+                path: 'spec.a[0]',
+                fieldParams: { label: 'Array index' },
+              },
+              unclosedQuote: {
+                uiType: FieldType.Text,
+                path: "spec['a",
+                fieldParams: { label: 'Unclosed' },
+              },
+              valid: {
+                uiType: FieldType.Text,
+                path: 'spec.valid',
+                fieldParams: { label: 'Valid' },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const result = preprocessSchema(schema).single.sections.base.components;
+
+    expect(result.emptySegment).toMatchObject({
+      uiType: FieldType.Hidden,
+      id: 'base.emptySegment',
+    });
+    expect(result.arrayIndex).toMatchObject({
+      uiType: FieldType.Hidden,
+      id: 'base.arrayIndex',
+    });
+    expect(result.unclosedQuote).toMatchObject({
+      uiType: FieldType.Hidden,
+      id: 'base.unclosedQuote',
+    });
+    expect(result.valid).toMatchObject({
+      uiType: FieldType.Text,
+      path: 'spec.valid',
+    });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        '[UISchema] Field "base.emptySegment" has invalid path "spec..a"'
+      )
+    );
+  });
+
   it('normalizes path metadata even without provider object', () => {
     const schema: TopologyUISchemas = {
       single: {

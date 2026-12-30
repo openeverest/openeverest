@@ -27,6 +27,7 @@ import {
 import {
   deepClone,
   getByPath,
+  isSameOrNestedPath,
   setByPath,
 } from 'components/ui-generator/utils/object-path/object-path';
 import {
@@ -230,9 +231,6 @@ export const withProvisionedOriginals = (
   return result;
 };
 
-const isSameOrInside = (path: string, parent: string) =>
-  path === parent || path.startsWith(`${parent}.`);
-
 // A path may stand for a part of what a field writes, or for an object that
 // holds the values of several fields.
 export const getFieldLabels = (
@@ -243,9 +241,7 @@ export const getFieldLabels = (
   walkLeafComponents(section?.components ?? {}, ({ component }) => {
     const label = component.fieldParams?.label;
     const isAffected = getComponentTargetPaths(component).some((target) =>
-      paths.some(
-        (path) => isSameOrInside(path, target) || isSameOrInside(target, path)
-      )
+      paths.some((path) => isSameOrNestedPath(path, target))
     );
     if (label && isAffected) {
       labels.add(label);

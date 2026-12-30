@@ -14,8 +14,8 @@
 
 import {
   deepClone,
+  formatPath,
   isPlainObject,
-  joinPath,
 } from 'components/ui-generator/utils/object-path';
 import { isSameJsonDocument } from 'utils/json-document';
 
@@ -23,7 +23,7 @@ const applyEdits = (
   base: Record<string, unknown>,
   edited: Record<string, unknown>,
   target: Record<string, unknown>,
-  parentPath?: string
+  parentPath: readonly string[] = []
 ): string[] => {
   const keys = new Set([...Object.keys(base), ...Object.keys(edited)]);
   return [...keys].flatMap((key) => {
@@ -33,7 +33,7 @@ const applyEdits = (
     if (isSameJsonDocument(was, wanted) || isSameJsonDocument(now, wanted)) {
       return [];
     }
-    const path = joinPath(parentPath, key);
+    const path = [...parentPath, key];
     if (isPlainObject(wanted) && isPlainObject(now)) {
       return applyEdits(isPlainObject(was) ? was : {}, wanted, now, path);
     }
@@ -42,7 +42,7 @@ const applyEdits = (
     } else {
       target[key] = wanted;
     }
-    return isSameJsonDocument(was, now) ? [] : [path];
+    return isSameJsonDocument(was, now) ? [] : [formatPath(path)];
   });
 };
 

@@ -15,6 +15,12 @@
 import type { Section } from '../../ui-generator.types';
 import { generateFieldId } from './generate-field-id';
 import { getComponentTargetPaths } from '../preprocess/normalized-component';
+import {
+  formatPath,
+  getPathPrefixes,
+  parsePath,
+  toFormId,
+} from 'components/ui-generator/utils/object-path';
 import { walkLeafComponents } from '../schema-walker';
 
 export interface SectionFieldRegistry {
@@ -41,17 +47,27 @@ export const buildSectionFieldRegistry = (
       if (targetPaths.length > 0) {
         targetPaths.forEach((path) => {
           if (!path || typeof path !== 'string') return;
+
           targetToField[path] = registeredField;
+
           fieldToStep[path] = sectionKey;
-          const parts = path.split('.');
-          for (let i = 1; i < parts.length; i++) {
-            const prefix = parts.slice(0, i).join('.');
-            if (!(prefix in fieldToStep)) {
-              fieldToStep[prefix] = sectionKey;
-            }
-          }
+          const formId = toFormId(path);
+          targetToField[formId] = registeredField;
+          fieldToStep[formId] = sectionKey;
+
+          const canonical = formatPath(parsePath(path));
+          if (canonical !== path) fieldToStep[canonical] = sectionKey;
+
+          getPathPrefixes(path).forEach((prefix) => {
+            if (!(prefix in fieldToStep)) fieldToStep[prefix] = sectionKey;
+          });
+
+          formId.split('.').forEach((_, index, parts) => {
+            if (index === 0) return;
+            const prefix = parts.slice(0, index).join('.');
+            if (!(prefix in fieldToStep)) fieldToStep[prefix] = sectionKey;
+          });
         });
-        targetToField[registeredField] = registeredField;
         fieldToStep[registeredField] = sectionKey;
       }
     });

@@ -163,4 +163,13 @@ describe('buildSectionFieldMap', () => {
       'spec.proxy.version': 'spec.engine.version',
     });
   });
+
+  it('maps qualified API and RHF paths to the same section', () => {
+    const sections = makeSections(["spec.resources.limits['nvidia.com/gpu']"]);
+
+    const map = buildSectionFieldMap(sections, ['resources']);
+
+    expect(map["spec.resources.limits['nvidia.com/gpu']"]).toBe('resources');
+    expect(map['spec.resources.limits.nvidia%2Ecom%2Fgpu']).toBe('resources');
+  });
 });

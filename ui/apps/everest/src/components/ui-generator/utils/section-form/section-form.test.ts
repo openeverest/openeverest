@@ -19,7 +19,8 @@ import {
   Section,
 } from 'components/ui-generator/ui-generator.types';
 import { keyValueRow } from 'components/ui-generator/test-fixtures/key-value-row.fixture';
-import { setByPath } from '../object-path';
+import { getByPath, setByPath } from '../object-path';
+import { extractInstanceValues } from '../default-values/extract-instance-values';
 import { Messages } from '../openapi-constraints/openapi-constraints.messages';
 import { getToggleableMeta } from '../toggleable/toggleable';
 import {
@@ -176,6 +177,37 @@ describe('section form contract', () => {
       { path: 'parameters.timeout', message: Messages.pattern },
     ]);
   });
+
+  it('applies OpenAPI map-entry constraints to a qualified-name field', () => {
+    const gpuPath = "spec.resources.limits['nvidia.com/gpu']";
+    const gpuFormId = 'spec.resources.limits.nvidia%2Ecom%2Fgpu';
+    const form = toSectionForm(
+      'resources',
+      {
+        components: {
+          gpu: {
+            uiType: FieldType.Number,
+            path: gpuPath,
+            fieldParams: { label: 'GPU limit' },
+          },
+        },
+      },
+      {
+        contract: {
+          path: 'spec.resources.limits',
+          schema: {
+            type: 'object',
+            additionalProperties: { type: 'number', enum: [2] },
+          },
+        },
+      }
+    );
+
+    expect(issuesOf(form, withValues(form, { [gpuFormId]: 2 }))).toEqual([]);
+    expect(issuesOf(form, withValues(form, { [gpuFormId]: 4 }))).toEqual([
+      { path: gpuFormId, message: Messages.oneOf([2]) },
+    ]);
+  });
 });
 
 describe('section form edit', () => {
@@ -227,6 +259,59 @@ describe('section form edit', () => {
         memory: '10240Mi',
         custom: '',
         extra: null,
+      },
+    });
+  });
+
+  it('round-trips edits to qualified-name fields without changing sibling keys', () => {
+    const gpuPath = "spec.resources.limits['nvidia.com/gpu']";
+    const gpuFormId = 'spec.resources.limits.nvidia%2Ecom%2Fgpu';
+    const gpuForm = toSectionForm(
+      'resources',
+      {
+        components: {
+          gpu: {
+            uiType: FieldType.Number,
+            path: gpuPath,
+            fieldParams: { label: 'GPU limit' },
+          },
+        },
+      },
+      { formMode: FormMode.Edit }
+    );
+    const saved = {
+      spec: {
+        resources: {
+          limits: {
+            'nvidia.com/gpu': 2,
+            cpu: '4',
+          },
+        },
+      },
+    };
+
+    expect(
+      extractInstanceValues(gpuForm.sections, saved, FormMode.Edit)
+    ).toEqual({
+      spec: {
+        resources: {
+          limits: { 'nvidia%2Ecom%2Fgpu': 2 },
+        },
+      },
+    });
+
+    const values = getSectionFormValues(gpuForm, saved);
+    expect(getByPath(values, gpuFormId)).toBe(2);
+    setByPath(values, gpuFormId, 4);
+
+    expect(getSectionFormUpdate(gpuForm, values, saved)).toEqual({
+      spec: {
+        resources: {
+          limits: {
+            'nvidia.com/gpu': 4,
+            cpu: '4',
+          },
+        },
       },
     });
   });

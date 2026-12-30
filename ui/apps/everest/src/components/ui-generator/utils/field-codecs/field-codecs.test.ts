@@ -21,6 +21,61 @@ import {
 } from './field-codecs';
 
 describe('readValuesForCel', () => {
+  it('keeps qualified CEL codec values under the RHF form id', () => {
+    const values = {
+      spec: { resources: { 'example%2Ecom%2Fsize': '2' } },
+    };
+
+    expect(
+      readValuesForCel(values, [
+        {
+          path: "spec.resources['example.com/size']",
+          read: (value) => `${String(value)}Gi`,
+        },
+      ])
+    ).toEqual({
+      spec: { resources: { 'example%2Ecom%2Fsize': '2Gi' } },
+    });
+  });
+
+  it('keeps qualified CEL codec values in API-shaped original data', () => {
+    const values = {
+      spec: { resources: { 'example.com/size': '2' } },
+    };
+
+    expect(
+      readValuesForCel(
+        values,
+        [
+          {
+            path: "spec.resources['example.com/size']",
+            read: (value) => `${String(value)}Gi`,
+          },
+        ],
+        'api'
+      )
+    ).toEqual({
+      spec: { resources: { 'example.com/size': '2Gi' } },
+    });
+  });
+
+  it('keeps the API root when a CEL codec omits its value', () => {
+    const values = { spec: { resources: { 'example.com/size': '2' } } };
+
+    expect(
+      readValuesForCel(
+        values,
+        [
+          {
+            path: "spec.resources['example.com/size']",
+            read: () => undefined,
+          },
+        ],
+        'api'
+      )
+    ).toEqual({ spec: {} });
+  });
+
   it('adds no value where none is held, whatever the field would read it as', () => {
     const values = { spec: { name: 'db' } };
 
