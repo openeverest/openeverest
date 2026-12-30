@@ -15,18 +15,17 @@
 package providers_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
-const (
-	pgSchemaIssue = "https://github.com/openeverest/provider-percona-postgresql/issues/152"
-	brokenIssue   = "https://github.com/openeverest/provider-percona-server-mongodb/issues/999"
-)
+const brokenIssue = "https://github.com/openeverest/provider-percona-server-mongodb/issues/999"
 
 // setAdoption sets the adoption field of the release version of entry.
 func setAdoption(idx *providers.Index, entry, version string, a *providers.Adoption) {
@@ -46,13 +45,48 @@ func setAdoption(idx *providers.Index, entry, version string, a *providers.Adopt
 	}
 }
 
+// addRelease adds r to the stable channel of entry, as its newest release.
+func addRelease(idx *providers.Index, entry string, r providers.IndexRelease) {
+	for i := range idx.Extensions {
+		e := &idx.Extensions[i]
+		if e.Name != entry || e.Artifacts.Chart == nil {
+			continue
+		}
+		ch := e.Artifacts.Chart.Channels["stable"]
+		ch.Version = r.Version
+		ch.Releases = append([]providers.IndexRelease{r}, ch.Releases...)
+		e.Artifacts.Chart.Channels["stable"] = ch
+	}
+}
+
+// renamedCharts serves the chart of release to as release from, so that a
+// test can add a release the fixtures have no chart of.
+type renamedCharts struct {
+	providers.ChartSource
+
+	from, to string
+}
+
+func (c renamedCharts) Chart(ctx context.Context, ref, version, digest string) (*chart.Chart, error) {
+	if version != c.from {
+		return c.ChartSource.Chart(ctx, ref, version, digest)
+	}
+	ch, err := c.ChartSource.Chart(ctx, ref, c.to, digest)
+	if err != nil {
+		return nil, err
+	}
+	ch.Metadata.Version = c.from
+	return ch, nil
+}
+
 func broken(reason, issue string) *providers.Adoption {
 	return &providers.Adoption{Status: providers.AdoptionStatusBroken, Reason: reason, Issue: issue}
 }
 
-// TestSelectPostgreSQLSchema holds every PostgreSQL release back until one
-// fixes provider-percona-postgresql#152, and lets a pin through with a
-// warning.
+// TestSelectPostgreSQLSchema holds back provider-percona-postgresql 0.8.0,
+// whose adoption creates a postgres schema that shadows public
+// (provider-percona-postgresql#152), lets a pin of it through with a
+// warning, and takes 0.8.1, the first release with the fix, over.
 func TestSelectPostgreSQLSchema(t *testing.T) {
 	t.Parallel()
 
@@ -61,23 +95,33 @@ func TestSelectPostgreSQLSchema(t *testing.T) {
 	pg := selection(t, res, providers.PostgreSQL)
 	require.Nil(t, pg.Chosen)
 	assert.Equal(t, "no release meets every rule", pg.Reason)
-	assert.Empty(t, pg.Floor.Version)
-	require.Len(t, pg.Floor.Needs, 1)
-	assert.Equal(t, pgSchemaIssue, pg.Floor.Needs[0].Issue)
-	assert.False(t, pg.Floor.Needs[0].Tool, "the fix is the provider's")
+	assert.Equal(t, "0.8.1", pg.Floor.Version)
+	assert.Empty(t, pg.Floor.Needs)
 	assert.Equal(t, map[providers.Rule]string{
-		providers.RuleFloor: "no release has the fixes adoption needs yet: adoption must not create a postgres schema that " +
-			"shadows public for the postgres user (" + pgSchemaIssue + ")",
+		providers.RuleFloor: "older than 0.8.1, the first release adoption works with",
 	}, rejections(pg.Candidates[0]),
 	)
 	assert.Equal(t, []string{
-		"No release of provider-percona-postgresql has the fixes adoption needs yet: adoption must not create a postgres " +
-			"schema that shadows public for the postgres user (" + pgSchemaIssue + "). Wait for one, and for a version of " +
-			"this tool that accepts it.",
+		"Wait for a release of provider-percona-postgresql at 0.8.1 or later, the first release adoption works with.",
 		"To migrate anyway with a release that isn't adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the newest " +
 			"that runs on OpenEverest 2.0.0-alpha.2 (--provider postgresql=0.8.0). Adoption may fail or change the clusters.",
 	}, pg.Advice,
 	)
+
+	t.Run("0.8.1 takes it over", func(t *testing.T) {
+		t.Parallel()
+
+		idx := loadIndex(t)
+		addRelease(idx, "percona-postgresql", providers.IndexRelease{Version: "0.8.1", ContractVersion: "2.0.0-alpha.2"})
+		charts := renamedCharts{ChartSource: providers.DirCharts{Dir: chartsFixture}, from: "0.8.1", to: "0.8.0"}
+		res, err := providers.Select(t.Context(), v117(), idx, charts, atSkewZero(defaults))
+		require.NoError(t, err)
+		pg := selection(t, res, providers.PostgreSQL)
+		require.NotNil(t, pg.Chosen, pg.Reason)
+		assert.Equal(t, "0.8.1", pg.Chosen.Version)
+		assert.False(t, pg.BelowFloor)
+		assert.Empty(t, pg.Warnings)
+	})
 
 	t.Run("a pin bypasses it", func(t *testing.T) {
 		t.Parallel()
@@ -90,7 +134,7 @@ func TestSelectPostgreSQLSchema(t *testing.T) {
 		assert.True(t, pg.BelowFloor)
 		require.Len(t, pg.Warnings, 1)
 		assert.Contains(t, pg.Warnings[0], "provider-percona-postgresql 0.8.0 is pinned below the adoption-ready floor")
-		assert.Contains(t, pg.Warnings[0], pgSchemaIssue)
+		assert.Contains(t, pg.Warnings[0], "older than 0.8.1")
 		assert.Contains(t, pg.Floor.PinRisk, "DROP SCHEMA postgres", "says how to undo what 0.8.0 does")
 	})
 

@@ -1,6 +1,7 @@
 {
-  "name": "percona-ui-monorepo",
+  "name": "@openeverest/ui-monorepo",
   "version": "0.0.1",
+  "private": true,
   "keywords": [],
   "author": "",
   "license": "MIT",

@@ -34,7 +34,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List restores for an instance",
-		Long: `List Restore resources for an instance via the Everest API.
+		Long: `List Restore resources for an instance via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, INSTANCE, BACKUP, STATE, and AGE. Pass
 -o json / --verbose to get the raw API response instead of the formatted
@@ -43,17 +43,17 @@ table.
 There is currently no API to list restores across an entire namespace, so
 --instance is required.`,
 		Example: `  # List restores for an instance
-  everestctl restore list --namespace everest --instance my-mongo
+  openeverest restore list --namespace everest --instance my-mongo
 
   # Using the ls alias
-  everestctl restore ls --namespace everest --instance my-mongo
+  openeverest restore ls --namespace everest --instance my-mongo
 
   # JSON output — check the state of the most recent restore
-  everestctl restore list --namespace everest --instance my-mongo -o json \
+  openeverest restore list --namespace everest --instance my-mongo -o json \
     | jq 'last | .status.state'
 
   # Specific cluster and context
-  everestctl restore list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
+  openeverest restore list --namespace everest --instance my-mongo --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}
@@ -65,7 +65,7 @@ func init() {
 	listCmd.Flags().StringVarP(&listOpts.Namespace, cli.FlagRestoreNamespace, "n", "", "Namespace the instance is located in")
 	listCmd.Flags().StringVar(&listOpts.Instance, cli.FlagRestoreInstance, "", "Instance to list restores for")
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagRestoreCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagRestoreContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 
 	_ = listCmd.MarkFlagRequired(cli.FlagRestoreNamespace)
 	_ = listCmd.MarkFlagRequired(cli.FlagRestoreInstance)
@@ -77,7 +77,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

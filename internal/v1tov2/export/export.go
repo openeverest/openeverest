@@ -46,10 +46,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -219,16 +219,16 @@ func (w *writer) platform(ctx context.Context) error {
 // PlatformSecrets returns the names of the platform Secrets of v1, with
 // the server's TLS Secret tls when it isn't "".
 func PlatformSecrets(tls string) []string {
-	names := []string{common.EverestAccountsSecretName, common.EverestBlocklistSecretName, common.EverestJWTSecretName}
+	out := names.V1Platform("Secret")
 	if tls != "" {
-		names = append(names, tls)
+		out = append(out, tls)
 	}
-	return names
+	return out
 }
 
 // PlatformConfigMaps returns the names of the platform ConfigMaps of v1.
 func PlatformConfigMaps() []string {
-	return []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName}
+	return names.V1Platform("ConfigMap")
 }
 
 // get reads the object name of namespace into obj, leaving it empty when
@@ -248,10 +248,10 @@ func (w *writer) get(ctx context.Context, namespace, name string, obj client.Obj
 // namespaces exports the system and DB namespaces, whose Helm ownership
 // metadata a rollback puts back, and the others the v1 releases render.
 func (w *writer) namespaces(ctx context.Context) error {
-	names := append([]string{w.in.SystemNamespace}, w.in.DBNamespaces...)
-	names = append(names, w.rendered()...)
-	slices.Sort(names)
-	for _, name := range slices.Compact(names) {
+	namespaces := append([]string{w.in.SystemNamespace}, w.in.DBNamespaces...)
+	namespaces = append(namespaces, w.rendered()...)
+	slices.Sort(namespaces)
+	for _, name := range slices.Compact(namespaces) {
 		var ns corev1.Namespace
 		if err := w.get(ctx, "", name, &ns, "Namespace"); err != nil {
 			return err
@@ -281,12 +281,21 @@ func (w *writer) rendered() []string {
 
 // objects exports the v1 objects, the Percona custom resources and their
 // backups and restores, the Secrets and ConfigMaps of the DB namespaces,
-// OLM's objects, and v1's webhooks, APIServices and Deployments.
+// OLM's objects, v1's webhooks, APIServices and Deployments, and the
+// Services v1's releases render in the system namespace: switch hands the
+// server's over to v2 in place, and rollback gives it its metadata back.
 func (w *writer) objects(ctx context.Context) error {
 	l := w.in.Ledger
 	refs := slices.Clone(l.V1Objects)
 	refs = append(refs, l.Webhooks...)
 	refs = append(refs, l.APIServices...)
+	for _, rel := range l.V1Releases {
+		for _, o := range rel.Objects {
+			if o.Kind == "Service" && o.Namespace == w.in.SystemNamespace {
+				refs = append(refs, o)
+			}
+		}
+	}
 	for _, wl := range l.Workloads {
 		refs = append(refs, wl.ObjRef)
 	}

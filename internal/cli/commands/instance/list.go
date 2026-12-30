@@ -33,7 +33,7 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List instances",
-		Long: `List Instance resources via the Everest API.
+		Long: `List Instance resources via the OpenEverest API.
 
 Displays a table with NAME, NAMESPACE, PROVIDER, VERSION, STATUS, AVAILABLE,
 and AGE. STATUS says what is happening to the instance (Ready, Creating,
@@ -41,16 +41,16 @@ Upgrading, Crash loop, ...) and AVAILABLE whether clients can connect to it
 (Yes, No, or - when that is not known). Pass -o json / --verbose to get the raw
 API response instead of the formatted table.`,
 		Example: `  # List instances in a namespace
-  everestctl instance list --namespace everest
+  openeverest instance list --namespace everest
 
   # List across all namespaces
-  everestctl instance ls --all-namespaces
+  openeverest instance ls --all-namespaces
 
   # JSON output for scripting
-  everestctl instance list --namespace everest -o json | jq '.[].metadata.name'
+  openeverest instance list --namespace everest -o json | jq '.[].metadata.name'
 
   # Specific cluster and context
-  everestctl instance list --namespace everest --cluster staging --context staging-ctx`,
+  openeverest instance list --namespace everest --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}
@@ -62,7 +62,7 @@ func init() {
 	listCmd.Flags().StringVarP(&listOpts.Namespace, cli.FlagInstanceNamespace, "n", "", "Namespace to list instances in")
 	listCmd.Flags().BoolVarP(&listOpts.AllNamespaces, cli.FlagInstanceAllNamespaces, "A", false, "List instances across all namespaces")
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagInstanceCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 
 	listCmd.MarkFlagsOneRequired(cli.FlagInstanceNamespace, cli.FlagInstanceAllNamespaces)
 	listCmd.MarkFlagsMutuallyExclusive(cli.FlagInstanceNamespace, cli.FlagInstanceAllNamespaces)
@@ -74,7 +74,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

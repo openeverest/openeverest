@@ -19,7 +19,7 @@ import {
   DialogContent,
   Typography,
 } from '@mui/material';
-import { DialogTitle } from '@percona/ui-lib';
+import { DialogTitle } from '@openeverest/ui-lib';
 import { Messages } from './upgrade-reload-everest-dialog.messages';
 import KnowMoreButton from 'components/know-more-button/know-more-button';
 
@@ -37,7 +37,7 @@ const UpgradeEverestReloadDialog = ({
     <Dialog
       open={isOpen}
       onClose={closeModal}
-      data-testid="everest-reload-dialog"
+      data-testid="openeverest-reload-dialog"
       sx={{ '.MuiPaper-root': { minWidth: '640px' } }}
     >
       <DialogTitle onClose={closeModal}>{Messages.headerMessage}</DialogTitle>
@@ -54,7 +54,7 @@ const UpgradeEverestReloadDialog = ({
           onClick={() => {
             window.location.reload();
           }}
-          data-testid="everest-reload-dialog"
+          data-testid="openeverest-reload-dialog"
         >
           {Messages.cancelMessage}
         </Button>

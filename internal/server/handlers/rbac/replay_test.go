@@ -32,7 +32,7 @@ import (
 
 // The replay harness runs every call a test makes to the RBAC handler
 // through the requirements table too (internal/rbac, generated from the
-// x-everest-authz extensions of the OpenAPI document), and fails the test
+// x-openeverest-authz extensions of the OpenAPI document), and fails the test
 // when the table's verdict differs from the handler's. A test opts in by
 // building its handler with replay. The test's own assertions keep checking
 // the handler, so when openeverest#3820 replaces a hand-written method with

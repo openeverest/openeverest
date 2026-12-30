@@ -68,6 +68,15 @@ var moves = []move{
 	{OldCoreModule + "/backupstorageclasses", StorageClassesModule, StorageClassesModule},
 }
 
+// The API groups, whose packages went from v1alpha1 to v1 in place before
+// 2.0.0, and changed name with their path.
+var apiGroups = []string{"backup", "common", "core", "extensions", "monitoring"}
+
+const (
+	oldAPIVersion = "v1alpha1"
+	newAPIVersion = "v1"
+)
+
 // The package of the generated CRDs, which changed name as well as path.
 const (
 	oldCRDsPackage = OldCoreModule + "/config/crd/bases"
@@ -98,6 +107,9 @@ const controllerPackage = RuntimeModule + "/controller"
 var tools = map[string]string{
 	OldSDKModule: SDKModule + "/cmd/provider-sdk",
 	OldCoreModule + "/pkg/classgen/cmd/classgen": SDKModule + "/cmd/classgen",
+	// The command of classgen before it moved to cmd/classgen, which an
+	// integration ran with go run.
+	OldCoreModule + "/pkg/classgen/cmd": SDKModule + "/cmd/classgen",
 }
 
 // within reports whether pkg is prefix or a package below it.
@@ -120,9 +132,16 @@ func newPath(pkg string) (path, module, oldName string, ok bool) {
 		return newCRDsPackage, APIModule, oldCRDsName, true
 	}
 	for _, m := range moves {
-		if within(pkg, m.oldPrefix) {
-			return m.newPrefix + strings.TrimPrefix(pkg, m.oldPrefix), m.module, "", true
+		if !within(pkg, m.oldPrefix) {
+			continue
 		}
+		path := m.newPrefix + strings.TrimPrefix(pkg, m.oldPrefix)
+		for _, g := range apiGroups {
+			if path == APIModule+"/"+g+"/"+oldAPIVersion {
+				return APIModule + "/" + g + "/" + newAPIVersion, m.module, oldAPIVersion, true
+			}
+		}
+		return path, m.module, "", true
 	}
 	return "", "", "", false
 }
@@ -146,4 +165,14 @@ func defaultName(pkg string) string {
 		name = elems[len(elems)-2]
 	}
 	return name
+}
+
+// isNewModule reports whether path is one of the new modules.
+func isNewModule(path string) bool {
+	for _, m := range newModules {
+		if m.path == path {
+			return true
+		}
+	}
+	return false
 }

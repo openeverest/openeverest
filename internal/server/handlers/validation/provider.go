@@ -18,15 +18,15 @@ package validation
 import (
 	"context"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListProviders proxies the request to the next handler.
-func (h *validateHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
+func (h *validateHandler) ListProviders(ctx context.Context, cluster string) (*oecorev1.ProviderList, error) {
 	return h.next.ListProviders(ctx, cluster)
 }
 
 // GetProvider proxies the request to the next handler.
-func (h *validateHandler) GetProvider(ctx context.Context, cluster, name string) (*corev1alpha1.Provider, error) {
+func (h *validateHandler) GetProvider(ctx context.Context, cluster, name string) (*oecorev1.Provider, error) {
 	return h.next.GetProvider(ctx, cluster, name)
 }

@@ -305,7 +305,7 @@ func TestFetchPoll_Unauthorized_Terminal(t *testing.T) {
 	require.Error(t, err)
 	var re *wait.RetryableError
 	assert.NotErrorAs(t, err, &re, "401 must be terminal, not retryable")
-	assert.Contains(t, err.Error(), "run 'everestctl auth login' again")
+	assert.Contains(t, err.Error(), "run 'openeverest auth login' again")
 }
 
 func TestFetchPoll_UnexpectedStatus_Retryable(t *testing.T) {

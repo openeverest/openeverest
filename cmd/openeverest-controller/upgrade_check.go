@@ -33,7 +33,7 @@ import (
 
 // upgradeCheckCommand is the subcommand that refuses replacing the
 // OpenEverest release a cluster runs with one that can't upgrade it in
-// place. The everest-crds chart's pre-install, pre-upgrade and pre-rollback
+// place, and installing next to OpenEverest v1. The openeverest-crds chart's pre-install, pre-upgrade and pre-rollback
 // hook runs it.
 const upgradeCheckCommand = "upgrade-check"
 
@@ -63,9 +63,6 @@ func parseUpgradeCheckFlags(args []string, output io.Writer) (upgradeCheckConfig
 	)
 	fs.StringVar(&cfg.target.AcknowledgedFrom, "acknowledge-unsupported-from", "",
 		"An installed release to replace anyway.",
-	)
-	fs.StringVar(&cfg.target.AcknowledgeValue, "acknowledge-value", upgrade.DefaultAcknowledgeValue,
-		"The Helm value that sets --acknowledge-unsupported-from, which a refusal names.",
 	)
 	fs.DurationVar(&cfg.timeout, "timeout", time.Minute, "How long the check may take.")
 	cfg.zap.BindFlags(fs)
@@ -117,15 +114,22 @@ func runUpgradeCheck(args []string, stdout, stderr io.Writer) int {
 	return upgradeCheck(ctx, c, cfg.target, stdout, stderr)
 }
 
-// upgradeCheck runs upgrade.Check and reports its outcome.
+// upgradeCheck runs upgrade.CheckV1, then upgrade.Check, and reports the
+// outcome.
 func upgradeCheck(ctx context.Context, r client.Reader, target upgrade.Target, stdout, stderr io.Writer) int {
-	err := upgrade.Check(ctx, r, target)
+	err := upgrade.CheckV1(ctx, r)
+	if err == nil {
+		err = upgrade.Check(ctx, r, target)
+	}
 	if err == nil {
 		_, _ = fmt.Fprintf(stdout, "OpenEverest %s can replace the release this cluster runs, if any, in place.\n", target.Release)
 		return exitUpgradeSupported
 	}
 	_, _ = fmt.Fprintln(stderr, err)
-	if _, refused := errors.AsType[*upgrade.RefusedError](err); refused {
+	_, refused := errors.AsType[*upgrade.RefusedError](err)
+	_, stale := errors.AsType[*upgrade.StaleError](err)
+	_, v1 := errors.AsType[*upgrade.V1Error](err)
+	if refused || stale || v1 {
 		return exitUpgradeRefused
 	}
 	return exitError

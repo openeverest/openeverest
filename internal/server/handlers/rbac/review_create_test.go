@@ -23,7 +23,7 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
@@ -31,13 +31,13 @@ import (
 // newCreateModePresets returns the presets of the create mode tests: the
 // instance preset small in prod/team-b, and the cluster preset standard.
 func newCreateModePresets() *fakePresets {
-	spec := corev1alpha1.InstanceSpec{Version: "8.0"}
+	spec := oecorev1.InstanceSpec{Version: "8.0"}
 	return &fakePresets{
-		instancePresets: []corev1alpha1.InstancePreset{
-			{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "small"}, Spec: corev1alpha1.InstancePresetSpec{InstanceSpec: spec}},
+		instancePresets: []oecorev1.InstancePreset{
+			{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "small"}, Spec: oecorev1.InstancePresetSpec{InstanceSpec: spec}},
 		},
-		clusterPresets: []corev1alpha1.ClusterInstancePreset{
-			{ObjectMeta: metav1.ObjectMeta{Name: "standard"}, Spec: corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: spec}},
+		clusterPresets: []oecorev1.ClusterInstancePreset{
+			{ObjectMeta: metav1.ObjectMeta{Name: "standard"}, Spec: oecorev1.ClusterInstancePresetSpec{InstanceSpec: spec}},
 		},
 	}
 }

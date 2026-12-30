@@ -55,7 +55,7 @@ const (
 func testChart(t *testing.T, version string) ChartSource {
 	t.Helper()
 	ch := &chart.Chart{
-		Metadata: &chart.Metadata{APIVersion: chart.APIVersionV2, Name: CoreChart, Version: version, Type: "application"},
+		Metadata: &chart.Metadata{APIVersion: chart.APIVersionV2, Name: CoreChart, Version: version, AppVersion: version, Type: "application"},
 		Values:   map[string]any{"color": "blue"},
 		Raw:      []*chart.File{{Name: chartutil.ValuesfileName, Data: []byte("color: blue\n")}},
 		Templates: []*chart.File{
@@ -450,7 +450,7 @@ func TestRecoverNeverDeletesProtectedKinds(t *testing.T) {
 	ctx := t.Context()
 	extra := ns + "-extra"
 	ch := &chart.Chart{
-		Metadata: &chart.Metadata{APIVersion: chart.APIVersionV2, Name: CoreChart, Version: "2.0.0", Type: "application"},
+		Metadata: &chart.Metadata{APIVersion: chart.APIVersionV2, Name: CoreChart, Version: "2.0.0", AppVersion: "2.0.0", Type: "application"},
 		Templates: []*chart.File{
 			{Name: "templates/ns.yaml", Data: []byte("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: " + extra + "\n")},
 			{Name: "templates/pvc.yaml", Data: []byte("apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data\n" +

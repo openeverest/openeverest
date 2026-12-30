@@ -19,9 +19,8 @@
 // delete. So the uninstall is refused until core has released them all,
 // the way an operator's resources are deleted before the operator.
 //
-// Check only reads. It is shared by the controller's uninstall-check
-// subcommand, which the chart's pre-delete hook runs, and by everestctl
-// uninstall.
+// Check only reads. The controller's uninstall-check subcommand, which the
+// chart's pre-delete hook runs, calls it.
 package uninstall
 
 import (
@@ -37,14 +36,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
-// DocsURL documents uninstalling OpenEverest, removing the finalizers by
-// hand included.
-const DocsURL = "https://openeverest.io/documentation/current/uninstall/uninstall_everest_helm.html"
+// DocsURL documents removing core's finalizers by hand, after an uninstall
+// with the hook skipped.
+const DocsURL = "https://openeverest.io/docs/current/uninstall/uninstall_everest_helm/#remove-the-finalizers-by-hand"
 
 // listPageSize bounds the objects one list call returns.
 const listPageSize = 500
@@ -67,14 +66,14 @@ type Protected struct {
 func Registry() []Protected {
 	return []Protected{
 		{
-			Kind:      monitoringv1alpha1.GroupVersion.WithKind("MonitoringDestination"),
-			Finalizer: monitoringv1alpha1.InUseProtectionFinalizer,
+			Kind:      monitoringv1.GroupVersion.WithKind("MonitoringDestination"),
+			Finalizer: monitoringv1.InUseProtectionFinalizer,
 		},
 		{
 			// The backup controller's backupStorageFinalizer; a test in its
 			// package keeps the two equal.
-			Kind:      backupv1alpha1.GroupVersion.WithKind("BackupStorage"),
-			Finalizer: "backupstorage.backup.openeverest.io/in-use-protection",
+			Kind:      backupv1.GroupVersion.WithKind("BackupStorage"),
+			Finalizer: "backup.openeverest.io/backupstorage-protection",
 		},
 		{
 			Kind:      corev1.SchemeGroupVersion.WithKind("Secret"),

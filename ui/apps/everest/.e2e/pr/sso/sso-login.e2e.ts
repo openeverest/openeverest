@@ -24,7 +24,7 @@ const whoami = (page: Page) =>
     // SSO sessions keep their Everest JWT in localStorage.
     const response = await fetch('/v1/whoami', {
       headers: {
-        Authorization: `Bearer ${localStorage.getItem('everestToken')}`,
+        Authorization: `Bearer ${localStorage.getItem('openeverestToken')}`,
       },
     });
     return { status: response.status, body: await response.json() };

@@ -34,7 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/server"
 )
 
@@ -112,13 +112,13 @@ func TestAPIServer_ContractVersionNeedsAProvider(t *testing.T) {
 	err := r.applyContractVersion(t.Context(), "2.1.0")
 	require.Error(t, err)
 	assert.True(t, apierrors.IsNotFound(err), "%v", err)
-	got := &v1alpha1.Provider{}
+	got := &oecorev1.Provider{}
 	assert.True(t, apierrors.IsNotFound(c.Get(t.Context(), client.ObjectKey{Name: "envtest-gate-missing"}, got)))
 }
 
 func gateObserved(t *testing.T, c client.Client, name string) string {
 	t.Helper()
-	p := &v1alpha1.Provider{}
+	p := &oecorev1.Provider{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: name}, p))
 	return p.Status.ContractVersion
 }

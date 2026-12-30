@@ -22,8 +22,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 func TestPrintValidation(t *testing.T) {
@@ -68,6 +66,25 @@ func TestPrintValidation(t *testing.T) {
 			},
 		},
 		{
+			name:   "a policy of OpenEverest 1.x",
+			policy: "p, role:dba, namespaces, read, *\np, role:dba, database-clusters, *, */*\ng, alice, role:dba",
+			valid:  false,
+			wantLines: []string{
+				"Invalid",
+				"this is a policy of OpenEverest 1.x",
+				"openeverest-v1-to-v2 converts it",
+			},
+		},
+		{
+			name:   "a policy naming resources of both versions",
+			policy: "p, alice, database-clusters, read, */*\np, alice, instances, read, */*/*",
+			valid:  false,
+			wantLines: []string{
+				"Invalid",
+				"unknown resource name 'database-clusters'",
+			},
+		},
+		{
 			name:   "line that never matches",
 			policy: "p, alice, namespaces, read, prod/*\np, alice, instances, read, prod/*/*\np, alice, instances, read, prod/-*/*",
 			valid:  true,
@@ -85,7 +102,7 @@ func TestPrintValidation(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "policy.csv")
 			require.NoError(t, os.WriteFile(path, []byte(tc.policy), 0o600))
 
-			validation, err := rbac.ValidatePolicy(t.Context(), nil, path)
+			validation, err := validatePolicy(t.Context(), nil, path)
 			var out bytes.Buffer
 			assert.Equal(t, tc.valid, printValidation(&out, validation, err))
 			for _, line := range tc.wantLines {
@@ -93,4 +110,13 @@ func TestPrintValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestValidatePolicy_V1Docs validates the examples of v1's RBAC
+// documentation, which the migration's tests convert.
+func TestValidatePolicy_V1Docs(t *testing.T) {
+	t.Parallel()
+
+	_, err := validatePolicy(t.Context(), nil, "../../../../v1tov2/convert/platform/testdata/v1-policy-docs.csv")
+	require.ErrorIs(t, err, errV1Policy)
 }

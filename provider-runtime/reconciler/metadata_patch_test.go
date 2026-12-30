@@ -28,9 +28,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // TestReconcile_MetadataWritesKeepUnknownSpec runs the reconciler with a
@@ -40,34 +40,34 @@ import (
 func TestReconcile_MetadataWritesKeepUnknownSpec(t *testing.T) {
 	t.Parallel()
 
-	monitoringSpec := &v1alpha1.InstanceMonitoringSpec{
-		Destinations: []v1alpha1.InstanceMonitoringDestination{{
+	monitoringSpec := &oecorev1.InstanceMonitoringSpec{
+		Destinations: []oecorev1.InstanceMonitoringDestination{{
 			Name:           "pmm",
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: "pmm-prod"},
 		}},
 	}
 	tests := []struct {
 		name           string
-		in             *v1alpha1.Instance
+		in             *oecorev1.Instance
 		wantFinalizers []string
 	}{
 		{
 			name: "adding the provider label and finalizer",
-			in: readyTestInstance(func(in *v1alpha1.Instance) {
+			in: readyTestInstance(func(in *oecorev1.Instance) {
 				in.Labels = nil
 				in.Finalizers = nil
 				in.Spec.Monitoring = monitoringSpec.DeepCopy()
 			}),
-			wantFinalizers: []string{finalizerName},
+			wantFinalizers: []string{instanceFinalizer.name()},
 		},
 		{
 			name: "removing the finalizer on deletion",
-			in: readyTestInstance(func(in *v1alpha1.Instance) {
-				in.Finalizers = []string{finalizerName, "example.com/keep"}
+			in: readyTestInstance(func(in *oecorev1.Instance) {
+				in.Finalizers = []string{instanceFinalizer.name(), "example.com/keep"}
 				now := metav1.Now()
 				in.DeletionTimestamp = &now
 				in.Spec.Monitoring = monitoringSpec.DeepCopy()
-				in.Status.Phase = v1alpha1.InstancePhaseTerminating
+				in.Status.Phase = oecorev1.InstancePhaseTerminating
 			}),
 			wantFinalizers: []string{"example.com/keep"},
 		},
@@ -78,14 +78,14 @@ func TestReconcile_MetadataWritesKeepUnknownSpec(t *testing.T) {
 			stored := fake.NewClientBuilder().
 				WithScheme(newTestScheme()).
 				WithObjects(tc.in).
-				WithStatusSubresource(&v1alpha1.Instance{}).
+				WithStatusSubresource(&oecorev1.Instance{}).
 				Build()
 			olderDecoder := interceptor.NewClient(stored, interceptor.Funcs{
 				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 					if err := c.Get(ctx, key, obj, opts...); err != nil {
 						return err
 					}
-					if in, ok := obj.(*v1alpha1.Instance); ok {
+					if in, ok := obj.(*oecorev1.Instance); ok {
 						in.Spec.Monitoring = nil
 					}
 					return nil
@@ -97,7 +97,7 @@ func TestReconcile_MetadataWritesKeepUnknownSpec(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 			require.NoError(t, err)
 
-			got := &v1alpha1.Instance{}
+			got := &oecorev1.Instance{}
 			require.NoError(t, stored.Get(t.Context(), key, got))
 			assert.Equal(t, monitoringSpec, got.Spec.Monitoring)
 			assert.Equal(t, tc.wantFinalizers, got.Finalizers)
@@ -113,21 +113,21 @@ func TestReconcile_MetadataWriteConflictRequeues(t *testing.T) {
 
 	tests := []struct {
 		name string
-		in   *v1alpha1.Instance
+		in   *oecorev1.Instance
 	}{
 		{
 			name: "adding the provider label and finalizer",
-			in: readyTestInstance(func(in *v1alpha1.Instance) {
+			in: readyTestInstance(func(in *oecorev1.Instance) {
 				in.Labels = nil
 				in.Finalizers = nil
 			}),
 		},
 		{
 			name: "removing the finalizer on deletion",
-			in: readyTestInstance(func(in *v1alpha1.Instance) {
+			in: readyTestInstance(func(in *oecorev1.Instance) {
 				now := metav1.Now()
 				in.DeletionTimestamp = &now
-				in.Status.Phase = v1alpha1.InstancePhaseTerminating
+				in.Status.Phase = oecorev1.InstancePhaseTerminating
 			}),
 		},
 	}
@@ -137,11 +137,11 @@ func TestReconcile_MetadataWriteConflictRequeues(t *testing.T) {
 			stored := fake.NewClientBuilder().
 				WithScheme(newTestScheme()).
 				WithObjects(tc.in).
-				WithStatusSubresource(&v1alpha1.Instance{}).
+				WithStatusSubresource(&oecorev1.Instance{}).
 				Build()
 			conflicting := interceptor.NewClient(stored, interceptor.Funcs{
 				Patch: func(_ context.Context, _ client.WithWatch, obj client.Object, _ client.Patch, _ ...client.PatchOption) error {
-					return apierrors.NewConflict(v1alpha1.GroupVersion.WithResource("instances").GroupResource(), obj.GetName(), errors.New("object was modified"))
+					return apierrors.NewConflict(oecorev1.GroupVersion.WithResource("instances").GroupResource(), obj.GetName(), errors.New("object was modified"))
 				},
 			})
 			r := &ProviderReconciler{provider: &readyTestProvider{}, Client: conflicting}
@@ -151,7 +151,7 @@ func TestReconcile_MetadataWriteConflictRequeues(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, reconcile.Result{RequeueAfter: conflictRequeue}, res)
 
-			got := &v1alpha1.Instance{}
+			got := &oecorev1.Instance{}
 			require.NoError(t, stored.Get(t.Context(), key, got))
 			assert.Equal(t, tc.in.Finalizers, got.Finalizers, "nothing was written")
 		})

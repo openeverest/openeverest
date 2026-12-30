@@ -31,17 +31,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // storageTypeProviderObject declares one topology, the default, whose engine
 // runs valkey or valkey-sentinel and may be Ephemeral.
-func storageTypeProviderObject() *v1alpha1.Provider {
+func storageTypeProviderObject() *oecorev1.Provider {
 	provider := readyTestProviderObject()
-	provider.Spec.ComponentTypes = map[string]v1alpha1.ComponentType{"valkey": {}, "valkey-sentinel": {}}
-	provider.Spec.Components = map[string]v1alpha1.Component{"engine": {Type: "valkey"}}
+	provider.Spec.ComponentTypes = map[string]oecorev1.ComponentType{"valkey": {}, "valkey-sentinel": {}}
+	provider.Spec.Components = map[string]oecorev1.Component{"engine": {Type: "valkey"}}
 	enum := func(values ...string) []apiextensionsv1.JSON {
 		out := make([]apiextensionsv1.JSON, 0, len(values))
 		for _, v := range values {
@@ -49,13 +49,13 @@ func storageTypeProviderObject() *v1alpha1.Provider {
 		}
 		return out
 	}
-	provider.Spec.Topologies = map[string]v1alpha1.Topology{"replication": {Components: map[string]v1alpha1.TopologyComponent{
+	provider.Spec.Topologies = map[string]oecorev1.Topology{"replication": {Components: map[string]oecorev1.TopologyComponent{
 		"engine": {SupportedFields: &common.ParametersSchema{OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 			Properties: map[string]apiextensionsv1.JSONSchemaProps{
 				"type": {Enum: enum("valkey", "valkey-sentinel")},
 				"storage": {Properties: map[string]apiextensionsv1.JSONSchemaProps{
 					"size": {},
-					"type": {Enum: enum(string(v1alpha1.StorageTypePersistent), string(v1alpha1.StorageTypeEphemeral))},
+					"type": {Enum: enum(string(oecorev1.StorageTypePersistent), string(oecorev1.StorageTypeEphemeral))},
 				}},
 			},
 		}}},
@@ -64,43 +64,43 @@ func storageTypeProviderObject() *v1alpha1.Provider {
 	return provider
 }
 
-func persistentStorage() *v1alpha1.Storage {
-	return &v1alpha1.Storage{Type: v1alpha1.StorageTypePersistent, Size: resource.MustParse("10Gi")}
+func persistentStorage() *oecorev1.Storage {
+	return &oecorev1.Storage{Type: oecorev1.StorageTypePersistent, Size: resource.MustParse("10Gi")}
 }
 
-func ephemeralStorage() *v1alpha1.Storage {
-	return &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral}
+func ephemeralStorage() *oecorev1.Storage {
+	return &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}
 }
 
 // withEngine sets the engine's type and storage; the topology is recorded, so
 // a pass records nothing but the storage.
-func withEngine(componentType string, storage *v1alpha1.Storage) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) {
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Type: componentType, Storage: storage}}
+func withEngine(componentType string, storage *oecorev1.Storage) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Type: componentType, Storage: storage}}
 		withRecordedTopology("replication")(in)
 	}
 }
 
 // withRecordedEngineStorage records the engine's storage type for its type.
-func withRecordedEngineStorage(componentType string, storageType v1alpha1.StorageType) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) {
-		in.Status.Components = []v1alpha1.ComponentStatus{{
-			Name: "engine", Type: componentType, Storage: &v1alpha1.ComponentStorageStatus{Type: storageType},
+func withRecordedEngineStorage(componentType string, storageType oecorev1.StorageType) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Status.Components = []oecorev1.ComponentStatus{{
+			Name: "engine", Type: componentType, Storage: &oecorev1.ComponentStorageStatus{Type: storageType},
 		}}
 	}
 }
 
 // withSyncedGeneration marks the current generation as synced, so it was
 // accepted before.
-func withSyncedGeneration(in *v1alpha1.Instance) {
+func withSyncedGeneration(in *oecorev1.Instance) {
 	in.Status.Conditions = []metav1.Condition{{
-		Type: v1alpha1.ConditionSynced, Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonSynced,
+		Type: oecorev1.ConditionSynced, Status: metav1.ConditionTrue, Reason: oecorev1.ReasonSynced,
 		ObservedGeneration: in.Generation, LastTransitionTime: metav1.Now(),
 	}}
 }
 
-func all(mutate ...func(*v1alpha1.Instance)) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) {
+func all(mutate ...func(*oecorev1.Instance)) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		for _, m := range mutate {
 			m(in)
 		}
@@ -109,7 +109,7 @@ func all(mutate ...func(*v1alpha1.Instance)) func(*v1alpha1.Instance) {
 
 // recordedStorage returns the storage records of in's status, as
 // component type/storage type by component.
-func recordedStorage(in *v1alpha1.Instance) map[string]string {
+func recordedStorage(in *oecorev1.Instance) map[string]string {
 	var out map[string]string
 	for _, c := range in.Status.Components {
 		if c.Storage == nil || c.Storage.Type == "" {
@@ -133,21 +133,21 @@ func TestReconcile_RecordsTheStorageTypeBeforeTheFirstSync(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		mutate func(*v1alpha1.Instance)
+		mutate func(*oecorev1.Instance)
 		want   map[string]string
 	}{
 		{name: "a Persistent storage", mutate: withEngine("valkey", persistentStorage()), want: map[string]string{"engine": "valkey/Persistent"}},
 		{name: "an Ephemeral storage", mutate: withEngine("valkey", ephemeralStorage()), want: map[string]string{"engine": "valkey/Ephemeral"}},
 		{
 			name:   "a storage without a type is Persistent",
-			mutate: withEngine("valkey", &v1alpha1.Storage{Size: resource.MustParse("10Gi")}),
+			mutate: withEngine("valkey", &oecorev1.Storage{Size: resource.MustParse("10Gi")}),
 			want:   map[string]string{"engine": "valkey/Persistent"},
 		},
 		{name: "a component without a type", mutate: withEngine("", persistentStorage()), want: map[string]string{"engine": "/Persistent"}},
 		{
 			name: "storage given to a component that had none, after it synced",
-			mutate: all(withEngine("valkey", ephemeralStorage()), withSyncedGeneration, func(in *v1alpha1.Instance) {
-				in.Status.Components = []v1alpha1.ComponentStatus{{Name: "engine", Replicas: new(int32(1))}}
+			mutate: all(withEngine("valkey", ephemeralStorage()), withSyncedGeneration, func(in *oecorev1.Instance) {
+				in.Status.Components = []oecorev1.ComponentStatus{{Name: "engine", Replicas: new(int32(1))}}
 			}),
 			want: map[string]string{"engine": "valkey/Ephemeral"},
 		},
@@ -155,7 +155,7 @@ func TestReconcile_RecordsTheStorageTypeBeforeTheFirstSync(t *testing.T) {
 		// it was synced then.
 		{
 			name:   "a Persistent storage without a size",
-			mutate: all(withEngine("valkey", &v1alpha1.Storage{Type: v1alpha1.StorageTypePersistent}), withSyncedGeneration),
+			mutate: all(withEngine("valkey", &oecorev1.Storage{Type: oecorev1.StorageTypePersistent}), withSyncedGeneration),
 		},
 		{name: "no storage", mutate: withEngine("valkey", nil)},
 	}
@@ -178,7 +178,7 @@ func TestReconcile_RecordsTheStorageTypeBeforeTheFirstSync(t *testing.T) {
 			got, _ = reconcileOnce(t, r)
 			assert.Equal(t, 1, p.syncs)
 			assert.Equal(t, tc.want, recordedStorage(got), "the record stays once the provider is called")
-			requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+			requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 		})
 	}
 }
@@ -188,8 +188,8 @@ func TestReconcile_RecordsTheStorageTypeBeforeTheFirstSync(t *testing.T) {
 func TestReconcile_RecordsTheTopologyAndTheStorageTypeInOneWrite(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Type: "valkey", Storage: persistentStorage()}}
+	in := readyTestInstance(func(in *oecorev1.Instance) {
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Type: "valkey", Storage: persistentStorage()}}
 	})
 	var writes []map[string]any
 	record := dryRunApplies(nil)
@@ -228,21 +228,21 @@ func TestReconcile_StorageTypeChangeIsRejected(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		storage  *v1alpha1.Storage
-		recorded v1alpha1.StorageType
+		storage  *oecorev1.Storage
+		recorded oecorev1.StorageType
 		want     string
 	}{
 		{
 			name:     "Persistent to Ephemeral",
 			storage:  ephemeralStorage(),
-			recorded: v1alpha1.StorageTypePersistent,
+			recorded: oecorev1.StorageTypePersistent,
 			want: "spec.components[engine].storage.type: Forbidden: " +
 				"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent",
 		},
 		{
 			name:     "Ephemeral to Persistent",
 			storage:  persistentStorage(),
-			recorded: v1alpha1.StorageTypeEphemeral,
+			recorded: oecorev1.StorageTypeEphemeral,
 			want: "spec.components[engine].storage.type: Forbidden: " +
 				"storage.type cannot change from Ephemeral to Persistent: set it back to Ephemeral",
 		},
@@ -260,9 +260,9 @@ func TestReconcile_StorageTypeChangeIsRejected(t *testing.T) {
 			assert.Zero(t, p.syncs, "Sync must not run")
 			assert.Zero(t, p.statuses, "Status must not run")
 			assert.Zero(t, p.calls, "Validate must not run")
-			ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
+			ready := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonValidationFailed)
 			assert.Equal(t, tc.want, ready.Message)
-			assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
+			assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled))
 			assert.Equal(t, map[string]string{"engine": "valkey/" + string(tc.recorded)}, recordedStorage(got), "the record stays")
 		})
 	}
@@ -276,20 +276,20 @@ func TestReconcile_StorageTypeChangeExemptions(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		mutate func(*v1alpha1.Instance)
+		mutate func(*oecorev1.Instance)
 		want   map[string]string
 	}{
 		{
 			name: "a write that changes the component's type",
 			mutate: all(
-				withEngine("valkey-sentinel", ephemeralStorage()), withRecordedEngineStorage("valkey", v1alpha1.StorageTypePersistent),
+				withEngine("valkey-sentinel", ephemeralStorage()), withRecordedEngineStorage("valkey", oecorev1.StorageTypePersistent),
 			),
 			want: map[string]string{"engine": "valkey-sentinel/Ephemeral"},
 		},
 		{
 			name: "a type set where none was recorded",
 			mutate: all(
-				withEngine("valkey", persistentStorage()), withRecordedEngineStorage("", v1alpha1.StorageTypePersistent),
+				withEngine("valkey", persistentStorage()), withRecordedEngineStorage("", oecorev1.StorageTypePersistent),
 			),
 			want: map[string]string{"engine": "valkey/Persistent"},
 		},
@@ -303,7 +303,7 @@ func TestReconcile_StorageTypeChangeExemptions(t *testing.T) {
 			got, _ := reconcileOnce(t, r)
 			assert.Zero(t, p.syncs, "the new record is written before Sync")
 			assert.Equal(t, tc.want, recordedStorage(got))
-			assert.False(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
+			assert.False(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled))
 
 			got, _ = reconcileOnce(t, r)
 			assert.Equal(t, 1, p.syncs)
@@ -343,10 +343,10 @@ func TestReconcile_StorageTypeNotRecorded(t *testing.T) {
 	got, res := reconcileOnce(t, r)
 	assert.Zero(t, p.syncs, "Sync must not run while the storage type cannot be recorded")
 	assert.Nil(t, recordedStorage(got))
-	ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonStorageTypeNotRecorded)
+	ready := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonStorageTypeNotRecorded)
 	assert.Contains(t, ready.Message, "The storage type of component engine could not be recorded")
 	assert.Contains(t, ready.Message, "upgrade OpenEverest")
-	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled))
 	assert.Equal(t, recordRecheck, res.RequeueAfter)
 
 	_, res = reconcileOnce(t, r)
@@ -370,7 +370,7 @@ func TestReconcile_StatusReportsKeepTheRecordedStorageType(t *testing.T) {
 			p := &readyTestProvider{status: controller.Ready().WithStorageSize("engine", resource.MustParse("12Gi"))}
 			p.sync = func(c *controller.Context) { c.PodLabels("engine") }
 			r := newReadyTestReconciler(p, storageTypeProviderObject(), readyTestInstance(all(
-				withEngine("valkey", persistentStorage()), withRecordedEngineStorage("valkey", v1alpha1.StorageTypePersistent),
+				withEngine("valkey", persistentStorage()), withRecordedEngineStorage("valkey", oecorev1.StorageTypePersistent),
 			)))
 			if countPods {
 				scheme := runtime.NewScheme()
@@ -388,7 +388,7 @@ func TestReconcile_StatusReportsKeepTheRecordedStorageType(t *testing.T) {
 			engine := got.Status.Components[0]
 			assert.Equal(t, "valkey", engine.Type)
 			require.NotNil(t, engine.Storage)
-			assert.Equal(t, v1alpha1.StorageTypePersistent, engine.Storage.Type)
+			assert.Equal(t, oecorev1.StorageTypePersistent, engine.Storage.Type)
 			require.NotNil(t, engine.Storage.Size)
 			assert.Equal(t, "12Gi", engine.Storage.Size.String())
 			if countPods {
@@ -400,7 +400,7 @@ func TestReconcile_StatusReportsKeepTheRecordedStorageType(t *testing.T) {
 			require.Len(t, got.Status.Components, 1)
 			engine = got.Status.Components[0]
 			require.NotNil(t, engine.Storage)
-			assert.Equal(t, v1alpha1.StorageTypePersistent, engine.Storage.Type, "a report without a size keeps the type")
+			assert.Equal(t, oecorev1.StorageTypePersistent, engine.Storage.Type, "a report without a size keeps the type")
 			assert.Nil(t, engine.Storage.Size)
 			assert.Equal(t, "valkey", engine.Type)
 		})
@@ -413,16 +413,16 @@ func TestReconcile_RemovedComponentLosesItsStorageRecord(t *testing.T) {
 	t.Parallel()
 	provider := storageTypeProviderObject()
 	topology := provider.Spec.Topologies["replication"]
-	topology.Components["proxy"] = v1alpha1.TopologyComponent{Optional: true}
+	topology.Components["proxy"] = oecorev1.TopologyComponent{Optional: true}
 	provider.Spec.Topologies["replication"] = topology
-	provider.Spec.Components["proxy"] = v1alpha1.Component{Type: "valkey"}
+	provider.Spec.Components["proxy"] = oecorev1.Component{Type: "valkey"}
 	p := &readyTestProvider{status: controller.Ready()}
 	r := newReadyTestReconciler(p, provider, readyTestInstance(all(
 		withEngine("valkey", persistentStorage()),
-		func(in *v1alpha1.Instance) {
-			in.Status.Components = []v1alpha1.ComponentStatus{
-				{Name: "engine", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
-				{Name: "proxy", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypeEphemeral}},
+		func(in *oecorev1.Instance) {
+			in.Status.Components = []oecorev1.ComponentStatus{
+				{Name: "engine", Type: "valkey", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent}},
+				{Name: "proxy", Type: "valkey", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypeEphemeral}},
 			}
 		},
 	)))

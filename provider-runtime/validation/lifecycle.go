@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const (
@@ -39,8 +39,8 @@ const (
 // stopped. An update may start the Instance and change its spec in one
 // transaction.
 func checkLifecycle(
-	in, old *v1alpha1.Instance,
-	spec *v1alpha1.ProviderSpec,
+	in, old *oecorev1.Instance,
+	spec *oecorev1.ProviderSpec,
 	admission bool,
 ) field.ErrorList {
 	specPath := field.NewPath("spec")
@@ -81,7 +81,7 @@ func checkLifecycle(
 // changedSpecFields returns the sorted top-level spec fields, other than
 // spec.lifecycle and the teardown field, whose values differ between old and
 // updated.
-func changedSpecFields(old, updated *v1alpha1.InstanceSpec) ([]string, error) {
+func changedSpecFields(old, updated *oecorev1.InstanceSpec) ([]string, error) {
 	before, err := runtime.DefaultUnstructuredConverter.ToUnstructured(old)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func changedSpecFields(old, updated *v1alpha1.InstanceSpec) ([]string, error) {
 	return changed, nil
 }
 
-func withoutLifecycle(spec *v1alpha1.InstanceSpec) *v1alpha1.InstanceSpec {
+func withoutLifecycle(spec *oecorev1.InstanceSpec) *oecorev1.InstanceSpec {
 	out := spec.DeepCopy()
 	out.Lifecycle = nil
 	out.DeletionPolicy = ""

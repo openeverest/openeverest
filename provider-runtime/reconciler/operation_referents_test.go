@@ -25,9 +25,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -38,12 +38,12 @@ type countingBackupProvider struct {
 	restores int
 }
 
-func (p *countingBackupProvider) SyncBackup(*controller.Context, *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *countingBackupProvider) SyncBackup(*controller.Context, *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	p.backups++
 	return controller.BackupExecutionStatus{}, nil
 }
 
-func (p *countingBackupProvider) SyncRestore(*controller.Context, *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+func (p *countingBackupProvider) SyncRestore(*controller.Context, *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
 	p.restores++
 	return controller.RestoreExecutionStatus{}, nil
 }
@@ -54,9 +54,9 @@ func newOperationTestClient(objs ...client.Object) client.Client { //nolint:iret
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(objs...).
-		WithStatusSubresource(&backupv1alpha1.Backup{}, &backupv1alpha1.Restore{}, &backupv1alpha1.BackupImport{}).
-		WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
-			rs, ok := obj.(*backupv1alpha1.Restore)
+		WithStatusSubresource(&backupv1.Backup{}, &backupv1.Restore{}, &backupv1.BackupImport{}).
+		WithIndex(&backupv1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+			rs, ok := obj.(*backupv1.Restore)
 			if !ok {
 				return nil
 			}
@@ -65,35 +65,35 @@ func newOperationTestClient(objs ...client.Object) client.Client { //nolint:iret
 		Build()
 }
 
-func testOperationInstance() *v1alpha1.Instance {
-	return &v1alpha1.Instance{
+func testOperationInstance() *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "team-a", UID: "orders-uid"},
-		Spec:       v1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
+		Spec:       oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
 	}
 }
 
-func testStoppedOperationInstance() *v1alpha1.Instance {
+func testStoppedOperationInstance() *oecorev1.Instance {
 	in := testOperationInstance()
-	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+	in.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{RunPolicy: oecorev1.InstanceLifecycleRunPolicyStopped}
 	return in
 }
 
-func testBackup(state backupv1alpha1.BackupState) *backupv1alpha1.Backup {
-	return &backupv1alpha1.Backup{
+func testBackup(state backupv1.BackupState) *backupv1.Backup {
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "nightly",
 			Namespace:  "team-a",
-			Finalizers: []string{backupRuntimeFinalizer},
+			Finalizers: []string{backupFinalizer.name()},
 		},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &common.ObjectRef{Name: "orders"},
 			},
 			ClassRef:   common.ObjectRef{Name: "pbm"},
 			StorageRef: common.ObjectRef{Name: "s3-prod"},
 		},
-		Status: backupv1alpha1.BackupStatus{State: state},
+		Status: backupv1.BackupStatus{State: state},
 	}
 }
 
@@ -101,41 +101,41 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 	t.Parallel()
 
 	class := func() client.Object {
-		return testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+		return testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")
 	}
 	tests := []struct {
 		name        string
-		state       backupv1alpha1.BackupState
+		state       backupv1.BackupState
 		schedule    string
 		operatorRef bool
 		objs        func() []client.Object
-		wantState   backupv1alpha1.BackupState
+		wantState   backupv1.BackupState
 		wantMessage string
 		wantSynced  bool
 	}{
 		{
 			name:        "missing instance before the backup starts",
 			objs:        func() []client.Object { return []client.Object{class()} },
-			wantState:   backupv1alpha1.BackupStatePending,
+			wantState:   backupv1.BackupStatePending,
 			wantMessage: "instance orders not found in team-a",
 		},
 		{
 			name:        "instance deleted while the backup runs",
-			state:       backupv1alpha1.BackupStateRunning,
+			state:       backupv1.BackupStateRunning,
 			objs:        func() []client.Object { return []client.Object{class()} },
-			wantState:   backupv1alpha1.BackupStateFailed,
+			wantState:   backupv1.BackupStateFailed,
 			wantMessage: "instance orders was deleted while the backup was running",
 		},
 		{
 			name:      "a finished backup never fails for losing its instance",
-			state:     backupv1alpha1.BackupStateSucceeded,
+			state:     backupv1.BackupStateSucceeded,
 			objs:      func() []client.Object { return []client.Object{class()} },
-			wantState: backupv1alpha1.BackupStateSucceeded,
+			wantState: backupv1.BackupStateSucceeded,
 		},
 		{
 			name:        "missing storage",
 			objs:        func() []client.Object { return []client.Object{class(), testOperationInstance()} },
-			wantState:   backupv1alpha1.BackupStatePending,
+			wantState:   backupv1.BackupStatePending,
 			wantMessage: "backup storage s3-prod not found in team-a",
 		},
 		{
@@ -143,20 +143,20 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			objs: func() []client.Object {
 				return []client.Object{class(), testOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionFalse)}
 			},
-			wantState:   backupv1alpha1.BackupStatePending,
+			wantState:   backupv1.BackupStatePending,
 			wantMessage: "backup storage s3-prod is not accepted: CredentialsNotFound: ",
 		},
 		{
 			name:        "stopped instance holds a backup that has not started",
 			objs:        func() []client.Object { return []client.Object{class(), testStoppedOperationInstance()} },
-			wantState:   backupv1alpha1.BackupStatePending,
+			wantState:   backupv1.BackupStatePending,
 			wantMessage: "instance is stopped: 'orders'",
 		},
 		{
 			name:        "stopped instance holds a backup retrying an error",
-			state:       backupv1alpha1.BackupStateError,
+			state:       backupv1.BackupStateError,
 			objs:        func() []client.Object { return []client.Object{class(), testStoppedOperationInstance()} },
-			wantState:   backupv1alpha1.BackupStatePending,
+			wantState:   backupv1.BackupStatePending,
 			wantMessage: "instance is stopped: 'orders'",
 		},
 		{
@@ -181,7 +181,7 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 		},
 		{
 			name:  "a running backup is left to finish after its instance is stopped",
-			state: backupv1alpha1.BackupStateRunning,
+			state: backupv1.BackupStateRunning,
 			objs: func() []client.Object {
 				return []client.Object{
 					class(), testStoppedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
@@ -219,7 +219,7 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 			require.NoError(t, err)
 
-			got := &backupv1alpha1.Backup{}
+			got := &backupv1.Backup{}
 			require.NoError(t, c.Get(t.Context(), key, got))
 			if tc.wantSynced {
 				assert.Equal(t, 1, p.backups)
@@ -236,20 +236,20 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 func TestRestoreReconcile_WaitsForInstance(t *testing.T) {
 	t.Parallel()
 
-	source := testBackup(backupv1alpha1.BackupStateSucceeded)
+	source := testBackup(backupv1.BackupStateSucceeded)
 	source.Name = "nightly-1"
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: common.ObjectRef{Name: "orders"},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
 			},
 		},
 	}
 	c := newOperationTestClient(
-		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), source, restore,
+		testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"), source, restore,
 	)
 	p := &countingBackupProvider{}
 	r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
@@ -258,9 +258,9 @@ func TestRestoreReconcile_WaitsForInstance(t *testing.T) {
 	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	got := &backupv1alpha1.Restore{}
+	got := &backupv1.Restore{}
 	require.NoError(t, c.Get(t.Context(), key, got))
-	assert.Equal(t, backupv1alpha1.RestoreStatePending, got.Status.State)
+	assert.Equal(t, backupv1.RestoreStatePending, got.Status.State)
 	assert.Equal(t, "instance orders not found in team-a", got.Status.Message)
 	assert.Zero(t, p.restores, "the provider must not be called")
 
@@ -272,26 +272,26 @@ func TestRestoreReconcile_WaitsForInstance(t *testing.T) {
 func TestRestoreReconcile_StoppedInstance(t *testing.T) {
 	t.Parallel()
 
-	source := testBackup(backupv1alpha1.BackupStateSucceeded)
+	source := testBackup(backupv1.BackupStateSucceeded)
 	source.Name = "nightly-1"
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: common.ObjectRef{Name: "orders"},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
 			},
 		},
 	}
 	instance := testStoppedOperationInstance()
 	instance.Status.Conditions = []metav1.Condition{{
-		Type:   v1alpha1.ConditionStopped,
+		Type:   oecorev1.ConditionStopped,
 		Status: metav1.ConditionTrue,
-		Reason: v1alpha1.ReasonRequested,
+		Reason: oecorev1.ReasonRequested,
 	}}
 	c := newOperationTestClient(
-		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), source, restore,
+		testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"), source, restore,
 		instance,
 	)
 	p := &countingBackupProvider{}
@@ -303,9 +303,9 @@ func TestRestoreReconcile_StoppedInstance(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	got := &backupv1alpha1.Restore{}
+	got := &backupv1.Restore{}
 	require.NoError(t, c.Get(t.Context(), key, got))
-	assert.Equal(t, backupv1alpha1.RestoreStateFailed, got.Status.State)
+	assert.Equal(t, backupv1.RestoreStateFailed, got.Status.State)
 	assert.Equal(t, "InstanceStopped: instance is stopped: 'orders'", got.Status.Message)
 	assert.Zero(t, p.restores, "the provider must not be called while the instance is stopped")
 }
@@ -313,20 +313,20 @@ func TestRestoreReconcile_StoppedInstance(t *testing.T) {
 func TestRestoreReconcile_StoppingInstance(t *testing.T) {
 	t.Parallel()
 
-	source := testBackup(backupv1alpha1.BackupStateSucceeded)
+	source := testBackup(backupv1.BackupStateSucceeded)
 	source.Name = "nightly-1"
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: common.ObjectRef{Name: "orders"},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
 			},
 		},
 	}
 	c := newOperationTestClient(
-		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
+		testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"),
 		source,
 		restore,
 		testStoppedOperationInstance(),
@@ -352,26 +352,26 @@ func TestStopBlockedByOperation(t *testing.T) {
 	}{
 		{
 			name: "pending restore",
-			operation: &backupv1alpha1.Restore{
+			operation: &backupv1.Restore{
 				ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
-				Spec:       backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
-				Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStatePending},
+				Spec:       backupv1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
+				Status:     backupv1.RestoreStatus{State: backupv1.RestoreStatePending},
 			},
 			want: "Waiting for restore rollback to finish before stopping",
 		},
 		{
 			name:      "running backup",
-			operation: testBackup(backupv1alpha1.BackupStateRunning),
+			operation: testBackup(backupv1.BackupStateRunning),
 			want:      "Waiting for backup nightly to finish before stopping",
 		},
 		{
 			name:      "held pending backup",
-			operation: testBackup(backupv1alpha1.BackupStatePending),
+			operation: testBackup(backupv1.BackupStatePending),
 		},
 		{
 			name: "operator-created pending backup",
-			operation: func() *backupv1alpha1.Backup {
-				backup := testBackup(backupv1alpha1.BackupStatePending)
+			operation: func() *backupv1.Backup {
+				backup := testBackup(backupv1.BackupStatePending)
 				backup.Status.OperatorBackupRef = &common.TypedObjectRef{
 					Kind: "OperatorBackup",
 					Name: "nightly-operator",
@@ -395,7 +395,7 @@ func TestStopBlockedByOperation(t *testing.T) {
 func TestBackupsForReferents(t *testing.T) {
 	t.Parallel()
 
-	finished := testBackup(backupv1alpha1.BackupStateSucceeded)
+	finished := testBackup(backupv1.BackupStateSucceeded)
 	finished.Name = "finished"
 	otherStorage := testBackup("")
 	otherStorage.Name = "other-storage"
@@ -427,23 +427,23 @@ func TestBackupsForReferents(t *testing.T) {
 func TestBackupReconcile_Target(t *testing.T) {
 	t.Parallel()
 
-	storageClass := func() *backupv1alpha1.BackupClass {
-		return testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+	storageClass := func() *backupv1.BackupClass {
+		return testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")
 	}
-	snapshotClass := func() *backupv1alpha1.BackupClass {
+	snapshotClass := func() *backupv1.BackupClass {
 		bc := storageClass()
 		bc.Spec.BackupStorageClasses = nil
-		bc.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+		bc.Spec.VolumeSnapshot = &backupv1.BackupClassVolumeSnapshot{}
 		return bc
 	}
-	snapshot := func(b *backupv1alpha1.Backup) {
+	snapshot := func(b *backupv1.Backup) {
 		b.Spec.StorageRef.Name = ""
-		b.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
+		b.Spec.VolumeSnapshot = &backupv1.BackupVolumeSnapshot{}
 	}
 	tests := []struct {
 		name        string
-		class       *backupv1alpha1.BackupClass
-		mutate      func(*backupv1alpha1.Backup)
+		class       *backupv1.BackupClass
+		mutate      func(*backupv1.Backup)
 		wantMessage string
 	}{
 		{name: "class with volume snapshots syncs a volume snapshot backup", class: snapshotClass(), mutate: snapshot},
@@ -471,7 +471,7 @@ func TestBackupReconcile_Target(t *testing.T) {
 			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 			require.NoError(t, err)
 
-			got := &backupv1alpha1.Backup{}
+			got := &backupv1.Backup{}
 			require.NoError(t, c.Get(t.Context(), key, got))
 			if tc.wantMessage == "" {
 				assert.Equal(t, 1, p.backups)
@@ -479,7 +479,7 @@ func TestBackupReconcile_Target(t *testing.T) {
 				return
 			}
 			assert.Zero(t, p.backups, "the provider must not be called")
-			assert.Equal(t, backupv1alpha1.BackupStateFailed, got.Status.State)
+			assert.Equal(t, backupv1.BackupStateFailed, got.Status.State)
 			assert.Contains(t, got.Status.Message, tc.wantMessage)
 		})
 	}

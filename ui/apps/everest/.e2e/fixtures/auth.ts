@@ -82,7 +82,7 @@ export const test = base.extend<AuthOptions, AuthWorkerFixtures>({
         await new Promise((r) => setTimeout(r, id * WORKER_STAGGER_MS));
       }
 
-      const baseURL = process.env.EVEREST_URL || 'http://localhost:8080';
+      const baseURL = process.env.OPENEVEREST_URL || 'http://localhost:8080';
       const context = await browser.newContext({ baseURL });
       const page = await context.newPage();
 

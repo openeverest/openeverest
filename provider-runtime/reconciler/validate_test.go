@@ -26,7 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -51,16 +51,16 @@ func (p *referenceTestProvider) Sync(*controller.Context) error {
 func TestReconcile_DeclaredChecksRunBeforeValidate(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
-	provider := &v1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
-		Spec:       v1alpha1.ProviderSpec{Versions: []v1alpha1.VersionBundle{{Name: "7.0"}}},
+		Spec:       oecorev1.ProviderSpec{Versions: []oecorev1.VersionBundle{{Name: "7.0"}}},
 	}
-	in := readyTestInstance(func(in *v1alpha1.Instance) { in.Spec.Version = "9.0" })
+	in := readyTestInstance(func(in *oecorev1.Instance) { in.Spec.Version = "9.0" })
 	r := newReadyTestReconciler(p, provider, in)
 
 	got, err := reconcileAndGet(t, r)
 	require.NoError(t, err)
-	c := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
+	c := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonValidationFailed)
 	assert.Equal(t, `spec.version: Unsupported value: "9.0": supported values: "7.0"`, c.Message)
 	assert.Zero(t, p.calls, "Validate runs only once the declared checks pass")
 }
@@ -70,29 +70,29 @@ func TestReconcile_InvalidReferenceIsCheckedAgain(t *testing.T) {
 	p := &referenceTestProvider{referenceErrs: field.ErrorList{field.Invalid(
 		field.NewPath("spec", "userSecretRef", "name"), "orders-users", `missing "MONGODB_BACKUP_USER"`,
 	)}}
-	provider := &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
+	provider := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
 	r := newReadyTestReconciler(p, provider, readyTestInstance(nil))
 	key := client.ObjectKey{Namespace: "team-a", Name: "orders"}
 
 	res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 	require.NoError(t, err)
 	assert.Equal(t, referenceRecheck, res.RequeueAfter, "a referent's contents can change without an event on the Instance")
-	got := &v1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(t, r.Get(t.Context(), key, got))
-	c := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonInvalidReference)
+	c := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonInvalidReference)
 	assert.Equal(t, `spec.userSecretRef.name: Invalid value: "orders-users": missing "MONGODB_BACKUP_USER"`, c.Message)
 
 	p.referenceErrs = nil
 	p.status = controller.Ready()
 	got, err = reconcileAndGet(t, r)
 	require.NoError(t, err)
-	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 }
 
 func TestReconcile_ReferenceCheckThatCouldNotRunIsRetried(t *testing.T) {
 	t.Parallel()
 	p := &referenceTestProvider{referencesErr: errors.New("connection refused")}
-	provider := &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
+	provider := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
 	r := newReadyTestReconciler(p, provider, readyTestInstance(nil))
 
 	_, err := reconcileAndGet(t, r)
@@ -103,18 +103,18 @@ func TestReconcile_ReferenceCheckThatCouldNotRunIsRetried(t *testing.T) {
 func TestReconcile_WarningsAreRecordedOncePerGeneration(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
-	provider := &v1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
-		Spec: v1alpha1.ProviderSpec{
-			Components: map[string]v1alpha1.Component{"engine": {Type: "mongod"}},
-			ComponentTypes: map[string]v1alpha1.ComponentType{"mongod": {
-				Versions: []v1alpha1.ComponentVersion{{Version: "6.0.1", Deprecated: true}},
+		Spec: oecorev1.ProviderSpec{
+			Components: map[string]oecorev1.Component{"engine": {Type: "mongod"}},
+			ComponentTypes: map[string]oecorev1.ComponentType{"mongod": {
+				Versions: []oecorev1.ComponentVersion{{Version: "6.0.1", Stage: oecorev1.ComponentVersionStageDeprecated}},
 			}},
 		},
 	}
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		in.UID = "orders-uid"
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Version: "6.0.1"}}
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Version: "6.0.1"}}
 	})
 	r := newReadyTestReconciler(p, provider, in)
 	recorder := events.NewFakeRecorder(10)

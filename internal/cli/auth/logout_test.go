@@ -34,7 +34,7 @@ func newLogoutConfig(serverURL string) *config.Config {
 	srvName := serverName(serverURL)
 	userName := "admin@" + srvName
 	return &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: userName,
 		Contexts: []config.NamedContext{
@@ -103,7 +103,7 @@ func TestLogout_NoActiveContext(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "missing",
 	}
@@ -152,7 +152,7 @@ func TestLogout_MultiContext_PreservesSharedServer(t *testing.T) {
 	userA := "user-a@" + srvName
 	userB := "user-b@" + srvName
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "ctx-a",
 		Contexts: []config.NamedContext{
@@ -182,4 +182,44 @@ func TestLogout_MultiContext_PreservesSharedServer(t *testing.T) {
 	assert.Len(t, updated.Servers, 1, "shared server must not be removed")
 	assert.Len(t, updated.Users, 1, "user-b should remain")
 	assert.Equal(t, userB, updated.Users[0].Name)
+}
+
+// Logout ends the session of the context OPENEVEREST_CONTEXT names, and
+// leaves the current context alone when that is another one.
+func TestLogout_OpenEverestContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	srvName := serverName(srv.URL)
+	cfg := &config.Config{
+		APIVersion:     "config.openeverest.io/v1",
+		Kind:           "ClientConfig",
+		CurrentContext: "ctx-a",
+		Contexts: []config.NamedContext{
+			{Name: "ctx-a", Context: config.Context{Server: srvName, User: "user-a"}},
+			{Name: "ctx-b", Context: config.Context{Server: srvName, User: "user-b"}},
+		},
+		Servers: []config.NamedServer{
+			{Name: srvName, Server: config.Server{URL: srv.URL}},
+		},
+		Users: []config.NamedUser{
+			{Name: "user-a", User: config.User{AccessToken: "access-a", RefreshToken: "rt-a", ExpiresAt: time.Now().Add(time.Minute)}},
+			{Name: "user-b", User: config.User{AccessToken: "access-b", RefreshToken: "rt-b", ExpiresAt: time.Now().Add(time.Minute)}},
+		},
+	}
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, cfg.Save(cfgPath))
+	t.Setenv("OPENEVEREST_CONTEXT", "ctx-b")
+
+	require.NoError(t, NewLogin(Config{}, zap.NewNop().Sugar()).Logout(t.Context(), cfgPath))
+
+	updated, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, "ctx-a", updated.CurrentContext)
+	require.Len(t, updated.Contexts, 1)
+	assert.Equal(t, "ctx-a", updated.Contexts[0].Name)
+	require.Len(t, updated.Users, 1)
+	assert.Equal(t, "user-a", updated.Users[0].Name)
 }

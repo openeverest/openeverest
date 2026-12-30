@@ -33,17 +33,15 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
-// v1 runs these Deployments in the system namespace, and its API behind
-// the Service of its server.
+// v1 runs its operator and server Deployments in the system namespace,
+// and its API behind the Service of its server, names.ServerService.
 const (
-	v1Operator = "everest-operator"
-	v1Server   = "everest-server"
-	v1Service  = "everest"
 	// v1SettingsPath is a path of v1's API that needs no login (its
 	// /v1/version does).
 	v1SettingsPath = "/v1/settings"
@@ -176,7 +174,7 @@ func (r *rollback) notReady(ctx context.Context, sc *steps.Context, l *state.Led
 // deploymentsNotReady returns v1's operator and server unless available.
 func (r *rollback) deploymentsNotReady(ctx context.Context, sc *steps.Context, _ *state.Ledger) ([]string, error) {
 	var pending []string
-	for _, name := range []string{v1Operator, v1Server} {
+	for _, name := range []string{names.V1(names.OperatorDeployment), names.V1(names.ServerDeployment)} {
 		d := &appsv1.Deployment{}
 		if err := sc.Client.Get(ctx, types.NamespacedName{Namespace: r.o.SystemNamespace, Name: name}, d); err != nil {
 			if ignoreGone(err) != nil {
@@ -265,6 +263,7 @@ func available(d *appsv1.Deployment) bool {
 // v1APIAnswers asks v1's API for its settings, through the API server's
 // proxy to its Service: it needs no login.
 func (r *rollback) v1APIAnswers(ctx context.Context, c client.Reader, cs kubernetes.Interface) error {
+	v1Service := names.V1(names.ServerService)
 	svc := &corev1.Service{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: r.o.SystemNamespace, Name: v1Service}, svc); err != nil {
 		return fmt.Errorf("read Service %s/%s: %w", r.o.SystemNamespace, v1Service, err)

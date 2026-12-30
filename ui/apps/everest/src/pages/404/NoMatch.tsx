@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Box, Button, Typography } from '@mui/material';
-import { NoMatchIcon } from '@percona/ui-lib';
+import { NoMatchIcon } from '@openeverest/ui-lib';
 import { useActiveBreakpoint } from 'hooks/utils/useActiveBreakpoint';
 import { Link } from 'react-router-dom';
 import { Messages } from './NoMatch.messages';

@@ -88,7 +88,7 @@ func runAddBackupClass(_ *cobra.Command, _ []string) error {
 	fmt.Println()
 	fmt.Println("Next steps:")
 	fmt.Println("  1. Fill in the Go types in types.go to describe backup/restore/PITR config")
-	fmt.Println("  2. Edit class.yaml to set displayName, description, supportsPITR, and limits")
+	fmt.Println("  2. Edit class.yaml to set displayName, description, providerManaged.pitr, and limits")
 	fmt.Println("  3. Edit ui.yaml to add form fields under backup / pitr / restore")
 	fmt.Println("  4. Run `make generate` to render charts/.../generated/backupclasses/<name>.yaml")
 	fmt.Println()

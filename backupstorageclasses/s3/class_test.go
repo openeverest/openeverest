@@ -32,7 +32,7 @@ import (
 )
 
 // TestGeneratedClassMatchesTypes guards against the generated class drifting
-// from the type executors decode with. Run make gen after changing a type.
+// from the type executors decode with. Run make generate after changing a type.
 func TestGeneratedClassMatchesTypes(t *testing.T) {
 	t.Parallel()
 

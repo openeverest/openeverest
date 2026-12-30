@@ -99,6 +99,7 @@ const (
 	pathFinalizers      = "/metadata/finalizers"
 	pathOwnerReferences = "/metadata/ownerReferences"
 	kindSecret          = "Secret"
+	kindConfigMap       = "ConfigMap"
 	kindCRD             = "CustomResourceDefinition"
 )
 

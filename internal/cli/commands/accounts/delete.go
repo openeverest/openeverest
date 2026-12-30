@@ -32,13 +32,13 @@ var (
 	accountsDeleteCmd = &cobra.Command{
 		Use:     "delete [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts delete --username user1",
-		Short:   "Delete an existing Everest user account",
-		Long:    "Delete an existing Everest user account",
+		Example: "openeverest accounts delete --username user1",
+		Short:   "Delete an existing OpenEverest user account",
+		Long:    "Delete an existing OpenEverest user account",
 		PreRun:  accountsDeletePreRun,
 		Run:     accountsDeleteRun,
 	}
-	accountsDeleteCfg      = &accountscli.Config{}
+	accountsDeleteCfg      = &accountscli.Config{Writes: true}
 	accountsDeleteUsername string
 )
 
@@ -51,6 +51,7 @@ func accountsDeletePreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsDeleteCfg.Pretty = cli.IsPretty(cmd)
 	accountsDeleteCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsDeleteCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 
 	// Check username
 	if accountsDeleteUsername != "" {
@@ -71,7 +72,7 @@ func accountsDeletePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func accountsDeleteRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsDeleteCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsDeleteCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsDeleteCfg.Pretty)
 		os.Exit(1)

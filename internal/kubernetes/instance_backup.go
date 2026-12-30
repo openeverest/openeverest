@@ -22,13 +22,13 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // ListInstanceBackups returns backups for the specified instance.
-func (k *Kubernetes) ListInstanceBackups(ctx context.Context, namespace, instance string) (*backupv1alpha1.BackupList, error) {
-	result := &backupv1alpha1.BackupList{}
+func (k *Kubernetes) ListInstanceBackups(ctx context.Context, namespace, instance string) (*backupv1.BackupList, error) {
+	result := &backupv1.BackupList{}
 	if err := k.k8sClient.List(ctx, result,
 		ctrlclient.InNamespace(namespace),
 		ctrlclient.MatchingLabels{common.InstanceNameLabel: instance},

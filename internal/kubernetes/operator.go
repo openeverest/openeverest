@@ -17,50 +17,8 @@
 package kubernetes
 
 import (
-	"context"
-	"errors"
 	"fmt"
-
-	goversion "github.com/hashicorp/go-version"
-	olmv1alpha1 "github.com/operator-framework/api/pkg/operators/v1alpha1"
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // ErrOperatorNotInstalled is returned when an operator is not installed.
 var ErrOperatorNotInstalled = fmt.Errorf("operatorNotInstalled")
-
-// GetInstalledOperatorVersion returns the version of installed operator that matches the criteria.
-func (k *Kubernetes) GetInstalledOperatorVersion(ctx context.Context, key ctrlclient.ObjectKey) (*goversion.Version, error) {
-	sub := &olmv1alpha1.Subscription{}
-	if err := k.k8sClient.Get(ctx, key, sub); err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil, errors.Join(ErrOperatorNotInstalled, errors.New("could not retrieve subscription"))
-		}
-		return nil, errors.Join(err, errors.New("could not retrieve subscription"))
-	}
-
-	if sub.Status.InstalledCSV == "" {
-		return nil, ErrOperatorNotInstalled
-	}
-
-	csv, err := k.GetClusterServiceVersion(ctx, types.NamespacedName{
-		Name:      sub.Status.InstalledCSV,
-		Namespace: sub.GetNamespace(),
-	})
-	if err != nil {
-		return nil, errors.Join(err, errors.New("could not retrieve cluster service version"))
-	}
-
-	return goversion.NewVersion(csv.Spec.Version.FinalizeVersion())
-}
-
-// ListInstalledOperators returns the list of installed operators that match the criteria.
-func (k *Kubernetes) ListInstalledOperators(ctx context.Context, opts ...ctrlclient.ListOption) (*olmv1alpha1.SubscriptionList, error) {
-	result := &olmv1alpha1.SubscriptionList{}
-	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
-		return nil, err
-	}
-	return result, nil
-}

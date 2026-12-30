@@ -111,7 +111,7 @@ func newRevisionServer(t *testing.T, policy string, opts ...rbac.AuthorizerOptio
 		Build(),
 	)
 	s := &EverestServer{l: log, handler: newHandlerChain(
-		rbachandler.New(log, authorizer), preflight.New(), valhandler.New(log, unreachable), k8shandler.New(log, unreachable, ""),
+		rbachandler.New(log, authorizer), preflight.New(), valhandler.New(log, unreachable), k8shandler.New(log, unreachable),
 	)}
 
 	mgr := &session.Manager{Blocklist: jtiBlocklist{"revoked-jti": true}}

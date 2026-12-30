@@ -199,9 +199,10 @@ func (r renderedObject) exists(ctx context.Context, c client.Reader) (*metav1.Pa
 	return m, nil
 }
 
-// keptV1Objects returns what switch keeps of the v1 releases' objects, and
-// the platform objects: the objects of the core chart's that are live and
-// among them stay as they are, and the core release leaves them out.
+// keptV1Objects returns what switch keeps of the v1 releases' objects, the
+// platform objects, and v2's platform objects create-platform created:
+// the objects of the core chart's that are live and among them stay as
+// they are, and the core release leaves them out.
 func (s *switcher) keptV1Objects(ctx context.Context, sc *steps.Context, l *state.Ledger) ([]kube.ObjRef, error) {
 	v1, err := v1Values(ctx, sc, l)
 	if err != nil {
@@ -209,7 +210,7 @@ func (s *switcher) keptV1Objects(ctx context.Context, sc *steps.Context, l *stat
 	}
 	_, tlsSecret := serverTLS(v1)
 	platform := platformObjects(s.o.SystemNamespace, tlsSecret, serverServiceName(v1))
-	kept := slices.Clone(platform)
+	kept := append(slices.Clone(platform), createdPlatform(s.o.SystemNamespace)...)
 	for _, rel := range l.V1Releases {
 		for _, r := range rel.Objects {
 			if releaseAction(r, platform) != actionDelete {
@@ -222,7 +223,7 @@ func (s *switcher) keptV1Objects(ctx context.Context, sc *steps.Context, l *stat
 
 // coreDrop returns what the core release leaves out: the objects it
 // renders that are live and that switch keeps, the platform objects
-// create-platform handed over above all.
+// create-platform wrote or handed over above all.
 func (s *switcher) coreDrop(ctx context.Context, sc *steps.Context, l *state.Ledger, releases []renderedRelease) ([]helmx.Match, error) {
 	kept, err := s.keptV1Objects(ctx, sc, l)
 	if err != nil {

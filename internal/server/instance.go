@@ -24,7 +24,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
@@ -50,7 +50,7 @@ func (e *EverestServer) GetInstance(c echo.Context, cluster string, namespace st
 
 // CreateInstance creates a new instance.
 func (e *EverestServer) CreateInstance(c echo.Context, cluster string, namespace string, _ api.CreateInstanceParams) error {
-	instance := &corev1alpha1.Instance{}
+	instance := &oecorev1.Instance{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("CreateInstance: failed to read request body: %v", err)
@@ -74,7 +74,7 @@ func (e *EverestServer) CreateInstance(c echo.Context, cluster string, namespace
 
 // UpdateInstance updates an existing instance.
 func (e *EverestServer) UpdateInstance(c echo.Context, cluster string, namespace string, instance string, _ api.UpdateInstanceParams) error {
-	inst := &corev1alpha1.Instance{}
+	inst := &oecorev1.Instance{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("UpdateInstance: failed to read request body: %v", err)

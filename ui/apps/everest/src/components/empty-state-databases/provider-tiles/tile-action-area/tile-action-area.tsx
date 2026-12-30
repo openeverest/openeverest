@@ -21,25 +21,14 @@ export const TileActionArea = ({
   testId,
   sx,
   children,
-}: TileActionAreaProps) =>
-  'href' in link ? (
-    <CardActionArea
-      data-testid={testId}
-      href={link.href}
-      target="_blank"
-      rel="noopener noreferrer"
-      sx={sx}
-    >
-      {children}
-    </CardActionArea>
-  ) : (
-    <CardActionArea
-      data-testid={testId}
-      component={Link}
-      to={link.to}
-      state={link.state}
-      sx={sx}
-    >
-      {children}
-    </CardActionArea>
-  );
+}: TileActionAreaProps) => (
+  <CardActionArea
+    data-testid={testId}
+    component={Link}
+    to={link.to}
+    state={link.state}
+    sx={sx}
+  >
+    {children}
+  </CardActionArea>
+);

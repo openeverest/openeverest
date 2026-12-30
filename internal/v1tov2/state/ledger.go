@@ -77,6 +77,10 @@ type Ledger struct {
 	// RemovedMarks are the marks adopt removed from the Percona
 	// operators' backups of the databases, before their handover.
 	RemovedMarks []MarkRecord `json:"removedMarks,omitempty"`
+	// V1Removals are what finalize removed of v1 besides the objects of
+	// its kinds: its platform Secrets and ConfigMaps, and its marks on
+	// the namespaces.
+	V1Removals []V1Removal `json:"v1Removals,omitempty"`
 	// SwitchSnapshot is the pods of the DB namespaces when switch started:
 	// taken again by each run of switch until freeze-v1 is done, then kept.
 	SwitchSnapshot *PodSnapshot `json:"switchSnapshot,omitempty"`
@@ -163,6 +167,16 @@ type FinalizerRecord struct {
 type LabelRecord struct {
 	Object kube.ObjRef       `json:"object"`
 	Labels map[string]string `json:"labels"`
+}
+
+// V1Removal is what finalize removed of v1 from an object that isn't of
+// v1's kinds: the object itself, when Deleted, or the labels and
+// annotations it removed, with their values.
+type V1Removal struct {
+	Object      kube.ObjRef       `json:"object"`
+	Deleted     bool              `json:"deleted,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
 // MarkRecord is what adopt removed from a Percona operator's backup so
@@ -285,6 +299,30 @@ func (l *Ledger) AddStrippedFinalizers(obj kube.ObjRef, finalizers ...string) {
 		if !slices.Contains(rec.Finalizers, f) {
 			rec.Finalizers = append(rec.Finalizers, f)
 		}
+	}
+}
+
+// AddV1Removal records r, merging it with the record of the same object,
+// by UID.
+func (l *Ledger) AddV1Removal(r V1Removal) {
+	i := slices.IndexFunc(l.V1Removals, func(have V1Removal) bool { return have.Object.UID == r.Object.UID })
+	if i < 0 {
+		l.V1Removals = append(l.V1Removals, V1Removal{Object: r.Object})
+		i = len(l.V1Removals) - 1
+	}
+	rec := &l.V1Removals[i]
+	rec.Deleted = rec.Deleted || r.Deleted
+	for k, v := range r.Labels {
+		if rec.Labels == nil {
+			rec.Labels = make(map[string]string)
+		}
+		rec.Labels[k] = v
+	}
+	for k, v := range r.Annotations {
+		if rec.Annotations == nil {
+			rec.Annotations = make(map[string]string)
+		}
+		rec.Annotations[k] = v
 	}
 }
 

@@ -33,16 +33,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
-func newBinding() *monitoringv1alpha1.MonitoringBinding {
-	return &monitoringv1alpha1.MonitoringBinding{
+func newBinding() *monitoringv1.MonitoringBinding {
+	return &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders-pmm-1a2b3c4d", Namespace: "team-a", Generation: 2},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
+		Spec: monitoringv1.MonitoringBindingSpec{
 			InstanceRef:    common.ObjectRef{Name: "orders"},
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: "pmm-prod"},
 		},
@@ -55,7 +55,7 @@ func newBinding() *monitoringv1alpha1.MonitoringBinding {
 func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint:ireturn // the fake is used through the client interface
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
 
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "api", "crds", "monitoring.openeverest.io_monitoringbindings.yaml"))
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint
 		WithScheme(scheme).
 		WithTypeConverters(tc, managedfields.NewDeducedTypeConverter()).
 		WithObjects(objs...).
-		WithStatusSubresource(&monitoringv1alpha1.MonitoringBinding{}).
+		WithStatusSubresource(&monitoringv1.MonitoringBinding{}).
 		Build()
 }
 
@@ -88,21 +88,21 @@ func TestApplyConditionKeepsOtherWritersConditions(t *testing.T) {
 	ctx := t.Context()
 	c := newFakeClient(t, newBinding())
 
-	b := &monitoringv1alpha1.MonitoringBinding{}
+	b := &monitoringv1.MonitoringBinding{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(newBinding()), b))
-	accepted := ssa.NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionAccepted, metav1.ConditionTrue, monitoringv1alpha1.ReasonAccepted, "")
+	accepted := ssa.NewCondition(b, monitoringv1.MonitoringBindingConditionAccepted, metav1.ConditionTrue, monitoringv1.ReasonAccepted, "")
 	require.NoError(t, ssa.ApplyCondition(ctx, c, b, b.Status.Conditions, contractmonitoring.MaterializerFieldOwner, accepted))
 
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
-	configured := ssa.NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionConfigured, metav1.ConditionFalse, string(monitoringv1alpha1.ReasonRenderFailed), "bad url")
+	configured := ssa.NewCondition(b, monitoringv1.MonitoringBindingConditionConfigured, metav1.ConditionFalse, string(monitoringv1.ReasonRenderFailed), "bad url")
 	require.NoError(t, ssa.ApplyCondition(ctx, c, b, b.Status.Conditions, "openeverest.io/monitoring-test", configured))
 
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
-	gotAccepted := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionAccepted)
+	gotAccepted := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionAccepted)
 	require.NotNil(t, gotAccepted)
 	assert.Equal(t, metav1.ConditionTrue, gotAccepted.Status)
 	assert.Equal(t, int64(2), gotAccepted.ObservedGeneration)
-	gotConfigured := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionConfigured)
+	gotConfigured := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionConfigured)
 	require.NotNil(t, gotConfigured)
 	assert.Equal(t, metav1.ConditionFalse, gotConfigured.Status)
 	assert.Equal(t, "RenderFailed", gotConfigured.Reason)
@@ -115,27 +115,27 @@ func TestApplyConditionLastTransitionTime(t *testing.T) {
 	c := newFakeClient(t, newBinding())
 	since := metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 
-	b := &monitoringv1alpha1.MonitoringBinding{}
+	b := &monitoringv1.MonitoringBinding{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(newBinding()), b))
-	first := ssa.NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionAccepted, metav1.ConditionFalse, monitoringv1alpha1.ReasonDestinationNotFound, "")
+	first := ssa.NewCondition(b, monitoringv1.MonitoringBindingConditionAccepted, metav1.ConditionFalse, monitoringv1.ReasonDestinationNotFound, "")
 	first.LastTransitionTime = since
 	require.NoError(t, ssa.ApplyCondition(ctx, c, b, b.Status.Conditions, contractmonitoring.MaterializerFieldOwner, first))
 
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
-	sameStatus := ssa.NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionAccepted, metav1.ConditionFalse, monitoringv1alpha1.ReasonClassNotFound, "")
+	sameStatus := ssa.NewCondition(b, monitoringv1.MonitoringBindingConditionAccepted, metav1.ConditionFalse, monitoringv1.ReasonClassNotFound, "")
 	require.NoError(t, ssa.ApplyCondition(ctx, c, b, b.Status.Conditions, contractmonitoring.MaterializerFieldOwner, sameStatus))
 
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
-	got := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionAccepted)
+	got := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionAccepted)
 	require.NotNil(t, got)
 	assert.Equal(t, "ClassNotFound", got.Reason)
 	assert.True(t, since.Equal(&got.LastTransitionTime), "unchanged status keeps lastTransitionTime, got %s", got.LastTransitionTime)
 
-	flipped := ssa.NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionAccepted, metav1.ConditionTrue, monitoringv1alpha1.ReasonAccepted, "")
+	flipped := ssa.NewCondition(b, monitoringv1.MonitoringBindingConditionAccepted, metav1.ConditionTrue, monitoringv1.ReasonAccepted, "")
 	require.NoError(t, ssa.ApplyCondition(ctx, c, b, b.Status.Conditions, contractmonitoring.MaterializerFieldOwner, flipped))
 
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
-	got = meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionAccepted)
+	got = meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionAccepted)
 	require.NotNil(t, got)
 	assert.Equal(t, metav1.ConditionTrue, got.Status)
 	assert.True(t, got.LastTransitionTime.After(since.Time), "a status change moves lastTransitionTime, got %s", got.LastTransitionTime)

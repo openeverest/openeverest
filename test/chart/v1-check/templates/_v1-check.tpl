@@ -1,0 +1,1 @@
+../../../../charts/openeverest/templates/_v1-check.tpl

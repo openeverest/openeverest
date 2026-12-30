@@ -2,7 +2,7 @@
 # reports ready for its latest generation, the provider's Status() reports
 # the cluster converged and available, and the runtime marks the Instance
 # Provisioned and Ready.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-instance

@@ -52,7 +52,7 @@ func backupClass(name, release string) string {
 	if release != "" {
 		stamp = "    openeverest.io/provider-version: \"" + release + "\"\n"
 	}
-	return "apiVersion: backup.openeverest.io/v1alpha1\nkind: BackupClass\nmetadata:\n  name: " + name +
+	return "apiVersion: backup.openeverest.io/v1\nkind: BackupClass\nmetadata:\n  name: " + name +
 		"\n  annotations:\n    openeverest.io/contract-version: " + released + "\n" + stamp + "spec: {}\n"
 }
 

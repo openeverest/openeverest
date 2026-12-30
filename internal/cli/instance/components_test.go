@@ -60,7 +60,7 @@ func TestComponents_MidRollout(t *testing.T) {
 	})
 }
 
-// everestctl reads a component through the API client's type. It has to read
+// openeverest reads a component through the API client's type. It has to read
 // every component case of the shared fixtures as the Kubernetes type is read.
 func TestComponents_Fixtures(t *testing.T) {
 	t.Parallel()

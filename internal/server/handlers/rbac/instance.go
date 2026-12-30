@@ -26,7 +26,7 @@ import (
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
@@ -35,20 +35,20 @@ import (
 // monitoringDestinationsReadable is a hook of createInstance, also when it
 // creates from a preset: the caller must read every MonitoringDestination
 // the instance sends to.
-func (h *rbacHandler) monitoringDestinationsReadable(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+func (h *rbacHandler) monitoringDestinationsReadable(ctx context.Context, cluster, namespace string, instance *oecorev1.Instance) error {
 	return h.enforceReadMonitoringDestinations(ctx, cluster, namespace, instance.Spec.Monitoring, nil)
 }
 
 // instanceReferencesAuthorized is a hook of createInstance, see
 // ensureInstanceReferencesAuthorized.
-func (h *rbacHandler) instanceReferencesAuthorized(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+func (h *rbacHandler) instanceReferencesAuthorized(ctx context.Context, cluster, namespace string, instance *oecorev1.Instance) error {
 	return h.ensureInstanceReferencesAuthorized(ctx, cluster, namespace, instance.GetName(), nil, instance.Spec, true)
 }
 
 // userSecretReadable is a hook of createInstance from a preset. The preset
 // vouches for the references it pins, but not for the user secret: whose
 // credentials to seed is the requester's own choice.
-func (h *rbacHandler) userSecretReadable(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+func (h *rbacHandler) userSecretReadable(ctx context.Context, cluster, namespace string, instance *oecorev1.Instance) error {
 	return h.ensureUserSecretReadable(ctx, cluster, namespace, nil, instance.Spec)
 }
 
@@ -59,7 +59,7 @@ func (h *rbacHandler) userSecretReadable(ctx context.Context, cluster, namespace
 // restores:create on the new instance for the schedules, PITR and data
 // source the preset pins: they are keyed on the instance, which does not
 // exist when the preset is written.
-func (h *rbacHandler) copiesPreset(ctx context.Context, cluster, _ string, instance *corev1alpha1.Instance) error {
+func (h *rbacHandler) copiesPreset(ctx context.Context, cluster, _ string, instance *oecorev1.Instance) error {
 	annotations := instance.GetAnnotations()
 	return h.ensureCopiesPreset(ctx, cluster, instance, annotations[common.InstancePresetAnnotation], annotations[common.ClusterInstancePresetAnnotation])
 }
@@ -68,7 +68,7 @@ func (h *rbacHandler) copiesPreset(ctx context.Context, cluster, _ string, insta
 // names, instancePreset or else clusterInstancePreset. Reading the preset
 // comes first, so only users who may see it learn how the instance differs
 // from it.
-func (h *rbacHandler) ensureCopiesPreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance, instancePreset, clusterInstancePreset string) error {
+func (h *rbacHandler) ensureCopiesPreset(ctx context.Context, cluster string, instance *oecorev1.Instance, instancePreset, clusterInstancePreset string) error {
 	if instancePreset != "" {
 		presetObj := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instancePreset)
 		field := fmt.Sprintf("metadata.annotations[%s]", common.InstancePresetAnnotation)
@@ -99,7 +99,7 @@ func (h *rbacHandler) ensureCopiesPreset(ctx context.Context, cluster string, in
 }
 
 // UpdateInstance updates an instance, gated by RBAC.
-func (h *rbacHandler) UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *rbacHandler) UpdateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instance.GetName())
 	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionUpdate, object); err != nil {
 		return nil, err
@@ -123,39 +123,38 @@ func (h *rbacHandler) UpdateInstance(ctx context.Context, cluster string, instan
 // PatchInstance patches an instance, gated by RBAC. A patch is authorised as an
 // update on the instance rather than as a permission of its own. The patch is
 // merged onto the stored instance first, so references it introduces get the
-// same checks as an update.
-func (h *rbacHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1alpha1.Instance, error) {
+// same checks as an update. The write is pinned to the version the checks ran
+// against and, when the patch names no version, retried on a conflict; see
+// patchPinned.
+func (h *rbacHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*oecorev1.Instance, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionUpdate, object); err != nil {
 		return nil, err
 	}
-	current, err := h.next.GetInstance(ctx, cluster, namespace, name)
-	if err != nil {
-		return nil, err
-	}
-	patched, err := mergePatchInstance(current, patch)
-	if err != nil {
-		return nil, err
-	}
-	if err := h.ensureInstanceChangeAuthorized(ctx, cluster, patched, current); err != nil {
-		return nil, err
-	}
-	// Same pin as UpdateInstance. patched carries the caller's version if the
-	// patch named one, and the stored one otherwise.
-	pin, err := json.Marshal(map[string]any{"metadata": map[string]any{"resourceVersion": patched.GetResourceVersion()}})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal resource version: %w", err)
-	}
-	if patch, err = jsonpatch.MergePatch(patch, pin); err != nil {
-		return nil, fmt.Errorf("failed to pin resource version: %w", err)
-	}
-	return h.next.PatchInstance(ctx, cluster, namespace, name, patch)
+	return patchPinned(patch, func(version string) (*oecorev1.Instance, error) {
+		current, err := h.next.GetInstance(ctx, cluster, namespace, name)
+		if err != nil {
+			return nil, err
+		}
+		patched, err := mergePatchInstance(current, patch)
+		if err != nil {
+			return nil, err
+		}
+		if err := h.ensureInstanceChangeAuthorized(ctx, cluster, patched, current); err != nil {
+			return nil, err
+		}
+		pinned, err := pinResourceVersion(patch, version, current.GetResourceVersion())
+		if err != nil {
+			return nil, err
+		}
+		return h.next.PatchInstance(ctx, cluster, namespace, name, pinned)
+	})
 }
 
 // ensureInstanceChangeAuthorized checks the caller may use what updated
 // references and current does not. Only what the request adds or changes is
 // checked, so every object a denial names is one the request sent.
-func (h *rbacHandler) ensureInstanceChangeAuthorized(ctx context.Context, cluster string, updated, current *corev1alpha1.Instance) error {
+func (h *rbacHandler) ensureInstanceChangeAuthorized(ctx context.Context, cluster string, updated, current *oecorev1.Instance) error {
 	var denied denials
 	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, updated.GetNamespace(), updated.Spec.Monitoring, current.Spec.Monitoring)); err != nil {
 		return err
@@ -167,7 +166,7 @@ func (h *rbacHandler) ensureInstanceChangeAuthorized(ctx context.Context, cluste
 }
 
 // mergePatchInstance returns the instance a JSON merge patch would produce.
-func mergePatchInstance(current *corev1alpha1.Instance, patch []byte) (*corev1alpha1.Instance, error) {
+func mergePatchInstance(current *oecorev1.Instance, patch []byte) (*oecorev1.Instance, error) {
 	// RBAC runs before validation, so reject what validateMergePatch would:
 	// MergePatch returns a non-object patch unchanged, and a null one decodes
 	// to an empty Instance that passes every check.
@@ -183,7 +182,7 @@ func mergePatchInstance(current *corev1alpha1.Instance, patch []byte) (*corev1al
 	if err != nil {
 		return nil, errors.Join(valhandler.ErrInvalidRequest, err)
 	}
-	patched := &corev1alpha1.Instance{}
+	patched := &oecorev1.Instance{}
 	if err := json.Unmarshal(merged, patched); err != nil {
 		return nil, errors.Join(valhandler.ErrInvalidRequest, err)
 	}
@@ -192,13 +191,13 @@ func mergePatchInstance(current *corev1alpha1.Instance, patch []byte) (*corev1al
 
 // enforceReadMonitoringDestinations requires read on every MonitoringDestination
 // the instance sends to and stored does not, since the instance's monitoring data is sent there.
-func (h *rbacHandler) enforceReadMonitoringDestinations(ctx context.Context, cluster, namespace string, monitoring, stored *corev1alpha1.InstanceMonitoringSpec) error {
+func (h *rbacHandler) enforceReadMonitoringDestinations(ctx context.Context, cluster, namespace string, monitoring, stored *oecorev1.InstanceMonitoringSpec) error {
 	if monitoring == nil {
 		return nil
 	}
 	var denied denials
 	for i, destination := range monitoring.Destinations {
-		if stored != nil && slices.ContainsFunc(stored.Destinations, func(kept corev1alpha1.InstanceMonitoringDestination) bool {
+		if stored != nil && slices.ContainsFunc(stored.Destinations, func(kept oecorev1.InstanceMonitoringDestination) bool {
 			return kept.DestinationRef.Name == destination.DestinationRef.Name
 		}) {
 			continue
@@ -213,7 +212,7 @@ func (h *rbacHandler) enforceReadMonitoringDestinations(ctx context.Context, clu
 }
 
 // ensureMatchesInstancePreset checks the instance is an exact copy of the instance preset it names.
-func (h *rbacHandler) ensureMatchesInstancePreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance, presetName string) error {
+func (h *rbacHandler) ensureMatchesInstancePreset(ctx context.Context, cluster string, instance *oecorev1.Instance, presetName string) error {
 	preset, err := h.next.GetInstancePreset(ctx, cluster, instance.GetNamespace(), presetName)
 	if err != nil {
 		return fmt.Errorf("failed to get preset %s: %w", presetName, err)
@@ -222,7 +221,7 @@ func (h *rbacHandler) ensureMatchesInstancePreset(ctx context.Context, cluster s
 }
 
 // ensureMatchesClusterInstancePreset checks the instance is an exact copy of the cluster instance preset it names.
-func (h *rbacHandler) ensureMatchesClusterInstancePreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance, presetName string) error {
+func (h *rbacHandler) ensureMatchesClusterInstancePreset(ctx context.Context, cluster string, instance *oecorev1.Instance, presetName string) error {
 	preset, err := h.next.GetClusterInstancePreset(ctx, cluster, presetName)
 	if err != nil {
 		return fmt.Errorf("failed to get cluster preset %s: %w", presetName, err)
@@ -246,12 +245,12 @@ func (h *rbacHandler) logMismatch(err error) error {
 func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 	ctx context.Context,
 	cluster, namespace, name string,
-	current *corev1alpha1.InstanceSpec,
-	spec corev1alpha1.InstanceSpec,
+	current *oecorev1.InstanceSpec,
+	spec oecorev1.InstanceSpec,
 	requireBackupAndRestoreCreate bool,
 ) error {
 	if current == nil {
-		current = &corev1alpha1.InstanceSpec{}
+		current = &oecorev1.InstanceSpec{}
 	}
 	var denied denials
 	if provider := spec.ProviderRef.Name; provider != current.ProviderRef.Name {
@@ -288,7 +287,7 @@ func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 // component without a class names nothing: Kubernetes gives each of its
 // volumes the cluster's default class when the volume is created. Every
 // check runs, and the denial names each component whose class fails.
-func (h *rbacHandler) ensureStorageClassesReadable(ctx context.Context, cluster string, current, components map[string]corev1alpha1.ComponentSpec) error {
+func (h *rbacHandler) ensureStorageClassesReadable(ctx context.Context, cluster string, current, components map[string]oecorev1.ComponentSpec) error {
 	var denied denials
 	for _, name := range slices.Sorted(maps.Keys(components)) {
 		class := storageClassOf(components[name])
@@ -303,7 +302,7 @@ func (h *rbacHandler) ensureStorageClassesReadable(ctx context.Context, cluster 
 	return denied.err()
 }
 
-func storageClassOf(component corev1alpha1.ComponentSpec) string {
+func storageClassOf(component oecorev1.ComponentSpec) string {
 	if component.Storage == nil || component.Storage.StorageClass == nil {
 		return ""
 	}
@@ -313,7 +312,7 @@ func storageClassOf(component corev1alpha1.ComponentSpec) string {
 // ensureUserSecretReadable checks the caller may read a user secret the
 // instance newly references, so they cannot seed it with credentials they
 // could not otherwise see.
-func (h *rbacHandler) ensureUserSecretReadable(ctx context.Context, cluster, namespace string, current *corev1alpha1.InstanceSpec, spec corev1alpha1.InstanceSpec) error {
+func (h *rbacHandler) ensureUserSecretReadable(ctx context.Context, cluster, namespace string, current *oecorev1.InstanceSpec, spec oecorev1.InstanceSpec) error {
 	secret := spec.UserSecretRef
 	if secret == nil {
 		return nil
@@ -331,14 +330,14 @@ func (h *rbacHandler) ensureUserSecretReadable(ctx context.Context, cluster, nam
 func (h *rbacHandler) ensureInstanceBackupAuthorized(
 	ctx context.Context,
 	cluster, namespace, name string,
-	current, backup *corev1alpha1.InstanceBackupSpec,
+	current, backup *oecorev1.InstanceBackupSpec,
 	requireBackupCreate bool,
 ) error {
 	if backup == nil {
 		return nil
 	}
 	if current == nil {
-		current = &corev1alpha1.InstanceBackupSpec{}
+		current = &oecorev1.InstanceBackupSpec{}
 	}
 	var denied denials
 	if name := backup.ClassRef.Name; name != current.ClassRef.Name {
@@ -348,7 +347,7 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 		}
 	}
 
-	currentStorages := make(map[string]corev1alpha1.InstanceBackupStorage, len(current.Storages))
+	currentStorages := make(map[string]oecorev1.InstanceBackupStorage, len(current.Storages))
 	for _, storage := range current.Storages {
 		currentStorages[storage.StorageRef.Name] = storage
 	}
@@ -381,13 +380,13 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 	return denied.err()
 }
 
-func volumeSnapshotBackupsChanged(backup, current *corev1alpha1.InstanceBackupSpec) bool {
+func volumeSnapshotBackupsChanged(backup, current *oecorev1.InstanceBackupSpec) bool {
 	schedules := volumeSnapshotSchedules(backup)
 	return len(schedules) > 0 &&
 		((backup.Enabled && !current.Enabled) || !reflect.DeepEqual(schedules, volumeSnapshotSchedules(current)))
 }
 
-func volumeSnapshotSchedules(backup *corev1alpha1.InstanceBackupSpec) []corev1alpha1.InstanceVolumeSnapshotSchedule {
+func volumeSnapshotSchedules(backup *oecorev1.InstanceBackupSpec) []oecorev1.InstanceVolumeSnapshotSchedule {
 	if backup.VolumeSnapshot == nil {
 		return nil
 	}
@@ -396,7 +395,7 @@ func volumeSnapshotSchedules(backup *corev1alpha1.InstanceBackupSpec) []corev1al
 
 // startsBackups reports whether storage adds, changes or switches on a
 // schedule or PITR, compared with what current had for the same storage.
-func startsBackups(storage, current corev1alpha1.InstanceBackupStorage, enabling bool) bool {
+func startsBackups(storage, current oecorev1.InstanceBackupStorage, enabling bool) bool {
 	if len(storage.Schedules) == 0 && storage.PITR == nil {
 		return false
 	}

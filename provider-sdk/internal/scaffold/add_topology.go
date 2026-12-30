@@ -29,7 +29,8 @@ type AddTopologyConfig struct {
 }
 
 // AddTopology adds a new topology to an existing provider project.
-// It creates definition/topologies/<name>/topology.yaml and types.go.
+// It creates definition/topologies/<name>/topology.yaml and types.go, and makes
+// the provider's first topology its defaultTopology.
 func AddTopology(cfg *AddTopologyConfig) error {
 	if err := validateIdentifier(cfg.TopologyName); err != nil {
 		return fmt.Errorf("invalid topology name for Go identifier: %w", err)
@@ -57,6 +58,10 @@ func AddTopology(cfg *AddTopologyConfig) error {
 		}
 	}
 
+	if err := setFirstDefaultTopology(cfg.TopologyName); err != nil {
+		return fmt.Errorf("setting defaultTopology in provider.yaml: %w", err)
+	}
+
 	// Create the topology directory.
 	if err := os.MkdirAll(topoDir, 0o755); err != nil {
 		return fmt.Errorf("creating topology directory: %w", err)
@@ -73,6 +78,35 @@ func AddTopology(cfg *AddTopologyConfig) error {
 	}
 
 	return nil
+}
+
+// setFirstDefaultTopology declares name as defaultTopology unless the provider
+// already declares one or has other topologies: which of several it runs by
+// default is for its author to say.
+func setFirstDefaultTopology(name string) error {
+	const providerFile = "definition/provider.yaml"
+
+	existing, err := filepath.Glob("definition/topologies/*/topology.yaml")
+	if err != nil {
+		return err
+	}
+	if len(existing) > 0 {
+		return nil
+	}
+	data, err := os.ReadFile(providerFile)
+	if err != nil {
+		return err
+	}
+	var provider map[string]any
+	if err := yaml.Unmarshal(data, &provider); err != nil {
+		return err
+	}
+	if _, ok := provider["defaultTopology"]; ok {
+		return nil
+	}
+	// Appended rather than re-marshaled, which would drop the comments.
+	line := fmt.Sprintf("\ndefaultTopology: %s\n", name)
+	return os.WriteFile(providerFile, append(data, line...), 0o644)
 }
 
 // ReadProviderComponents reads component names from definition/provider.yaml.

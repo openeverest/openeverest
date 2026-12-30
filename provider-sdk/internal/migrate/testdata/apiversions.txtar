@@ -1,0 +1,587 @@
+A provider on the new modules whose code, charts, tests and build files
+still name the v1alpha1 API versions and the fields the v1 API renamed.
+The files under want/ are what provider-sdk migrate --version v2.1.0
+leaves; any other file must be left as it is.
+
+-- go.mod --
+module example.com/provider
+
+go 1.27.1
+
+require github.com/openeverest/openeverest/api/v2 v2.1.0
+-- .provider-sdk.yaml --
+# provider-sdk records here the OpenEverest version this project was last
+# migrated to and the migrations applied to it. provider-sdk migrate reads it.
+version: v2.1.0
+migrations:
+  - openeverest-modules
+-- internal/provider/provider.go --
+package provider
+
+import (
+	corev1 "k8s.io/api/core/v1"
+
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1"
+)
+
+// Sync reads a corev1alpha1.Instance of core.openeverest.io/v1alpha1, as
+// api/core/v1alpha1 defines it.
+func Sync(inst *corev1alpha1.Instance, pod *corev1.Pod) backupv1alpha1.Compatibility {
+	_ = pod
+	_ = []backupv1alpha1.BackupClassProviderCompatibility{{Compatibility: backupv1alpha1.CompatibilityPending}}
+	return backupv1alpha1.CompatibilityCompatible
+}
+
+var owner = map[string]string{
+	"apiVersion": "core.openeverest.io/v1alpha1",
+	"other":      "duckdb.openeverest.io/v1alpha1",
+	"resource":   "instances.v1alpha1.core.openeverest.io",
+	"path":       "spec.components.engine.service.serviceType",
+}
+
+var _ = fieldPath("spec", "service", "serviceType")
+var _ = fieldPath("spec", "service", "loadBalancerService", "sourceRanges")
+
+func fieldPath(elems ...string) []string { return elems }
+-- internal/provider/taken.go --
+package provider
+
+import (
+	oecorev1 "example.com/other/core/v1"
+
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1"
+)
+
+var (
+	_ oecorev1.Thing
+	_ corev1alpha1.Instance
+)
+-- internal/provider/legacy.go --
+package provider
+
+// finalizer is what a release before OpenEverest 2 set.
+const finalizer = "everest.percona.com/provider-finalizer"
+-- Makefile --
+OPENEVEREST_MODULE = github.com/openeverest/openeverest/v2
+OPENEVEREST_CRDS = $$(go list -m -f '{{.Dir}}' $(OPENEVEREST_MODULE))/config/crd/bases
+
+install-crds:
+	go mod download github.com/openeverest/openeverest/v2
+	kubectl apply -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/v2)/config/crd/bases"
+	go install github.com/openeverest/openeverest/v2/cmd/cli@latest
+-- .github/workflows/test.yaml --
+jobs:
+  test:
+    steps:
+      - run: version=$(awk '$1 == "github.com/openeverest/openeverest/v2" {print $2}' go.mod)
+-- .golangci.yml --
+formatters:
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/openeverest/openeverest/v2)
+-- CHANGELOG.md --
+- Moved to core.openeverest.io/v1alpha1.
+-- README.md --
+Create an Instance of `core.openeverest.io/v1alpha1`, setting
+`spec.components.<name>.service.loadBalancerService.sourceRanges`.
+-- definition/topologies/replicaSet/topology.yaml --
+uiSchema:
+  sections:
+    exposure:
+      components:
+        type:
+          path: spec.components.engine.service.serviceType
+        ranges:
+          path: spec.components.engine.service.loadBalancerService.sourceRanges
+-- charts/provider/values.yaml --
+presets:
+  - name: small
+    spec:
+      components:
+        engine:
+          service:
+            serviceType: ClusterIP
+-- charts/provider/templates/plugin.yaml --
+apiVersion: extensions.openeverest.io/v1alpha1
+kind: Plugin
+spec:
+  enabled: true
+  frontend:
+    enabled: false
+---
+apiVersion: extensions.openeverest.io/v1alpha1
+kind: Plugin
+spec:
+  enabled: {{ .Values.enabled }}
+-- test/integration/instance/00-instance.yaml --
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: db
+spec:
+  backup:
+    storages:
+      - name: s3
+        schedules:
+          - name: daily
+            retention:
+              type: time
+  dataSource:
+    pointInTime:
+      recoveryTarget: latest
+  components:
+    engine:
+      service:
+        serviceType: LoadBalancer
+        loadBalancerService:
+          sourceRanges:
+            - 10.0.0.0/8
+    proxy:
+      service:
+        loadBalancerService:
+          sourceRanges: []
+          extra: true
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+status:
+  lastObservedGeneration: 1
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: BackupClass
+spec:
+  supportsImport: true
+  instanceConstraints: {}
+  providerManaged:
+    supportsPITR: false
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  service:
+    serviceType: kept
+-- test/integration/instance/chainsaw-test.yaml --
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+spec:
+  steps:
+    - try:
+        - apply:
+            resource:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              spec:
+                components:
+                  engine:
+                    service:
+                      serviceType: NodePort
+-- test/integration/v1/00-objects.yaml --
+apiVersion: monitoring.openeverest.io/v1alpha1
+kind: MonitoringClass
+spec:
+  extensionManaged:
+    requires:
+      metrics: true # scraped
+      logs: false
+      connection: {{ .Values.connection }}
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Restore
+spec:
+  dataSource:
+    pointInTime:
+      recoveryTarget: "latest"
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Restore
+spec:
+  dataSource:
+    pointInTime:
+      recoveryTarget: {{ .Values.target }}
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+spec:
+  backup:
+    storages:
+      - name: s3
+        schedules:
+          - name: weekly
+            retention:
+              type: weeks
+  components:
+    engine:
+      service:
+        type: ExternalName
+status:
+  monitoring:
+    sources:
+      connections:
+        - name: pmm
+          tls:
+            required: true
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Provider
+spec:
+  componentTypes:
+    engine:
+      versions:
+        - deprecated: true
+          version: "1.0"
+        - version: "2.0"
+          deprecated: false
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+status:
+  size: 1.5 GB
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+status:
+  size: "1536Mi"
+---
+apiVersion: extensions.openeverest.io/v1alpha1
+kind: Plugin
+spec:
+  cli:
+    image: cli
+  backend:
+    credentialsSecretRef:
+      name: creds
+  frontend:
+    extensionPoints:
+      - type: route
+      - type: dashboard
+---
+apiVersion: extensions.openeverest.io/v1alpha1
+kind: InstalledExtension
+spec: {}
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+spec:
+  components:
+    engine:
+      service:
+        type: NodePort
+        loadBalancerService: null
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Provider
+spec:
+  topologies:
+    standard:
+      config:
+        schema:
+          properties:
+            service:
+              type: object
+              properties:
+                tls:
+                  type: object
+                  required:
+                    - secretName
+-- definition/versions.yaml --
+componentTypes:
+  engine:
+    defaultVersion: "2.0"
+    versions:
+    - version: "2.0"
+      image: engine:2.0
+    - version: "1.0"
+      image: engine:1.0
+      deprecated: true
+-- api/go.mod --
+module example.com/provider/api
+
+go 1.27.1
+-- api/schema.go --
+package api
+
+//go:generate -command classgen go run github.com/openeverest/openeverest/v2/pkg/classgen/cmd@v2.0.0-alpha.2 --package .
+//go:generate classgen --type Parameters --output zz_generated.parameters.yaml
+-- want/.provider-sdk.yaml --
+# provider-sdk records here the OpenEverest version this project was last
+# migrated to and the migrations applied to it. provider-sdk migrate reads it.
+version: v2.1.0
+migrations:
+  - openeverest-modules
+  - openeverest-v1-apis
+-- want/internal/provider/provider.go --
+package provider
+
+import (
+	corev1 "k8s.io/api/core/v1"
+
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+)
+
+// Sync reads a oecorev1.Instance of core.openeverest.io/v1, as
+// api/core/v1 defines it.
+func Sync(inst *oecorev1.Instance, pod *corev1.Pod) commonv1.Compatibility {
+	_ = pod
+	_ = []commonv1.ProviderVerdict{{Compatibility: commonv1.CompatibilityPending}}
+	return commonv1.CompatibilityCompatible
+}
+
+var owner = map[string]string{
+	"apiVersion": "core.openeverest.io/v1",
+	"other":      "duckdb.openeverest.io/v1alpha1",
+	"resource":   "instances.v1.core.openeverest.io",
+	"path":       "spec.components.engine.service.type",
+}
+
+var _ = fieldPath("spec", "service", "type")
+var _ = fieldPath("spec", "service", "loadBalancerSourceRanges")
+
+func fieldPath(elems ...string) []string { return elems }
+-- want/internal/provider/taken.go --
+package provider
+
+import (
+	oecorev1 "example.com/other/core/v1"
+
+	oecorev12 "github.com/openeverest/openeverest/api/v2/core/v1"
+)
+
+var (
+	_ oecorev1.Thing
+	_ oecorev12.Instance
+)
+-- want/Makefile --
+OPENEVEREST_MODULE = github.com/openeverest/openeverest/api/v2
+OPENEVEREST_CRDS = $$(go list -m -f '{{.Dir}}' $(OPENEVEREST_MODULE))/crds
+
+install-crds:
+	go mod download github.com/openeverest/openeverest/api/v2
+	kubectl apply -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/api/v2)/crds"
+	go install github.com/openeverest/openeverest/v2/cmd/cli@latest
+-- want/.github/workflows/test.yaml --
+jobs:
+  test:
+    steps:
+      - run: version=$(awk '$1 == "github.com/openeverest/openeverest/api/v2" {print $2}' go.mod)
+-- want/.golangci.yml --
+formatters:
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/openeverest/openeverest)
+-- want/README.md --
+Create an Instance of `core.openeverest.io/v1`, setting
+`spec.components.<name>.service.loadBalancerSourceRanges`.
+-- want/definition/topologies/replicaSet/topology.yaml --
+uiSchema:
+  sections:
+    exposure:
+      components:
+        type:
+          path: spec.components.engine.service.type
+        ranges:
+          path: spec.components.engine.service.loadBalancerSourceRanges
+-- want/charts/provider/values.yaml --
+presets:
+  - name: small
+    spec:
+      components:
+        engine:
+          service:
+            type: ClusterIP
+-- want/charts/provider/templates/plugin.yaml --
+apiVersion: extensions.openeverest.io/v1
+kind: Plugin
+spec:
+  state: Enabled
+  frontend:
+    enabled: false
+---
+apiVersion: extensions.openeverest.io/v1
+kind: Plugin
+spec:
+  enabled: {{ .Values.enabled }}
+-- want/test/integration/instance/00-instance.yaml --
+apiVersion: core.openeverest.io/v1
+kind: Instance
+metadata:
+  name: db
+spec:
+  backup:
+    storages:
+      - name: s3
+        schedules:
+          - name: daily
+            retention:
+              type: Time
+  dataSource:
+    pointInTime:
+      recoveryTarget: Latest
+  components:
+    engine:
+      service:
+        type: LoadBalancer
+        loadBalancerSourceRanges:
+            - 10.0.0.0/8
+    proxy:
+      service:
+        loadBalancerService:
+          sourceRanges: []
+          extra: true
+---
+apiVersion: backup.openeverest.io/v1
+kind: Backup
+status:
+  observedGeneration: 1
+---
+apiVersion: backup.openeverest.io/v1
+kind: BackupClass
+spec:
+  backupImport: Supported
+  instanceConstraints: {}
+  providerManaged:
+    pitr: None
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  service:
+    serviceType: kept
+-- want/test/integration/instance/chainsaw-test.yaml --
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+spec:
+  steps:
+    - try:
+        - apply:
+            resource:
+              apiVersion: core.openeverest.io/v1
+              kind: Instance
+              spec:
+                components:
+                  engine:
+                    service:
+                      type: NodePort
+-- want/test/integration/v1/00-objects.yaml --
+apiVersion: monitoring.openeverest.io/v1
+kind: MonitoringClass
+spec:
+  extensionManaged:
+    requires:
+      metrics: {} # scraped
+      connection: {{ .Values.connection }}
+---
+apiVersion: backup.openeverest.io/v1
+kind: Restore
+spec:
+  dataSource:
+    pointInTime:
+      recoveryTarget: Latest
+---
+apiVersion: backup.openeverest.io/v1
+kind: Restore
+spec:
+  dataSource:
+    pointInTime:
+      recoveryTarget: {{ .Values.target }}
+---
+apiVersion: core.openeverest.io/v1
+kind: Instance
+spec:
+  backup:
+    storages:
+      - name: s3
+        schedules:
+          - name: weekly
+            retention:
+              type: weeks
+  components:
+    engine:
+      service:
+        type: ExternalName
+status:
+  monitoring:
+    sources:
+      connections:
+        - name: pmm
+          tls:
+            mode: Required
+---
+apiVersion: core.openeverest.io/v1
+kind: Provider
+spec:
+  componentTypes:
+    engine:
+      versions:
+        - stage: Deprecated
+          version: "1.0"
+        - version: "2.0"
+---
+apiVersion: backup.openeverest.io/v1
+kind: Backup
+status:
+  size: 1.5 GB
+---
+apiVersion: backup.openeverest.io/v1
+kind: Backup
+status:
+  size: "1536Mi"
+---
+apiVersion: extensions.openeverest.io/v1
+kind: Plugin
+spec:
+  cli:
+    image: cli
+  backend:
+    credentialsSecretRef:
+      name: creds
+  frontend:
+    extensionPoints:
+      - type: route
+      - type: dashboard
+---
+apiVersion: extensions.openeverest.io/v1
+kind: InstalledExtension
+spec: {}
+---
+apiVersion: core.openeverest.io/v1
+kind: Instance
+spec:
+  components:
+    engine:
+      service:
+        type: NodePort
+        loadBalancerSourceRanges: null
+---
+apiVersion: core.openeverest.io/v1
+kind: Provider
+spec:
+  topologies:
+    standard:
+      config:
+        schema:
+          properties:
+            service:
+              type: object
+              properties:
+                tls:
+                  type: object
+                  required:
+                    - secretName
+-- want/definition/versions.yaml --
+componentTypes:
+  engine:
+    defaultVersion: "2.0"
+    versions:
+    - version: "2.0"
+      image: engine:2.0
+    - version: "1.0"
+      image: engine:1.0
+      stage: Deprecated

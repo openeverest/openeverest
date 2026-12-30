@@ -18,6 +18,8 @@
 package rbac
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,11 +29,13 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/internal/cli"
-	"github.com/openeverest/openeverest/v2/internal/cli/helm"
 	"github.com/openeverest/openeverest/v2/internal/cli/output"
+	"github.com/openeverest/openeverest/v2/internal/cli/utils"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/logger"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
+	"github.com/openeverest/openeverest/v2/internal/upgrade"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 )
 
 var (
@@ -40,24 +44,26 @@ var (
 		Args:    cobra.NoArgs,
 		Long:    "Validate RBAC settings",
 		Short:   "Validate RBAC settings",
-		Example: "everestctl settings rbac validate --policy-file <file_path>",
+		Example: "openeverest settings rbac validate --policy-file <file_path>",
 		PreRun:  settingsRBACValidatePreRun,
 		Run:     settingsRBACValidateRun,
 	}
 	rbacValidatePolicyFilePath string
 	rbacValidateKubeconfigPath string
+	rbacValidateNamespace      string
 	rbacValidatePretty         bool
 )
 
 func init() {
 	// local command flags
-	settingsRBACValidateCmd.Flags().StringVar(&rbacValidatePolicyFilePath, cli.FlagRBACPolicyFile, "", "Path to the policy file to use, otherwise use policy from Everest deployment.")
+	settingsRBACValidateCmd.Flags().StringVar(&rbacValidatePolicyFilePath, cli.FlagRBACPolicyFile, "", "Path to the policy file to use, otherwise use policy from OpenEverest deployment.")
 }
 
 func settingsRBACValidatePreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	rbacValidatePretty = cli.IsPretty(cmd)
 	rbacValidateKubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	rbacValidateNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 }
 
 func settingsRBACValidateRun(cmd *cobra.Command, _ []string) {
@@ -71,23 +77,40 @@ func settingsRBACValidateRun(cmd *cobra.Command, _ []string) {
 			l = logger.GetLogger().With("component", "rbac")
 		}
 
-		ns, err := helm.DiscoverOpenEverestNamespace(rbacValidateKubeconfigPath)
+		client, err := utils.NewKubeConnector(cmd.Context(), l, rbacValidateKubeconfigPath, rbacValidateNamespace)
 		if err != nil {
 			logger.GetLogger().Error(err)
 			os.Exit(1)
 		}
-		client, err := kubernetes.New(rbacValidateKubeconfigPath, l, ns)
-		if err != nil {
-			logger.GetLogger().Error(err)
-			os.Exit(1)
-		}
+		// The policy is only read: an unsupported server gets a notice.
+		_ = utils.CheckServer(cmd.Context(), l, client, utils.ReadOnly, os.Stderr)
 		k = client
 	}
 
-	validation, err := rbac.ValidatePolicy(cmd.Context(), k, rbacValidatePolicyFilePath)
+	validation, err := validatePolicy(cmd.Context(), k, rbacValidatePolicyFilePath)
 	if !printValidation(os.Stdout, validation, err) {
 		os.Exit(1)
 	}
+}
+
+// errV1Policy replaces the errors of validating a policy of OpenEverest
+// 1.x, which name every resource of 1.x that 2 doesn't have.
+var errV1Policy = errors.New("this is a policy of OpenEverest 1.x: it names resources that OpenEverest 2 doesn't have, " +
+	"such as database-clusters. openeverest-v1-to-v2 converts it when it moves the installation to OpenEverest 2: " +
+	upgrade.MigrationDocsURL)
+
+// validatePolicy validates the policy in the file at path, or else the one
+// of k's namespace, as rbac.ValidatePolicy does, but returns errV1Policy
+// for an invalid policy of OpenEverest 1.x.
+func validatePolicy(ctx context.Context, k kubernetes.KubernetesConnector, path string) (rbac.Validation, error) {
+	validation, err := rbac.ValidatePolicy(ctx, k, path)
+	if err == nil {
+		return validation, nil
+	}
+	if text, textErr := rbac.PolicyText(ctx, k, path); textErr == nil && platform.IsV1Policy(text) {
+		return validation, errV1Policy
+	}
+	return validation, err
 }
 
 // printValidation prints the outcome of validating a policy and reports
@@ -103,7 +126,7 @@ func printValidation(w io.Writer, validation rbac.Validation, err error) bool {
 		return false
 	}
 	for _, d := range validation.Dropped {
-		_, _ = fmt.Fprint(w, output.Warn("Line %s; Everest ignores it", d))
+		_, _ = fmt.Fprint(w, output.Warn("Line %s; OpenEverest ignores it", d))
 	}
 	for _, warning := range validation.Warnings {
 		_, _ = fmt.Fprint(w, output.Warn("Line %s", warning))

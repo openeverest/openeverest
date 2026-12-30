@@ -31,7 +31,7 @@ export const DB_NAME = 'inst-u3y';
 // The provider name MUST match the mocked `/clusters/main/providers` fixture
 // (see ./providers.data.ts) so the overview/edit UIGenerator can resolve its
 // uiSchema. The provider is registered under `percona-server-mongodb` (see
-// internal/cli/commands/instance/create.go and api/core/v1alpha1/instance_types.go). This
+// internal/cli/commands/instance/create.go and api/core/v1/instance_types.go). This
 // intentionally differs from the `psmdb-provider` placeholder used by the src
 // unit-test __mocks__.
 const PROVIDER_NAME = 'percona-server-mongodb';
@@ -44,7 +44,7 @@ const PROVIDER_NAME = 'percona-server-mongodb';
 // overview cards render empty. Only the status is synthesized (deterministic
 // Ready) so screenshots are stable.
 export const mockInstance = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: {
     name: DB_NAME,
@@ -78,7 +78,7 @@ export const mockInstance = {
         type: 'mongos',
         replicas: 3,
         service: {
-          serviceType: 'LoadBalancer',
+          type: 'LoadBalancer',
           annotations: {
             'service.beta.kubernetes.io/aws-load-balancer-internal': 'true',
           },
@@ -126,13 +126,13 @@ export const mockInstanceWithSchedules = {
               name: 'daily-full',
               cron: '0 0 * * *',
               enabled: true,
-              retention: { type: 'count', count: 7 },
+              retention: { type: 'Count', count: 7 },
             },
             {
               name: 'weekly-full',
               cron: '0 0 * * 0',
               enabled: true,
-              retention: { type: 'count', count: 4 },
+              retention: { type: 'Count', count: 4 },
             },
           ],
         },
@@ -169,11 +169,11 @@ export const mockNamespaces = [DB_NAMESPACE];
 // class is Accepted and claimed by the mocked provider, so the wizard shows its
 // Monitoring step.
 export const mockMonitoringClasses = {
-  apiVersion: 'monitoring.openeverest.io/v1alpha1',
+  apiVersion: 'monitoring.openeverest.io/v1',
   kind: 'MonitoringClassList',
   items: [
     {
-      apiVersion: 'monitoring.openeverest.io/v1alpha1',
+      apiVersion: 'monitoring.openeverest.io/v1',
       kind: 'MonitoringClass',
       metadata: { name: 'pmm' },
       spec: {
@@ -224,11 +224,11 @@ export const mockMonitoringClasses = {
 
 // MonitoringDestinationList = { items: MonitoringDestination[] }.
 export const mockMonitoringDestinations = {
-  apiVersion: 'monitoring.openeverest.io/v1alpha1',
+  apiVersion: 'monitoring.openeverest.io/v1',
   kind: 'MonitoringDestinationList',
   items: [
     {
-      apiVersion: 'monitoring.openeverest.io/v1alpha1',
+      apiVersion: 'monitoring.openeverest.io/v1',
       kind: 'MonitoringDestination',
       metadata: { name: 'pmm-prod', namespace: 'default' },
       spec: {
@@ -275,7 +275,7 @@ export const mockMonitoringDestinationsEmpty = {
 // MonitoringBindingList = { items: MonitoringBinding[] }: nothing uses the
 // destination yet.
 export const mockMonitoringBindings = {
-  apiVersion: 'monitoring.openeverest.io/v1alpha1',
+  apiVersion: 'monitoring.openeverest.io/v1',
   kind: 'MonitoringBindingList',
   items: [],
 };
@@ -292,11 +292,11 @@ const acceptedCondition = (status: 'True' | 'False', reason: string) => ({
   observedGeneration: 1,
 });
 export const mockBackupStorages = {
-  apiVersion: 'backup.openeverest.io/v1alpha1',
+  apiVersion: 'backup.openeverest.io/v1',
   kind: 'BackupStorageList',
   items: [
     {
-      apiVersion: 'backup.openeverest.io/v1alpha1',
+      apiVersion: 'backup.openeverest.io/v1',
       kind: 'BackupStorage',
       metadata: {
         name: 's3-prod-backups',
@@ -318,7 +318,7 @@ export const mockBackupStorages = {
       status: { conditions: [acceptedCondition('True', 'Accepted')] },
     },
     {
-      apiVersion: 'backup.openeverest.io/v1alpha1',
+      apiVersion: 'backup.openeverest.io/v1',
       kind: 'BackupStorage',
       metadata: { name: 's3-staging', namespace: 'default', generation: 1 },
       spec: {
@@ -349,11 +349,11 @@ export const mockBackupStorages = {
 // class core ships (backupstorageclasses/s3/class.yaml), its CEL rules left
 // out.
 export const mockBackupStorageClasses = {
-  apiVersion: 'backup.openeverest.io/v1alpha1',
+  apiVersion: 'backup.openeverest.io/v1',
   kind: 'BackupStorageClassList',
   items: [
     {
-      apiVersion: 'backup.openeverest.io/v1alpha1',
+      apiVersion: 'backup.openeverest.io/v1',
       kind: 'BackupStorageClass',
       metadata: { name: 's3' },
       spec: {
@@ -483,11 +483,11 @@ export const mockBackupStorageClasses = {
 // BackupList = { items: Backup[] } (see src/api/backups.ts getBackupsListFn).
 // Lifted verbatim from the proven inline fixture.
 export const mockBackups = {
-  apiVersion: 'backup.openeverest.io/v1alpha1',
+  apiVersion: 'backup.openeverest.io/v1',
   kind: 'BackupList',
   items: [
     {
-      apiVersion: 'backup.openeverest.io/v1alpha1',
+      apiVersion: 'backup.openeverest.io/v1',
       kind: 'Backup',
       metadata: { name: 'daily-backup-2026-06-29', namespace: 'default' },
       spec: {
@@ -506,7 +506,7 @@ export const mockBackups = {
       },
     },
     {
-      apiVersion: 'backup.openeverest.io/v1alpha1',
+      apiVersion: 'backup.openeverest.io/v1',
       kind: 'Backup',
       metadata: { name: 'daily-backup-2026-06-28', namespace: 'default' },
       spec: {
@@ -525,7 +525,7 @@ export const mockBackups = {
       },
     },
     {
-      apiVersion: 'backup.openeverest.io/v1alpha1',
+      apiVersion: 'backup.openeverest.io/v1',
       kind: 'Backup',
       metadata: { name: 'on-demand-backup-001', namespace: 'default' },
       spec: {
@@ -582,84 +582,3 @@ export const mockStorageClasses = {
 // GetRestorePayload = { items: [...] } (see src/api/restores.ts). Empty by
 // default so the restores tab renders the deterministic "no restores" state.
 export const mockRestores = { items: [] as unknown[] };
-
-// GetDbEnginesPayload for the create-DB wizard "Database Version" step.
-// Raw shape (before the src `select` transforms it): availableVersions.engine is
-// a MAP keyed by version string. See src/shared-types/dbEngines.types.ts and
-// src/hooks/api/db-engines/useDbEngines.ts (dbEnginesQuerySelect).
-export const mockDbEngines = {
-  items: [
-    {
-      spec: { type: 'pxc' },
-      status: {
-        status: 'installed',
-        operatorVersion: '1.15.0',
-        availableVersions: {
-          engine: {
-            '8.0.36-28.1': {
-              version: '8.0.36-28.1',
-              description: '8.0.36-28.1',
-              status: 'recommended',
-            },
-            '8.0.35-27.1': {
-              version: '8.0.35-27.1',
-              description: '8.0.35-27.1',
-              status: 'available',
-            },
-          },
-          backup: {},
-          proxy: {},
-        },
-      },
-      metadata: { name: 'percona-xtradb-cluster' },
-    },
-    {
-      spec: { type: 'psmdb' },
-      status: {
-        status: 'installed',
-        operatorVersion: '1.19.0',
-        availableVersions: {
-          engine: {
-            '7.0.11-8': {
-              version: '7.0.11-8',
-              description: '7.0.11-8',
-              status: 'recommended',
-            },
-            '6.0.19-16': {
-              version: '6.0.19-16',
-              description: '6.0.19-16',
-              status: 'available',
-            },
-          },
-          backup: {},
-          proxy: {},
-        },
-      },
-      metadata: { name: 'percona-server-mongodb' },
-    },
-    {
-      spec: { type: 'postgresql' },
-      status: {
-        status: 'installed',
-        operatorVersion: '2.5.0',
-        availableVersions: {
-          engine: {
-            '16.4': {
-              version: '16.4',
-              description: '16.4',
-              status: 'recommended',
-            },
-            '15.8': {
-              version: '15.8',
-              description: '15.8',
-              status: 'available',
-            },
-          },
-          backup: {},
-          proxy: {},
-        },
-      },
-      metadata: { name: 'percona-postgresql' },
-    },
-  ],
-};

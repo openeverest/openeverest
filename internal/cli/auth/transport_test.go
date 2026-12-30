@@ -248,7 +248,7 @@ func TestNewAPIClient_LoadsSession(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, newTransportConfig(srv.URL).Save(cfgPath))
 
-	c, err := NewAPIClient(Config{}, zap.NewNop().Sugar(), cfgPath, "")
+	c, err := NewAPIClient(t.Context(), Config{}, zap.NewNop().Sugar(), cfgPath, "")
 	require.NoError(t, err)
 	require.NotNil(t, c)
 
@@ -262,4 +262,53 @@ func TestNewAPIClient_LoadsSession(t *testing.T) {
 	require.True(t, ok)
 	t.Cleanup(base.CloseIdleConnections)
 	require.NotSame(t, http.DefaultTransport, base)
+}
+
+// A token from the environment is sent as it is, never refreshed, and needs
+// no config file.
+func TestNewAPIClient_TokenFromEnv(t *testing.T) {
+	var gets, posts int
+	var gotAuth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// NewAPIClient reads the server's version first.
+		if r.URL.Path == "/v1/version" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Method == http.MethodPost {
+			posts++
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		gets++
+		gotAuth = append(gotAuth, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	t.Setenv("OPENEVEREST_URL", srv.URL)
+	t.Setenv("OPENEVEREST_TOKEN", "env-token")
+	t.Setenv("OPENEVEREST_TOKEN_FILE", "")
+	t.Setenv("OPENEVEREST_CONTEXT", "")
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+
+	c, err := NewAPIClient(t.Context(), Config{}, zap.NewNop().Sugar(), cfgPath, "")
+	require.NoError(t, err)
+	generatedClient, ok := c.ClientInterface.(*client.Client)
+	require.True(t, ok)
+	httpClient, ok := generatedClient.Client.(*http.Client)
+	require.True(t, ok)
+	t.Cleanup(httpClient.CloseIdleConnections)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+	require.NoError(t, err)
+	resp, err := httpClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close() //nolint:errcheck
+
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "a 401 is returned, not retried")
+	assert.Equal(t, []string{"Bearer env-token"}, gotAuth)
+	assert.Equal(t, 1, gets)
+	assert.Zero(t, posts, "a token from the environment is never refreshed")
+	assert.NoFileExists(t, cfgPath)
 }

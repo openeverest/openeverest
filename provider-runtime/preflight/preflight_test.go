@@ -27,8 +27,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -47,7 +47,7 @@ spec:
       defaultVersion: "8.0.12-4"
       versions:
         - version: "6.0.19-16"
-          deprecated: true
+          stage: Deprecated
           removedInVersion: "0.3"
         - version: "8.0.12-4"
   defaultVersion: "8.0.12"
@@ -85,24 +85,24 @@ func writeTargetSpec(t *testing.T, content string) string {
 func newFakeClient(t *testing.T, objs ...client.Object) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, v1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 }
 
-func installedProvider(release string) *v1alpha1.Provider {
-	p := &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "psmdb"}}
+func installedProvider(release string) *oecorev1.Provider {
+	p := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "psmdb"}}
 	if release != "" {
-		p.Spec.Release = &v1alpha1.Release{Version: release}
+		p.Spec.Release = &oecorev1.Release{Version: release}
 	}
 	return p
 }
 
-func mongoInstance(name, engineVersion string) *v1alpha1.Instance {
-	return &v1alpha1.Instance{
+func mongoInstance(name, engineVersion string) *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "db"},
-		Spec: v1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: "psmdb"},
-			Components: map[string]v1alpha1.ComponentSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				"engine": {Version: engineVersion},
 			},
 		},
@@ -224,7 +224,7 @@ func TestLoadTargetSpec(t *testing.T) {
 	t.Run("full provider manifest", func(t *testing.T) {
 		t.Parallel()
 
-		manifest := "apiVersion: core.openeverest.io/v1alpha1\nkind: Provider\nmetadata:\n  name: psmdb\n" + targetSpecYAML
+		manifest := "apiVersion: core.openeverest.io/v1\nkind: Provider\nmetadata:\n  name: psmdb\n" + targetSpecYAML
 
 		spec, err := loadTargetSpec(writeTargetSpec(t, manifest))
 

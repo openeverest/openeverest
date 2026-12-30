@@ -35,7 +35,7 @@ var (
 		Use:   "delete [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Delete a backup storage",
-		Long: `Delete a BackupStorage through the Everest API.
+		Long: `Delete a BackupStorage through the OpenEverest API.
 
 The name and namespace flags are required. The Secrets the backup storage
 references (credentials, CA bundle) are not deleted, whether 'backup-storage
@@ -53,19 +53,19 @@ success and skips both the confirmation prompt and --wait entirely, since
 there's nothing to confirm or wait for. If --wait times out, the deletion
 is still pending server-side until those referrers are gone.`,
 		Example: `  # Delete a backup storage (prompts y/N)
-  everestctl backup-storage delete --name my-s3 --namespace everest
+  openeverest backup-storage delete --name my-s3 --namespace everest
 
   # Scripted
-  everestctl backup-storage delete --name my-s3 --namespace everest -y
+  openeverest backup-storage delete --name my-s3 --namespace everest -y
 
   # Scripted teardown, wait until fully removed
-  everestctl backup-storage delete --name my-s3 --namespace everest --yes --wait --timeout 5m
+  openeverest backup-storage delete --name my-s3 --namespace everest --yes --wait --timeout 5m
 
   # Idempotent teardown: treat "already gone" as success
-  everestctl backup-storage delete --name my-s3 --namespace everest --yes --ignore-not-found
+  openeverest backup-storage delete --name my-s3 --namespace everest --yes --ignore-not-found
 
   # Have the server check the delete without deleting anything (no prompt)
-  everestctl backup-storage delete --name my-s3 --namespace everest --dry-run=server`,
+  openeverest backup-storage delete --name my-s3 --namespace everest --dry-run=server`,
 		PreRun: deletePreRun,
 		Run:    deleteRun,
 	}
@@ -77,7 +77,7 @@ func init() {
 	deleteCmd.Flags().StringVar(&deleteOpts.Name, cli.FlagBackupStorageName, "", "Backup storage name (required)")
 	deleteCmd.Flags().StringVarP(&deleteOpts.Namespace, cli.FlagBackupStorageNamespace, "n", "", "Namespace the backup storage is in (required)")
 	deleteCmd.Flags().StringVar(&deleteOpts.Cluster, cli.FlagBackupStorageCluster, "main", "Cluster name")
-	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: current context)")
+	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	deleteCmd.Flags().BoolVarP(&deleteOpts.Yes, cli.FlagYes, "y", false, "Skip the confirmation prompt")
 	deleteCmd.Flags().BoolVar(&deleteOpts.IgnoreNotFound, cli.FlagBackupStorageIgnoreNotFound, false, "Treat \"backup storage already gone\" as a successful delete instead of an error")
 	deleteCmd.Flags().BoolVar(&deleteOpts.Wait, cli.FlagBackupStorageWait, false, "Block until the backup storage is fully deleted (Ctrl-C cancels only the wait, not the deletion)")
@@ -97,7 +97,7 @@ func deletePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func deleteRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), deleteCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)
@@ -113,8 +113,8 @@ func deleteRun(cmd *cobra.Command, _ []string) {
 	d := backupstoragecli.NewDeleter(*deleteCfg, logger.GetLogger())
 	runErr := d.Run(cmd.Context(), *deleteOpts, cfgPath)
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), deleteCfg.Pretty,
-		fmt.Sprintf("wait cancelled; backup storage %q deletion continues in the background — check with 'everestctl backup-storage list --namespace %s'", deleteOpts.Name, deleteOpts.Namespace),
-		fmt.Sprintf("timed out after %s waiting for backup storage %q to be deleted; deletion is still running server-side — a stuck delete is almost always an Instance or Backup that still references the storage, check 'everestctl instance list --namespace %s' / 'everestctl backup list --namespace %s'",
+		fmt.Sprintf("wait cancelled; backup storage %q deletion continues in the background — check with 'openeverest backup-storage list --namespace %s'", deleteOpts.Name, deleteOpts.Namespace),
+		fmt.Sprintf("timed out after %s waiting for backup storage %q to be deleted; deletion is still running server-side — a stuck delete is almost always an Instance or Backup that still references the storage, check 'openeverest instance list --namespace %s' / 'openeverest backup list --namespace %s'",
 			deleteOpts.Timeout, deleteOpts.Name, deleteOpts.Namespace, deleteOpts.Namespace),
 	))
 }

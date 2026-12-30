@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/events"
 )
 
@@ -32,7 +33,7 @@ import (
 func (k *Kubernetes) RecordLifecycleEvent(ctx context.Context, r events.Record) error {
 	reportingInstance, err := os.Hostname()
 	if err != nil {
-		reportingInstance = "everest-server"
+		reportingInstance = common.PerconaEverestDeploymentName
 	}
 	return events.NewEmitter(k.k8sClient, reportingInstance).Emit(ctx, r)
 }

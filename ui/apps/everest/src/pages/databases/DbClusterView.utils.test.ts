@@ -25,7 +25,7 @@ const makeInstance = (
   provider: string,
   topologyType: string
 ): Instance => ({
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: {},
   spec: {
@@ -114,7 +114,7 @@ describe('convertDbInstancesPayloadToTableFormat', () => {
 
   it('shows an Instance no provider has reported on as being created', () => {
     const instance: Instance = {
-      apiVersion: 'core.openeverest.io/v1alpha1',
+      apiVersion: 'core.openeverest.io/v1',
       kind: 'Instance',
       metadata: {},
       spec: { providerRef: { name: 'aws' } },
@@ -130,7 +130,7 @@ describe('convertDbInstancesPayloadToTableFormat', () => {
 
   it('defaults provider to empty string when not set', () => {
     const instance: Instance = {
-      apiVersion: 'core.openeverest.io/v1alpha1',
+      apiVersion: 'core.openeverest.io/v1',
       kind: 'Instance',
       metadata: {},
       spec: { providerRef: { name: '' } },

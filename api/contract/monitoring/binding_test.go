@@ -22,17 +22,17 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/monitoring"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 const testNamespace = "team-a"
 
-func newBinding() *monitoringv1alpha1.MonitoringBinding {
-	return &monitoringv1alpha1.MonitoringBinding{
+func newBinding() *monitoringv1.MonitoringBinding {
+	return &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders-pmm-1a2b3c4d", Namespace: testNamespace, Generation: 2},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
+		Spec: monitoringv1.MonitoringBindingSpec{
 			InstanceRef:    common.ObjectRef{Name: "orders"},
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: "pmm-prod"},
 		},
@@ -85,19 +85,19 @@ func TestBindingLabels(t *testing.T) {
 			name:  "resolved class",
 			class: "pmm",
 			want: map[string]string{
-				monitoringv1alpha1.BindingInstanceLabel:    "orders",
-				monitoringv1alpha1.BindingEntryLabel:       "metrics",
-				monitoringv1alpha1.BindingDestinationLabel: "pmm-prod",
-				monitoringv1alpha1.BindingClassLabel:       "pmm",
+				monitoringv1.BindingInstanceLabel:    "orders",
+				monitoringv1.BindingEntryLabel:       "metrics",
+				monitoringv1.BindingDestinationLabel: "pmm-prod",
+				monitoringv1.BindingClassLabel:       "pmm",
 			},
 		},
 		{
 			name:  "unresolved class",
 			class: "",
 			want: map[string]string{
-				monitoringv1alpha1.BindingInstanceLabel:    "orders",
-				monitoringv1alpha1.BindingEntryLabel:       "metrics",
-				monitoringv1alpha1.BindingDestinationLabel: "pmm-prod",
+				monitoringv1.BindingInstanceLabel:    "orders",
+				monitoringv1.BindingEntryLabel:       "metrics",
+				monitoringv1.BindingDestinationLabel: "pmm-prod",
 			},
 		},
 	}
@@ -168,7 +168,7 @@ func TestClassIsAccepted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			class := &monitoringv1alpha1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Generation: 3}}
+			class := &monitoringv1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Generation: 3}}
 			if tt.status != "" {
 				class.Status.Conditions = []metav1.Condition{{Type: "Accepted", Status: tt.status, ObservedGeneration: tt.observedGeneration}}
 			}

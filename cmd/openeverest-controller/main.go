@@ -22,6 +22,8 @@ import (
 	"flag"
 	"os"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -29,6 +31,8 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
@@ -37,19 +41,22 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	// +kubebuilder:scaffold:imports
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	backupcontroller "github.com/openeverest/openeverest/v2/internal/controller/backup"
 	plugincontroller "github.com/openeverest/openeverest/v2/internal/controller/extension"
 	instancecontroller "github.com/openeverest/openeverest/v2/internal/controller/instance"
 	"github.com/openeverest/openeverest/v2/internal/controller/lifecycleevents"
 	monitoringcontroller "github.com/openeverest/openeverest/v2/internal/controller/monitoring"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
+	"github.com/openeverest/openeverest/v2/internal/controller/serverservice"
 	"github.com/openeverest/openeverest/v2/internal/events"
 	inventorymetrics "github.com/openeverest/openeverest/v2/internal/inventory/metrics"
-	webhookbackupv1alpha1 "github.com/openeverest/openeverest/v2/internal/webhook/backup/v1alpha1"
+	webhookbackupv1 "github.com/openeverest/openeverest/v2/internal/webhook/backup/v1"
 )
 
 var (
@@ -60,10 +67,10 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
-	utilruntime.Must(corev1alpha1.AddToScheme(scheme))
-	utilruntime.Must(extensionsv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(backupv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(monitoringv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(oecorev1.AddToScheme(scheme))
+	utilruntime.Must(extensionsv1.AddToScheme(scheme))
+	utilruntime.Must(backupv1.AddToScheme(scheme))
+	utilruntime.Must(monitoringv1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -86,6 +93,8 @@ func main() {
 	var secretProtection bool
 	var applyBuiltinManifests bool
 	var apiServerServiceAccount string
+	var acknowledgeUnsupportedFrom string
+	var helmRelease string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -112,9 +121,17 @@ func main() {
 	flag.BoolVar(&applyBuiltinManifests, "apply-builtin-manifests", true,
 		"At start and periodically, apply the admission policies and built-in BackupStorageClasses. "+
 			"Turn this off when the installer owns these objects.")
-	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "everest-admin",
-		"The name of the ServiceAccount running the Everest API server.",
+	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "openeverest-server",
+		"The name of the ServiceAccount running the OpenEverest API server.",
 	)
+	flag.StringVar(&acknowledgeUnsupportedFrom, "acknowledge-unsupported-from", "",
+		"Start anyway over this OpenEverest release, which the release record names, although this release can't "+
+			"upgrade it in place, or roll back or downgrade from it when it's newer. The chart sets it from "+
+			"upgrade.acknowledgeUnsupportedFrom.")
+	flag.StringVar(&helmRelease, "helm-release", "",
+		"The Helm release that installs OpenEverest: the defaults the controller creates when they are missing "+
+			"(openeverest-rbac, openeverest-settings) get its ownership metadata, so that the release adopts them "+
+			"once its values set them. The chart sets it.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -122,6 +139,15 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	restConfig := ctrl.GetConfigOrDie()
+	// Without a namespace, as out of a cluster without POD_NAMESPACE, the
+	// checks leave it out of their messages and skip the release record.
+	namespace, _ := controllerNamespace(serviceAccountNamespaceFile)
+	if err := runStartupCheck(restConfig, newStartupConfig(namespace, acknowledgeUnsupportedFrom)); err != nil {
+		setupLog.Error(err, "Refusing to start")
+		os.Exit(1)
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -190,7 +216,7 @@ func main() {
 		metricsServerOptions.KeyName = metricsCertKey
 	}
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
@@ -202,6 +228,7 @@ func main() {
 		// LeaseDuration. This is safe because the program ends as soon as the
 		// Manager stops: nothing runs after mgr.Start returns.
 		LeaderElectionReleaseOnCancel: true,
+		Cache:                         cacheOptions(namespace),
 	})
 	if err != nil {
 		setupLog.Error(err, "Failed to start manager")
@@ -225,8 +252,9 @@ func main() {
 	}
 
 	if err := (&backupcontroller.BackupStorageReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
+		Scheme:    mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "BackupStorage")
 		os.Exit(1)
@@ -301,6 +329,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	if namespace != "" {
+		if err := (&serverservice.Reconciler{
+			Client: mgr.GetClient(), Namespace: namespace,
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create controller", "controller", "ServerService")
+			os.Exit(1)
+		}
+	}
+
 	if err := setupLifecycleEvents(mgr); err != nil {
 		setupLog.Error(err, "Failed to set up lifecycle events")
 		os.Exit(1)
@@ -311,22 +348,22 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := setupBootstrap(mgr, applyBuiltinManifests, secretProtection, apiServerServiceAccount); err != nil {
+	if err := setupBootstrap(mgr, applyBuiltinManifests, secretProtection, apiServerServiceAccount, helmRelease); err != nil {
 		setupLog.Error(err, "Failed to set up bootstrap")
 		os.Exit(1)
 	}
 
 	enableWebhooks := os.Getenv("ENABLE_WEBHOOKS") != "false"
 	if enableWebhooks {
-		if err := webhookbackupv1alpha1.SetupBackupWebhookWithManager(mgr); err != nil {
+		if err := webhookbackupv1.SetupBackupWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "Backup")
 			os.Exit(1)
 		}
-		if err := webhookbackupv1alpha1.SetupRestoreWebhookWithManager(mgr); err != nil {
+		if err := webhookbackupv1.SetupRestoreWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "Restore")
 			os.Exit(1)
 		}
-		if err := webhookbackupv1alpha1.SetupBackupImportWebhookWithManager(mgr); err != nil {
+		if err := webhookbackupv1.SetupBackupImportWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "BackupImport")
 			os.Exit(1)
 		}
@@ -385,4 +422,22 @@ func setupLifecycleEvents(mgr ctrl.Manager) error {
 		mgr.GetCache(), mgr.GetScheme(), emitter, lifecycleevents.DefaultKinds(),
 		ctrl.Log.WithName("lifecycle-events"),
 	))
+}
+
+// cacheOptions returns the options of the manager's cache. Of the Secrets,
+// it holds only those secretcache selects, the ones OpenEverest defines;
+// the controllers read any other from the API server. Of the Services, it
+// holds only those of namespace, core's, that the server-service controller
+// keeps, and none without a namespace.
+func cacheOptions(namespace string) cache.Options {
+	byObject := map[client.Object]cache.ByObject{
+		&corev1.Secret{}: {Label: secretcache.Selector()},
+	}
+	if namespace != "" {
+		byObject[&corev1.Service{}] = cache.ByObject{
+			Namespaces: map[string]cache.Config{namespace: {}},
+			Label:      labels.SelectorFromSet(labels.Set{common.ServerServiceLabel: common.ServerServiceValue}),
+		}
+	}
+	return cache.Options{ByObject: byObject}
 }

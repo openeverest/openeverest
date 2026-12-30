@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"slices"
 
 	"go.uber.org/zap"
@@ -49,6 +50,8 @@ type OIDC struct {
 type Config struct {
 	// KubeconfigPath is a path to a kubeconfig
 	KubeconfigPath string
+	// OpenEverestNamespace is the value of --openeverest-namespace.
+	OpenEverestNamespace string
 	// Pretty print the output.
 	Pretty bool
 	// IssuerURL OIDC issuer url.
@@ -98,7 +101,7 @@ func (cfg *Config) PopulateClientID(ctx context.Context) error {
 // ---- OIDC ----
 
 // NewOIDC returns a new OIDC struct.
-func NewOIDC(c Config, l *zap.SugaredLogger) (*OIDC, error) {
+func NewOIDC(ctx context.Context, c Config, l *zap.SugaredLogger) (*OIDC, error) {
 	cli := &OIDC{
 		config: c,
 		l:      l.With("component", "oidc"),
@@ -108,8 +111,11 @@ func NewOIDC(c Config, l *zap.SugaredLogger) (*OIDC, error) {
 		cli.l = zap.NewNop().Sugar()
 	}
 
-	k, err := cliutils.NewKubeConnector(cli.l, c.KubeconfigPath)
+	k, err := cliutils.NewKubeConnector(ctx, cli.l, c.KubeconfigPath, c.OpenEverestNamespace)
 	if err != nil {
+		return nil, err
+	}
+	if err := cliutils.CheckServer(ctx, cli.l, k, cliutils.Writes, os.Stderr); err != nil {
 		return nil, err
 	}
 	cli.kubeClient = k
@@ -124,6 +130,10 @@ func (u *OIDC) Run(ctx context.Context) error {
 	}
 
 	if err := ValidateClientID(u.config.ClientID); err != nil {
+		return err
+	}
+
+	if err := CheckManaged(ctx, u.kubeClient, os.Stderr); err != nil {
 		return err
 	}
 
@@ -153,7 +163,7 @@ func (u *OIDC) getOIDCProviderConfigureSteps() []steps.Step {
 
 	stepList = append(
 		stepList, steps.Step{
-			Desc: "Updating Everest settings",
+			Desc: "Updating OpenEverest settings",
 			F: func(ctx context.Context) error {
 				oidcCfg := common.OIDCConfig{
 					IssuerURL: u.config.IssuerURL,
@@ -175,7 +185,7 @@ func (u *OIDC) getOIDCProviderConfigureSteps() []steps.Step {
 	// Restart Everest to apply the changes.
 	stepList = append(
 		stepList, steps.Step{
-			Desc: "Restarting Everest",
+			Desc: "Restarting OpenEverest",
 			F: func(ctx context.Context) error {
 				return u.kubeClient.RestartDeployment(ctx, types.NamespacedName{
 					Namespace: u.kubeClient.Namespace(),

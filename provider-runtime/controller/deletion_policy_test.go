@@ -19,13 +19,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 func TestShouldRetainBackupData(t *testing.T) {
 	tests := []struct {
 		name   string
-		backup *backupv1alpha1.Backup
+		backup *backupv1.Backup
 		want   bool
 	}{
 		{
@@ -35,26 +35,26 @@ func TestShouldRetainBackupData(t *testing.T) {
 		},
 		{
 			name: "Delete policy returns false",
-			backup: &backupv1alpha1.Backup{
-				Spec: backupv1alpha1.BackupSpec{
-					DeletionPolicy: backupv1alpha1.BackupDeletionPolicyDelete,
+			backup: &backupv1.Backup{
+				Spec: backupv1.BackupSpec{
+					DeletionPolicy: backupv1.BackupDeletionPolicyDelete,
 				},
 			},
 			want: false,
 		},
 		{
 			name: "Retain policy returns true",
-			backup: &backupv1alpha1.Backup{
-				Spec: backupv1alpha1.BackupSpec{
-					DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+			backup: &backupv1.Backup{
+				Spec: backupv1.BackupSpec{
+					DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 				},
 			},
 			want: true,
 		},
 		{
 			name: "empty policy returns false (zero value)",
-			backup: &backupv1alpha1.Backup{
-				Spec: backupv1alpha1.BackupSpec{},
+			backup: &backupv1.Backup{
+				Spec: backupv1.BackupSpec{},
 			},
 			want: false,
 		},

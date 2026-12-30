@@ -32,7 +32,7 @@ var (
 		Use:   "update [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Update a backup storage",
-		Long: `Patch an existing BackupStorage via the Everest API.
+		Long: `Patch an existing BackupStorage via the OpenEverest API.
 
 The name and namespace flags are required, plus at least one of:
 
@@ -50,18 +50,18 @@ The class and the location (bucket and prefix) cannot change: engines
 treat the location as their catalog. Re-homing a storage is create-new +
 delete-old, not an update.`,
 		Example: `  # Rotate credentials: point at a Secret holding the new keys
-  everestctl backup-storage update --name s3-prod -n team-a \
+  openeverest backup-storage update --name s3-prod -n team-a \
     --credentials-secret s3-prod-credentials-2
 
   # Move to another endpoint and region
-  everestctl backup-storage update --name s3-prod -n team-a \
+  openeverest backup-storage update --name s3-prod -n team-a \
     --endpoint-url https://s3.eu-west-1.amazonaws.com --region eu-west-1
 
   # Trust a private CA
-  everestctl bs update --name minio -n team-a --ca-secret minio-ca:ca.crt
+  openeverest bs update --name minio -n team-a --ca-secret minio-ca:ca.crt
 
   # Have the server validate a change without applying it
-  everestctl bs update --name minio -n team-a --ca-secret minio-ca:ca.crt --dry-run=server`,
+  openeverest bs update --name minio -n team-a --ca-secret minio-ca:ca.crt --dry-run=server`,
 		PreRun: updatePreRun,
 		Run:    updateRun,
 	}
@@ -73,7 +73,7 @@ func init() {
 	updateCmd.Flags().StringVar(&updateOpts.Name, cli.FlagBackupStorageName, "", "Backup storage name (required)")
 	updateCmd.Flags().StringVarP(&updateOpts.Namespace, cli.FlagBackupStorageNamespace, "n", "", "Namespace the backup storage is in (required)")
 	updateCmd.Flags().StringVar(&updateOpts.Cluster, cli.FlagBackupStorageCluster, "main", "Cluster name")
-	updateCmd.Flags().StringVar(&updateOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: current context)")
+	updateCmd.Flags().StringVar(&updateOpts.Context, cli.FlagBackupStorageContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	updateCmd.Flags().StringVar(&updateOpts.DryRun, cli.FlagBackupStorageDryRun, cli.DryRunNone,
 		`"client" prints the patch without sending it; "server" has the server validate it, without persisting it`,
 	)
@@ -102,7 +102,7 @@ func updateRun(cmd *cobra.Command, _ []string) {
 		updateOpts.InsecureSkipTLSVerify = &v
 	}
 
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), updateCfg.Pretty)
 		os.Exit(1)

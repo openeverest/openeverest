@@ -20,93 +20,127 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path"
+	"os"
+	"strings"
 
-	goversion "github.com/hashicorp/go-version"
 	"go.uber.org/zap"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/openeverest/openeverest/v2/internal/cli/helm"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/cli"
+	"github.com/openeverest/openeverest/v2/internal/cli/skew"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
-	"github.com/openeverest/openeverest/v2/internal/version"
+	"github.com/openeverest/openeverest/v2/internal/upgrade"
 )
 
-const (
-	dbNamespaceSubChartPath = "/charts/everest-db-namespace"
-	crdSubChartPath         = "/charts/everest-crds"
-)
+// DefaultOpenEverestNamespace is the namespace a fresh install of
+// OpenEverest runs in. Installs migrated from v1 run in
+// common.V1SystemNamespace.
+const DefaultOpenEverestNamespace = "openeverest-system"
 
-// DBNamespaceSubChartPath returns the path to the everest-db-namespace sub-chart.
-func DBNamespaceSubChartPath(dir string) string {
-	return getSubChartPath(dir, dbNamespaceSubChartPath)
+// OpenEverestNamespace returns the namespace OpenEverest runs in, for a
+// command that reaches it through kubeconfig, then where it came from: the
+// --openeverest-namespace flag, whose value is flag, else
+// OPENEVEREST_NAMESPACE, else DefaultOpenEverestNamespace. A namespace saved
+// with the login context may come between the variable and the default in a
+// later release. The kube context's namespace is never used: it is the
+// user's working namespace, not OpenEverest's.
+func OpenEverestNamespace(flag string) (string, string) {
+	if ns := strings.TrimSpace(flag); ns != "" {
+		return ns, "--" + cli.FlagOpenEverestNamespace
+	}
+	if ns := strings.TrimSpace(os.Getenv(contract.NamespaceEnv)); ns != "" {
+		return ns, contract.NamespaceEnv
+	}
+	return DefaultOpenEverestNamespace, "the default"
 }
 
-// CRDSubChartPath returns the path to the everest-crds sub-chart.
-func CRDSubChartPath(dir string) string {
-	return getSubChartPath(dir, crdSubChartPath)
+// CoreNotFoundError says that OpenEverest isn't installed in the namespace a
+// command looked in, and how to point it at another.
+type CoreNotFoundError struct {
+	// Namespace is where the command looked.
+	Namespace string
+	// From is where Namespace came from, as OpenEverestNamespace returns it.
+	From string
 }
 
-func getSubChartPath(dir, subChart string) string {
-	if dir == "" {
-		return ""
-	}
-	return path.Join(dir, subChart)
+func (e *CoreNotFoundError) Error() string {
+	return fmt.Sprintf("OpenEverest isn't installed in namespace %s (from %s): it has no Deployment %s. "+
+		"Set --%s or %s to the namespace OpenEverest runs in; installs migrated from v1 run in %s",
+		e.Namespace, e.From, common.ControllerDeploymentName,
+		cli.FlagOpenEverestNamespace, contract.NamespaceEnv, common.V1SystemNamespace)
 }
 
-// CheckHelmInstallation ensures that the current installation was done using Helm chart.
-// Returns the version of Everest installed in the cluster.
-// Returns an error if the installation was not done using Helm chart.
-func CheckHelmInstallation(ctx context.Context, kubeConnector kubernetes.KubernetesConnector) (string, error) {
-	everestVersion, err := version.EverestVersionFromDeployment(ctx, kubeConnector, kubeConnector.Namespace())
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return "", errors.New("everest is not installed in the cluster")
-		}
-		return "", errors.Join(err, errors.New("failed to get Everest version"))
-	}
-
-	// Versions below 1.4.0 are not installed using Helm.
-	ver := everestVersion.String()
-	if common.CheckConstraint(ver, "< 1.4.0") &&
-		!version.IsDev(ver) { // allowed in development
-		return "", errors.New("operation not supported for this version of Everest")
-	}
-	return ver, nil
-}
-
-// NewKubeConnector creates a new Kubernetes client.
-// It auto-discovers the namespace OpenEverest is installed from the Helm release.
-func NewKubeConnector(l *zap.SugaredLogger, kubeconfigPath string) (kubernetes.KubernetesConnector, error) {
-	namespace, err := helm.DiscoverOpenEverestNamespace(kubeconfigPath)
-	if err != nil {
-		return nil, fmt.Errorf("could not discover OpenEverest namespace: %w", err)
-	}
+// NewKubeConnector creates a Kubernetes client for the namespace OpenEverest
+// runs in, which OpenEverestNamespace works out from namespaceFlag, the value
+// of --openeverest-namespace, and checks that OpenEverest 2 is there. It
+// returns a *cli.V1Error when OpenEverest 1.x runs there instead, and a
+// *CoreNotFoundError when neither does.
+func NewKubeConnector(ctx context.Context, l *zap.SugaredLogger, kubeconfigPath, namespaceFlag string) (kubernetes.KubernetesConnector, error) {
+	namespace, from := OpenEverestNamespace(namespaceFlag)
 	k, err := kubernetes.New(kubeconfigPath, l, namespace)
 	if err != nil {
-		if _, ok := errors.AsType[*url.Error](err); ok {
-			l.Error("Could not connect to Kubernetes. " +
-				"Make sure Kubernetes is running and is accessible from this computer/server.")
-		}
+		logUnreachable(l, err)
+		return nil, err
+	}
+	if err := checkCore(ctx, l, k, from); err != nil {
+		logUnreachable(l, err)
 		return nil, err
 	}
 	return k, nil
 }
 
-// VerifyCLIVersion checks if the CLI version satisfies the constraints.
-func VerifyCLIVersion(supVer *common.SupportedVersion) error {
-	if version.Version == "" {
+// checkCore checks that OpenEverest runs in k's namespace, which came from
+// from, by its controller's Deployment. When it doesn't, it returns a
+// *cli.V1Error if OpenEverest 1.x runs there (v1OperatorIn), or else a
+// *CoreNotFoundError. A user allowed to manage OpenEverest but not to read
+// Deployments skips the check, and the command reports whatever it fails
+// on.
+func checkCore(ctx context.Context, l *zap.SugaredLogger, k kubernetes.KubernetesConnector, from string) error {
+	_, err := k.GetDeployment(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: common.ControllerDeploymentName})
+	switch {
+	case err == nil:
 		return nil
+	case k8serrors.IsNotFound(err):
+		if v1, ok := v1OperatorIn(ctx, l, k); ok {
+			return &cli.V1Error{Namespace: k.Namespace(), Version: v1}
+		}
+		return &CoreNotFoundError{Namespace: k.Namespace(), From: from}
+	case k8serrors.IsForbidden(err):
+		l.Debugw("Cannot check that OpenEverest runs in the namespace", "namespace", k.Namespace(), "error", err)
+		return nil
+	default:
+		return fmt.Errorf("check that OpenEverest runs in namespace %s: %w", k.Namespace(), err)
 	}
-	cli, err := goversion.NewVersion(version.Version)
+}
+
+// v1OperatorIn reports whether OpenEverest 1.x runs in k's namespace: its
+// operator's Deployment is there, the signal internal/upgrade.CheckV1 and
+// the core chart use. It returns the 1.x version, the tag of the
+// operator's image, or "" when the tag isn't a version. A failed read
+// counts as no 1.x: the caller then reports that OpenEverest 2 isn't
+// there, which is true either way.
+func v1OperatorIn(ctx context.Context, l *zap.SugaredLogger, k kubernetes.KubernetesConnector) (string, bool) {
+	d, err := k.GetDeployment(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: upgrade.V1OperatorDeployment})
 	if err != nil {
-		return fmt.Errorf("failed to parse CLI version: %w", err)
+		if !k8serrors.IsNotFound(err) {
+			l.Debugw("Cannot check whether OpenEverest 1.x runs in the namespace", "namespace", k.Namespace(), "error", err)
+		}
+		return "", false
 	}
-	if !supVer.Cli.Check(cli.Core()) {
-		return fmt.Errorf(
-			"cli version %q does not satisfy the constraints %q",
-			cli, supVer.Cli.String(),
-		)
+	for _, c := range d.Spec.Template.Spec.Containers {
+		if i := strings.LastIndex(c.Image, ":"); i >= 0 && skew.IsV1(c.Image[i+1:]) {
+			return c.Image[i+1:], true
+		}
 	}
-	return nil
+	return "", true
+}
+
+func logUnreachable(l *zap.SugaredLogger, err error) {
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		l.Error("Could not connect to Kubernetes. " +
+			"Make sure Kubernetes is running and is accessible from this computer/server.")
+	}
 }

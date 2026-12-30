@@ -26,9 +26,10 @@ import (
 var backupClassCmd = &cobra.Command{
 	Use:     "backup-class <command> [flags]",
 	Aliases: []string{"backupclass", "bc"},
+	GroupID: groupAPI,
 	Args:    common.NoSubcommandArgs,
-	Short:   "Manage Everest backup classes",
-	Long:    "Manage Everest backup classes",
+	Short:   "Manage OpenEverest backup classes",
+	Long:    "Manage OpenEverest backup classes",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -37,4 +38,5 @@ var backupClassCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(backupClassCmd)
 	backupClassCmd.AddCommand(backupclass.GetListCmd())
+	markPreview(backupClassCmd)
 }

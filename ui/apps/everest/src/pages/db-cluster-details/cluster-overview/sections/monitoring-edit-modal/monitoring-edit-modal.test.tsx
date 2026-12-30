@@ -68,6 +68,7 @@ vi.mock('hooks/api/monitoring-classes', () => {
           providers: [
             {
               name: 'percona-server-mongodb',
+              compatibility: 'Compatible',
               mode: 'ExtensionManaged',
               disruption: 'RollingRestart',
             },
@@ -81,6 +82,7 @@ vi.mock('hooks/api/monitoring-classes', () => {
           providers: [
             {
               name: 'percona-server-mongodb',
+              compatibility: 'Compatible',
               mode: 'ExtensionManaged',
               disruption: 'None',
             },

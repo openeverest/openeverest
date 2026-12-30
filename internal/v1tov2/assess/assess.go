@@ -28,6 +28,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/apihealth"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
@@ -85,6 +86,9 @@ type Assessment struct {
 	PMMServers map[string]PMMServer `json:"pmmServers,omitempty"`
 	// APIHealth is what of the cluster's API was broken already.
 	APIHealth *apihealth.Report `json:"apiHealth,omitempty"`
+	// Names are the names that change, and those that stay, for this
+	// installation: the rows of names.Table that apply to it.
+	Names []names.Row `json:"names"`
 	// Inventory is the installation, as read.
 	Inventory *inventory.Inventory `json:"inventory"`
 }
@@ -232,6 +236,7 @@ func Assess(in *Input) *Assessment {
 		Providers:  in.Providers,
 		PMMServers: in.PMMServers,
 		APIHealth:  in.APIHealth,
+		Names:      names.For(namesOf(inv)),
 		Inventory:  inv,
 	}
 	for _, c := range installationChecks() {

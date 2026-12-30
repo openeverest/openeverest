@@ -70,6 +70,7 @@ All settings live in `dev/.env` (see `dev/.env.example`). Common options:
 |----------|---------|-------------|
 | `INSTALL_OPENEVEREST` | `true` | Install the released OpenEverest core. |
 | `OPENEVEREST_VERSION` | `2.0.0-alpha.2` | Core chart version to install. |
+| `OPENEVEREST_NAMESPACE` | `openeverest-system` | Namespace the OpenEverest core is installed into. |
 | `PROVIDER_NAMESPACE` | `default` | Namespace for the provider + operator. |
 | `ENABLE_SEAWEEDFS` | `false` | Deploy SeaweedFS + a `BackupStorage` CR for backups. |
 | `K8S_CONTEXT` | _(unset)_ | Restrict Tilt to a specific Kubernetes context. |
@@ -88,7 +89,7 @@ When you need to test against a locally built core (not a release), run two
 Tilt instances against the same cluster:
 
 1. In the **openeverest** core repo, start the core dev environment
-   (`make dev-up`). It manages `everest-system` and the core CRDs.
+   (`make dev-up`). It manages `openeverest-system` and the core CRDs.
 2. In this repo, start the provider Tilt instance on a different port with the
    core installation disabled:
 

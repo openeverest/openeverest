@@ -33,7 +33,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	"github.com/openeverest/openeverest/v2/internal/cli/config"
@@ -51,21 +51,21 @@ func buildProvider(name string, versions []struct {
 	prov := &client.Provider{ObjectMeta: metav1.ObjectMeta{Name: name}}
 
 	for _, v := range versions {
-		prov.Spec.Versions = append(prov.Spec.Versions, corev1alpha1.VersionBundle{Name: v.name})
+		prov.Spec.Versions = append(prov.Spec.Versions, oecorev1.VersionBundle{Name: v.name})
 		if v.isDefault {
 			prov.Spec.DefaultVersion = v.name
 		}
 	}
 
-	prov.Spec.Topologies = map[string]corev1alpha1.Topology{}
-	prov.Spec.Components = map[string]corev1alpha1.Component{}
+	prov.Spec.Topologies = map[string]oecorev1.Topology{}
+	prov.Spec.Components = map[string]oecorev1.Component{}
 	for topo, comps := range topologies {
-		compMap := map[string]corev1alpha1.TopologyComponent{}
+		compMap := map[string]oecorev1.TopologyComponent{}
 		for _, c := range comps {
-			compMap[c] = corev1alpha1.TopologyComponent{}
-			prov.Spec.Components[c] = corev1alpha1.Component{Type: c + "-type"}
+			compMap[c] = oecorev1.TopologyComponent{}
+			prov.Spec.Components[c] = oecorev1.Component{Type: c + "-type"}
 		}
-		prov.Spec.Topologies[topo] = corev1alpha1.Topology{Components: compMap}
+		prov.Spec.Topologies[topo] = oecorev1.Topology{Components: compMap}
 	}
 	return prov
 }
@@ -76,7 +76,7 @@ func newTestConfig(serverURL string) *config.Config {
 	srvName := host
 	userName := "admin@" + srvName
 	return &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: userName,
 		Contexts: []config.NamedContext{
@@ -206,7 +206,7 @@ func TestValidateComponentNames_EmptyTopologyFallsBackToGlobal(t *testing.T) {
 	// Validation should fall back to spec.components.
 	prov := buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine"}})
 	// Override: topology map exists but components map is nil inside it.
-	prov.Spec.Topologies = map[string]corev1alpha1.Topology{
+	prov.Spec.Topologies = map[string]oecorev1.Topology{
 		"replicaset": {Components: nil},
 	}
 	// engine IS in spec.components (set by buildProvider), so this should pass.
@@ -897,7 +897,7 @@ func TestRun_NoActiveContext(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, (&config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "missing",
 	}).Save(cfgPath))
@@ -930,7 +930,7 @@ func TestRun_ContextFlag(t *testing.T) {
 	// Config has two contexts; currentContext points to "other".
 	host := srv.URL[len("http://"):]
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "other@other",
 		Contexts: []config.NamedContext{

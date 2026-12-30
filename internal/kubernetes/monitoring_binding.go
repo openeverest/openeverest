@@ -19,12 +19,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // ListMonitoringBindings returns list of monitoring bindings that match the criteria.
-func (k *Kubernetes) ListMonitoringBindings(ctx context.Context, opts ...ctrlclient.ListOption) (*monitoringv1alpha1.MonitoringBindingList, error) {
-	result := &monitoringv1alpha1.MonitoringBindingList{}
+func (k *Kubernetes) ListMonitoringBindings(ctx context.Context, opts ...ctrlclient.ListOption) (*monitoringv1.MonitoringBindingList, error) {
+	result := &monitoringv1.MonitoringBindingList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -32,8 +32,8 @@ func (k *Kubernetes) ListMonitoringBindings(ctx context.Context, opts ...ctrlcli
 }
 
 // GetMonitoringBinding returns a monitoring binding by name and namespace.
-func (k *Kubernetes) GetMonitoringBinding(ctx context.Context, key ctrlclient.ObjectKey) (*monitoringv1alpha1.MonitoringBinding, error) {
-	result := &monitoringv1alpha1.MonitoringBinding{}
+func (k *Kubernetes) GetMonitoringBinding(ctx context.Context, key ctrlclient.ObjectKey) (*monitoringv1.MonitoringBinding, error) {
+	result := &monitoringv1.MonitoringBinding{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}

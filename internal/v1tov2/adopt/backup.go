@@ -32,7 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -44,8 +44,8 @@ import (
 //
 //nolint:gochecknoglobals // constants.
 var (
-	backupGVK        = backupv1alpha1.GroupVersion.WithKind("Backup")
-	backupStorageGVK = backupv1alpha1.GroupVersion.WithKind("BackupStorage")
+	backupGVK        = backupv1.GroupVersion.WithKind("Backup")
+	backupStorageGVK = backupv1.GroupVersion.WithKind("BackupStorage")
 	v1BackupGVK      = schema.GroupVersionKind{Group: "everest.percona.com", Version: "v1alpha1", Kind: "DatabaseClusterBackup"}
 )
 
@@ -254,7 +254,7 @@ func (a *adoption) pgBackupAfter(ctx context.Context, sc *steps.Context, repo st
 // pgRepoSlotMapAnnotation is the annotation of the PerconaPGCluster in
 // which the PostgreSQL provider records the pgBackRest repository slot,
 // from 0, of each storage.
-const pgRepoSlotMapAnnotation = "openeverest.io/repo-slot-map"
+const pgRepoSlotMapAnnotation = "migration.openeverest.io/repo-slot-map"
 
 // pgRepo1Storage returns the storage of the PostgreSQL database that is
 // pgBackRest's repo1: the provider's slot 0, or, before it records the
@@ -421,7 +421,7 @@ func (a *adoption) createOrReplace(ctx context.Context, sc *steps.Context, obj *
 // adopt stops waiting for it, and a re-run replaces it.
 func failed(s string) bool {
 	switch s {
-	case string(backupv1alpha1.BackupStateFailed), string(backupv1alpha1.BackupStateError):
+	case string(backupv1.BackupStateFailed), string(backupv1.BackupStateError):
 		return true
 	}
 	return false
@@ -447,7 +447,7 @@ func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk sch
 		s, _, _ := unstructured.NestedString(obj.Object, "status", "state")
 		msg, _, _ := unstructured.NestedString(obj.Object, "status", "message")
 		switch {
-		case s == string(backupv1alpha1.BackupStateSucceeded):
+		case s == string(backupv1.BackupStateSucceeded):
 			return true, s, nil
 		case failed(s):
 			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s; %s", what, s, msg, remedy))

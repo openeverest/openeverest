@@ -179,7 +179,7 @@ func TestCheckTool(t *testing.T) {
 		t.Run(tc.started+"->"+tc.current, func(t *testing.T) {
 			t.Parallel()
 			p := &Progress{Tool: version.Info{Version: tc.started}}
-			warning, err := p.CheckTool(version.Info{ProjectName: "everest-v1-to-v2", Version: tc.current})
+			warning, err := p.CheckTool(version.Info{ProjectName: "openeverest-v1-to-v2", Version: tc.current})
 			if tc.wantErr {
 				require.ErrorIs(t, err, report.ErrPrecondition)
 				return

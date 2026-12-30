@@ -24,9 +24,9 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -35,15 +35,15 @@ import (
 func TestRBAC_InstancePreset(t *testing.T) {
 	t.Parallel()
 
-	preset := func(name string) *corev1alpha1.InstancePreset {
-		return &corev1alpha1.InstancePreset{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name}}
+	preset := func(name string) *oecorev1.InstancePreset {
+		return &oecorev1.InstancePreset{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name}}
 	}
 
 	mockInstancePresets := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListInstancePresets", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.InstancePresetList{
-				Items: []corev1alpha1.InstancePreset{
+			&oecorev1.InstancePresetList{
+				Items: []oecorev1.InstancePreset{
 					*preset("small"),
 					*preset("medium"),
 					*preset("large"),
@@ -551,24 +551,24 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 
 	const basePolicy = "p, role:test, instance-presets, *, prod/ns1/*\ng, bob, role:test"
 
-	storage := func(name string) corev1alpha1.InstanceBackupStorage {
-		return corev1alpha1.InstanceBackupStorage{
+	storage := func(name string) oecorev1.InstanceBackupStorage {
+		return oecorev1.InstanceBackupStorage{
 			StorageRef: apicommon.ObjectRef{
 				Name: name,
 			},
 		}
 	}
-	withStorages := func(storages ...corev1alpha1.InstanceBackupStorage) *corev1alpha1.InstanceBackupSpec {
-		return &corev1alpha1.InstanceBackupSpec{
+	withStorages := func(storages ...oecorev1.InstanceBackupStorage) *oecorev1.InstanceBackupSpec {
+		return &oecorev1.InstanceBackupSpec{
 			ClassRef: apicommon.ObjectRef{
 				Name: "pbm",
 			},
 			Storages: storages,
 		}
 	}
-	scheduled := func() *corev1alpha1.InstanceBackupSpec {
+	scheduled := func() *oecorev1.InstanceBackupSpec {
 		s := storage("s1")
-		s.Schedules = []corev1alpha1.InstanceBackupSchedule{
+		s.Schedules = []oecorev1.InstanceBackupSchedule{
 			{
 				Name:    "daily",
 				Enabled: true,
@@ -579,24 +579,24 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		b.Enabled = true
 		return b
 	}
-	presetWith := func(spec corev1alpha1.InstanceSpec) *corev1alpha1.InstancePreset {
+	presetWith := func(spec oecorev1.InstanceSpec) *oecorev1.InstancePreset {
 		spec.ProviderRef = apicommon.ObjectRef{
 			Name: "mysql",
 		}
-		return &corev1alpha1.InstancePreset{
+		return &oecorev1.InstancePreset{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "small",
 				Namespace: "ns1",
 			},
-			Spec: corev1alpha1.InstancePresetSpec{
+			Spec: oecorev1.InstancePresetSpec{
 				InstanceSpec: spec,
 			},
 		}
 	}
-	monitoringTo := func(names ...string) *corev1alpha1.InstanceMonitoringSpec {
-		m := &corev1alpha1.InstanceMonitoringSpec{}
+	monitoringTo := func(names ...string) *oecorev1.InstanceMonitoringSpec {
+		m := &oecorev1.InstanceMonitoringSpec{}
 		for _, name := range names {
-			m.Destinations = append(m.Destinations, corev1alpha1.InstanceMonitoringDestination{
+			m.Destinations = append(m.Destinations, oecorev1.InstanceMonitoringDestination{
 				DestinationRef: apicommon.MonitoringDestinationRef{
 					Name: name,
 				},
@@ -609,10 +609,10 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			Name: name,
 		}
 	}
-	engineOn := func(class string) map[string]corev1alpha1.ComponentSpec {
-		return map[string]corev1alpha1.ComponentSpec{
+	engineOn := func(class string) map[string]oecorev1.ComponentSpec {
+		return map[string]oecorev1.ComponentSpec{
 			"engine": {
-				Storage: &corev1alpha1.Storage{
+				Storage: &oecorev1.Storage{
 					StorageClass: &class,
 				},
 			},
@@ -620,8 +620,8 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 	}
 	// stored is what GetInstancePreset returns: already pointing at references
 	// the caller in most cases below cannot read.
-	stored := func() *corev1alpha1.InstancePreset {
-		return presetWith(corev1alpha1.InstanceSpec{
+	stored := func() *oecorev1.InstancePreset {
+		return presetWith(oecorev1.InstanceSpec{
 			Version:       "8.0",
 			UserSecretRef: userSecret("secret1"),
 			Backup:        withStorages(storage("s1")),
@@ -639,14 +639,14 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		next.On("CreateInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
 		next.On("UpdateInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
 		next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(
-			&backupv1alpha1.Backup{
+			&backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "backup-1",
 					Namespace: "ns1",
 				},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type: backupv1alpha1.BackupOriginTypeInstance,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type: backupv1.BackupOriginTypeInstance,
 						InstanceRef: &apicommon.ObjectRef{
 							Name: "source-db",
 						},
@@ -663,18 +663,18 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		})
 	}
 
-	fromBackup := &backupv1alpha1.DataSource{
-		Type: backupv1alpha1.DataSourceTypeBackup,
-		Backup: &backupv1alpha1.DataSourceBackup{
+	fromBackup := &backupv1.DataSource{
+		Type: backupv1.DataSourceTypeBackup,
+		Backup: &backupv1.DataSourceBackup{
 			BackupRef: apicommon.ObjectRef{
 				Name: "backup-1",
 			},
 		},
 	}
-	fromPITR := &backupv1alpha1.DataSource{
-		Type: backupv1alpha1.DataSourceTypePointInTime,
-		PointInTime: &backupv1alpha1.DataSourcePointInTime{
-			Source: backupv1alpha1.StreamSource{
+	fromPITR := &backupv1.DataSource{
+		Type: backupv1.DataSourceTypePointInTime,
+		PointInTime: &backupv1.DataSourcePointInTime{
+			Source: backupv1.StreamSource{
 				StorageRef: apicommon.ObjectRef{
 					Name: "s1",
 				},
@@ -705,7 +705,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 
 		createCases := []struct {
 			name    string
-			spec    corev1alpha1.InstanceSpec
+			spec    oecorev1.InstanceSpec
 			policy  []string
 			wantErr bool
 		}{
@@ -720,14 +720,14 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "storage class readable",
 				policy: []string{readProvider, readGP3},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Components: engineOn("gp3"),
 				},
 			},
 			{
 				name:   "storage class not readable",
 				policy: []string{readProvider},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Components: engineOn("gp3"),
 				},
 				wantErr: true,
@@ -735,14 +735,14 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "user secret readable",
 				policy: []string{readProvider, readSecret1},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					UserSecretRef: userSecret("secret1"),
 				},
 			},
 			{
 				name:   "user secret not readable",
 				policy: []string{readProvider},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					UserSecretRef: userSecret("secret1"),
 				},
 				wantErr: true,
@@ -750,14 +750,14 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "backup class readable",
 				policy: []string{readProvider, readClass, readStorage1},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Backup: withStorages(storage("s1")),
 				},
 			},
 			{
 				name:   "backup class not readable",
 				policy: []string{readProvider, readStorage1},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Backup: withStorages(storage("s1")),
 				},
 				wantErr: true,
@@ -765,7 +765,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "backup storage not readable",
 				policy: []string{readProvider, readClass},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Backup: withStorages(storage("s1")),
 				},
 				wantErr: true,
@@ -773,21 +773,21 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "backup schedules do not require backups create",
 				policy: []string{readProvider, readClass, readStorage1},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Backup: scheduled(),
 				},
 			},
 			{
 				name:   "monitoring destination readable",
 				policy: []string{readProvider, readPMM1},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Monitoring: monitoringTo("pmm1"),
 				},
 			},
 			{
 				name:   "monitoring destination not readable",
 				policy: []string{readProvider},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					Monitoring: monitoringTo("pmm1"),
 				},
 				wantErr: true,
@@ -795,14 +795,14 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "data source backup readable",
 				policy: []string{readProvider, readBackup, readConn},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					DataSource: fromBackup,
 				},
 			},
 			{
 				name:   "data source backup without read-connection on the source",
 				policy: []string{readProvider, readBackup},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					DataSource: fromBackup,
 				},
 				wantErr: true,
@@ -810,7 +810,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "data source backup not readable",
 				policy: []string{readProvider},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					DataSource: fromBackup,
 				},
 				wantErr: true,
@@ -818,14 +818,14 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "data source PITR readable",
 				policy: []string{readProvider, readStorage1, readBackup, readConn},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					DataSource: fromPITR,
 				},
 			},
 			{
 				name:   "data source PITR storage not readable",
 				policy: []string{readProvider, readBackup},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					DataSource: fromPITR,
 				},
 				wantErr: true,
@@ -833,7 +833,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "data source PITR source backups not readable",
 				policy: []string{readProvider, readStorage1},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					DataSource: fromPITR,
 				},
 				wantErr: true,
@@ -841,7 +841,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "data source PITR without a source instance",
 				policy: []string{readProvider, readStorage1, "p, role:test, backups, read, prod/ns1/*", "p, role:test, instances, read-connection, prod/ns1/*"},
-				spec: corev1alpha1.InstanceSpec{
+				spec: oecorev1.InstanceSpec{
 					DataSource: fromPITRNoInstance,
 				},
 				wantErr: true,
@@ -861,7 +861,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 
 		t.Run("preset named like its source still needs read-connection", func(t *testing.T) {
 			t.Parallel()
-			preset := presetWith(corev1alpha1.InstanceSpec{DataSource: fromBackup})
+			preset := presetWith(oecorev1.InstanceSpec{DataSource: fromBackup})
 			preset.Name = "source-db"
 			_, err := newHandler(t, readProvider, readBackup).CreateInstancePreset(testUserContext(rbac.User{Subject: "bob"}), "prod", preset)
 			require.ErrorIs(t, err, ErrInsufficientPermissions)
@@ -873,26 +873,26 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 
 		updateCases := []struct {
 			name    string
-			mutate  func(*corev1alpha1.InstancePreset)
+			mutate  func(*oecorev1.InstancePreset)
 			policy  []string
 			wantErr bool
 		}{
 			{
 				name: "untouched unreadable references do not block an unrelated edit",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.Version = "8.4"
 				},
 			},
 			{
 				name: "changing provider requires reading it",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.ProviderRef.Name = "postgres"
 				},
 				wantErr: true,
 			},
 			{
 				name: "changing user secret requires reading it",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.UserSecretRef = userSecret("secret2")
 				},
 				wantErr: true,
@@ -900,13 +900,13 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "changing to a readable user secret",
 				policy: []string{readSecret2},
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.UserSecretRef = userSecret("secret2")
 				},
 			},
 			{
 				name: "adding a storage requires reading it",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.Backup.Storages = append(p.Spec.Backup.Storages, storage("s2"))
 				},
 				wantErr: true,
@@ -914,26 +914,26 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "adding a readable storage",
 				policy: []string{readStorage2},
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.Backup.Storages = append(p.Spec.Backup.Storages, storage("s2"))
 				},
 			},
 			{
 				name: "adding backup schedules does not require backups create",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.Backup = scheduled()
 				},
 			},
 			{
 				name: "changing backup class requires reading it",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.Backup.ClassRef.Name = "pgbackrest"
 				},
 				wantErr: true,
 			},
 			{
 				name: "adding a monitoring destination requires reading it",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.Monitoring = monitoringTo("pmm1", "pmm2")
 				},
 				wantErr: true,
@@ -941,13 +941,13 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "adding a readable monitoring destination",
 				policy: []string{readPMM2},
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.Monitoring = monitoringTo("pmm1", "pmm2")
 				},
 			},
 			{
 				name: "adding a data source requires reading its backup",
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.DataSource = fromBackup
 				},
 				wantErr: true,
@@ -955,7 +955,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			{
 				name:   "adding a readable data source",
 				policy: []string{readBackup, readConn},
-				mutate: func(p *corev1alpha1.InstancePreset) {
+				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.DataSource = fromBackup
 				},
 			},

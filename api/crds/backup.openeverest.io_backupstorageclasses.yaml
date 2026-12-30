@@ -11,6 +11,8 @@ metadata:
 spec:
   group: backup.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: BackupStorageClass
     listKind: BackupStorageClassList
     plural: backupstorageclasses
@@ -26,7 +28,7 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1
     schema:
       openAPIV3Schema:
         description: |-
@@ -97,6 +99,7 @@ spec:
                     name:
                       description: Name identifies the mode, in PascalCase (e.g. AccessKey,
                         BasicAuth).
+                      maxLength: 63
                       pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                       type: string
                   required:

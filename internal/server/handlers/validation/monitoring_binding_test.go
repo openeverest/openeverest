@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -57,7 +57,7 @@ func TestValidate_ListMonitoringBindings(t *testing.T) {
 
 			next := &handlers.MockHandler{}
 			next.On("ListMonitoringBindings", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-				&monitoringv1alpha1.MonitoringBindingList{Items: []monitoringv1alpha1.MonitoringBinding{
+				&monitoringv1.MonitoringBindingList{Items: []monitoringv1.MonitoringBinding{
 					{ObjectMeta: metav1.ObjectMeta{Name: "db1-pmm-0a1b2c3d", Namespace: "ns1"}},
 				}},
 				nil,

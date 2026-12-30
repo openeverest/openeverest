@@ -383,7 +383,7 @@ describe('session-token', () => {
     });
 
     it('renews SSO sessions through the IdP, once for concurrent callers', async () => {
-      localStorage.setItem('everestToken', 'expired-sso-token');
+      localStorage.setItem('openeverestToken', 'expired-sso-token');
       const ssoRefresher = vi.fn().mockResolvedValue('renewed-sso-token');
       setSsoTokenRefresher(ssoRefresher);
 
@@ -411,7 +411,7 @@ describe('session-token', () => {
         groups: ['operators'],
         jti: 'rotated',
       });
-      localStorage.setItem('everestToken', newToken);
+      localStorage.setItem('openeverestToken', newToken);
       const ssoRefresher = vi.fn();
       setSsoTokenRefresher(ssoRefresher);
 
@@ -432,7 +432,7 @@ describe('session-token', () => {
         sub: 'bob',
         groups: ['operators'],
       });
-      localStorage.setItem('everestToken', newToken);
+      localStorage.setItem('openeverestToken', newToken);
       const ssoRefresher = vi.fn();
       setSsoTokenRefresher(ssoRefresher);
 
@@ -446,7 +446,7 @@ describe('session-token', () => {
       void clearAuthorizationSession();
 
       expect(commitSsoAccessToken('late-token', lifecycleVersion)).toBe(false);
-      expect(localStorage.getItem('everestToken')).toBeNull();
+      expect(localStorage.getItem('openeverestToken')).toBeNull();
     });
   });
 });

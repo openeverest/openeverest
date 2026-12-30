@@ -25,9 +25,10 @@ import (
 var backupStorageCmd = &cobra.Command{
 	Use:     "backup-storage <command> [flags]",
 	Aliases: []string{"backupstorage", "bs"},
+	GroupID: groupAPI,
 	Args:    common.NoSubcommandArgs,
-	Short:   "Manage Everest backup storages",
-	Long:    "Manage Everest backup storages",
+	Short:   "Manage OpenEverest backup storages",
+	Long:    "Manage OpenEverest backup storages",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -39,4 +40,5 @@ func init() {
 	backupStorageCmd.AddCommand(backupstorage.GetCreateCmd())
 	backupStorageCmd.AddCommand(backupstorage.GetDeleteCmd())
 	backupStorageCmd.AddCommand(backupstorage.GetUpdateCmd())
+	markPreview(backupStorageCmd)
 }

@@ -36,7 +36,7 @@ func newRefreshConfig(serverURL, refreshToken string) *config.Config {
 	srvName := serverName(serverURL)
 	userName := "admin@" + srvName
 	return &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: userName,
 		Contexts: []config.NamedContext{
@@ -117,7 +117,7 @@ func TestRefresh_NoActiveContext(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := &config.Config{
-		APIVersion:     "config.openeverest.io/v1alpha1",
+		APIVersion:     "config.openeverest.io/v1",
 		Kind:           "ClientConfig",
 		CurrentContext: "missing",
 	}

@@ -27,7 +27,8 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/cli"
 )
 
-// Logout revokes the current session on the server and removes its context, user,
+// Logout revokes the session of the current context, or of the context
+// OPENEVEREST_CONTEXT names, on the server and removes its context, user,
 // and (if unreferenced) server entry from the local config.
 //
 // The /auth/revoke endpoint is unauthenticated per RFC 7009: the refresh token in
@@ -73,12 +74,14 @@ func (lo *Login) Logout(ctx context.Context, cfgPath string) error {
 	}
 
 	// Always clear local credentials regardless of server response.
-	contextName := cfg.CurrentContext
+	contextName := sess.CtxName
 	srvName := currentCtx.Server
 	userName := currentCtx.User
 
 	cfg.RemoveContext(contextName)
-	cfg.CurrentContext = ""
+	if cfg.CurrentContext == contextName {
+		cfg.CurrentContext = ""
+	}
 
 	if !cfg.IsUserReferenced(userName) {
 		cfg.RemoveUser(userName)

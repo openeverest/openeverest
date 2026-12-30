@@ -595,6 +595,14 @@ func TestCan(t *testing.T) {
 			},
 			can: true,
 		},
+		// '*' and 'all' stand for every object of the resource, whatever
+		// the number of segments in its objects.
+		{request: []string{"admin", "read", "instances", "all"}, can: true},
+		{request: []string{"admin", "*", "backups", "*"}, can: true},
+		{request: []string{"alice", "read", "providers", "all"}, can: true},
+		{request: []string{"alice", "read", "clusters", "*"}, can: true},
+		{request: []string{"bob", "create", "instances", "all"}, can: false},
+		{request: []string{"alice", "create", "instances", "*"}, can: false},
 	}
 
 	for i, tc := range testcases {

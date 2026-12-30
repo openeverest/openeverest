@@ -15,31 +15,3 @@
 // limitations under the License.
 
 package kubernetes
-
-import (
-	"context"
-
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
-)
-
-// ListLegacyMonitoringConfigs returns the metadata of every MonitoringConfig in the cluster.
-// The list is empty when the cluster no longer serves the MonitoringConfig kind.
-func (k *Kubernetes) ListLegacyMonitoringConfigs(ctx context.Context) (*metav1.PartialObjectMetadataList, error) {
-	result := &metav1.PartialObjectMetadataList{}
-	gvk := monitoringv1alpha1.GroupVersion.WithKind("MonitoringConfig")
-	if _, err := k.k8sClient.RESTMapper().RESTMapping(gvk.GroupKind(), gvk.Version); err != nil {
-		if meta.IsNoMatchError(err) || k8serrors.IsNotFound(err) {
-			return result, nil
-		}
-		return nil, err
-	}
-	result.SetGroupVersionKind(monitoringv1alpha1.GroupVersion.WithKind("MonitoringConfigList"))
-	if err := k.k8sClient.List(ctx, result); err != nil {
-		return nil, err
-	}
-	return result, nil
-}

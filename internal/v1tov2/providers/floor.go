@@ -79,17 +79,12 @@ func DefaultFloors() map[Extension]Floor {
 			// postgres user's Secret) and the contract stamp (#118) are
 			// all first in 0.8.0, but adoption with 0.8.0 creates a
 			// postgres schema that shadows public for the postgres user
-			// (#152), so the floor is the first release that fixes it,
-			// once there is one. --provider postgresql=0.8.0 still pins
-			// it, with a warning.
-			Needs: []Fix{
-				{
-					Issue:   "https://github.com/openeverest/provider-percona-postgresql/issues/152",
-					Summary: "adoption must not create a postgres schema that shadows public for the postgres user",
-				},
-			},
-			Note: "0.8.0 keeps an existing cluster's crVersion and the postgres user's Secret, but its adoption changes " +
-				"which schema the postgres user's unqualified names resolve to",
+			// (#152), which #165 fixes, first in 0.8.1.
+			// --provider postgresql=0.8.0 still pins 0.8.0, with a
+			// warning.
+			Version: "0.8.1",
+			Note: "the first release whose adoption leaves the postgres user's unqualified names in public; 0.8.0 " +
+				"adopts with a postgres schema that shadows public",
 			PinRisk: "With 0.8.0, adoption creates a schema named postgres in each database, which comes before public in the " +
 				"postgres user's default search_path (\"$user\", public): from then on, tables and other objects that user " +
 				"creates or looks up without a schema name go to postgres, not public. After adoption, drop that schema " +

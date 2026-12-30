@@ -22,7 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -34,16 +34,16 @@ const (
 // stopAwareStatus reconciles the provider's report with spec.lifecycle, so a
 // provider only has to report Stopped once the operator has stopped the
 // engine.
-func stopAwareStatus(in *v1alpha1.Instance, reported controller.Status) (controller.Status, string) {
+func stopAwareStatus(in *oecorev1.Instance, reported controller.Status) (controller.Status, string) {
 	if in.StopRequested() {
 		if reported.Stopped {
-			return reported, v1alpha1.ReasonStopped
+			return reported, oecorev1.ReasonStopped
 		}
 		reported.Converged = false
 		if reported.Message == "" {
 			reported.Message = stoppingMessage
 		}
-		return reported, v1alpha1.ReasonStopping
+		return reported, oecorev1.ReasonStopping
 	}
 
 	if lifecycleStarting(in) && (reported.Stopped || !reported.Converged) {
@@ -51,7 +51,7 @@ func stopAwareStatus(in *v1alpha1.Instance, reported controller.Status) (control
 		if reported.Message == "" || reported.Available == controller.Unavailable {
 			reported.Message = startingMessage
 		}
-		return reported, v1alpha1.ReasonStarting
+		return reported, oecorev1.ReasonStarting
 	}
 
 	if reported.Stopped {
@@ -67,10 +67,10 @@ func stopAwareStatus(in *v1alpha1.Instance, reported controller.Status) (control
 	return reported, ""
 }
 
-func lifecycleStarting(in *v1alpha1.Instance) bool {
-	stopped := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionStopped)
+func lifecycleStarting(in *oecorev1.Instance) bool {
+	stopped := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionStopped)
 	return stopped != nil && (stopped.Status == metav1.ConditionTrue ||
-		stopped.Reason == v1alpha1.ReasonStarting)
+		stopped.Reason == oecorev1.ReasonStarting)
 }
 
 // lifecycleChanged passes Instance updates that stop or start it, so the
@@ -81,8 +81,8 @@ func lifecycleChanged() predicate.Funcs {
 		DeleteFunc:  func(event.DeleteEvent) bool { return false },
 		GenericFunc: func(event.GenericEvent) bool { return false },
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			old, oldOK := e.ObjectOld.(*v1alpha1.Instance)
-			updated, updatedOK := e.ObjectNew.(*v1alpha1.Instance)
+			old, oldOK := e.ObjectOld.(*oecorev1.Instance)
+			updated, updatedOK := e.ObjectNew.(*oecorev1.Instance)
 			return oldOK && updatedOK && old.StopRequested() != updated.StopRequested()
 		},
 	}

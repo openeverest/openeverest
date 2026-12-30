@@ -34,21 +34,21 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List providers",
-		Long: `List Provider resources via the Everest API.
+		Long: `List Provider resources via the OpenEverest API.
 
 Displays a table with NAME and AGE. Details such as supported topologies,
 version catalog, and schemas remain available via -o json / --verbose.`,
 		Example: `  # List installed providers
-  everestctl provider list
+  openeverest provider list
 
   # Using aliases
-  everestctl prov ls
+  openeverest prov ls
 
   # JSON output — inspect the full version catalog
-  everestctl provider list -o json | jq '.[].spec.versions'
+  openeverest provider list -o json | jq '.[].spec.versions'
 
   # Specific cluster and context
-  everestctl provider list --cluster staging --context staging-ctx`,
+  openeverest provider list --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}
@@ -58,7 +58,7 @@ version catalog, and schemas remain available via -o json / --verbose.`,
 
 func init() {
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagProviderCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagProviderContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagProviderContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 }
 
 func listPreRun(cmd *cobra.Command, _ []string) {
@@ -67,7 +67,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

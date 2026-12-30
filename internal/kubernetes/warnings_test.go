@@ -31,7 +31,7 @@ import (
 	"k8s.io/client-go/rest"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 type receivedWarning struct {
@@ -110,7 +110,7 @@ func TestCollectingWarningHandler_ClientWrite(t *testing.T) {
 	t.Parallel()
 
 	invalid := k8serrors.NewInvalid(
-		v1alpha1.GroupVersion.WithKind("Instance").GroupKind(), "my-db",
+		oecorev1.GroupVersion.WithKind("Instance").GroupKind(), "my-db",
 		field.ErrorList{field.Required(field.NewPath("spec", "topology", "type"), "")},
 	).ErrStatus
 	invalid.TypeMeta = metav1.TypeMeta{APIVersion: "v1", Kind: "Status"}
@@ -124,8 +124,8 @@ func TestCollectingWarningHandler_ClientWrite(t *testing.T) {
 		{
 			name:   "admitted",
 			status: http.StatusCreated,
-			body: &v1alpha1.Instance{
-				TypeMeta:   metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance"},
+			body: &oecorev1.Instance{
+				TypeMeta:   metav1.TypeMeta{APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance"},
 				ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "everest"},
 			},
 		},
@@ -142,7 +142,7 @@ func TestCollectingWarningHandler_ClientWrite(t *testing.T) {
 			t.Parallel()
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/apis/core.openeverest.io/v1alpha1/namespaces/everest/instances", r.URL.Path)
+				assert.Equal(t, "/apis/core.openeverest.io/v1/namespaces/everest/instances", r.URL.Path)
 				w.Header().Add("Warning", `299 - "secret \"db-creds\" named by spec.userSecretRef not found"`)
 				w.Header().Add("Warning", `299 - "backup class nightly not found"`)
 				w.Header().Set("Content-Type", "application/json")
@@ -152,7 +152,7 @@ func TestCollectingWarningHandler_ClientWrite(t *testing.T) {
 			defer srv.Close()
 
 			mapper := meta.NewDefaultRESTMapper(nil)
-			mapper.Add(v1alpha1.GroupVersion.WithKind("Instance"), meta.RESTScopeNamespace)
+			mapper.Add(oecorev1.GroupVersion.WithKind("Instance"), meta.RESTScopeNamespace)
 			k8sClient, err := ctrlclient.New(
 				&rest.Config{
 					Host:                      srv.URL,
@@ -163,7 +163,7 @@ func TestCollectingWarningHandler_ClientWrite(t *testing.T) {
 			require.NoError(t, err)
 
 			ctx, collector := WithWarningCollector(context.Background())
-			err = k8sClient.Create(ctx, &v1alpha1.Instance{
+			err = k8sClient.Create(ctx, &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "everest"},
 			})
 			if tt.wantInvalid {

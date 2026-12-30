@@ -33,7 +33,7 @@ const (
 // GetAuthorizationRevision answers with the caller's authorization
 // revision, or 304 when If-None-Match names it (spec 013 §4.10).
 //
-// The Everest-Authz-Revision header is set from the body, so the two
+// The OpenEverest-Authz-Revision header is set from the body, so the two
 // always agree: both are from the policy snapshot the request pins.
 func (e *EverestServer) GetAuthorizationRevision(c echo.Context, params api.GetAuthorizationRevisionParams) error {
 	result, err := e.handler.GetAuthorizationRevision(c.Request().Context())

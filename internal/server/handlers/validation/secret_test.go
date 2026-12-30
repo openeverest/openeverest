@@ -35,10 +35,10 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -67,14 +67,14 @@ func TestCreateSecret_Validation(t *testing.T) {
 	cluster := k8shandler.ServedClusterName
 
 	// Provider with secret definition.
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "test-provider",
 		},
-		Spec: corev1alpha1.ProviderSpec{
-			Secrets: map[string]corev1alpha1.SecretDefinition{
+		Spec: oecorev1.ProviderSpec{
+			Secrets: map[string]oecorev1.SecretDefinition{
 				"database-credentials": {
-					ParametersSchema: &commonv1alpha1.ParametersSchema{
+					ParametersSchema: &commonv1.ParametersSchema{
 						OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 							Type: "object",
 							Properties: map[string]apiextensionsv1.JSONSchemaProps{
@@ -90,31 +90,31 @@ func TestCreateSecret_Validation(t *testing.T) {
 	}
 
 	// MonitoringClass whose mode needs a token.
-	class := &monitoringv1alpha1.MonitoringClass{
+	class := &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "pmm",
 		},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			AuthModes: []commonv1alpha1.AuthMode{{
+		Spec: monitoringv1.MonitoringClassSpec{
+			AuthModes: []commonv1.AuthMode{{
 				Name:        "ServiceAccountToken",
-				Credentials: &commonv1alpha1.CredentialKeys{Required: []string{"token"}},
+				Credentials: &commonv1.CredentialKeys{Required: []string{"token"}},
 			}},
 		},
 	}
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 
 	// BackupStorageClass whose mode needs an access key pair.
-	storageClass := &backupv1alpha1.BackupStorageClass{
+	storageClass := &backupv1.BackupStorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "s3"},
-		Spec: backupv1alpha1.BackupStorageClassSpec{
-			AuthModes: []commonv1alpha1.AuthMode{{
+		Spec: backupv1.BackupStorageClassSpec{
+			AuthModes: []commonv1.AuthMode{{
 				Name:        "AccessKey",
-				Credentials: &commonv1alpha1.CredentialKeys{Required: []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}},
+				Credentials: &commonv1.CredentialKeys{Required: []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}},
 			}},
 		},
 	}
@@ -331,19 +331,19 @@ func TestPatchSecret_Validation(t *testing.T) {
 	namespace := "test-namespace"
 	cluster := k8shandler.ServedClusterName
 
-	class := &monitoringv1alpha1.MonitoringClass{
+	class := &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			AuthModes: []commonv1alpha1.AuthMode{{
+		Spec: monitoringv1.MonitoringClassSpec{
+			AuthModes: []commonv1.AuthMode{{
 				Name:        "ServiceAccountToken",
-				Credentials: &commonv1alpha1.CredentialKeys{Required: []string{"token"}},
+				Credentials: &commonv1.CredentialKeys{Required: []string{"token"}},
 			}},
 		},
 	}
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
 
 	storedLabels := map[string]string{
 		common.OpenEverestManagedLabel:         "true",

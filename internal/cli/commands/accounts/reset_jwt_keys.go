@@ -32,23 +32,24 @@ var (
 	accountsResetJWTKeysCmd = &cobra.Command{
 		Use:     "reset-jwt-keys [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts reset-jwt-keys",
-		Long:    "Reset the JWT keys used for Everest user authentication",
-		Short:   "Reset the JWT keys used for Everest user authentication",
+		Example: "openeverest accounts reset-jwt-keys",
+		Long:    "Reset the JWT keys used for OpenEverest user authentication",
+		Short:   "Reset the JWT keys used for OpenEverest user authentication",
 		PreRun:  accountsResetJWTKeysPreRun,
 		Run:     accountsResetJWTKeysRun,
 	}
-	accountsResetJWTKeysCfg = &accountscli.Config{}
+	accountsResetJWTKeysCfg = &accountscli.Config{Writes: true}
 )
 
 func accountsResetJWTKeysPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsResetJWTKeysCfg.Pretty = cli.IsPretty(cmd)
 	accountsResetJWTKeysCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsResetJWTKeysCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 }
 
 func accountsResetJWTKeysRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsResetJWTKeysCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsResetJWTKeysCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsResetJWTKeysCfg.Pretty)
 		os.Exit(1)

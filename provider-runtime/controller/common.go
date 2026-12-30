@@ -40,11 +40,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/structured-merge-diff/v6/value"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
 )
 
@@ -57,7 +57,7 @@ import (
 type Context struct {
 	ctx          context.Context
 	client       client.Client
-	in           *v1alpha1.Instance
+	in           *oecorev1.Instance
 	providerName string
 
 	// apiReader reads the metadata Apply and ApplyShared check before they
@@ -73,7 +73,7 @@ type Context struct {
 	// pendingMaintenance collects the actions RequestMaintenance held this
 	// reconcile pass; the reconciler flushes them to
 	// status.pendingMaintenance after Sync.
-	pendingMaintenance []v1alpha1.PendingMaintenanceAction
+	pendingMaintenance []oecorev1.PendingMaintenanceAction
 
 	// approvedMaintenance collects the tokens of disruptive actions
 	// RequestMaintenance approved this pass, so the reconciler can count
@@ -131,11 +131,11 @@ type Context struct {
 
 	// backupPathStyle is how the provider lays out backup paths, set by
 	// the runtime from BackupPathStyleProvider.
-	backupPathStyle backupv1alpha1.BackupPathStyle
+	backupPathStyle backupv1.BackupPathStyle
 }
 
 // NewContext creates a new Context handle (used internally by the reconciler).
-func NewContext(ctx context.Context, c client.Client, in *v1alpha1.Instance, providerName string) *Context {
+func NewContext(ctx context.Context, c client.Client, in *oecorev1.Instance, providerName string) *Context {
 	return &Context{ctx: ctx, client: c, apiReader: c, in: in, providerName: providerName}
 }
 
@@ -157,7 +157,7 @@ func (c *Context) Client() client.Client {
 }
 
 // Spec returns the instance specification.
-func (c *Context) Spec() *v1alpha1.InstanceSpec {
+func (c *Context) Spec() *oecorev1.InstanceSpec {
 	return &c.in.Spec
 }
 
@@ -182,7 +182,7 @@ func (c *Context) Annotations() map[string]string {
 }
 
 // ComponentsOfType returns the components of a given type, keyed by name.
-func (c *Context) ComponentsOfType(componentType string) map[string]v1alpha1.ComponentSpec {
+func (c *Context) ComponentsOfType(componentType string) map[string]oecorev1.ComponentSpec {
 	return c.in.GetComponentsOfType(componentType)
 }
 
@@ -211,15 +211,15 @@ func (c *Context) LabelledComponents() []string {
 }
 
 // Instance returns the underlying Instance for direct access.
-func (c *Context) Instance() *v1alpha1.Instance {
+func (c *Context) Instance() *oecorev1.Instance {
 	return c.in
 }
 
 // ProviderSpec fetches the Provider CR spec from the controller-runtime cache.
 // This returns an always up-to-date version of the spec without hitting the
 // Kubernetes API server, as reads go through the controller-runtime informer cache.
-func (c *Context) ProviderSpec() (*v1alpha1.ProviderSpec, error) {
-	provider := &v1alpha1.Provider{}
+func (c *Context) ProviderSpec() (*oecorev1.ProviderSpec, error) {
+	provider := &oecorev1.Provider{}
 	if err := c.client.Get(c.ctx, client.ObjectKey{Name: c.providerName}, provider); err != nil {
 		return nil, fmt.Errorf("failed to get provider spec: %w", err)
 	}
@@ -350,7 +350,7 @@ func (e *ResourceNotControlledError) Error() string {
 	// An Instance deleted and recreated under the same name before the
 	// garbage collector removed what it controlled: the names match, the
 	// UIDs do not, so name the UID to tell the two Instances apart.
-	if e.Controller.APIVersion == v1alpha1.GroupVersion.String() && e.Controller.Kind == "Instance" &&
+	if e.Controller.APIVersion == oecorev1.GroupVersion.String() && e.Controller.Kind == "Instance" &&
 		e.Controller.Name == e.instanceName {
 		return fmt.Sprintf("%s exists and is controlled by an earlier Instance %s (uid %s), not by this Instance", object, e.Controller.Name, e.Controller.UID)
 	}
@@ -555,14 +555,22 @@ func (c *Context) List(list client.ObjectList, opts ...client.ListOption) error 
 // HELPER METHODS
 // =============================================================================
 
-// ObjectMeta returns a pre-configured ObjectMeta for creating resources.
+// managedBy is the app.kubernetes.io/managed-by value of the objects the
+// runtime creates. It is informational: nothing selects by it.
+const managedBy = "openeverest"
+
+// ObjectMeta returns a pre-configured ObjectMeta for creating resources. It
+// labels the object with InstanceLabel, not app.kubernetes.io/instance: Helm
+// sets that label to the release name and Argo CD tracks Applications by it,
+// so an object created at runtime that carries it with the Instance's name
+// looks like part of an Application named after the database.
 func (c *Context) ObjectMeta(name string) metav1.ObjectMeta {
 	return metav1.ObjectMeta{
 		Name:      name,
 		Namespace: c.Namespace(),
 		Labels: map[string]string{
-			"app.kubernetes.io/managed-by": "everest",
-			"app.kubernetes.io/instance":   c.Name(),
+			"app.kubernetes.io/managed-by": managedBy,
+			InstanceLabel:                  c.Name(),
 			contract.ProviderLabel:         c.providerName,
 		},
 	}
@@ -616,7 +624,7 @@ func (c *Context) DecodeParameters(target any) error {
 //	if err := c.DecodeComponentParameters(engine, &params); err != nil {
 //	    // handle error or use defaults
 //	}
-func (c *Context) DecodeComponentParameters(component v1alpha1.ComponentSpec, target any) error {
+func (c *Context) DecodeComponentParameters(component oecorev1.ComponentSpec, target any) error {
 	if component.Parameters == nil || component.Parameters.Raw == nil {
 		return fmt.Errorf("component parameters not set")
 	}
@@ -647,7 +655,7 @@ func (c *Context) TryDecodeParameters(target any) bool {
 }
 
 // TryDecodeComponentParameters attempts to decode component parameters, returning false if not set.
-func (c *Context) TryDecodeComponentParameters(component v1alpha1.ComponentSpec, target any) bool {
+func (c *Context) TryDecodeComponentParameters(component oecorev1.ComponentSpec, target any) bool {
 	err := c.DecodeComponentParameters(component, target)
 	return err == nil
 }
@@ -759,7 +767,7 @@ const (
 
 // Operation is a long-running operation in progress, such as a restore or an
 // upgrade. Type is the Instance condition that reports it
-// (v1alpha1.ConditionRestoring, ConditionUpgrading, ConditionStorageResizing).
+// (oecorev1.ConditionRestoring, ConditionUpgrading, ConditionStorageResizing).
 // Whether clients can connect meanwhile is reported through Status.Available,
 // not here.
 type Operation struct {
@@ -911,7 +919,7 @@ func (s Status) WithStorageSize(component string, size resource.Quantity) Status
 //
 //	return controller.Progressing("rolling out").
 //		WithAvailable(controller.Available).
-//		WithOperation(v1alpha1.ConditionUpgrading, "MinorVersionRolling", "1 of 3 pods updated"), nil
+//		WithOperation(oecorev1.ConditionUpgrading, "MinorVersionRolling", "1 of 3 pods updated"), nil
 
 // Ready returns a status indicating the engine runs what the Instance asks
 // for. Use ReadyWithConnectionDetails when connection information is
@@ -958,14 +966,14 @@ func Progressing(message string) Status {
 // connect while data is loaded, unless the provider says otherwise.
 func Restoring(message string) Status {
 	return Progressing(message).
-		WithOperation(v1alpha1.ConditionRestoring, v1alpha1.ConditionRestoring, message)
+		WithOperation(oecorev1.ConditionRestoring, oecorev1.ConditionRestoring, message)
 }
 
 // Failed returns a status indicating something is wrong with the engine and
 // the provider cannot name it. Prefer Progressing(...).WithProblem(reason,
 // message), which gives users a status word they can search for.
 func Failed(message string) Status {
-	return Progressing(message).WithProblem(v1alpha1.ReasonEngineError, message)
+	return Progressing(message).WithProblem(oecorev1.ReasonEngineError, message)
 }
 
 // =============================================================================
@@ -1031,7 +1039,7 @@ func Stopped() Status {
 		Stopped:          true,
 		Message:          "the engine is stopped",
 		Available:        Unavailable,
-		AvailableReason:  v1alpha1.ReasonStopped,
+		AvailableReason:  oecorev1.ReasonStopped,
 		AvailableMessage: "the engine is stopped",
 	}
 }
@@ -1154,8 +1162,8 @@ func WaitForDuration(reason string, d time.Duration) error {
 // =============================================================================
 
 // BackupClass fetches a BackupClass by name (cluster-scoped).
-func (c *Context) BackupClass(name string) (*backupv1alpha1.BackupClass, error) {
-	bc := &backupv1alpha1.BackupClass{}
+func (c *Context) BackupClass(name string) (*backupv1.BackupClass, error) {
+	bc := &backupv1.BackupClass{}
 	if err := c.client.Get(c.ctx, client.ObjectKey{Name: name}, bc); err != nil {
 		return nil, fmt.Errorf("failed to get BackupClass %q: %w", name, err)
 	}
@@ -1165,7 +1173,7 @@ func (c *Context) BackupClass(name string) (*backupv1alpha1.BackupClass, error) 
 // BackupClassForInstance fetches the BackupClass referenced by
 // Instance.spec.backup.classRef, if any. Returns (nil, nil) when the Instance
 // has no backup configuration.
-func (c *Context) BackupClassForInstance() (*backupv1alpha1.BackupClass, error) {
+func (c *Context) BackupClassForInstance() (*backupv1.BackupClass, error) {
 	if c.in == nil || c.in.Spec.Backup == nil || c.in.Spec.Backup.ClassRef.Name == "" {
 		return nil, nil
 	}
@@ -1176,7 +1184,7 @@ func (c *Context) BackupClassForInstance() (*backupv1alpha1.BackupClass, error) 
 // by the Instance, or nil when the class is not ProviderManaged, has no limits
 // set, or the Instance has no backup configuration. The returned pointer
 // aliases the BackupClass; callers must not mutate it.
-func (c *Context) BackupClassLimits() (*backupv1alpha1.BackupClassLimits, error) {
+func (c *Context) BackupClassLimits() (*backupv1.BackupClassLimits, error) {
 	bc, err := c.BackupClassForInstance()
 	if err != nil || bc == nil {
 		return nil, err
@@ -1201,8 +1209,8 @@ func (c *Context) PITRParametersSchema() (*apicommon.ParametersSchema, error) {
 }
 
 // BackupStorage fetches a BackupStorage by name from the instance namespace.
-func (c *Context) BackupStorage(name string) (*backupv1alpha1.BackupStorage, error) {
-	bs := &backupv1alpha1.BackupStorage{}
+func (c *Context) BackupStorage(name string) (*backupv1.BackupStorage, error) {
+	bs := &backupv1.BackupStorage{}
 	if err := c.client.Get(c.ctx, client.ObjectKey{Namespace: c.in.Namespace, Name: name}, bs); err != nil {
 		return nil, fmt.Errorf("failed to get BackupStorage %q: %w", name, err)
 	}
@@ -1211,7 +1219,7 @@ func (c *Context) BackupStorage(name string) (*backupv1alpha1.BackupStorage, err
 
 // BackupStorageCredentials returns the storage's authentication mode and the
 // data of its credentials Secret, which is nil for modes without a Secret.
-func (c *Context) BackupStorageCredentials(bs *backupv1alpha1.BackupStorage) (string, map[string][]byte, error) {
+func (c *Context) BackupStorageCredentials(bs *backupv1.BackupStorage) (string, map[string][]byte, error) {
 	mode := bs.Spec.Authentication.Mode
 	ref := bs.Spec.Authentication.CredentialsSecretRef
 	if ref == nil {
@@ -1235,16 +1243,16 @@ func (c *Context) BackupStorageCredentials(bs *backupv1alpha1.BackupStorage) (st
 //
 // A decode error the provider passes to RejectBackupStorage is reported with
 // the reason it carries.
-func (c *Context) BackupStorageSettings(bs *backupv1alpha1.BackupStorage) (StorageSettings, error) {
+func (c *Context) BackupStorageSettings(bs *backupv1.BackupStorage) (StorageSettings, error) {
 	return ReadBackupStorage(c.ctx, c.client, bs)
 }
 
 // BackupsForInstance lists all Backup CRs in the instance namespace whose
 // .spec.origin.instanceRef.name matches this Instance. Requires the field index
-// ".spec.origin.instanceRef.name" on backupv1alpha1.Backup, which the runtime registers
+// ".spec.origin.instanceRef.name" on backupv1.Backup, which the runtime registers
 // automatically when the provider implements BackupProvider.
-func (c *Context) BackupsForInstance() ([]backupv1alpha1.Backup, error) {
-	list := &backupv1alpha1.BackupList{}
+func (c *Context) BackupsForInstance() ([]backupv1.Backup, error) {
+	list := &backupv1.BackupList{}
 	if err := c.client.List(c.ctx, list,
 		client.InNamespace(c.in.Namespace),
 		client.MatchingFields{IndexBackupInstanceName: c.in.Name},
@@ -1256,8 +1264,8 @@ func (c *Context) BackupsForInstance() ([]backupv1alpha1.Backup, error) {
 
 // RestoresForInstance lists all Restore CRs in the instance namespace whose
 // .spec.instanceRef.name matches this Instance.
-func (c *Context) RestoresForInstance() ([]backupv1alpha1.Restore, error) {
-	list := &backupv1alpha1.RestoreList{}
+func (c *Context) RestoresForInstance() ([]backupv1.Restore, error) {
+	list := &backupv1.RestoreList{}
 	if err := c.client.List(c.ctx, list,
 		client.InNamespace(c.in.Namespace),
 		client.MatchingFields{IndexRestoreInstanceName: c.in.Name},
@@ -1274,7 +1282,8 @@ const IndexBackupInstanceName = "spec.origin.instanceRef.name"
 const IndexRestoreInstanceName = "spec.instanceRef.name"
 
 // InstanceLabel and ComponentLabel identify the Instance and component a pod
-// belongs to. See Context.PodLabels.
+// belongs to. See Context.PodLabels. InstanceLabel also marks every object the
+// runtime creates for an Instance: see Context.ObjectMeta.
 const (
 	InstanceLabel  = "core.openeverest.io/instance"
 	ComponentLabel = "core.openeverest.io/component"
@@ -1289,11 +1298,11 @@ const (
 // delete the operator-native backup CR. Centralizing the decision in the
 // runtime lets us layer in additional inputs (e.g., BackupClass-level
 // defaults) later without changing provider code.
-func (c *Context) ShouldRetainBackupData(b *backupv1alpha1.Backup) bool {
+func (c *Context) ShouldRetainBackupData(b *backupv1.Backup) bool {
 	if b == nil {
 		return false
 	}
-	return b.Spec.DeletionPolicy == backupv1alpha1.BackupDeletionPolicyRetain
+	return b.Spec.DeletionPolicy == backupv1.BackupDeletionPolicyRetain
 }
 
 // =============================================================================
@@ -1304,7 +1313,7 @@ func (c *Context) ShouldRetainBackupData(b *backupv1alpha1.Backup) bool {
 // reflects it onto the Backup CR's .status.
 type BackupExecutionStatus struct {
 	// State is the current state of the backup (Pending/Running/Succeeded/Failed/Error).
-	State backupv1alpha1.BackupState
+	State backupv1.BackupState
 	// Message is a human-readable description of the current state.
 	Message string
 	// OperatorBackupRef points at the operator-native backup resource that was
@@ -1314,14 +1323,15 @@ type BackupExecutionStatus struct {
 	StartedAt *metav1.Time
 	// CompletedAt is when the backup completed. Optional.
 	CompletedAt *metav1.Time
-	// Size is the size of the backup data as reported by the engine. Optional.
-	Size *string
+	// Size is the size of the backup data as reported by the engine, in
+	// bytes (e.g. resource.NewQuantity(n, resource.BinarySI)). Optional.
+	Size *resource.Quantity
 }
 
 // RestoreExecutionStatus is returned by BackupProvider.SyncRestore. The runtime
 // reflects it onto the Restore CR's .status.
 type RestoreExecutionStatus struct {
-	State              backupv1alpha1.RestoreState
+	State              backupv1.RestoreState
 	Message            string
 	OperatorRestoreRef *apicommon.TypedObjectRef
 	StartedAt          *metav1.Time
@@ -1344,11 +1354,11 @@ func IsNotFound(err error) bool {
 type BackupImportExecutionStatus struct {
 	// Backups are the discovered restorable backups the runtime should create
 	// as Backup CRs.
-	Backups []*backupv1alpha1.Backup
+	Backups []*backupv1.Backup
 	// State is the current state of the import. The state must be set;
 	// an empty state is retried as an error. Failed and Succeeded are
 	// terminal states; the runtime will not re-attempt the import.
-	State backupv1alpha1.BackupImportState
+	State backupv1.BackupImportState
 	// Message is a human-readable description of the current state.
 	Message string
 }
@@ -1404,7 +1414,7 @@ type DataSourceStatus struct {
 	// instead of Unknown, in progress.
 	Blocked bool
 	// Reason is the condition reason that the reconciler should publish on
-	// ConditionDataSourceReady (one of the v1alpha1.ReasonDataSource* values).
+	// ConditionDataSourceReady (one of the oecorev1.ReasonDataSource* values).
 	Reason string
 	// Message is a human-readable explanation suitable for the condition
 	// message and for surfacing in `kubectl describe`.
@@ -1493,7 +1503,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 				Done:    false,
 				State:   DataSourceStateWaiting,
 				Blocked: true,
-				Reason:  v1alpha1.ReasonDataSourceClassUnsupported,
+				Reason:  oecorev1.ReasonDataSourceClassUnsupported,
 				Message: fmt.Sprintf("BackupClass %q resolved from %s not found", origin.classRefName, origin.description),
 			}
 			c.SetDataSourceStatus(s)
@@ -1502,32 +1512,31 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		return DataSourceStatus{}, fmt.Errorf("get BackupClass %q: %w", origin.classRefName, err)
 	}
 	v := backupclass.ProviderVerdict(bc, c.providerName)
-	if v.Compatibility == backupv1alpha1.CompatibilityIncompatible {
+	if v.Compatibility == apicommon.CompatibilityIncompatible {
 		s := DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,
-			Reason:  v1alpha1.ReasonDataSourceClassUnsupported,
+			Reason:  oecorev1.ReasonDataSourceClassUnsupported,
 			Message: fmt.Sprintf("BackupClass %q is incompatible with provider %q: %s", bc.Name, c.providerName, backupclass.VerdictDetail(v)),
 		}
 		c.SetDataSourceStatus(s)
 		return s, nil
 	}
-	if v.Compatibility == backupv1alpha1.CompatibilityPending {
+	if v.Compatibility == apicommon.CompatibilityPending {
 		s := DataSourceStatus{
 			Done:    false,
 			State:   DataSourceStateWaiting,
-			Reason:  v1alpha1.ReasonDataSourceClassPending,
+			Reason:  oecorev1.ReasonDataSourceClassPending,
 			Message: fmt.Sprintf("BackupClass %q is pending for provider %q: %s", bc.Name, c.providerName, backupclass.VerdictDetail(v)),
 		}
 		c.SetDataSourceStatus(s)
 		return s, nil
 	}
-	if ds.Type == backupv1alpha1.DataSourceTypePointInTime &&
-		(bc.Spec.ProviderManaged == nil || !bc.Spec.ProviderManaged.SupportsPITR) {
+	if ds.Type == backupv1.DataSourceTypePointInTime && !bc.Spec.SupportsPITR() {
 		s := DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,
-			Reason:  v1alpha1.ReasonDataSourcePITRUnsupported,
+			Reason:  oecorev1.ReasonDataSourcePITRUnsupported,
 			Message: fmt.Sprintf("BackupClass %q does not support point-in-time recovery", bc.Name),
 		}
 		c.SetDataSourceStatus(s)
@@ -1544,7 +1553,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 			Done:    false,
 			State:   DataSourceStateWaiting,
 			Blocked: true,
-			Reason:  v1alpha1.ReasonDataSourceStorageMismatch,
+			Reason:  oecorev1.ReasonDataSourceStorageMismatch,
 			Message: fmt.Sprintf("Instance.spec.backup.storages does not include storage %q used by %s", origin.storageName, origin.description),
 		}
 		c.SetDataSourceStatus(s)
@@ -1553,7 +1562,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 
 	// 4. Create or update the Restore CR.
 	restoreName := c.in.Name + DataSourceRestoreNameSuffix
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      restoreName,
 			Namespace: c.in.Namespace,
@@ -1563,8 +1572,8 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		if restore.Labels == nil {
 			restore.Labels = map[string]string{}
 		}
-		restore.Labels["app.kubernetes.io/managed-by"] = "everest"
-		restore.Labels["app.kubernetes.io/instance"] = c.in.Name
+		restore.Labels["app.kubernetes.io/managed-by"] = managedBy
+		restore.Labels[InstanceLabel] = c.in.Name
 		restore.Spec.InstanceRef = apicommon.ObjectRef{Name: c.in.Name}
 		restore.Spec.DataSource = *ds
 		return controllerutil.SetControllerReference(c.in, restore, c.client.Scheme())
@@ -1576,20 +1585,20 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 	var s DataSourceStatus
 	s.RestoreName = restoreName
 	switch restore.Status.State {
-	case backupv1alpha1.RestoreStateSucceeded:
+	case backupv1.RestoreStateSucceeded:
 		s.Done = true
 		s.State = DataSourceStateSucceeded
-		s.Reason = v1alpha1.ReasonDataSourceSucceeded
+		s.Reason = oecorev1.ReasonDataSourceSucceeded
 		s.Message = fmt.Sprintf("Instance seeded from %s via Restore %q", origin.description, restoreName)
-	case backupv1alpha1.RestoreStateFailed:
+	case backupv1.RestoreStateFailed:
 		s.Done = true
 		s.State = DataSourceStateFailed
-		s.Reason = v1alpha1.ReasonDataSourceFailed
+		s.Reason = oecorev1.ReasonDataSourceFailed
 		s.Message = fmt.Sprintf("Restore %q failed: %s", restoreName, restore.Status.Message)
 	default:
 		s.Done = false
 		s.State = DataSourceStateRestoring
-		s.Reason = v1alpha1.ReasonDataSourceRestoring
+		s.Reason = oecorev1.ReasonDataSourceRestoring
 		if restore.Status.Message != "" {
 			s.Message = restore.Status.Message
 		} else {
@@ -1603,7 +1612,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 // seededDataSourceStatus returns the Succeeded status recorded on the Instance
 // by an earlier reconcile, or nil when seeding has not succeeded yet.
 func (c *Context) seededDataSourceStatus() *DataSourceStatus {
-	cond := meta.FindStatusCondition(c.in.Status.Conditions, v1alpha1.ConditionDataSourceReady)
+	cond := meta.FindStatusCondition(c.in.Status.Conditions, oecorev1.ConditionDataSourceReady)
 	if cond == nil || cond.Status != metav1.ConditionTrue {
 		return nil
 	}
@@ -1631,18 +1640,18 @@ type dataSourceOrigin struct {
 // A non-nil DataSourceStatus means the source is not usable yet and the caller
 // should surface that status verbatim without progressing.
 func (c *Context) resolveDataSourceOrigin(
-	ds *backupv1alpha1.DataSource,
+	ds *backupv1.DataSource,
 ) (*dataSourceOrigin, *DataSourceStatus, error) {
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		return c.resolveBackupOrigin(ds)
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		return c.resolvePointInTimeOrigin(ds)
 	default:
 		return nil, &DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,
-			Reason:  v1alpha1.ReasonDataSourceFailed,
+			Reason:  oecorev1.ReasonDataSourceFailed,
 			Message: fmt.Sprintf("unsupported dataSource type %q", ds.Type),
 		}, nil
 	}
@@ -1651,17 +1660,17 @@ func (c *Context) resolveDataSourceOrigin(
 // resolveBackupOrigin resolves a type=Backup data source: the class and storage
 // come from the referenced Backup, which must exist and have Succeeded.
 func (c *Context) resolveBackupOrigin(
-	ds *backupv1alpha1.DataSource,
+	ds *backupv1.DataSource,
 ) (*dataSourceOrigin, *DataSourceStatus, error) {
 	backupName := ds.Backup.BackupRef.Name
-	src := &backupv1alpha1.Backup{}
+	src := &backupv1.Backup{}
 	if err := c.Get(src, backupName); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, &DataSourceStatus{
 				Done:    false,
 				State:   DataSourceStateWaiting,
 				Blocked: true,
-				Reason:  v1alpha1.ReasonDataSourceSourceBackupNotFound,
+				Reason:  oecorev1.ReasonDataSourceSourceBackupNotFound,
 				Message: fmt.Sprintf("source Backup %q not found in namespace %q", backupName, c.in.Namespace),
 			}, nil
 		}
@@ -1676,9 +1685,9 @@ func (c *Context) resolveBackupOrigin(
 		waiting := &DataSourceStatus{
 			Done:  false,
 			State: DataSourceStateWaiting,
-			Blocked: src.Status.State == backupv1alpha1.BackupStateFailed ||
-				src.Status.State == backupv1alpha1.BackupStateDeleting,
-			Reason:  v1alpha1.ReasonDataSourceSourceBackupNotSucceeded,
+			Blocked: src.Status.State == backupv1.BackupStateFailed ||
+				src.Status.State == backupv1.BackupStateDeleting,
+			Reason:  oecorev1.ReasonDataSourceSourceBackupNotSucceeded,
 			Message: fmt.Sprintf("source Backup %q is in state %q, waiting for Succeeded", backupName, src.Status.State),
 		}
 		return nil, waiting, nil //nolint:nilerr // reported as status, see above
@@ -1699,14 +1708,14 @@ func (c *Context) resolveBackupOrigin(
 // Instance. A schema rule enforces this; the check is repeated for defense in
 // depth on paths that bypass admission.
 func (c *Context) resolvePointInTimeOrigin(
-	ds *backupv1alpha1.DataSource,
+	ds *backupv1.DataSource,
 ) (*dataSourceOrigin, *DataSourceStatus, error) {
 	src := ds.PointInTime.Source
 	if src.InstanceRef == nil {
 		return nil, &DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,
-			Reason:  v1alpha1.ReasonDataSourceSourceInstanceNotFound,
+			Reason:  oecorev1.ReasonDataSourceSourceInstanceNotFound,
 			Message: "spec.dataSource.pointInTime.source.instanceRef is required when seeding an Instance from a point in time",
 		}, nil
 	}
@@ -1722,7 +1731,7 @@ func (c *Context) resolvePointInTimeOrigin(
 			Done:    false,
 			State:   DataSourceStateWaiting,
 			Blocked: true,
-			Reason:  v1alpha1.ReasonDataSourceClassUnsupported,
+			Reason:  oecorev1.ReasonDataSourceClassUnsupported,
 			Message: fmt.Sprintf("Instance %q has no backup class configured; cannot resolve how to read its point-in-time stream", instanceName),
 		}, nil
 	}
@@ -1733,7 +1742,7 @@ func (c *Context) resolvePointInTimeOrigin(
 		failed := &DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,
-			Reason:  v1alpha1.ReasonDataSourcePITRUnsupported,
+			Reason:  oecorev1.ReasonDataSourcePITRUnsupported,
 			Message: vErr.Error(),
 		}
 		return nil, failed, nil //nolint:nilerr // reported as status, see above
@@ -1748,18 +1757,18 @@ func (c *Context) resolvePointInTimeOrigin(
 
 // sourceInstance returns the Instance owning a backup stream. The Instance
 // being reconciled is returned directly when it is its own source.
-func (c *Context) sourceInstance(name string) (*v1alpha1.Instance, *DataSourceStatus, error) {
+func (c *Context) sourceInstance(name string) (*oecorev1.Instance, *DataSourceStatus, error) {
 	if name == c.in.Name {
 		return c.in, nil, nil
 	}
-	out := &v1alpha1.Instance{}
+	out := &oecorev1.Instance{}
 	if err := c.Get(out, name); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, &DataSourceStatus{
 				Done:    false,
 				State:   DataSourceStateWaiting,
 				Blocked: true,
-				Reason:  v1alpha1.ReasonDataSourceSourceInstanceNotFound,
+				Reason:  oecorev1.ReasonDataSourceSourceInstanceNotFound,
 				Message: fmt.Sprintf("source Instance %q not found in namespace %q", name, c.in.Namespace),
 			}, nil
 		}
@@ -1770,7 +1779,7 @@ func (c *Context) sourceInstance(name string) (*v1alpha1.Instance, *DataSourceSt
 
 // hasInstanceStorage reports whether the InstanceBackupSpec declares a storage
 // entry referencing the BackupStorage with the supplied name.
-func hasInstanceStorage(b *v1alpha1.InstanceBackupSpec, name string) bool {
+func hasInstanceStorage(b *oecorev1.InstanceBackupSpec, name string) bool {
 	if b == nil {
 		return false
 	}
@@ -1807,7 +1816,7 @@ func RequestsForInstancesMatching(ctx context.Context, c client.Client, provider
 	// Add label selector to opts for efficient server-side filtering
 	opts = append(opts, client.MatchingLabels{contract.ProviderLabel: providerName})
 
-	list := &v1alpha1.InstanceList{}
+	list := &oecorev1.InstanceList{}
 	if err := c.List(ctx, list, opts...); err != nil {
 		return nil, err
 	}
@@ -1835,22 +1844,22 @@ func RequestsForInstancesMatching(ctx context.Context, c client.Client, provider
 // Every execution mode shares this reconciliation of backup status; there
 // is no engine specific logic to validate an external backup to set the
 // state.
-func ReconcileExternalBackupStatus(backup *backupv1alpha1.Backup) {
+func ReconcileExternalBackupStatus(backup *backupv1.Backup) {
 	external := backup.Spec.Origin.External
 	if external == nil {
-		backup.Status.State = backupv1alpha1.BackupStateFailed
+		backup.Status.State = backupv1.BackupStateFailed
 		backup.Status.Message = "external backup must have spec.origin.external set"
 		return
 	}
 
 	if external.StartedAt.IsZero() {
-		backup.Status.State = backupv1alpha1.BackupStateFailed
+		backup.Status.State = backupv1.BackupStateFailed
 		backup.Status.Message = "external backup must have a startedAt timestamp"
 		return
 	}
 
 	if external.CompletedAt.IsZero() {
-		backup.Status.State = backupv1alpha1.BackupStateFailed
+		backup.Status.State = backupv1.BackupStateFailed
 		backup.Status.Message = "external backup must have a completedAt timestamp"
 		return
 	}
@@ -1858,5 +1867,5 @@ func ReconcileExternalBackupStatus(backup *backupv1alpha1.Backup) {
 	backup.Status.StartedAt = external.StartedAt.DeepCopy()
 	backup.Status.CompletedAt = external.CompletedAt.DeepCopy()
 	backup.Status.SourceMetadata = external.SourceMetadata.DeepCopy()
-	backup.Status.State = backupv1alpha1.BackupStateSucceeded
+	backup.Status.State = backupv1.BackupStateSucceeded
 }

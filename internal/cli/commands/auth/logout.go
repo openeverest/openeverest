@@ -31,9 +31,9 @@ var (
 	logoutCmd = &cobra.Command{
 		Use:     "logout",
 		Args:    cobra.NoArgs,
-		Example: "everestctl auth logout",
-		Short:   "Log out of the current Everest server",
-		Long: `Revoke the current session on the Everest server and remove its credentials
+		Example: "openeverest auth logout",
+		Short:   "Log out of the current OpenEverest server",
+		Long: `Revoke the current session on the OpenEverest server and remove its credentials
 from the local config (~/.config/everest/config.yaml).`,
 		PreRun: logoutPreRun,
 		Run:    logoutRun,
@@ -46,7 +46,7 @@ func logoutPreRun(cmd *cobra.Command, _ []string) { //nolint:revive
 }
 
 func logoutRun(cmd *cobra.Command, _ []string) { //nolint:revive
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), logoutCfg.Pretty)
 		os.Exit(1)

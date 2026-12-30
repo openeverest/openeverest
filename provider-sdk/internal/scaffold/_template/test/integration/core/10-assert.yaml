@@ -3,7 +3,7 @@
 # Assert both the accepted Instance spec and the operator-native CR the
 # provider must create from it. Chainsaw asserts are partial: only the
 # fields listed here are checked.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-instance

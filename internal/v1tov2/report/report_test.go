@@ -34,7 +34,7 @@ type payload struct {
 }
 
 func testTool() version.Info {
-	return version.Info{ProjectName: "everest-v1-to-v2", Version: "v2.0.0", FullCommit: "abc"}
+	return version.Info{ProjectName: "openeverest-v1-to-v2", Version: "v2.0.0", FullCommit: "abc"}
 }
 
 func testCluster() Cluster {
@@ -65,7 +65,7 @@ func TestWriteRead(t *testing.T) {
 			wantResult: Succeeded,
 			wantJSON: `{
 				"schemaVersion": 1,
-				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
+				"tool": {"projectName": "openeverest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
 				"cluster": {
 					"context": "k3d-everest",
@@ -88,7 +88,7 @@ func TestWriteRead(t *testing.T) {
 			wantError:  "list DatabaseCluster in everest-b: forbidden",
 			wantJSON: `{
 				"schemaVersion": 1,
-				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
+				"tool": {"projectName": "openeverest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
 				"cluster": {
 					"context": "k3d-everest",
@@ -112,7 +112,7 @@ func TestWriteRead(t *testing.T) {
 			wantError:  "the upgrade is blocked by 2 blockers",
 			wantJSON: `{
 				"schemaVersion": 1,
-				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
+				"tool": {"projectName": "openeverest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
 				"cluster": {
 					"context": "k3d-everest",
@@ -135,7 +135,7 @@ func TestWriteRead(t *testing.T) {
 			wantError:  "load kubeconfig",
 			wantJSON: `{
 				"schemaVersion": 1,
-				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
+				"tool": {"projectName": "openeverest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
 				"cluster": {
 					"context": "k3d-everest",

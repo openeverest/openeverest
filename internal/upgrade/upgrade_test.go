@@ -45,13 +45,21 @@ func crd(name string, labels map[string]string) *apiextensionsv1.CustomResourceD
 // coreCRD is a core CRD that carries release in the openeverest.io/version
 // label.
 func coreCRD(name, release string) *apiextensionsv1.CustomResourceDefinition {
-	return crd(name, map[string]string{"everest.percona.com/crd": "true", "openeverest.io/version": release})
+	return crd(name, map[string]string{"openeverest.io/crd": "true", "openeverest.io/version": release})
 }
 
 // alpha1CRD is a core CRD of 2.0.0-alpha.1, which carries only the
-// everest.percona.com/version label.
+// everest.percona.com/crd and everest.percona.com/version labels: a stale
+// CRD.
 func alpha1CRD(name string) *apiextensionsv1.CustomResourceDefinition {
 	return crd(name, map[string]string{"everest.percona.com/crd": "true", "everest.percona.com/version": "2.0.0-alpha.1"})
+}
+
+// preRenameCRD is a core CRD of a release from before the rename that
+// already carried openeverest.io/version, such as 2.0.0-alpha.2: a stale
+// CRD.
+func preRenameCRD(name, release string) *apiextensionsv1.CustomResourceDefinition {
+	return crd(name, map[string]string{"everest.percona.com/crd": "true", "openeverest.io/version": release})
 }
 
 // freshInstall is a release that needs a fresh install.
@@ -69,8 +77,8 @@ func acknowledging(t Target, release string) Target {
 	return t
 }
 
-// The cases follow the everest-crds chart's suite for its render-time check,
-// test/upgrade-check in openeverest/helm-charts, which must agree with Check.
+// The cases follow the openeverest-crds chart's suite for its render-time check,
+// test/chart/upgrade-check, which must agree with Check.
 // A chart without the openeverest.io/upgradable-from annotation, which that
 // suite also covers, renders no hook Job, so it has no counterpart here.
 func TestCheck(t *testing.T) {
@@ -96,9 +104,9 @@ func TestCheck(t *testing.T) {
 			objs:   []client.Object{coreCRD("instances.core.openeverest.io", "2.0.0-alpha.2")},
 		},
 		{
-			name:   "refuses a fresh-install release over the CRDs of 2.0.0-alpha.1, which carry only everest.percona.com/version",
+			name:   "refuses a fresh-install release over another release",
 			target: freshInstall(),
-			objs:   []client.Object{alpha1CRD("instances.core.openeverest.io"), alpha1CRD("providers.core.openeverest.io")},
+			objs:   []client.Object{coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"), coreCRD("providers.core.openeverest.io", "2.0.0-alpha.1")},
 			wantErr: "OpenEverest 2.0.0-alpha.2 needs a fresh install: it can't upgrade OpenEverest 2.0.0-alpha.1 in place. " +
 				"Back up your databases, uninstall OpenEverest and its CRDs, then install 2.0.0-alpha.2. " +
 				"To try the upgrade anyway, set upgrade.acknowledgeUnsupportedFrom=2.0.0-alpha.1.",
@@ -123,23 +131,14 @@ func TestCheck(t *testing.T) {
 		{
 			name:   "passes an upgrade acknowledged for the installed release",
 			target: acknowledging(freshInstall(), "2.0.0-alpha.1"),
-			objs:   []client.Object{alpha1CRD("instances.core.openeverest.io"), alpha1CRD("providers.core.openeverest.io")},
+			objs:   []client.Object{coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"), coreCRD("providers.core.openeverest.io", "2.0.0-alpha.1")},
 		},
 		{
 			name:        "refuses an upgrade acknowledged for another release",
 			target:      acknowledging(freshInstall(), "2.0.0-dev.4"),
-			objs:        []client.Object{alpha1CRD("instances.core.openeverest.io"), alpha1CRD("providers.core.openeverest.io")},
+			objs:        []client.Object{coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"), coreCRD("providers.core.openeverest.io", "2.0.0-alpha.1")},
 			wantPattern: `can't upgrade OpenEverest 2\.0\.0-alpha\.1 in place`,
 			want:        &RefusedError{Release: "2.0.0-alpha.2", Installed: []string{"2.0.0-alpha.1"}},
-		},
-		{
-			name:   "reads openeverest.io/version before everest.percona.com/version",
-			target: freshInstall(),
-			objs: []client.Object{crd("instances.core.openeverest.io", map[string]string{
-				"everest.percona.com/crd":     "true",
-				"everest.percona.com/version": "2.0.0-alpha.1",
-				"openeverest.io/version":      "2.0.0-alpha.2",
-			})},
 		},
 		{
 			name:   "ignores CRDs that are not OpenEverest's core CRDs, or carry no release",
@@ -151,14 +150,16 @@ func TestCheck(t *testing.T) {
 				}),
 				// An extension's CRD in an openeverest.io group.
 				crd("widgets.example.openeverest.io", map[string]string{"openeverest.io/version": "0.3.0"}),
-				crd("instances.core.openeverest.io", map[string]string{"everest.percona.com/crd": "true"}),
+				crd("instances.core.openeverest.io", map[string]string{"openeverest.io/crd": "true"}),
+				// A CRD of a core group without the core label.
+				crd("backups.backup.openeverest.io", map[string]string{"openeverest.io/version": "2.0.0-alpha.1"}),
 			},
 		},
 		{
 			name:   "names every release the installed core CRDs carry",
 			target: Target{Release: "2.0.0-alpha.3"},
 			objs: []client.Object{
-				alpha1CRD("instances.core.openeverest.io"),
+				coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"),
 				coreCRD("backups.backup.openeverest.io", "2.0.0-alpha.2"),
 				coreCRD("providers.core.openeverest.io", "2.0.0-alpha.2"),
 			},
@@ -189,7 +190,7 @@ func TestCheck(t *testing.T) {
 			name:   "names only the newer releases on a downgrade",
 			target: freshInstall(),
 			objs: []client.Object{
-				alpha1CRD("instances.core.openeverest.io"),
+				coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"),
 				coreCRD("backups.backup.openeverest.io", "2.0.0-alpha.3"),
 				coreCRD("providers.core.openeverest.io", "2.0.0-beta.1"),
 			},
@@ -248,7 +249,7 @@ func TestCheck(t *testing.T) {
 			assert.Equal(t, tc.want.UpgradableFrom, refused.UpgradableFrom)
 			assert.ElementsMatch(t, tc.want.Installed, refused.Installed)
 			assert.Equal(t, tc.want.Downgrade, refused.Downgrade)
-			assert.Equal(t, DefaultAcknowledgeValue, refused.Value)
+			assert.Equal(t, AcknowledgeValue, refused.Value)
 			if tc.wantErr != "" {
 				assert.Equal(t, tc.wantErr, err.Error())
 			}
@@ -257,23 +258,6 @@ func TestCheck(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCheckNamesTheAcknowledgeValue(t *testing.T) {
-	t.Parallel()
-
-	c := newClient(t, interceptor.Funcs{}, alpha1CRD("instances.core.openeverest.io"))
-	target := freshInstall()
-	target.AcknowledgeValue = "everest-crds.upgrade.acknowledgeUnsupportedFrom"
-
-	err := Check(t.Context(), c, target)
-
-	require.Error(t, err)
-	assert.Equal(t, "OpenEverest 2.0.0-alpha.2 needs a fresh install: it can't upgrade OpenEverest 2.0.0-alpha.1 in place. "+
-		"Back up your databases, uninstall OpenEverest and its CRDs, then install 2.0.0-alpha.2. "+
-		"To try the upgrade anyway, set everest-crds.upgrade.acknowledgeUnsupportedFrom=2.0.0-alpha.1.",
-		err.Error(),
-	)
 }
 
 func TestCheckReportsListErrors(t *testing.T) {
@@ -286,7 +270,7 @@ func TestCheckReportsListErrors(t *testing.T) {
 			)
 		},
 	}
-	c := newClient(t, funcs, alpha1CRD("instances.core.openeverest.io"))
+	c := newClient(t, funcs, coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"))
 
 	err := Check(t.Context(), c, freshInstall())
 
@@ -323,7 +307,7 @@ func TestCheckFollowsListPages(t *testing.T) {
 	}
 	c := newClient(t, funcs,
 		coreCRD("instances.core.openeverest.io", "2.0.0-alpha.2"),
-		alpha1CRD("providers.core.openeverest.io"),
+		coreCRD("providers.core.openeverest.io", "2.0.0-alpha.1"),
 	)
 
 	err := Check(t.Context(), c, freshInstall())
@@ -350,8 +334,77 @@ func TestCheckNeverWrites(t *testing.T) {
 		},
 		Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error { return write() },
 	}
-	c := newClient(t, funcs, alpha1CRD("instances.core.openeverest.io"))
+	c := newClient(t, funcs, coreCRD("instances.core.openeverest.io", "2.0.0-alpha.1"))
 
 	require.Error(t, Check(t.Context(), c, freshInstall()))
 	assert.Zero(t, writes)
+}
+
+// The cases follow the stale cases of the openeverest-crds chart's suite,
+// test/chart/upgrade-check.
+func TestCheckRefusesStaleCRDs(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		target Target
+		objs   []client.Object
+		want   []string
+	}{
+		{
+			name:   "refuses the CRDs of 2.0.0-alpha.1, which carry only everest.percona.com labels",
+			target: freshInstall(),
+			objs:   []client.Object{alpha1CRD("instances.core.openeverest.io"), alpha1CRD("providers.core.openeverest.io")},
+			want:   []string{"instances.core.openeverest.io", "providers.core.openeverest.io"},
+		},
+		{
+			name:   "refuses the CRDs of a pre-release that carry openeverest.io/version and everest.percona.com/crd",
+			target: freshInstall(),
+			objs:   []client.Object{preRenameCRD("instances.core.openeverest.io", "2.0.0-alpha.2")},
+			want:   []string{"instances.core.openeverest.io"},
+		},
+		{
+			name:   "refuses stale CRDs even for an acknowledged release",
+			target: acknowledging(freshInstall(), "2.0.0-alpha.1"),
+			objs:   []client.Object{alpha1CRD("instances.core.openeverest.io")},
+			want:   []string{"instances.core.openeverest.io"},
+		},
+		{
+			name:   "names the stale CRDs of a group core no longer serves next to current ones",
+			target: freshInstall(),
+			objs: []client.Object{
+				coreCRD("instances.core.openeverest.io", "2.0.0-alpha.2"),
+				crd("plugins.plugin.openeverest.io", map[string]string{"everest.percona.com/crd": "true"}),
+			},
+			want: []string{"plugins.plugin.openeverest.io"},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := newClient(t, interceptor.Funcs{}, tc.objs...)
+
+			err := Check(t.Context(), c, tc.target)
+
+			stale, ok := errors.AsType[*StaleError](err)
+			require.True(t, ok, "want a *StaleError, got %v", err)
+			assert.Equal(t, tc.target.Release, stale.Release)
+			assert.ElementsMatch(t, tc.want, stale.CRDs)
+		})
+	}
+}
+
+func TestStaleErrorMessage(t *testing.T) {
+	t.Parallel()
+
+	c := newClient(t, interceptor.Funcs{}, alpha1CRD("instances.core.openeverest.io"))
+
+	err := Check(t.Context(), c, freshInstall())
+
+	require.Error(t, err)
+	assert.Equal(t, "OpenEverest 2.0.0-alpha.2 can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, "+
+		"which carry the everest.percona.com/crd or everest.percona.com/version label: instances.core.openeverest.io. "+
+		"Back up your databases, uninstall OpenEverest and delete these CRDs, then install 2.0.0-alpha.2.",
+		err.Error(),
+	)
 }

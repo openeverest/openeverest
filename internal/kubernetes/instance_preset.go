@@ -20,12 +20,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListInstancePresets returns list of namespace-scoped instance presets that match the criteria.
-func (k *Kubernetes) ListInstancePresets(ctx context.Context, opts ...ctrlclient.ListOption) (*v1alpha1.InstancePresetList, error) {
-	result := &v1alpha1.InstancePresetList{}
+func (k *Kubernetes) ListInstancePresets(ctx context.Context, opts ...ctrlclient.ListOption) (*oecorev1.InstancePresetList, error) {
+	result := &oecorev1.InstancePresetList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -33,8 +33,8 @@ func (k *Kubernetes) ListInstancePresets(ctx context.Context, opts ...ctrlclient
 }
 
 // GetInstancePreset returns a namespace-scoped instance preset that matches the criteria.
-func (k *Kubernetes) GetInstancePreset(ctx context.Context, key ctrlclient.ObjectKey) (*v1alpha1.InstancePreset, error) {
-	result := &v1alpha1.InstancePreset{}
+func (k *Kubernetes) GetInstancePreset(ctx context.Context, key ctrlclient.ObjectKey) (*oecorev1.InstancePreset, error) {
+	result := &oecorev1.InstancePreset{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func (k *Kubernetes) GetInstancePreset(ctx context.Context, key ctrlclient.Objec
 }
 
 // CreateInstancePreset creates a namespace-scoped instance preset.
-func (k *Kubernetes) CreateInstancePreset(ctx context.Context, preset *v1alpha1.InstancePreset) (*v1alpha1.InstancePreset, error) {
+func (k *Kubernetes) CreateInstancePreset(ctx context.Context, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	if err := k.k8sClient.Create(ctx, preset); err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func (k *Kubernetes) CreateInstancePreset(ctx context.Context, preset *v1alpha1.
 }
 
 // UpdateInstancePreset updates a namespace-scoped instance preset.
-func (k *Kubernetes) UpdateInstancePreset(ctx context.Context, preset *v1alpha1.InstancePreset) (*v1alpha1.InstancePreset, error) {
+func (k *Kubernetes) UpdateInstancePreset(ctx context.Context, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	if err := k.k8sClient.Update(ctx, preset); err != nil {
 		return nil, err
 	}
@@ -58,6 +58,6 @@ func (k *Kubernetes) UpdateInstancePreset(ctx context.Context, preset *v1alpha1.
 }
 
 // DeleteInstancePreset deletes a namespace-scoped instance preset.
-func (k *Kubernetes) DeleteInstancePreset(ctx context.Context, preset *v1alpha1.InstancePreset) error {
+func (k *Kubernetes) DeleteInstancePreset(ctx context.Context, preset *oecorev1.InstancePreset) error {
 	return k.k8sClient.Delete(ctx, preset)
 }

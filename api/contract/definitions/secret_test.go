@@ -22,9 +22,9 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 func TestValidateSecretSchema(t *testing.T) {
@@ -39,10 +39,10 @@ func TestValidateSecretSchema(t *testing.T) {
 		Required: []string{"username", "password"},
 	}
 
-	providerSpec := &corev1alpha1.ProviderSpec{
-		Secrets: map[string]corev1alpha1.SecretDefinition{
+	providerSpec := &oecorev1.ProviderSpec{
+		Secrets: map[string]oecorev1.SecretDefinition{
 			"database-credentials": {
-				ParametersSchema: &commonv1alpha1.ParametersSchema{
+				ParametersSchema: &commonv1.ParametersSchema{
 					OpenAPIV3Schema: schema,
 				},
 			},
@@ -52,7 +52,7 @@ func TestValidateSecretSchema(t *testing.T) {
 	tests := []struct {
 		name         string
 		secret       *corev1.Secret
-		providerSpec *corev1alpha1.ProviderSpec
+		providerSpec *oecorev1.ProviderSpec
 		wantErr      string
 	}{
 		{
@@ -107,8 +107,8 @@ func TestValidateSecretSchema(t *testing.T) {
 				},
 				Type: corev1.SecretTypeDockerConfigJson,
 			},
-			providerSpec: &corev1alpha1.ProviderSpec{
-				Secrets: map[string]corev1alpha1.SecretDefinition{
+			providerSpec: &oecorev1.ProviderSpec{
+				Secrets: map[string]oecorev1.SecretDefinition{
 					"registry": {
 						Type: corev1.SecretTypeDockerConfigJson,
 					},
@@ -270,8 +270,8 @@ func TestValidateSecretSchema(t *testing.T) {
 					"any": "value",
 				},
 			},
-			providerSpec: &corev1alpha1.ProviderSpec{
-				Secrets: map[string]corev1alpha1.SecretDefinition{
+			providerSpec: &oecorev1.ProviderSpec{
+				Secrets: map[string]oecorev1.SecretDefinition{
 					"database-credentials": {
 						ParametersSchema: nil,
 					},

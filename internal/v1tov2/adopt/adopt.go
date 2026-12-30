@@ -185,10 +185,13 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 	o = o.withDefaults()
 	a := &adoption{db: d, opts: o, res: res}
 	list := []steps.Step{
+		// Again on every run until the Instance exists, so that the
+		// provider never reads a copy that went missing since.
 		{
 			ID: StepCopySecrets, Title: "Copy the Secrets the provider reads under other names",
-			Impact: "The database runs as before: nothing of it changed.",
-			Run:    a.copySecrets, Verify: a.verifyCopies,
+			AlwaysRun: true,
+			Impact:    "The database runs as before: nothing of it changed.",
+			Run:       a.copySecrets, Verify: a.verifyCopies,
 		},
 		{
 			ID: StepSnapshot, Title: "Record the cluster, its volumes and its credentials",

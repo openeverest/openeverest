@@ -106,7 +106,7 @@ func TestMatcher(t *testing.T) {
 		},
 		{
 			pattern: "/api/**/zz_generated.*",
-			match:   []string{"api/zz_generated.deepcopy.go", "api/core/v1alpha1/zz_generated.deepcopy.go"},
+			match:   []string{"api/zz_generated.deepcopy.go", "api/core/v1/zz_generated.deepcopy.go"},
 			noMatch: []string{"api/core/types.go"},
 		},
 		{
@@ -438,9 +438,9 @@ func TestRun(t *testing.T) {
 		{
 			name:     "API change from stdin",
 			args:     []string{"-base-version", "2.0.0", "-head-version", "2.1.0-alpha.0", "-label", labelChange},
-			stdin:    "api/core/v1alpha1/instance_types.go\napi/contract/VERSION\n",
+			stdin:    "api/core/v1/instance_types.go\napi/contract/VERSION\n",
 			wantCode: 0,
-			wantOut:  "notice: Labelled contract-change; touches api/core/v1alpha1/instance_types.go, api/contract/VERSION.\n",
+			wantOut:  "notice: Labelled contract-change; touches api/core/v1/instance_types.go, api/contract/VERSION.\n",
 		},
 		{
 			name:     "API change denied",

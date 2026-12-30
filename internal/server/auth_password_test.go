@@ -67,7 +67,7 @@ func (nopBlocklist) IsBlocked(context.Context, *jwt.Token) (bool, error) { retur
 
 func TestPasswordGrantBusy(t *testing.T) {
 	t.Parallel()
-	const namespace = "everest-system"
+	const namespace = "openeverest-system"
 	c := fakeclient.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).WithObjects(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: common.EverestAccountsSecretName, Namespace: namespace},
 		Data: map[string][]byte{common.EverestAccountsFileName: []byte(

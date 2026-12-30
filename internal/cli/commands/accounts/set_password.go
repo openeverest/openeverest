@@ -34,13 +34,13 @@ var (
 	accountsSetPasswordCmd = &cobra.Command{
 		Use:     "set-password [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts set-password --username user1 --new-password $USER_PASS",
-		Long:    "Set a new password for an existing Everest user account",
-		Short:   "Set a new password for an existing Everest user account",
+		Example: "openeverest accounts set-password --username user1 --new-password $USER_PASS",
+		Long:    "Set a new password for an existing OpenEverest user account",
+		Short:   "Set a new password for an existing OpenEverest user account",
 		PreRun:  accountsSetPasswordPreRun,
 		Run:     accountsSetPasswordRun,
 	}
-	accountsSetPasswordCfg  = &accountscli.Config{}
+	accountsSetPasswordCfg  = &accountscli.Config{Writes: true}
 	accountsSetPasswordOpts = &accountscli.SetPasswordOptions{}
 )
 
@@ -54,6 +54,7 @@ func accountsSetPasswordPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsSetPasswordCfg.Pretty = cli.IsPretty(cmd)
 	accountsSetPasswordCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsSetPasswordCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 
 	// Check username
 	if accountsSetPasswordOpts.Username != "" {
@@ -91,7 +92,7 @@ func accountsSetPasswordPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func accountsSetPasswordRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsSetPasswordCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsSetPasswordCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsSetPasswordCfg.Pretty)
 		os.Exit(1)

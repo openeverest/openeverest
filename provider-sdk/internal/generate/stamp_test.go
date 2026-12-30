@@ -261,7 +261,7 @@ func TestContractHelper(t *testing.T) {
 				"Chart.yaml":                      tt.chart,
 				"values.yaml":                     tt.values,
 				"templates/" + ContractHelperFile: ContractHelper,
-				"templates/provider.yaml": `apiVersion: core.openeverest.io/v1alpha1
+				"templates/provider.yaml": `apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: x

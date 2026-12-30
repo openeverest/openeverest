@@ -24,12 +24,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // shippedManifest is a class as provider-sdk generates it.
 const shippedManifest = `
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: pbm
@@ -41,7 +41,7 @@ spec:
   executionMode: ProviderManaged
   providerManaged:
     providerRef: {name: mongo}
-    supportsPITR: true
+    pitr: Supported
     limits: {maxPITREnabledStorages: 1}
     pitrParametersSchema:
       openAPIV3Schema:
@@ -59,7 +59,7 @@ spec:
           region: {type: string}
           implementation: {type: string, enum: [aws, minio]}
     tls: {customCA: Supported}
-  supportsImport: true
+  backupImport: Supported
   parametersSchema:
     openAPIV3Schema:
       type: object
@@ -68,16 +68,16 @@ spec:
   uiSchema: {backup: {sections: []}}
 `
 
-func shippedClass(t *testing.T) backupv1alpha1.BackupClass {
+func shippedClass(t *testing.T) backupv1.BackupClass {
 	t.Helper()
-	var c backupv1alpha1.BackupClass
+	var c backupv1.BackupClass
 	require.NoError(t, yaml.Unmarshal([]byte(shippedManifest), &c))
 	return c
 }
 
 // live returns the shipped class as a cluster would hold it at generation 4,
 // changed by mutate.
-func live(t *testing.T, mutate func(*backupv1alpha1.BackupClass)) *backupv1alpha1.BackupClass {
+func live(t *testing.T, mutate func(*backupv1.BackupClass)) *backupv1.BackupClass {
 	t.Helper()
 	c := shippedClass(t)
 	c.Generation = 4
@@ -87,13 +87,13 @@ func live(t *testing.T, mutate func(*backupv1alpha1.BackupClass)) *backupv1alpha
 	return &c
 }
 
-func withStamp(stamp string) func(*backupv1alpha1.BackupClass) {
-	return func(c *backupv1alpha1.BackupClass) {
+func withStamp(stamp string) func(*backupv1.BackupClass) {
+	return func(c *backupv1.BackupClass) {
 		if stamp == "" {
-			delete(c.Annotations, backupv1alpha1.ProviderVersionAnnotation)
+			delete(c.Annotations, backupv1.ProviderVersionAnnotation)
 			return
 		}
-		c.Annotations[backupv1alpha1.ProviderVersionAnnotation] = stamp
+		c.Annotations[backupv1.ProviderVersionAnnotation] = stamp
 	}
 }
 
@@ -102,7 +102,7 @@ func TestClaim(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		live        func(*backupv1alpha1.BackupClass)
+		live        func(*backupv1.BackupClass)
 		wantStatus  metav1.ConditionStatus
 		wantReason  string
 		wantMessage string
@@ -110,48 +110,48 @@ func TestClaim(t *testing.T) {
 		{
 			name:        "the shipped class",
 			wantStatus:  metav1.ConditionTrue,
-			wantReason:  backupv1alpha1.ReasonAccepted,
+			wantReason:  backupv1.ReasonAccepted,
 			wantMessage: "provider mongo executes BackupClass pbm",
 		},
 		{
 			name: "relabelled",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				c.Spec.DisplayName, c.Spec.Description = "Nightly", "What the platform team calls it"
 				c.Spec.UISchema = &runtime.RawExtension{Raw: []byte(`{"backup":{"order":["compression"]}}`)}
 			},
 			wantStatus: metav1.ConditionTrue,
-			wantReason: backupv1alpha1.ReasonAccepted,
+			wantReason: backupv1.ReasonAccepted,
 		},
 		{
 			name:        "a class the provider does not ship",
-			live:        func(c *backupv1alpha1.BackupClass) { c.Name = "pbm-physical" },
+			live:        func(c *backupv1.BackupClass) { c.Name = "pbm-physical" },
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  backupv1alpha1.ReasonUnknownClass,
+			wantReason:  backupv1.ReasonUnknownClass,
 			wantMessage: "provider mongo does not ship a BackupClass named pbm-physical",
 		},
 		{
 			name: "edited capabilities",
-			live: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.SupportsImport = false
-				c.Spec.BackupStorageClasses[0].TLS.InsecureSkipVerify = backupv1alpha1.TLSOptionSupported
+			live: func(c *backupv1.BackupClass) {
+				c.Spec.BackupImport = backupv1.BackupCapabilityNone
+				c.Spec.BackupStorageClasses[0].TLS.InsecureSkipVerify = backupv1.TLSOptionSupported
 				c.Spec.ProviderManaged.Limits.MaxStorages = new(int32(3))
 				c.Spec.ParametersSchema.OpenAPIV3Schema.Properties["level"] = apiextensionsv1.JSONSchemaProps{Type: "integer"}
 			},
 			wantStatus: metav1.ConditionFalse,
-			wantReason: backupv1alpha1.ReasonSpecDrift,
+			wantReason: backupv1.ReasonSpecDrift,
 			wantMessage: "the capabilities of BackupClass pbm differ from those of the class provider mongo ships: " +
-				"spec.backupStorageClasses[s3].tls.insecureSkipVerify, spec.parametersSchema, " +
-				"spec.providerManaged.limits.maxStorages, spec.supportsImport",
+				"spec.backupImport, spec.backupStorageClasses[s3].tls.insecureSkipVerify, " +
+				"spec.parametersSchema, spec.providerManaged.limits.maxStorages",
 		},
 		{
 			name: "a storage class added",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				c.Spec.BackupStorageClasses = append(c.Spec.BackupStorageClasses,
-					backupv1alpha1.BackupStorageClassSupport{Name: "gcs", AuthModes: []string{"AccessKey"}},
+					backupv1.BackupStorageClassSupport{Name: "gcs", AuthModes: []string{"AccessKey"}},
 				)
 			},
 			wantStatus: metav1.ConditionFalse,
-			wantReason: backupv1alpha1.ReasonSpecDrift,
+			wantReason: backupv1.ReasonSpecDrift,
 			wantMessage: "the capabilities of BackupClass pbm differ from those of the class provider mongo ships: " +
 				"spec.backupStorageClasses[gcs]",
 		},
@@ -159,36 +159,36 @@ func TestClaim(t *testing.T) {
 			name:       "an unstamped class with the shipped capabilities",
 			live:       withStamp(""),
 			wantStatus: metav1.ConditionTrue,
-			wantReason: backupv1alpha1.ReasonAccepted,
+			wantReason: backupv1.ReasonAccepted,
 		},
 		{
 			name: "an unstamped class with other capabilities",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				withStamp("")(c)
-				c.Spec.SupportsImport = false
+				c.Spec.BackupImport = backupv1.BackupCapabilityNone
 			},
 			wantStatus: metav1.ConditionFalse,
-			wantReason: backupv1alpha1.ReasonSpecDrift,
+			wantReason: backupv1.ReasonSpecDrift,
 		},
 		{
 			name: "the definition of a newer release",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				withStamp("1.3.0")(c)
-				c.Spec.SupportsImport = false
+				c.Spec.BackupImport = backupv1.BackupCapabilityNone
 			},
 			wantStatus: metav1.ConditionUnknown,
-			wantReason: backupv1alpha1.ReasonNewerDefinition,
+			wantReason: backupv1.ReasonNewerDefinition,
 			wantMessage: "BackupClass pbm is the definition of provider mongo release 1.3.0, newer than release 1.2.0, " +
 				"which this provider runs: waiting for the provider to be upgraded",
 		},
 		{
 			name: "the definition of an older release",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				withStamp("1.2.0-rc.1")(c)
-				c.Spec.SupportsImport = false
+				c.Spec.BackupImport = backupv1.BackupCapabilityNone
 			},
 			wantStatus: metav1.ConditionUnknown,
-			wantReason: backupv1alpha1.ReasonOlderDefinition,
+			wantReason: backupv1.ReasonOlderDefinition,
 			wantMessage: "BackupClass pbm is the definition of provider mongo release 1.2.0-rc.1, older than release 1.2.0, " +
 				"which this provider runs: waiting for the class to be upgraded",
 		},
@@ -196,21 +196,21 @@ func TestClaim(t *testing.T) {
 			name:       "a stamp that is not a version",
 			live:       withStamp("nightly"),
 			wantStatus: metav1.ConditionUnknown,
-			wantReason: backupv1alpha1.ReasonNewerDefinition,
+			wantReason: backupv1.ReasonNewerDefinition,
 		},
 		{
 			name:       "the same release spelled differently",
 			live:       withStamp("v1.2.0"),
 			wantStatus: metav1.ConditionTrue,
-			wantReason: backupv1alpha1.ReasonAccepted,
+			wantReason: backupv1.ReasonAccepted,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := Claim(live(t, tc.live), []backupv1alpha1.BackupClass{shippedClass(t)}, "mongo")
+			got, err := Claim(live(t, tc.live), []backupv1.BackupClass{shippedClass(t)}, "mongo")
 			require.NoError(t, err)
-			assert.Equal(t, backupv1alpha1.BackupClassConditionAccepted, got.Type)
+			assert.Equal(t, backupv1.BackupClassConditionAccepted, got.Type)
 			assert.Equal(t, int64(4), got.ObservedGeneration)
 			assert.Equal(t, tc.wantStatus, got.Status)
 			assert.Equal(t, tc.wantReason, got.Reason)
@@ -224,12 +224,12 @@ func TestClaim(t *testing.T) {
 func TestClaim_ShippedClassWithoutStamp(t *testing.T) {
 	t.Parallel()
 	shipped := shippedClass(t)
-	delete(shipped.Annotations, backupv1alpha1.ProviderVersionAnnotation)
+	delete(shipped.Annotations, backupv1.ProviderVersionAnnotation)
 
-	got, err := Claim(live(t, nil), []backupv1alpha1.BackupClass{shipped}, "mongo")
+	got, err := Claim(live(t, nil), []backupv1.BackupClass{shipped}, "mongo")
 	require.NoError(t, err)
 	assert.Equal(t, metav1.ConditionUnknown, got.Status)
-	assert.Equal(t, backupv1alpha1.ReasonNewerDefinition, got.Reason)
+	assert.Equal(t, backupv1.ReasonNewerDefinition, got.Reason)
 	assert.Contains(t, got.Message, "newer than an unstamped release")
 }
 
@@ -239,64 +239,63 @@ func TestClaim_ShippedClassWithoutStamp(t *testing.T) {
 func TestCapabilities_Normalization(t *testing.T) {
 	t.Parallel()
 
-	azure := func(c *backupv1alpha1.BackupClass) {
-		c.Spec.BackupStorageClasses = append(c.Spec.BackupStorageClasses, backupv1alpha1.BackupStorageClassSupport{
+	azure := func(c *backupv1.BackupClass) {
+		c.Spec.BackupStorageClasses = append(c.Spec.BackupStorageClasses, backupv1.BackupStorageClassSupport{
 			Name: "azure", AuthModes: []string{"AccessKey"},
 		})
 	}
-	azureTLS := func(tls *backupv1alpha1.BackupStorageTLSSupport) func(*backupv1alpha1.BackupClass) {
-		return func(c *backupv1alpha1.BackupClass) { c.Spec.BackupStorageClasses[1].TLS = tls }
+	azureTLS := func(tls *backupv1.BackupStorageTLSSupport) func(*backupv1.BackupClass) {
+		return func(c *backupv1.BackupClass) { c.Spec.BackupStorageClasses[1].TLS = tls }
 	}
 
 	tests := []struct {
 		name    string
-		shipped func(*backupv1alpha1.BackupClass)
-		live    func(*backupv1alpha1.BackupClass)
+		shipped func(*backupv1.BackupClass)
+		live    func(*backupv1.BackupClass)
 	}{
 		{
 			name: "defaulted tls settings",
-			live: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.BackupStorageClasses[0].TLS.InsecureSkipVerify = backupv1alpha1.TLSOptionNone
+			live: func(c *backupv1.BackupClass) {
+				c.Spec.BackupStorageClasses[0].TLS.InsecureSkipVerify = backupv1.TLSOptionNone
 			},
 		},
 		{
 			name:    "a tls block of defaults where the shipped class has none",
 			shipped: azure,
-			live: azureTLS(&backupv1alpha1.BackupStorageTLSSupport{
-				CustomCA: backupv1alpha1.TLSOptionNone, InsecureSkipVerify: backupv1alpha1.TLSOptionNone,
+			live: azureTLS(&backupv1.BackupStorageTLSSupport{
+				CustomCA: backupv1.TLSOptionNone, InsecureSkipVerify: backupv1.TLSOptionNone,
 			}),
 		},
 		{
 			name:    "an empty tls block where the shipped class has none",
 			shipped: azure,
-			live:    azureTLS(&backupv1alpha1.BackupStorageTLSSupport{}),
+			live:    azureTLS(&backupv1.BackupStorageTLSSupport{}),
 		},
 		{
 			name:    "empty limits where the shipped class has none",
-			shipped: func(c *backupv1alpha1.BackupClass) { c.Spec.ProviderManaged.Limits = nil },
-			live: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.ProviderManaged.Limits = &backupv1alpha1.BackupClassLimits{}
+			shipped: func(c *backupv1.BackupClass) { c.Spec.ProviderManaged.Limits = nil },
+			live: func(c *backupv1.BackupClass) {
+				c.Spec.ProviderManaged.Limits = &backupv1.BackupClassLimits{}
 			},
 		},
 		{
 			name: "a defaulted volume snapshot className",
-			shipped: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+			shipped: func(c *backupv1.BackupClass) {
+				c.Spec.VolumeSnapshot = &backupv1.BackupClassVolumeSnapshot{}
 			},
-			live: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.VolumeSnapshot.ClassName = backupv1alpha1.VolumeSnapshotOptionNone
+			live: func(c *backupv1.BackupClass) {
+				c.Spec.VolumeSnapshot.ClassName = backupv1.VolumeSnapshotOptionNone
 			},
 		},
 		{
 			name: "empty lists",
-			live: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.InstanceConstraints.RequiredFields = []string{}
+			live: func(c *backupv1.BackupClass) {
 				c.Spec.ProviderManaged.PITRParametersSchema.OpenAPIV3Schema.Required = []string{}
 			},
 		},
 		{
 			name: "schema values re-encoded",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				p := c.Spec.ParametersSchema.OpenAPIV3Schema.Properties["compression"]
 				p.Default = &apiextensionsv1.JSON{Raw: []byte(` "s2" `)}
 				p.Enum = []apiextensionsv1.JSON{{Raw: []byte(`"s2"`)}, {Raw: []byte(` "gzip"`)}}
@@ -311,7 +310,7 @@ func TestCapabilities_Normalization(t *testing.T) {
 			if tc.shipped != nil {
 				tc.shipped(&shipped)
 			}
-			c := live(t, func(c *backupv1alpha1.BackupClass) {
+			c := live(t, func(c *backupv1.BackupClass) {
 				if tc.shipped != nil {
 					tc.shipped(c)
 				}
@@ -329,7 +328,7 @@ func TestCapabilities_Normalization(t *testing.T) {
 func TestCapabilityDiff_VolumeSnapshotPresence(t *testing.T) {
 	t.Parallel()
 	shipped := shippedClass(t)
-	shipped.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+	shipped.Spec.VolumeSnapshot = &backupv1.BackupClassVolumeSnapshot{}
 	drift, err := CapabilityDiff(&live(t, nil).Spec, &shipped.Spec)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"spec.volumeSnapshot"}, drift)
@@ -343,19 +342,19 @@ func TestCapabilities_KeepsSchemaContents(t *testing.T) {
 
 	tests := []struct {
 		name string
-		live func(*backupv1alpha1.BackupClass)
+		live func(*backupv1.BackupClass)
 		want []string
 	}{
 		{
 			name: "additionalProperties false removed",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				c.Spec.BackupStorageClasses[0].ParametersSchema.OpenAPIV3Schema.AdditionalProperties = nil
 			},
 			want: []string{"spec.backupStorageClasses[s3].parametersSchema"},
 		},
 		{
 			name: "an empty schema where the shipped class has none",
-			live: func(c *backupv1alpha1.BackupClass) {
+			live: func(c *backupv1.BackupClass) {
 				c.Spec.RestoreParametersSchema.OpenAPIV3Schema = &apiextensionsv1.JSONSchemaProps{}
 			},
 			want: []string{"spec.restoreParametersSchema"},

@@ -22,7 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 func TestPodsScheduled(t *testing.T) {
@@ -59,17 +59,17 @@ func TestPodsScheduled(t *testing.T) {
 		{
 			name: "no pods yet",
 			pods: map[string][]corev1.Pod{"engine": nil},
-			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonScheduled},
+			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonScheduled},
 		},
 		{
 			name: "every pod has a node",
 			pods: map[string][]corev1.Pod{"engine": {running, running, running}},
-			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonScheduled},
+			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonScheduled},
 		},
 		{
 			name:        "short waits are not reported, the first to pass the grace period sets the recheck",
 			pods:        map[string][]corev1.Pod{"engine": {running, pendingFor(20*time.Second, antiAffinity), pendingFor(50*time.Second, antiAffinity)}},
-			want:        metav1.Condition{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonScheduled},
+			want:        metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonScheduled},
 			wantRecheck: 10 * time.Second,
 		},
 		{
@@ -77,7 +77,7 @@ func TestPodsScheduled(t *testing.T) {
 			pods: map[string][]corev1.Pod{"engine": {running, running, pendingFor(2*time.Minute, antiAffinity)}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionFalse,
-				Reason:  v1alpha1.ReasonUnschedulable,
+				Reason:  oecorev1.ReasonUnschedulable,
 				Message: "engine: 1 of 3 pods cannot be scheduled: 0/4 nodes are available: 1 node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }, 3 node(s) didn't match pod anti-affinity rules.",
 			},
 		},
@@ -86,7 +86,7 @@ func TestPodsScheduled(t *testing.T) {
 			pods: map[string][]corev1.Pod{"engine": {pendingFor(2*time.Minute, withDRANote)}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionFalse,
-				Reason:  v1alpha1.ReasonUnschedulable,
+				Reason:  oecorev1.ReasonUnschedulable,
 				Message: "engine: 1 of 1 pods cannot be scheduled: 0/1 nodes are available: 1 Insufficient memory.",
 			},
 		},
@@ -99,7 +99,7 @@ func TestPodsScheduled(t *testing.T) {
 			},
 			want: metav1.Condition{
 				Status: metav1.ConditionFalse,
-				Reason: v1alpha1.ReasonUnschedulable,
+				Reason: oecorev1.ReasonUnschedulable,
 				Message: "configServer: 2 of 3 pods cannot be scheduled: 0/4 nodes are available: 1 node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }, 3 node(s) didn't match pod anti-affinity rules.\n" +
 					"engine: 1 of 2 pods cannot be scheduled: 0/1 nodes are available: 1 Insufficient memory.",
 			},
@@ -168,19 +168,19 @@ func TestPodsReady(t *testing.T) {
 		{
 			name: "no pods yet",
 			pods: map[string][]corev1.Pod{"engine": nil},
-			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonReady},
+			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonReady},
 		},
 		{
 			name: "every pod is ready",
 			pods: map[string][]corev1.Pod{"engine": {ready, ready}, "proxy": {ready}},
-			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonReady},
+			want: metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonReady},
 		},
 		{
 			name: "a starting pod is in progress, not a problem",
 			pods: map[string][]corev1.Pod{"engine": {ready, ready, starting}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionUnknown,
-				Reason:  v1alpha1.ReasonNotReady,
+				Reason:  oecorev1.ReasonNotReady,
 				Message: "engine: 1 of 3 pods are not ready",
 			},
 		},
@@ -189,7 +189,7 @@ func TestPodsReady(t *testing.T) {
 			pods: map[string][]corev1.Pod{"engine": {ready, crashing(2)}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionUnknown,
-				Reason:  v1alpha1.ReasonNotReady,
+				Reason:  oecorev1.ReasonNotReady,
 				Message: "engine: 1 of 2 pods are not ready",
 			},
 		},
@@ -198,7 +198,7 @@ func TestPodsReady(t *testing.T) {
 			pods: map[string][]corev1.Pod{"engine": {ready, crashing(3), crashing(40)}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionFalse,
-				Reason:  v1alpha1.ReasonCrashLoopBackOff,
+				Reason:  oecorev1.ReasonCrashLoopBackOff,
 				Message: "engine: 2 of 3 pods keep crashing: container mongod last exited with OOMKilled (exit code 137)",
 			},
 		},
@@ -207,7 +207,7 @@ func TestPodsReady(t *testing.T) {
 			pods: map[string][]corev1.Pod{"engine": {waiting("ErrImagePull", "pull access denied", time.Minute)}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionUnknown,
-				Reason:  v1alpha1.ReasonNotReady,
+				Reason:  oecorev1.ReasonNotReady,
 				Message: "engine: 1 of 1 pods are not ready",
 			},
 			wantRecheck: 2 * time.Minute,
@@ -217,7 +217,7 @@ func TestPodsReady(t *testing.T) {
 			pods: map[string][]corev1.Pod{"engine": {waiting("ErrImagePull", `pull access denied for percona/mongod, repository does not exist`, backOffGrace)}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionFalse,
-				Reason:  v1alpha1.ReasonImagePullBackOff,
+				Reason:  oecorev1.ReasonImagePullBackOff,
 				Message: "engine: 1 of 1 pods cannot pull their image: pull access denied for percona/mongod, repository does not exist",
 			},
 		},
@@ -226,7 +226,7 @@ func TestPodsReady(t *testing.T) {
 			pods: map[string][]corev1.Pod{"engine": {initConfigError}},
 			want: metav1.Condition{
 				Status:  metav1.ConditionFalse,
-				Reason:  v1alpha1.ReasonCreateContainerConfigError,
+				Reason:  oecorev1.ReasonCreateContainerConfigError,
 				Message: `engine: 1 of 1 pods cannot create their containers: secret "db-users" not found`,
 			},
 		},
@@ -238,7 +238,7 @@ func TestPodsReady(t *testing.T) {
 			},
 			want: metav1.Condition{
 				Status: metav1.ConditionFalse,
-				Reason: v1alpha1.ReasonCrashLoopBackOff,
+				Reason: oecorev1.ReasonCrashLoopBackOff,
 				Message: "engine: 1 of 3 pods cannot pull their image: Back-off pulling image\n" +
 					"proxy: 1 of 2 pods keep crashing: container mongod last exited with OOMKilled (exit code 137)",
 			},
@@ -289,7 +289,7 @@ func TestPodFailure_CrashLoop(t *testing.T) {
 			}},
 		}}
 	}
-	const crashLoop = v1alpha1.ReasonCrashLoopBackOff
+	const crashLoop = oecorev1.ReasonCrashLoopBackOff
 
 	tests := []struct {
 		name        string
@@ -328,7 +328,7 @@ func TestPodFailure_CrashLoop(t *testing.T) {
 		{name: "recovered: up for long enough and Ready", pod: pod(true, 6, runningFor(crashLoopQuiet))},
 		{
 			name: "recovered: up for long enough, and not Ready for another reason",
-			pod:  pod(false, 6, runningFor(20*time.Minute)), want: v1alpha1.ReasonNotReady,
+			pod:  pod(false, 6, runningFor(20*time.Minute)), want: oecorev1.ReasonNotReady,
 		},
 		{
 			name: "a pod with many old restarts that restarted once is reported for a while",
@@ -336,7 +336,7 @@ func TestPodFailure_CrashLoop(t *testing.T) {
 		},
 
 		// It does not fire while a pod is merely starting.
-		{name: "starting: backing off after two restarts", pod: pod(false, 2, backingOff), want: v1alpha1.ReasonNotReady},
+		{name: "starting: backing off after two restarts", pod: pod(false, 2, backingOff), want: oecorev1.ReasonNotReady},
 		{name: "starting: up after two restarts", pod: pod(true, 2, runningFor(time.Second))},
 		{
 			name: "an init container that finished after several attempts is not looping",
@@ -386,18 +386,18 @@ func TestPodFailure_BackOffWithoutRestarts(t *testing.T) {
 	}{
 		{
 			name: "an image that cannot be pulled yet", pod: pod("ImagePullBackOff", backOffGrace-time.Second),
-			want: v1alpha1.ReasonNotReady, wantRecheck: time.Second,
+			want: oecorev1.ReasonNotReady, wantRecheck: time.Second,
 		},
-		{name: "an image that still cannot be pulled", pod: pod("ImagePullBackOff", backOffGrace), want: v1alpha1.ReasonImagePullBackOff},
+		{name: "an image that still cannot be pulled", pod: pod("ImagePullBackOff", backOffGrace), want: oecorev1.ReasonImagePullBackOff},
 		{
 			name: "a container that cannot be created yet", pod: pod("CreateContainerConfigError", time.Minute),
-			want: v1alpha1.ReasonNotReady, wantRecheck: backOffGrace - time.Minute,
+			want: oecorev1.ReasonNotReady, wantRecheck: backOffGrace - time.Minute,
 		},
 		{
 			name: "a container that still cannot be created", pod: pod("CreateContainerConfigError", time.Hour),
-			want: v1alpha1.ReasonCreateContainerConfigError,
+			want: oecorev1.ReasonCreateContainerConfigError,
 		},
-		{name: "a container that is being created", pod: pod("ContainerCreating", time.Hour), want: v1alpha1.ReasonNotReady},
+		{name: "a container that is being created", pod: pod("ContainerCreating", time.Hour), want: oecorev1.ReasonNotReady},
 	}
 
 	for _, tt := range tests {

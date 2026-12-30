@@ -22,10 +22,10 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -38,36 +38,36 @@ func TestOwnership_OnlyClaimedClasses(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		class *backupv1alpha1.BackupClass
+		class *backupv1.BackupClass
 		want  bool
 	}{
-		{name: "a class of this provider", class: testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), want: true},
-		{name: "a class of another provider", class: testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "other")},
+		{name: "a class of this provider", class: testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"), want: true},
+		{name: "a class of another provider", class: testBackupClass(backupv1.BackupExecutionModeProviderManaged, "other")},
 		{name: "a class of another execution mode", class: testBackupClass(otherMode)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tc.class.Spec.SupportsImport = true
+			tc.class.Spec.BackupImport = backupv1.BackupCapabilitySupported
 			in := readyTestInstance(nil)
-			backup := &backupv1alpha1.Backup{
+			backup := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: in.Namespace},
-				Spec: backupv1alpha1.BackupSpec{
+				Spec: backupv1.BackupSpec{
 					ClassRef:   common.ObjectRef{Name: tc.class.Name},
 					StorageRef: common.ObjectRef{Name: "s3-prod"},
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
+					Origin: backupv1.BackupOrigin{
+						Type:        backupv1.BackupOriginTypeInstance,
 						InstanceRef: &common.ObjectRef{Name: in.Name},
 					},
 				},
 			}
-			restore := &backupv1alpha1.Restore{
+			restore := &backupv1.Restore{
 				ObjectMeta: metav1.ObjectMeta{Name: "back", Namespace: in.Namespace},
-				Spec: backupv1alpha1.RestoreSpec{
+				Spec: backupv1.RestoreSpec{
 					InstanceRef: common.ObjectRef{Name: in.Name},
-					DataSource: backupv1alpha1.DataSource{
-						Type:   backupv1alpha1.DataSourceTypeBackup,
-						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: backup.Name}},
+					DataSource: backupv1.DataSource{
+						Type:   backupv1.DataSourceTypeBackup,
+						Backup: &backupv1.DataSourceBackup{BackupRef: common.ObjectRef{Name: backup.Name}},
 					},
 				},
 			}
@@ -93,13 +93,13 @@ func TestOwnership_OnlyClaimedClasses(t *testing.T) {
 // provider does not make the backups of another provider's Instance its own.
 func TestOwnership_InstanceOfAnotherProvider(t *testing.T) {
 	t.Parallel()
-	in := readyTestInstance(func(in *v1alpha1.Instance) { in.Spec.ProviderRef.Name = "other" })
-	class := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
-	backup := &backupv1alpha1.Backup{
+	in := readyTestInstance(func(in *oecorev1.Instance) { in.Spec.ProviderRef.Name = "other" })
+	class := testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: in.Namespace},
-		Spec: backupv1alpha1.BackupSpec{
+		Spec: backupv1.BackupSpec{
 			ClassRef: common.ObjectRef{Name: class.Name},
-			Origin:   backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &common.ObjectRef{Name: in.Name}},
+			Origin:   backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &common.ObjectRef{Name: in.Name}},
 		},
 	}
 	c := newFakeClient(newTestScheme(), class, in, backup)
@@ -115,17 +115,17 @@ func TestOwnership_InstanceOfAnotherProvider(t *testing.T) {
 func TestOwnership_ReconcileIgnoresInstanceOfAnotherProvider(t *testing.T) {
 	t.Parallel()
 
-	foreign := func(in *v1alpha1.Instance) {
+	foreign := func(in *oecorev1.Instance) {
 		in.Spec.ProviderRef = common.ObjectRef{Name: "other-provider"}
 		in.Labels = map[string]string{contract.ProviderLabel: "other-provider"}
 		in.Status.ObservedGeneration = 1
 	}
 	tests := []struct {
 		name   string
-		mutate func(*v1alpha1.Instance)
+		mutate func(*oecorev1.Instance)
 	}{
 		{name: "live", mutate: foreign},
-		{name: "being deleted", mutate: func(in *v1alpha1.Instance) {
+		{name: "being deleted", mutate: func(in *oecorev1.Instance) {
 			foreign(in)
 			deleted := metav1.NewTime(time.Date(2026, 3, 1, 11, 0, 0, 0, time.UTC))
 			in.DeletionTimestamp = &deleted
@@ -143,7 +143,7 @@ func TestOwnership_ReconcileIgnoresInstanceOfAnotherProvider(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, in.ResourceVersion, got.ResourceVersion, "the Instance is not written")
 			assert.Equal(t, "other-provider", got.Labels[contract.ProviderLabel])
-			assert.Equal(t, []string{finalizerName}, got.Finalizers)
+			assert.Equal(t, []string{instanceFinalizer.name()}, got.Finalizers)
 			assert.Zero(t, st.writes, "no status write")
 			assert.Zero(t, p.syncs, "no Sync")
 			assert.Zero(t, p.calls, "no Validate")

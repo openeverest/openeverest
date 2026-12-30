@@ -22,12 +22,12 @@ import (
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListInstances returns list of instances that match the criteria.
-func (k *Kubernetes) ListInstances(ctx context.Context, opts ...ctrlclient.ListOption) (*v1alpha1.InstanceList, error) {
-	result := &v1alpha1.InstanceList{}
+func (k *Kubernetes) ListInstances(ctx context.Context, opts ...ctrlclient.ListOption) (*oecorev1.InstanceList, error) {
+	result := &oecorev1.InstanceList{}
 	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
 		return nil, err
 	}
@@ -35,8 +35,8 @@ func (k *Kubernetes) ListInstances(ctx context.Context, opts ...ctrlclient.ListO
 }
 
 // GetInstance returns instance that matches the criteria.
-func (k *Kubernetes) GetInstance(ctx context.Context, key ctrlclient.ObjectKey) (*v1alpha1.Instance, error) {
-	result := &v1alpha1.Instance{}
+func (k *Kubernetes) GetInstance(ctx context.Context, key ctrlclient.ObjectKey) (*oecorev1.Instance, error) {
+	result := &oecorev1.Instance{}
 	if err := k.k8sClient.Get(ctx, key, result); err != nil {
 		return nil, err
 	}
@@ -44,12 +44,12 @@ func (k *Kubernetes) GetInstance(ctx context.Context, key ctrlclient.ObjectKey) 
 }
 
 // DeleteInstance deletes instance that matches the criteria.
-func (k *Kubernetes) DeleteInstance(ctx context.Context, obj *v1alpha1.Instance) error {
+func (k *Kubernetes) DeleteInstance(ctx context.Context, obj *oecorev1.Instance) error {
 	return k.k8sClient.Delete(ctx, obj)
 }
 
 // CreateInstance creates instance.
-func (k *Kubernetes) CreateInstance(ctx context.Context, instance *v1alpha1.Instance) (*v1alpha1.Instance, error) {
+func (k *Kubernetes) CreateInstance(ctx context.Context, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	if err := k.k8sClient.Create(ctx, instance); err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (k *Kubernetes) CreateInstance(ctx context.Context, instance *v1alpha1.Inst
 
 // UpdateInstance updates instance.This is for PUT operation, which replaces the entire resource with the new one.
 // If you want to update only specific fields, use PatchInstance instead.
-func (k *Kubernetes) UpdateInstance(ctx context.Context, instance *v1alpha1.Instance) (*v1alpha1.Instance, error) {
+func (k *Kubernetes) UpdateInstance(ctx context.Context, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	if err := k.k8sClient.Update(ctx, instance); err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (k *Kubernetes) UpdateInstance(ctx context.Context, instance *v1alpha1.Inst
 }
 
 // PatchInstance patches instance using the provided patch.
-func (k *Kubernetes) PatchInstance(ctx context.Context, instance *v1alpha1.Instance, patch ctrlclient.Patch, opts ...ctrlclient.PatchOption) (*v1alpha1.Instance, error) {
+func (k *Kubernetes) PatchInstance(ctx context.Context, instance *oecorev1.Instance, patch ctrlclient.Patch, opts ...ctrlclient.PatchOption) (*oecorev1.Instance, error) {
 	if err := k.k8sClient.Patch(ctx, instance, patch, opts...); err != nil {
 		return nil, err
 	}

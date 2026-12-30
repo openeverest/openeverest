@@ -38,7 +38,7 @@ import (
 const (
 	// ProgressName is the name of the ConfigMap that holds the progress
 	// record, in the system namespace.
-	ProgressName = "everest-v1-to-v2-progress"
+	ProgressName = "openeverest-v1-to-v2-progress"
 	// ProgressKey is the key of the record in the ConfigMap.
 	ProgressKey = "progress.json"
 	// ProgressSchemaVersion is the version of the record's format.

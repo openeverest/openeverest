@@ -28,10 +28,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
@@ -44,28 +44,28 @@ func TestCreateBackup_Validation(t *testing.T) {
 	namespace := "test-namespace"
 	cluster := k8shandler.ServedClusterName
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-instance", Namespace: namespace},
-		Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
+		Spec:       oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
 	}
-	supportedClass := judgedClass("supported-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	unsupportedClass := judgedClass("unsupported-class", "other-provider", backupv1alpha1.CompatibilityCompatible, "")
-	driftClass := judgedClass("drift-class", "test-provider", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
-	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
+	supportedClass := judgedClass("supported-class", "test-provider", common.CompatibilityCompatible, "")
+	unsupportedClass := judgedClass("unsupported-class", "other-provider", common.CompatibilityCompatible, "")
+	driftClass := judgedClass("drift-class", "test-provider", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift)
+	pendingClass := judgedClass("pending-class", "test-provider", common.CompatibilityPending, backupv1.ReasonClassNotAccepted)
 	storage := judgedStorage("test-storage", namespace,
-		storageVerdict{class: supportedClass, compatibility: backupv1alpha1.CompatibilityCompatible},
-		storageVerdict{class: unsupportedClass, compatibility: backupv1alpha1.CompatibilityCompatible},
-		storageVerdict{class: driftClass, compatibility: backupv1alpha1.CompatibilityCompatible},
+		storageVerdict{class: supportedClass, compatibility: common.CompatibilityCompatible},
+		storageVerdict{class: unsupportedClass, compatibility: common.CompatibilityCompatible},
+		storageVerdict{class: driftClass, compatibility: common.CompatibilityCompatible},
 	)
 	gcsStorage := judgedStorage("gcs-storage", namespace,
-		storageVerdict{class: supportedClass, compatibility: backupv1alpha1.CompatibilityIncompatible, reason: backupv1alpha1.ReasonParameterUnsupported},
+		storageVerdict{class: supportedClass, compatibility: common.CompatibilityIncompatible, reason: backupv1.ReasonParameterUnsupported},
 	)
-	newBackup := func(name, class, storage string) *backupv1alpha1.Backup {
-		return &backupv1alpha1.Backup{
+	newBackup := func(name, class, storage string) *backupv1.Backup {
+		return &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin: backupv1alpha1.BackupOrigin{
-					Type:        backupv1alpha1.BackupOriginTypeInstance,
+			Spec: backupv1.BackupSpec{
+				Origin: backupv1.BackupOrigin{
+					Type:        backupv1.BackupOriginTypeInstance,
 					InstanceRef: &common.ObjectRef{Name: "test-instance"},
 				},
 				StorageRef: common.ObjectRef{Name: storage},
@@ -75,14 +75,14 @@ func TestCreateBackup_Validation(t *testing.T) {
 	}
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 
 	errServerUnavailable := errors.New("server unavailable")
 
 	tests := []struct {
 		name               string
-		backup             *backupv1alpha1.Backup
+		backup             *backupv1.Backup
 		objects            []ctrlclient.Object
 		err                string
 		wantSentinel       error  // if set, err must also satisfy errors.Is(err, wantSentinel)
@@ -93,11 +93,11 @@ func TestCreateBackup_Validation(t *testing.T) {
 	}{
 		{
 			name: "instance not found fails",
-			backup: &backupv1alpha1.Backup{
+			backup: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: namespace},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type:        backupv1.BackupOriginTypeInstance,
 						InstanceRef: &common.ObjectRef{Name: "missing-instance"},
 					},
 					StorageRef: common.ObjectRef{Name: "test-storage"},
@@ -111,11 +111,11 @@ func TestCreateBackup_Validation(t *testing.T) {
 		},
 		{
 			name: "storage not found fails",
-			backup: &backupv1alpha1.Backup{
+			backup: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b2", Namespace: namespace},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type:        backupv1.BackupOriginTypeInstance,
 						InstanceRef: &common.ObjectRef{Name: "test-instance"},
 					},
 					StorageRef: common.ObjectRef{Name: "missing-storage"},
@@ -129,11 +129,11 @@ func TestCreateBackup_Validation(t *testing.T) {
 		},
 		{
 			name: "class not found fails",
-			backup: &backupv1alpha1.Backup{
+			backup: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b3", Namespace: namespace},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type:        backupv1.BackupOriginTypeInstance,
 						InstanceRef: &common.ObjectRef{Name: "test-instance"},
 					},
 					StorageRef: common.ObjectRef{Name: "test-storage"},
@@ -180,11 +180,11 @@ func TestCreateBackup_Validation(t *testing.T) {
 		},
 		{
 			name: "instance lookup server error fails",
-			backup: &backupv1alpha1.Backup{
+			backup: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b6", Namespace: namespace},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type:        backupv1.BackupOriginTypeInstance,
 						InstanceRef: &common.ObjectRef{Name: "server-error-instance"},
 					},
 					StorageRef: common.ObjectRef{Name: "test-storage"},
@@ -199,11 +199,11 @@ func TestCreateBackup_Validation(t *testing.T) {
 		},
 		{
 			name: "valid refs pass",
-			backup: &backupv1alpha1.Backup{
+			backup: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b5", Namespace: namespace},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type:        backupv1.BackupOriginTypeInstance,
 						InstanceRef: &common.ObjectRef{Name: "test-instance"},
 					},
 					StorageRef: common.ObjectRef{Name: "test-storage"},

@@ -29,7 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // Tone says how to style the status word. It answers "wait or act?" and
@@ -85,7 +85,7 @@ type Input struct {
 }
 
 // FromInstance adapts the Kubernetes type.
-func FromInstance(inst *corev1alpha1.Instance) Input {
+func FromInstance(inst *oecorev1.Instance) Input {
 	return Input{
 		Meta:               &inst.ObjectMeta,
 		ObservedGeneration: inst.Status.ObservedGeneration,
@@ -145,7 +145,7 @@ func Describe(in Input, _ time.Time) Display {
 	}
 	if unattended := in.unattended(); unattended != nil {
 		d.Message = unattended.Message
-	} else if ready := in.condition(corev1alpha1.ConditionReady); ready != nil && !d.Stale {
+	} else if ready := in.condition(oecorev1.ConditionReady); ready != nil && !d.Stale {
 		d.Message = ready.Message
 	}
 	d.Sentence = in.sentence(d)
@@ -169,11 +169,11 @@ func (in Input) tone() Tone {
 		// says nothing about the current one: a fix may just have been
 		// pushed.
 		return ToneProgress
-	case in.isTrue(corev1alpha1.ConditionStalled):
+	case in.isTrue(oecorev1.ConditionStalled):
 		return ToneError
-	case in.isTrue(corev1alpha1.ConditionNeedsAttention):
+	case in.isTrue(oecorev1.ConditionNeedsAttention):
 		return ToneAttention
-	case in.isTrue(corev1alpha1.ConditionReady):
+	case in.isTrue(oecorev1.ConditionReady):
 		return ToneOK
 	default:
 		return ToneProgress
@@ -184,21 +184,21 @@ func (in Input) tone() Tone {
 // while it is honoured, otherwise the reason of the Ready condition, unless
 // that condition is missing or describes an older spec.
 func (in Input) reason(tone Tone) string {
-	ready := in.condition(corev1alpha1.ConditionReady)
+	ready := in.condition(oecorev1.ConditionReady)
 	unattended := in.unattended()
 	switch {
 	case unattended != nil && unattended.Reason != "":
 		return unattended.Reason
 	case tone == ToneStopped && !in.stale():
-		return corev1alpha1.ReasonStopped
+		return oecorev1.ReasonStopped
 	case ready != nil && ready.Reason != "" && !in.stale():
 		return ready.Reason
 	case tone == ToneDeleting:
-		return corev1alpha1.ReasonDeleting
+		return oecorev1.ReasonDeleting
 	case in.neverUp():
-		return corev1alpha1.ReasonCreating
+		return oecorev1.ReasonCreating
 	default:
-		return corev1alpha1.ReasonApplyingChanges
+		return oecorev1.ReasonApplyingChanges
 	}
 }
 
@@ -206,7 +206,7 @@ func (in Input) reason(tone Tone) string {
 // status is stale: whether clients can connect is observed, and does not
 // depend on which spec was applied.
 func (in Input) availability() Availability {
-	available := in.condition(corev1alpha1.ConditionAvailable)
+	available := in.condition(oecorev1.ConditionAvailable)
 	switch {
 	case available == nil:
 		return AvailableUnknown
@@ -243,19 +243,19 @@ func (in Input) since(tone Tone, reason string) *time.Time {
 // the tones a condition decides.
 func (in Input) decidingCondition(tone Tone) string {
 	if tone != ToneDeleting && in.unattended() != nil {
-		return corev1alpha1.ConditionUnattended
+		return oecorev1.ConditionUnattended
 	}
 	switch tone {
 	case ToneError:
-		return corev1alpha1.ConditionStalled
+		return oecorev1.ConditionStalled
 	case ToneAttention:
-		return corev1alpha1.ConditionNeedsAttention
+		return oecorev1.ConditionNeedsAttention
 	case ToneProgress:
-		return corev1alpha1.ConditionReconciling
+		return oecorev1.ConditionReconciling
 	case ToneOK:
-		return corev1alpha1.ConditionReady
+		return oecorev1.ConditionReady
 	case ToneStopped:
-		return corev1alpha1.ConditionStopped
+		return oecorev1.ConditionStopped
 	case ToneDeleting, ToneUnknown:
 		return ""
 	}
@@ -263,17 +263,17 @@ func (in Input) decidingCondition(tone Tone) string {
 }
 
 func (in Input) isStopped() bool {
-	return in.isTrue(corev1alpha1.ConditionStopped)
+	return in.isTrue(oecorev1.ConditionStopped)
 }
 
 // sentence joins availability and the status word.
 func (in Input) sentence(d Display) string {
 	if d.Tone == ToneDeleting {
-		if d.Reason == corev1alpha1.ReasonDeleting {
+		if d.Reason == oecorev1.ReasonDeleting {
 			return d.Label
 		}
 		// Cleanup is waiting for something, and the status word says what.
-		return Label(corev1alpha1.ReasonDeleting) + sentenceSeparator + d.Label
+		return Label(oecorev1.ReasonDeleting) + sentenceSeparator + d.Label
 	}
 	switch {
 	case in.neverUp(), d.Tone == ToneStopped:
@@ -311,9 +311,9 @@ func WaitOutcome(in Input) Outcome {
 		return Failed
 	case in.stale():
 		return Pending
-	case in.isTrue(corev1alpha1.ConditionStalled):
+	case in.isTrue(oecorev1.ConditionStalled):
 		return Failed
-	case in.isTrue(corev1alpha1.ConditionReady):
+	case in.isTrue(oecorev1.ConditionReady):
 		return Succeeded
 	default:
 		return Pending
@@ -342,7 +342,7 @@ func (in Input) deleting() bool {
 // neverUp reports whether the database has not been available yet. The
 // phase is the only record of that, and it only changes the wording.
 func (in Input) neverUp() bool {
-	return in.Phase == "" || in.Phase == string(corev1alpha1.InstancePhasePending)
+	return in.Phase == "" || in.Phase == string(oecorev1.InstancePhasePending)
 }
 
 // stale reports whether the status describes an older spec than the current
@@ -360,7 +360,7 @@ func (in Input) unattended() *metav1.Condition {
 	if !in.stale() {
 		return nil
 	}
-	c := in.condition(corev1alpha1.ConditionUnattended)
+	c := in.condition(oecorev1.ConditionUnattended)
 	if c == nil || (c.Status != metav1.ConditionTrue && c.Status != metav1.ConditionUnknown) {
 		return nil
 	}

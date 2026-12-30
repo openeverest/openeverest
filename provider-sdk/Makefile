@@ -17,8 +17,8 @@ build: ## Build the provider-sdk CLI binary.
 install: ## Install the provider-sdk CLI binary to $GOPATH/bin.
 	go install ./cmd/provider-sdk
 
-.PHONY: gen
-gen: ## Regenerate the committed copies of the chart templates generate writes, and their Helm test suites.
+.PHONY: generate
+generate: ## Regenerate the committed copies of the chart templates generate writes, and their Helm test suites.
 	go run ./hack/gen-compat-tests
 
 .PHONY: test
@@ -29,9 +29,9 @@ test: ## Run unit tests.
 scaffold-e2e: ## Scaffold a provider and generate, build and test it against this checkout's OpenEverest modules.
 	hack/scaffold-e2e.sh
 
-.PHONY: check-release
-check-release: ## Check go.mod and the scaffold require a released OpenEverest, as a release must (run by the release workflow).
-	go run ./hack/check-release-core
+.PHONY: migrate-consumers
+migrate-consumers: ## Run migrate on the providers and integrations hack/migrate-consumers/consumers.yaml lists, against this checkout's modules, and build them, compile their tests and vet them.
+	GOWORK=off go run ./hack/migrate-consumers $(if $(ONLY),-only $(ONLY))
 
 .PHONY: test-helm
 test-helm: helm-unittest ## Run the helm-unittest suites of the chart templates generate writes.

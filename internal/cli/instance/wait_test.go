@@ -280,6 +280,12 @@ func waitServer(t *testing.T, getStatus int, getStatuses ...string) *httptest.Se
 // created: no provider has reconciled it, so its status is the API default.
 const createdInstance = `{"metadata":{"name":"my-db","generation":1},"status":{"observedGeneration":-1}}`
 
+// statusTimeout bounds the waits that must time out after reading the
+// Instance's status once. The first poll runs at once and the next one only
+// after wait.DefaultInterval, so a second is enough for that one poll to answer
+// on a busy runner and still ends the wait before a second poll.
+const statusTimeout = time.Second
+
 func runWaitCreate(t *testing.T, srv *httptest.Server, cfg Config, timeout time.Duration) error {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
@@ -360,11 +366,11 @@ func TestRunWait(t *testing.T) {
 			name:        "times out when never terminal",
 			getStatus:   http.StatusOK,
 			getStatuses: []string{creatingStatus()},
-			timeout:     40 * time.Millisecond,
+			timeout:     statusTimeout,
 			wantErr: func(t *testing.T, err error) {
 				t.Helper()
 				require.ErrorIs(t, err, wait.ErrTimeout)
-				assert.EqualError(t, err, `timed out after 40ms waiting for instance "my-db" to become ready; `+
+				assert.EqualError(t, err, `timed out after 1s waiting for instance "my-db" to become ready; `+
 					`its status is "Creating": Waiting for the replica set to initialise`)
 			},
 		},
@@ -374,14 +380,14 @@ func TestRunWait(t *testing.T) {
 			getStatuses: []string{unattendedStatus("Unknown", "NotResponding",
 				`Provider "psmdb" has not picked this Instance up for 5 minutes; check that it is running.`,
 			)},
-			timeout: 40 * time.Millisecond,
+			timeout: statusTimeout,
 			wantErr: func(t *testing.T, err error) {
 				t.Helper()
 				require.ErrorIs(t, err, wait.ErrTimeout)
 				timedOut, ok := errors.AsType[*TimeoutError](err)
 				require.True(t, ok)
 				assert.Equal(t, "Provider not responding", timedOut.Status)
-				assert.EqualError(t, err, `timed out after 40ms waiting for instance "my-db" to become ready; `+
+				assert.EqualError(t, err, `timed out after 1s waiting for instance "my-db" to become ready; `+
 					`its status is "Provider not responding": `+
 					`Provider "psmdb" has not picked this Instance up for 5 minutes; check that it is running.`)
 			},

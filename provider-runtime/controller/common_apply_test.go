@@ -34,7 +34,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const applyTestNamespace = "db"
@@ -43,12 +44,12 @@ func applyTestContext(t *testing.T, funcs interceptor.Funcs) *Context {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, v1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, appsv1.AddToScheme(scheme))
 
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(funcs).Build()
-	in := &v1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst", Namespace: applyTestNamespace, UID: "inst-uid"},
 	}
 	return NewContext(t.Context(), cl, in, "test")
@@ -98,10 +99,10 @@ func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
 		APIVersion: "apps/v1", Kind: "Deployment", Name: "operator", UID: "operator-uid", Controller: new(true),
 	}
 	earlier := metav1.OwnerReference{
-		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "earlier-uid", Controller: new(true),
+		APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "earlier-uid", Controller: new(true),
 	}
 	other := metav1.OwnerReference{
-		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "other", UID: "other-uid", Controller: new(true),
+		APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: "other", UID: "other-uid", Controller: new(true),
 	}
 	tests := []struct {
 		name       string
@@ -116,7 +117,7 @@ func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
 		{
 			name: "the Instance as an owner that is not its controller",
 			owners: []metav1.OwnerReference{{
-				APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "inst-uid",
+				APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "inst-uid",
 			}},
 			message: "ConfigMap db/cm exists and this Instance does not control it; to hand it over, make the Instance its controller owner",
 		},
@@ -431,4 +432,18 @@ func TestPruneNulls(t *testing.T) {
 		},
 		got,
 	)
+}
+
+// The runtime marks the objects it creates as managed by OpenEverest. The
+// label is informational: nothing selects by it.
+func TestObjectMetaLabels(t *testing.T) {
+	t.Parallel()
+	c := applyTestContext(t, interceptor.Funcs{})
+
+	meta := c.ObjectMeta("cm")
+
+	assert.Equal(t, "cm", meta.Name)
+	assert.Equal(t, applyTestNamespace, meta.Namespace)
+	assert.Equal(t, "openeverest", meta.Labels["app.kubernetes.io/managed-by"])
+	assert.Equal(t, "test", meta.Labels[contract.ProviderLabel])
 }

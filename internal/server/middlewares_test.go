@@ -27,148 +27,23 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/labstack/echo/v4"
-	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/rest"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
-
-func TestShouldAllowRequestDuringEngineUpgrade(t *testing.T) {
-	lockedAt := time.Now().Format(time.RFC3339)
-	t.Parallel()
-	testCases := []struct {
-		description string
-		objs        []ctrlclient.Object
-		ctxFn       func() echo.Context
-		allow       bool
-	}{
-		{
-			description: "allow all GET requests",
-			ctxFn: func() echo.Context {
-				return echo.New().NewContext(
-					&http.Request{
-						Method: http.MethodGet,
-					}, nil,
-				)
-			},
-			allow: true,
-		},
-		{
-			description: "allow non-target paths",
-			ctxFn: func() echo.Context {
-				return echo.New().NewContext(
-					&http.Request{
-						Method: http.MethodPost,
-						URL: &url.URL{
-							Path: "/api/v1/namespaces/default/monitoring-instances",
-						},
-					}, nil,
-				)
-			},
-			allow: true,
-		},
-		{
-			description: "allow target paths with no namespace",
-			ctxFn: func() echo.Context {
-				return echo.New().NewContext(
-					&http.Request{
-						Method: http.MethodPost,
-						URL: &url.URL{
-							Path: "/api/v1/database-clusters",
-						},
-					}, nil,
-				)
-			},
-			allow: true,
-		},
-		{
-			description: "allow target path with no lock annotation",
-			ctxFn: func() echo.Context {
-				ctx := echo.New().NewContext(
-					&http.Request{
-						Method: http.MethodDelete,
-						URL: &url.URL{
-							Path: "/api/v1/namespaces/default/database-clusters/1234",
-						},
-					}, nil,
-				)
-				ctx.SetParamNames("namespace")
-				ctx.SetParamValues("default")
-				return ctx
-			},
-			objs: []ctrlclient.Object{
-				&everestv1alpha1.DatabaseEngine{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "test-engine",
-						Namespace: "default",
-					},
-				},
-			},
-			allow: true,
-		},
-		{
-			description: "deny request on target path with lock annotation",
-			ctxFn: func() echo.Context {
-				ctx := echo.New().NewContext(
-					&http.Request{
-						Method: http.MethodDelete,
-						URL: &url.URL{
-							Path: "/api/v1/namespaces/default/database-clusters/1234",
-						},
-					}, nil,
-				)
-				ctx.SetParamNames("namespace")
-				ctx.SetParamValues("default")
-				return ctx
-			},
-			objs: []ctrlclient.Object{
-				&everestv1alpha1.DatabaseEngine{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "test-engine",
-						Namespace: "default",
-						Annotations: map[string]string{
-							everestv1alpha1.DatabaseOperatorUpgradeLockAnnotation: lockedAt,
-						},
-					},
-				},
-			},
-			allow: false,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.description, func(t *testing.T) {
-			t.Parallel()
-			mockClient := fakeclient.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).WithObjects(tc.objs...)
-			k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(mockClient.Build())
-			e := EverestServer{kubeConnector: k}
-			ctx := tc.ctxFn()
-
-			allow, err := e.shouldAllowRequestDuringEngineUpgrade(ctx)
-			require.NoError(t, err)
-			assert.Equal(t, tc.allow, allow)
-		})
-	}
-}
 
 func TestKubernetesWarnings(t *testing.T) {
 	t.Parallel()
@@ -223,9 +98,9 @@ func TestKubernetesWarnings(t *testing.T) {
 		{
 			name:        "read",
 			method:      http.MethodGet,
-			warnings:    []string{"core.openeverest.io/v1alpha1 Instance is deprecated"},
+			warnings:    []string{"core.openeverest.io/v1 Instance is deprecated"},
 			wantCode:    http.StatusCreated,
-			wantHeaders: []string{`299 - "core.openeverest.io/v1alpha1 Instance is deprecated"`},
+			wantHeaders: []string{`299 - "core.openeverest.io/v1 Instance is deprecated"`},
 		},
 	}
 

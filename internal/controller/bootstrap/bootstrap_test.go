@@ -34,23 +34,23 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/controller/bootstrap"
 )
 
-const namespace = "everest-system"
+const namespace = "openeverest-system"
 
 const (
-	controllerServiceAccount = "everest-controller-manager"
-	apiServerServiceAccount  = "everest-admin"
+	controllerServiceAccount = "openeverest-controller"
+	apiServerServiceAccount  = "openeverest-server"
 )
 
 func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint:ireturn // the fake is used through the client interface
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithTypeConverters(managedfields.NewDeducedTypeConverter()).
@@ -85,6 +85,23 @@ func TestRunCreatesMissingDefaults(t *testing.T) {
 	settings := &corev1.ConfigMap{}
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestSettingsConfigMapName}, settings))
 	assert.Empty(t, settings.Data)
+}
+
+func TestRunGivesDefaultsTheHelmRelease(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := newFakeClient(t)
+
+	b := &bootstrap.Bootstrap{Client: c, Namespace: namespace, HelmRelease: "openeverest"}
+	require.NoError(t, b.Run(ctx))
+
+	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
+		cm := &corev1.ConfigMap{}
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm))
+		assert.Equal(t, "Helm", cm.Labels["app.kubernetes.io/managed-by"], name)
+		assert.Equal(t, "openeverest", cm.Annotations["meta.helm.sh/release-name"], name)
+		assert.Equal(t, namespace, cm.Annotations["meta.helm.sh/release-namespace"], name)
+	}
 }
 
 func TestRunNeverChangesExistingDefaults(t *testing.T) {
@@ -152,13 +169,13 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 	actor, ok := names["lifecycle-actor-authoring.openeverest.io"]
 	require.True(t, ok, "the lifecycle policies are applied")
 	require.Len(t, actor.Spec.Validations, 1)
-	assert.Contains(t, actor.Spec.Validations[0].Expression, `"system:serviceaccount:everest-system:everest-admin"`,
+	assert.Contains(t, actor.Spec.Validations[0].Expression, `"system:serviceaccount:openeverest-system:openeverest-server"`,
 		"the policy names the API server of this namespace",
 	)
 	event, ok := names["lifecycle-event-authoring.openeverest.io"]
 	require.True(t, ok, "the lifecycle event policy is applied")
 	assert.Contains(t, event.Spec.Validations[0].Expression,
-		`"system:serviceaccount:everest-system:everest-controller-manager"`,
+		`"system:serviceaccount:openeverest-system:openeverest-controller"`,
 		"the policy names the authenticated controller ServiceAccount",
 	)
 
@@ -169,7 +186,7 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 		assert.Contains(t, names, binding.Spec.PolicyName, "binding %s names a policy that is not applied", binding.Name)
 	}
 
-	s3 := &backupv1alpha1.BackupStorageClass{}
+	s3 := &backupv1.BackupStorageClass{}
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: "s3"}, s3))
 	assert.NotEmpty(t, s3.Annotations["openeverest.io/contract-version"], "the stamped manifest is applied")
 }
@@ -214,7 +231,7 @@ func TestRunCanLeaveBuiltinsToInstaller(t *testing.T) {
 	policies := &admissionregistrationv1.ValidatingAdmissionPolicyList{}
 	require.NoError(t, c.List(ctx, policies))
 	assert.Empty(t, policies.Items)
-	classes := &backupv1alpha1.BackupStorageClassList{}
+	classes := &backupv1.BackupStorageClassList{}
 	require.NoError(t, c.List(ctx, classes))
 	assert.Empty(t, classes.Items)
 }
@@ -248,7 +265,7 @@ func TestRunDoesNotApplyHelmOwnedObjects(t *testing.T) {
 	got := &admissionregistrationv1.ValidatingAdmissionPolicy{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(policy), got))
 	assert.Equal(t, policy.Spec, got.Spec)
-	classes := &backupv1alpha1.BackupStorageClassList{}
+	classes := &backupv1.BackupStorageClassList{}
 	require.NoError(t, c.List(ctx, classes))
 	assert.Empty(t, classes.Items, "a Helm-owned install remains entirely installer-managed")
 }

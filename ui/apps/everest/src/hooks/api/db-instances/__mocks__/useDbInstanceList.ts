@@ -17,7 +17,7 @@ import { DbInstanceForNamespaceResult } from '../useDbInstanceList';
 
 export const mockInstances: Instance[] = [
   {
-    apiVersion: 'core.openeverest.io/v1alpha1',
+    apiVersion: 'core.openeverest.io/v1',
     kind: 'Instance',
     metadata: {
       name: 'psmdb-primary',
@@ -82,7 +82,7 @@ export const mockInstances: Instance[] = [
     },
   },
   {
-    apiVersion: 'core.openeverest.io/v1alpha1',
+    apiVersion: 'core.openeverest.io/v1',
     kind: 'Instance',
     metadata: {
       name: 'psmdb-secondary',

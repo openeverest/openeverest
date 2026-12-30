@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // TestAPIServer_DefaultTopologyNamesATopology checks the CRD rule that a
@@ -33,12 +33,12 @@ func TestAPIServer_DefaultTopologyNamesATopology(t *testing.T) {
 	t.Parallel()
 	c, _ := apiServerClient(t)
 
-	provider := func(defaultTopology string) *corev1alpha1.Provider {
-		return &corev1alpha1.Provider{
+	provider := func(defaultTopology string) *oecorev1.Provider {
+		return &oecorev1.Provider{
 			ObjectMeta: metav1.ObjectMeta{GenerateName: "p-"},
-			Spec: corev1alpha1.ProviderSpec{
+			Spec: oecorev1.ProviderSpec{
 				DefaultTopology: defaultTopology,
-				Topologies:      map[string]corev1alpha1.Topology{"replicaSet": {}},
+				Topologies:      map[string]oecorev1.Topology{"replicaSet": {}},
 			},
 		}
 	}
@@ -46,7 +46,7 @@ func TestAPIServer_DefaultTopologyNamesATopology(t *testing.T) {
 	require.NoError(t, c.Create(t.Context(), provider("")))
 	noTopologies := provider("replicaSet")
 	noTopologies.Spec.Topologies = nil
-	for _, p := range []*corev1alpha1.Provider{provider("sharded"), noTopologies} {
+	for _, p := range []*oecorev1.Provider{provider("sharded"), noTopologies} {
 		err := c.Create(t.Context(), p)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "spec.defaultTopology must name one of spec.topologies")
@@ -61,11 +61,11 @@ func TestAPIServer_DefaultPresetIsAName(t *testing.T) {
 	t.Parallel()
 	c, _ := apiServerClient(t)
 
-	provider := func(defaultPreset string) *corev1alpha1.Provider {
-		return &corev1alpha1.Provider{
+	provider := func(defaultPreset string) *oecorev1.Provider {
+		return &oecorev1.Provider{
 			ObjectMeta: metav1.ObjectMeta{GenerateName: "p-"},
-			Spec: corev1alpha1.ProviderSpec{
-				Topologies: map[string]corev1alpha1.Topology{"replicaSet": {DefaultPreset: defaultPreset}},
+			Spec: oecorev1.ProviderSpec{
+				Topologies: map[string]oecorev1.Topology{"replicaSet": {DefaultPreset: defaultPreset}},
 			},
 		}
 	}
@@ -88,15 +88,15 @@ func TestAPIServer_TopologyTypeIsLeftToProviderRuntime(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		created *corev1alpha1.TopologySpec
-		updated *corev1alpha1.TopologySpec
+		created *oecorev1.TopologySpec
+		updated *oecorev1.TopologySpec
 	}{
-		{name: "change", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{Type: "sharded"}},
-		{name: "remove", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}},
-		{name: "remove the type only", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{}},
-		{name: "keep", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{Type: "replicaSet"}},
-		{name: "set the first time", updated: &corev1alpha1.TopologySpec{Type: "replicaSet"}},
-		{name: "no type, unrelated update", created: &corev1alpha1.TopologySpec{}, updated: &corev1alpha1.TopologySpec{}},
+		{name: "change", created: &oecorev1.TopologySpec{Type: "replicaSet"}, updated: &oecorev1.TopologySpec{Type: "sharded"}},
+		{name: "remove", created: &oecorev1.TopologySpec{Type: "replicaSet"}},
+		{name: "remove the type only", created: &oecorev1.TopologySpec{Type: "replicaSet"}, updated: &oecorev1.TopologySpec{}},
+		{name: "keep", created: &oecorev1.TopologySpec{Type: "replicaSet"}, updated: &oecorev1.TopologySpec{Type: "replicaSet"}},
+		{name: "set the first time", updated: &oecorev1.TopologySpec{Type: "replicaSet"}},
+		{name: "no type, unrelated update", created: &oecorev1.TopologySpec{}, updated: &oecorev1.TopologySpec{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,7 +107,7 @@ func TestAPIServer_TopologyTypeIsLeftToProviderRuntime(t *testing.T) {
 			require.NoError(t, c.Create(t.Context(), in))
 
 			in.Spec.Topology = tt.updated
-			in.Spec.Components["engine"] = corev1alpha1.ComponentSpec{Replicas: new(int32(5))}
+			in.Spec.Components["engine"] = oecorev1.ComponentSpec{Replicas: new(int32(5))}
 			require.NoError(t, c.Update(t.Context(), in))
 		})
 	}
@@ -121,7 +121,7 @@ func TestAPIServer_EmptyTopologyTypeUpdates(t *testing.T) {
 	c, ns := apiServerClient(t)
 
 	obj := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": corev1alpha1.GroupVersion.String(),
+		"apiVersion": oecorev1.GroupVersion.String(),
 		"kind":       "Instance",
 		"metadata":   map[string]any{"name": "orders", "namespace": ns},
 		"spec": map[string]any{
@@ -131,10 +131,10 @@ func TestAPIServer_EmptyTopologyTypeUpdates(t *testing.T) {
 	}}
 	require.NoError(t, c.Create(t.Context(), obj))
 
-	in := &corev1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), in))
-	in.Spec.Topology = &corev1alpha1.TopologySpec{Type: "sharded"}
-	in.Spec.Components = map[string]corev1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+	in.Spec.Topology = &oecorev1.TopologySpec{Type: "sharded"}
+	in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
 	require.NoError(t, c.Update(t.Context(), in))
 
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), obj))

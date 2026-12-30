@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { TextField } from '@mui/material';
-import { kebabize } from '@percona/utils';
+import { kebabize } from '@openeverest/utils';
 import { Controller, useFormContext } from 'react-hook-form';
 import { TextInputProps } from './text.types';
 

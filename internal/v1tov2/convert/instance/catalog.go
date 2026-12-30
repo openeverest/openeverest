@@ -24,7 +24,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // Topologies of the Percona providers.
@@ -36,13 +36,13 @@ const (
 
 // selectBundle returns the first version bundle of p whose engine is build,
 // the engine version the cluster runs.
-func selectBundle(p *corev1alpha1.Provider, build string) (corev1alpha1.VersionBundle, error) {
+func selectBundle(p *oecorev1.Provider, build string) (oecorev1.VersionBundle, error) {
 	for _, b := range p.Spec.Versions {
 		if b.Components[componentEngine] == build {
 			return b, nil
 		}
 	}
-	return corev1alpha1.VersionBundle{}, fmt.Errorf("provider %s has no version bundle with engine %s", p.Name, build)
+	return oecorev1.VersionBundle{}, fmt.Errorf("provider %s has no version bundle with engine %s", p.Name, build)
 }
 
 // componentType returns the type of a component of the Instance: its own, or
@@ -200,7 +200,7 @@ func (c *converter) sourceOf(component, field string) string {
 // depth the schema declares properties, and returns their dotted paths. The
 // type and the parameters aren't core fields: the catalog and the parameters
 // schema check them.
-func prune(component corev1alpha1.ComponentSpec, schema *apiextensionsv1.JSONSchemaProps) (corev1alpha1.ComponentSpec, []string, error) {
+func prune(component oecorev1.ComponentSpec, schema *apiextensionsv1.JSONSchemaProps) (oecorev1.ComponentSpec, []string, error) {
 	typ, params := component.Type, component.Parameters
 	component.Type, component.Parameters = "", nil
 	value, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&component)
@@ -209,7 +209,7 @@ func prune(component corev1alpha1.ComponentSpec, schema *apiextensionsv1.JSONSch
 	}
 	removed := removeUndeclared(value, schema, "")
 
-	var out corev1alpha1.ComponentSpec
+	var out oecorev1.ComponentSpec
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(value, &out); err != nil {
 		return component, nil, fmt.Errorf("decode: %w", err)
 	}

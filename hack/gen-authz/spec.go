@@ -22,10 +22,10 @@ import (
 	"sort"
 )
 
-// The x-everest-authz extension as http-api.yaml writes it. See
+// The x-openeverest-authz extension as http-api.yaml writes it. See
 // internal/rbac/requirements.go for what each part means.
 
-// authzSpec is an x-everest-authz extension: an operation's, a
+// authzSpec is an x-openeverest-authz extension: an operation's, a
 // pseudo-operation's or a route's.
 type authzSpec struct {
 	Public         bool              `json:"public"`
@@ -43,7 +43,7 @@ type authzSpec struct {
 	List           *listSpec         `json:"list"`
 	PublicWhen     string            `json:"publicWhen"`
 
-	// Only for x-everest-authz-routes entries.
+	// Only for x-openeverest-authz-routes entries.
 	Name   string `json:"name"`
 	Method string `json:"method"`
 	Path   string `json:"path"`

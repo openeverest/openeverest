@@ -135,7 +135,7 @@ func (s *selector) contractAdvice(info extensionInfo, evals []evaluation) string
 		return ""
 	case newer != nil:
 		return fmt.Sprintf(
-			"Use the everest-v1-to-v2 of OpenEverest %s or later, which %s %s needs, or wait for a release of %s built for %s.",
+			"Use the openeverest-v1-to-v2 of OpenEverest %s or later, which %s %s needs, or wait for a release of %s built for %s.",
 			newer.release.ContractVersion, info.name, newer.release.Version, info.name, s.coreName(),
 		)
 	case runs:

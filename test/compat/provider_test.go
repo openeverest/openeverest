@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // providerNamespace is where the test providers run.
@@ -98,7 +98,7 @@ func providerObjects(providers []testProvider) []client.Object {
 		}
 		labels := map[string]string{"app.kubernetes.io/name": providerAppLabel, "app.kubernetes.io/instance": p.name}
 		objs = append(objs,
-			&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: p.name, Annotations: annotations}},
+			&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: p.name, Annotations: annotations}},
 			&appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{Name: p.name, Namespace: providerNamespace, Labels: labels},
 				Spec: appsv1.DeploymentSpec{
@@ -177,7 +177,7 @@ func podReady(pod *corev1.Pod) (bool, string) {
 // started build recorded on its Provider, the RUNNING column of the
 // documented kubectl get providers.
 func runningContractVersion(ctx context.Context, name string) (string, error) {
-	p := &corev1alpha1.Provider{}
+	p := &oecorev1.Provider{}
 	if err := k8s.Get(ctx, client.ObjectKey{Name: name}, p); err != nil {
 		return "", err
 	}

@@ -22,57 +22,15 @@ const (
 
 	// FlagKubeconfig is the name of the kubeconfig flag.
 	FlagKubeconfig = "kubeconfig"
+	// FlagOpenEverestNamespace is the name of the flag that names the
+	// namespace OpenEverest runs in, for the commands that reach it through
+	// kubeconfig. It isn't --namespace, which the API commands use for the
+	// namespace of a database.
+	FlagOpenEverestNamespace = "openeverest-namespace"
 	// FlagVerbose is the name of the verbose flag.
 	FlagVerbose = "verbose"
 	// FlagOutput is the name of the -o/--output flag (json|yaml).
 	FlagOutput = "output"
-
-	// `install` flags.
-
-	// FlagOperatorPostgresql represents the pg operator flag.
-	FlagOperatorPostgresql = "operator.postgresql"
-	// FlagOperatorXtraDBCluster represents the pxc operator flag.
-	FlagOperatorXtraDBCluster = "operator.xtradb-cluster"
-	// FlagOperatorMySQL represents the MySQL operator flag.
-	FlagOperatorMySQL = "operator.mysql"
-	// FlagOperatorMongoDB represents the psmdb operator flag.
-	FlagOperatorMongoDB = "operator.mongodb"
-	// FlagNamespaces represents the namespaces flag.
-	FlagNamespaces = "namespaces"
-	// FlagVersionMetadataURL represents the version service url flag.
-	FlagVersionMetadataURL = "version-metadata-url"
-	// FlagVersion represents the version flag.
-	FlagVersion = "version"
-	// FlagSkipWizard represents the flag to skip the installation wizard.
-	FlagSkipWizard = "skip-wizard"
-	// FlagSkipEnvDetection is the name of the skip env detection flag.
-	FlagSkipEnvDetection = "skip-env-detection"
-	// FlagDisableTelemetry disables telemetry.
-	FlagDisableTelemetry = "disable-telemetry"
-	// FlagInstallSystemNamespace is the name of the system-namespace flag for install.
-	FlagInstallSystemNamespace = "system-namespace"
-	// FlagInstallSkipDBNamespace is the name of the skip-db-namespace flag.
-	FlagInstallSkipDBNamespace = "skip-db-namespace"
-
-	// `namespaces` flags.
-
-	// FlagTakeNamespaceOwnership is the name of the take-ownership flag.
-	FlagTakeNamespaceOwnership = "take-ownership"
-	// FlagKeepNamespace is the name of the keep-namespace flag.
-	FlagKeepNamespace = "keep-namespace"
-	// FlagNamespaceForce is the name of the force flag.
-	FlagNamespaceForce = "force"
-	// FlagNamespaceAll is the name of the all flag.
-	FlagNamespaceAll = "all"
-
-	// `upgrade` flags.
-
-	// FlagUpgradeDryRun is the name of the dry-run flag.
-	FlagUpgradeDryRun = "dry-run"
-	// FlagUpgradeInCluster is the name of the in-cluster flag.
-	FlagUpgradeInCluster = "in-cluster"
-	// FlagUpgradeVersionToUpgrade is the name of the version flag.
-	FlagUpgradeVersionToUpgrade = "version"
 
 	// `accounts` flags.
 
@@ -139,7 +97,7 @@ const (
 
 	// shared flags.
 
-	// FlagYes skips the confirmation prompt. Used by instance delete and uninstall.
+	// FlagYes skips the confirmation prompt.
 	FlagYes = "yes"
 
 	// `provider` flags.
