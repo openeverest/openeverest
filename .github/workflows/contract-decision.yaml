@@ -6,17 +6,17 @@
 # impose a new requirement on extensions without changing any artifact. The
 # paths are listed once, in the contract-adjacent block of
 # .github/CODEOWNERS; the logic is hack/contract-decision, which runs
-# locally too. See contract/MAINTAINING.md.
+# locally too. See api/contract/MAINTAINING.md.
 #
 # Label events re-run it, so adding the label updates the check. It reads
-# only the event, the pull request's file list, and contract/VERSION and
-# whether contract/releases exists on both sides, so a run takes seconds.
+# only the event, the pull request's file list, and api/contract/VERSION and
+# whether api/contract/releases exists on both sides, so a run takes seconds.
 # Only a v1 base branch predates the contract: a v2 one without it fails,
 # unless the pull request brings it there, as merging main into a release
 # branch cut before the contract does.
 #
 # The records job keeps release records frozen: a record says what a release
-# was cut with, so a change to contract/releases may only add a record as the
+# was cut with, so a change to api/contract/releases may only add a record as the
 # tag of its release carries it, or add fingerprints of a new scheme
 # computed from that tag (hack/gen-contract check-records). Pull requests
 # list their changes with the files API; pushes to main and release-* diff
@@ -35,7 +35,7 @@ on:
       - main
       - 'release-*'
     paths:
-      - 'contract/releases/**'
+      - 'api/contract/releases/**'
 
 concurrency:
   # A push run checks only what that push changed, so none is cancelled.
@@ -54,13 +54,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           # The check imports only the standard library: nothing to cache.
@@ -80,14 +80,16 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           # Empty or false when a side lacks them: contract-decision says
           # whether that is right for the base branch.
-          base_version=$(git show "$BASE_SHA:contract/VERSION" 2>/dev/null || true)
-          head_version=$(cat contract/VERSION 2>/dev/null || true)
+          # A base from before the contract moved into the api module holds
+          # it in contract/.
+          base_version=$(git show "$BASE_SHA:api/contract/VERSION" 2>/dev/null || git show "$BASE_SHA:contract/VERSION" 2>/dev/null || true)
+          head_version=$(cat api/contract/VERSION 2>/dev/null || true)
           base_records=false
           head_records=false
-          if git cat-file -e "$BASE_SHA:contract/releases" 2>/dev/null; then
+          if git cat-file -e "$BASE_SHA:api/contract/releases" 2>/dev/null || git cat-file -e "$BASE_SHA:contract/releases" 2>/dev/null; then
             base_records=true
           fi
-          if [ -d contract/releases ]; then
+          if [ -d api/contract/releases ]; then
             head_records=true
           fi
 
@@ -114,7 +116,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -136,12 +138,12 @@ jobs:
           changes="$RUNNER_TEMP/record-changes.txt"
           diff_from() {
             git fetch --no-tags --depth=1 origin "$1" \
-              && git diff --name-status -M "$1" HEAD -- contract/releases/ > "$changes"
+              && git diff --name-status -M "$1" HEAD -- api/contract/releases/ > "$changes"
           }
           if [ "$EVENT" = pull_request ] && [ "$CHANGED_FILES" -le 3000 ]; then
             gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[]
-              | select((.filename | startswith("contract/releases/")) or ((.previous_filename // "") | startswith("contract/releases/")))
-              | [.status, (.previous_filename // empty), .filename] | @tsv' > "$changes"
+              | select((.filename | startswith("api/contract/releases/")) or ((.previous_filename // "") | startswith("api/contract/releases/")))
+              | [(if .status == "renamed" and .changes == 0 then "R100" else .status end), (.previous_filename // empty), .filename] | @tsv' > "$changes"
           elif [ "$EVENT" = pull_request ]; then
             # The files API lists at most 3000 files: diff against the base.
             diff_from "$BASE_SHA"
@@ -153,7 +155,7 @@ jobs:
             echo "::notice title=Release records::No previous head to diff against: checking every record as it is."
             echo "all=true" >> "$GITHUB_OUTPUT"
             : > "$changes"
-            for f in contract/releases/*; do
+            for f in api/contract/releases/*; do
               [ -e "$f" ] && printf '=\t%s\n' "$f" >> "$changes"
             done
           fi
@@ -166,7 +168,7 @@ jobs:
 
       - name: Set up Go release
         if: steps.changes.outputs.check == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -183,8 +185,8 @@ jobs:
           set -euo pipefail
 
           cut -f2- "$RECORD_CHANGES" | tr '\t' '\n' | sort -u | while IFS= read -r path; do
-            if [[ $path =~ ^contract/releases/([^/]+)\.yaml$ ]]; then
-              tag="v${BASH_REMATCH[1]}"
+            if [[ $path =~ ^(api/)?contract/releases/([^/]+)\.yaml$ ]]; then
+              tag="v${BASH_REMATCH[2]}"
               git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || true
             fi
           done

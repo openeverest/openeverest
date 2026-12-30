@@ -181,3 +181,49 @@ func TestReleaseReportsAListError(t *testing.T) {
 
 	require.ErrorIs(t, err, boom)
 }
+
+func TestSweep(t *testing.T) {
+	t.Parallel()
+
+	// Labels removed while core was down: the cache does not hold it.
+	unlabelled := marked(newSecret("unlabelled", nil), counts("1"), finalizer)
+	// In the cache, which reconciles it anyway.
+	held := marked(credentials("pmm-token"), counts("1"), finalizer)
+	// Not marked: nothing to release.
+	plain := newSecret("someone-elses", nil)
+	c := newClient(t, interceptor.Funcs{}, unlabelled, held, plain)
+
+	var found []string
+	require.NoError(t, Sweep(t.Context(), c, func(secret client.Object) bool {
+		found = append(found, secret.GetName())
+		return true
+	}))
+	assert.Equal(t, []string{"unlabelled"}, found)
+}
+
+func TestSweepStopsWhenFoundDoes(t *testing.T) {
+	t.Parallel()
+
+	c := newClient(t, interceptor.Funcs{},
+		marked(newSecret("a", nil), counts("1"), finalizer),
+		marked(newSecret("b", nil), counts("1"), finalizer),
+	)
+	calls := 0
+	require.NoError(t, Sweep(t.Context(), c, func(client.Object) bool {
+		calls++
+		return false
+	}))
+	assert.Equal(t, 1, calls)
+}
+
+func TestSweepFailsWhenTheListDoes(t *testing.T) {
+	t.Parallel()
+
+	c := newClient(t, interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return errors.New("unavailable")
+		},
+	})
+	err := Sweep(t.Context(), c, func(client.Object) bool { return true })
+	assert.ErrorContains(t, err, "unavailable")
+}

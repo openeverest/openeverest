@@ -21,7 +21,7 @@ import {
 } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { ThemeProvider, createTheme } from '@mui/material';
-import { everestThemeOptions } from '@percona/design';
+import { everestThemeOptions } from '@openeverest/design';
 
 // Disable transitions so the Dialog opens/closes instantly — keeps the modal
 // test deterministic and fast under parallel test load.

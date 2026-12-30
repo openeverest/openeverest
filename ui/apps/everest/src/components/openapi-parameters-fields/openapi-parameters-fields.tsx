@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Typography } from '@mui/material';
-import { KeyValueArray, TextInput } from '@percona/ui-lib';
+import { KeyValueArray, TextInput } from '@openeverest/ui-lib';
 import {
   OpenApiParameterKind,
   OpenApiParametersFieldsProps,

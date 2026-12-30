@@ -1,4 +1,4 @@
-# @percona/tsconfig
+# @openeverest/tsconfig
 
 ## 1.1.0
 

@@ -41,20 +41,20 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllertest"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 func newScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
-	utilruntime.Must(corev1alpha1.AddToScheme(s))
-	utilruntime.Must(extensionsv1alpha1.AddToScheme(s))
-	utilruntime.Must(backupv1alpha1.AddToScheme(s))
-	utilruntime.Must(monitoringv1alpha1.AddToScheme(s))
+	utilruntime.Must(oecorev1.AddToScheme(s))
+	utilruntime.Must(extensionsv1.AddToScheme(s))
+	utilruntime.Must(backupv1.AddToScheme(s))
+	utilruntime.Must(monitoringv1.AddToScheme(s))
 	return s
 }
 
@@ -123,64 +123,59 @@ func TestCollector(t *testing.T) {
 	instanceRef := &common.ObjectRef{Name: "db1"}
 
 	objects := []client.Object{
-		&extensionsv1alpha1.InstalledExtension{
-			ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"},
-			Spec:       extensionsv1alpha1.InstalledExtensionSpec{Type: extensionsv1alpha1.InstalledExtensionTypeProvider, Version: "1.2.0"},
-			Status:     extensionsv1alpha1.InstalledExtensionStatus{Phase: extensionsv1alpha1.InstalledExtensionPhaseInstalled},
-		},
-		&extensionsv1alpha1.Plugin{
+		&extensionsv1.Plugin{
 			ObjectMeta: metav1.ObjectMeta{Name: "plugin-hub"},
-			Spec:       extensionsv1alpha1.PluginSpec{Version: "0.3.0"},
+			Spec:       extensionsv1.PluginSpec{Version: "0.3.0"},
 		},
-		&corev1alpha1.Provider{
+		&oecorev1.Provider{
 			ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"},
-			Status: corev1alpha1.ProviderStatus{
+			Status: oecorev1.ProviderStatus{
 				ContractVersion: "2.0.0",
 				Conditions:      []metav1.Condition{condition("Ready", "True")},
 			},
 		},
-		&monitoringv1alpha1.MonitoringClass{
+		&monitoringv1.MonitoringClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "prometheus"},
-			Spec:       monitoringv1alpha1.MonitoringClassSpec{ControllerName: "openeverest.io/prometheus"},
-			Status: monitoringv1alpha1.MonitoringClassStatus{
-				Conditions: []metav1.Condition{condition(monitoringv1alpha1.MonitoringClassConditionAccepted, "True")},
+			Spec:       monitoringv1.MonitoringClassSpec{ControllerName: "openeverest.io/prometheus"},
+			Status: monitoringv1.MonitoringClassStatus{
+				Conditions: []metav1.Condition{condition(monitoringv1.MonitoringClassConditionAccepted, "True")},
 			},
 		},
-		&backupv1alpha1.BackupClass{
+		&backupv1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "pbm"},
-			Spec: backupv1alpha1.BackupClassSpec{
-				ProviderManaged: &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "percona-server-mongodb"}},
+			Spec: backupv1.BackupClassSpec{
+				ProviderManaged: &backupv1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "percona-server-mongodb"}},
 			},
 		},
-		&backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3"}},
-		&backupv1alpha1.BackupStorage{
+		&backupv1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3"}},
+		&backupv1.BackupStorage{
 			ObjectMeta: metav1.ObjectMeta{Name: "store", Namespace: ns},
-			Spec:       backupv1alpha1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: "s3"}},
-			Status: backupv1alpha1.BackupStorageStatus{
-				Conditions: []metav1.Condition{condition(backupv1alpha1.BackupStorageConditionAccepted, "False")},
+			Spec:       backupv1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: "s3"}},
+			Status: backupv1.BackupStorageStatus{
+				Conditions: []metav1.Condition{condition(backupv1.BackupStorageConditionAccepted, "False")},
 			},
 		},
-		&monitoringv1alpha1.MonitoringDestination{
+		&monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{Name: "dest", Namespace: ns},
-			Spec:       monitoringv1alpha1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "prometheus"}},
-			Status: monitoringv1alpha1.MonitoringDestinationStatus{
-				Conditions: []metav1.Condition{condition(monitoringv1alpha1.MonitoringDestinationConditionReady, "False")},
+			Spec:       monitoringv1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "prometheus"}},
+			Status: monitoringv1.MonitoringDestinationStatus{
+				Conditions: []metav1.Condition{condition(monitoringv1.MonitoringDestinationConditionReady, "False")},
 			},
 		},
-		&corev1alpha1.Instance{
+		&oecorev1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: ns},
-			Spec: corev1alpha1.InstanceSpec{
+			Spec: oecorev1.InstanceSpec{
 				ProviderRef: common.ObjectRef{Name: "percona-server-mongodb"},
 				Version:     "8.0",
-				Backup: &corev1alpha1.InstanceBackupSpec{
+				Backup: &oecorev1.InstanceBackupSpec{
 					Enabled: true,
-					Storages: []corev1alpha1.InstanceBackupStorage{
-						{StorageRef: common.ObjectRef{Name: "store"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true}}},
-						{StorageRef: common.ObjectRef{Name: "never"}, Schedules: []corev1alpha1.InstanceBackupSchedule{{Name: "hourly", Enabled: true}}},
+					Storages: []oecorev1.InstanceBackupStorage{
+						{StorageRef: common.ObjectRef{Name: "store"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true}}},
+						{StorageRef: common.ObjectRef{Name: "never"}, Schedules: []oecorev1.InstanceBackupSchedule{{Name: "hourly", Enabled: true}}},
 						{StorageRef: common.ObjectRef{Name: "unscheduled"}},
 					},
 				},
-				Components: map[string]corev1alpha1.ComponentSpec{
+				Components: map[string]oecorev1.ComponentSpec{
 					"engine": {
 						Replicas: ptr.To[int32](3),
 						Resources: &corev1.ResourceRequirements{
@@ -190,62 +185,62 @@ func TestCollector(t *testing.T) {
 							},
 							Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
 						},
-						Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+						Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 					},
 				},
 			},
-			Status: corev1alpha1.InstanceStatus{
-				Phase:   corev1alpha1.InstancePhaseProvisioned,
+			Status: oecorev1.InstanceStatus{
+				Phase:   oecorev1.InstancePhaseProvisioned,
 				Version: "8.0.12",
 				Conditions: []metav1.Condition{
-					condition(corev1alpha1.ConditionReady, "True"),
-					condition(corev1alpha1.ConditionStalled, "False"),
+					condition(oecorev1.ConditionReady, "True"),
+					condition(oecorev1.ConditionStalled, "False"),
 					// Not a summary condition: not exported.
-					condition(corev1alpha1.ConditionSynced, "True"),
+					condition(oecorev1.ConditionSynced, "True"),
 				},
-				Components: []corev1alpha1.ComponentStatus{
+				Components: []oecorev1.ComponentStatus{
 					{Name: "engine", DesiredReplicas: ptr.To[int32](3), Replicas: ptr.To[int32](3), ReadyReplicas: ptr.To[int32](2)},
 				},
-				Backup: &corev1alpha1.InstanceBackupStatus{Storages: []corev1alpha1.InstanceBackupStorageStatus{
-					{Name: "store", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{State: corev1alpha1.PITRStateAvailable}},
+				Backup: &oecorev1.InstanceBackupStatus{Storages: []oecorev1.InstanceBackupStorageStatus{
+					{Name: "store", PITR: &oecorev1.InstanceBackupStoragePITRStatus{State: oecorev1.PITRStateAvailable}},
 				}},
 			},
 		},
-		&backupv1alpha1.Backup{
+		&backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: ns},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: instanceRef},
+			Spec: backupv1.BackupSpec{
+				Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: instanceRef},
 				StorageRef: common.ObjectRef{Name: "store"},
 			},
-			Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded, CompletedAt: &firstBackup},
+			Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded, CompletedAt: &firstBackup},
 		},
-		&backupv1alpha1.Backup{
+		&backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "b2", Namespace: ns},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: instanceRef},
+			Spec: backupv1.BackupSpec{
+				Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: instanceRef},
 				StorageRef: common.ObjectRef{Name: "store"},
 			},
-			Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded, CompletedAt: &lastBackup},
+			Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded, CompletedAt: &lastBackup},
 		},
-		&backupv1alpha1.Backup{
+		&backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "b3", Namespace: ns},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: instanceRef},
+			Spec: backupv1.BackupSpec{
+				Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: instanceRef},
 				StorageRef: common.ObjectRef{Name: "store"},
 			},
-			Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateFailed},
+			Status: backupv1.BackupStatus{State: backupv1.BackupStateFailed},
 		},
-		&backupv1alpha1.Backup{
+		&backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "imported", Namespace: ns},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeExternal},
+			Spec: backupv1.BackupSpec{
+				Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeExternal},
 				StorageRef: common.ObjectRef{Name: "store"},
 			},
-			Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded, CompletedAt: &lastBackup},
+			Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded, CompletedAt: &lastBackup},
 		},
-		&backupv1alpha1.Restore{
+		&backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: ns},
-			Spec:       backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "db1"}},
+			Spec:       backupv1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "db1"}},
 		},
 	}
 	reader := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(objects...).Build()
@@ -257,9 +252,6 @@ func TestCollector(t *testing.T) {
 		return series(name, append([]string{labelNamespace, "team-a", labelInstance, "db1"}, kv...)...)
 	}
 	want := map[string]float64{
-		series("openeverest_extension_info", "name", "percona-server-mongodb", "type", "provider", "version", "1.2.0"):               1,
-		series("openeverest_extension_phase", "name", "percona-server-mongodb", "phase", "Installed", "type", "provider"):            1,
-		series("openeverest_extension_phase", "name", "percona-server-mongodb", "phase", "Failed", "type", "provider"):               0,
 		series("openeverest_provider_info", "contract_version", "2.0.0", labelProvider, "percona-server-mongodb"):                    1,
 		series("openeverest_provider_condition", "condition", "Ready", labelProvider, "percona-server-mongodb", "status", "true"):    1,
 		series("openeverest_provider_condition", "condition", "Ready", labelProvider, "percona-server-mongodb", "status", "false"):   0,
@@ -313,7 +305,7 @@ func TestCollector(t *testing.T) {
 func TestCollectorReusesRecentResult(t *testing.T) {
 	t.Parallel()
 
-	inst := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "team-a"}}
+	inst := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "team-a"}}
 	lists := 0
 	countLists := interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
@@ -347,7 +339,7 @@ func TestCollectorReusesRecentResult(t *testing.T) {
 func TestCollectorOnlyLeaderEmitsInventory(t *testing.T) {
 	t.Parallel()
 
-	inst := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "team-a"}}
+	inst := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "team-a"}}
 	reader := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(inst).Build()
 
 	opts := Options{IsLeader: func() bool { return false }, Synced: synced}
@@ -375,7 +367,7 @@ func TestCacheSynced(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	backupGVK := backupv1alpha1.GroupVersion.WithKind("Backup")
+	backupGVK := backupv1.GroupVersion.WithKind("Backup")
 	for _, tc := range []struct {
 		name      string
 		informers *informertest.FakeInformers
@@ -412,11 +404,11 @@ func TestCacheSynced(t *testing.T) {
 func TestCollectorSurvivesRepeatedConditions(t *testing.T) {
 	t.Parallel()
 
-	inst := &corev1alpha1.Instance{
+	inst := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "team-a"},
-		Status: corev1alpha1.InstanceStatus{Conditions: []metav1.Condition{
-			condition(corev1alpha1.ConditionReady, "True"),
-			condition(corev1alpha1.ConditionReady, "False"),
+		Status: oecorev1.InstanceStatus{Conditions: []metav1.Condition{
+			condition(oecorev1.ConditionReady, "True"),
+			condition(oecorev1.ConditionReady, "False"),
 		}},
 	}
 	reader := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(inst).Build()

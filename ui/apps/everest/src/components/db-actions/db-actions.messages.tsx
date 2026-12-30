@@ -19,24 +19,25 @@ export const Messages = {
     suspend: 'Suspend',
     resume: 'Resume',
     restoreFromBackup: 'Restore from a backup',
-    createNewDbFromBackup: 'Create DB from a backup',
-    dbStatusDetails: 'View DB status details',
+    createNewDbFromBackup: 'Create instance from a backup',
+    dbStatusDetails: 'View instance status details',
     dbDetails: 'View details',
+    reviewMaintenance: 'Review maintenance',
   },
   deleteModal: {
     header: 'Delete instance',
     content: (dbName: string) => (
       <>
         Are you sure you want to permanently delete <b>{dbName}</b>? To confirm
-        this action, type the name of your database.
+        this action, type the name of your instance.
       </>
     ),
     databaseName: 'Name',
     alertMessage:
-      'This action will permanently destroy your database and you will not be able to recover it.',
+      'This action will permanently destroy your instance and you will not be able to recover it.',
     checkboxMessage: 'Keep backups storage data',
     disabledCheckboxForPGTooltip:
-      'Backups storage data is kept for PostgreSQL databases.',
+      'Backups storage data is kept for PostgreSQL instances.',
     confirmButton: 'Delete',
   },
 };

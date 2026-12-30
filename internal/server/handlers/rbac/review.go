@@ -21,15 +21,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // A self-access review answers, for each item, whether the caller may
 // perform an API operation (spec 013 §4.10). It reads the operation's
-// requirements from the table that drives enforcement (pkg/rbac,
-// generated from x-everest-authz) and asks the same Authorizer the
+// requirements from the table that drives enforcement (internal/rbac,
+// generated from x-openeverest-authz) and asks the same Authorizer the
 // handler asks, so a review and the request it stands for decide alike.
 //
 // A review answers from the item's params alone and reads nothing but the

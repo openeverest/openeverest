@@ -19,12 +19,13 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
-// ListMonitoringClasses returns the monitoring classes, only those compatible with provider when it is set.
-// An entry of status.providers computed for another generation of the class is not trusted.
-func (h *k8sHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
+// ListMonitoringClasses returns the monitoring classes, only those Compatible with provider when it is set.
+// An entry of status.providers computed for another generation of the class counts as Pending.
+func (h *k8sHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1.MonitoringClassList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -36,9 +37,9 @@ func (h *k8sHandler) ListMonitoringClasses(ctx context.Context, cluster, provide
 	if provider == "" {
 		return list, nil
 	}
-	filtered := make([]monitoringv1alpha1.MonitoringClass, 0, len(list.Items))
+	filtered := make([]monitoringv1.MonitoringClass, 0, len(list.Items))
 	for _, class := range list.Items {
-		if pc := class.CurrentProviderCompatibility(provider); pc != nil && pc.Mode != "" {
+		if pc := class.CurrentProviderCompatibility(provider); pc != nil && pc.Compatibility == common.CompatibilityCompatible {
 			filtered = append(filtered, class)
 		}
 	}
@@ -47,7 +48,7 @@ func (h *k8sHandler) ListMonitoringClasses(ctx context.Context, cluster, provide
 }
 
 // GetMonitoringClass returns monitoring class that matches the criteria.
-func (h *k8sHandler) GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1alpha1.MonitoringClass, error) {
+func (h *k8sHandler) GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1.MonitoringClass, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err

@@ -17,9 +17,9 @@ package rbac
 import (
 	"context"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // A createInstance scope that binds the namespace says, in create, how the

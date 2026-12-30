@@ -81,7 +81,7 @@ describe('ImportSourceBanner', () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByText(Messages.changeBackup));
-    expect(mocks.navigate).toHaveBeenCalledWith('/databases/import', {
+    expect(mocks.navigate).toHaveBeenCalledWith('/instances/import', {
       state: ROUTER_STATE,
     });
   });

@@ -13,11 +13,8 @@
 // limitations under the License.
 
 import type { Provider } from 'shared-types/api.types';
-import type { ResolvedExtensionMeta } from 'shared-types/extension-catalog.types';
+import type { ProviderDisplay } from 'components/provider-identity';
 
-export type ProviderTileProps = {
+export type ProviderTileProps = ProviderDisplay & {
   provider: Provider;
-  name: string;
-  label: string;
-  meta?: ResolvedExtensionMeta;
 };

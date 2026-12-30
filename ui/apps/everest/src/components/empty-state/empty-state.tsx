@@ -21,7 +21,7 @@ import {
   ButtonProps,
 } from '@mui/material';
 import HelpIcon from '@mui/icons-material/HelpOutlineOutlined';
-import { EmptyStateIcon } from '@percona/ui-lib';
+import { EmptyStateIcon } from '@openeverest/ui-lib';
 
 const ContactSupportLink = ({ msg }: { msg: string }) => {
   return (

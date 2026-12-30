@@ -22,7 +22,7 @@ import {
 } from 'react-hook-form';
 import { Box, Divider, FormHelperText, IconButton, Stack } from '@mui/material';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import { ActionableLabeledContent, LabeledContent } from '@percona/ui-lib';
+import { ActionableLabeledContent, LabeledContent } from '@openeverest/ui-lib';
 import { isUneditableList } from '../utils/list-field/list-field';
 import {
   createAddedRow,

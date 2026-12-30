@@ -73,6 +73,10 @@ gh attestation verify everestctl-linux-amd64 --repo openeverest/openeverest
 gh attestation verify oci://ghcr.io/openeverest/openeverest:<version> --repo openeverest/openeverest
 ```
 
+## Secret Scanning
+
+OpenEverest API tokens start with `openeverest_pat_` (personal access tokens) or `openeverest_rt_` (refresh tokens) and end in a checksum. [docs/security/secret-scanning](docs/security/secret-scanning/) has rules for gitleaks and TruffleHog that find them in code, configuration and logs.
+
 ## Credit
 
 We credit reporters in the advisory unless they ask to stay anonymous.

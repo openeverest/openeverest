@@ -110,7 +110,7 @@ const queryClient = new QueryClient({
 });
 
 const mockInstance: Instance = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: { name: 'my-instance' } as never,
   spec: {
@@ -146,10 +146,10 @@ const renderModal = (contextOverrides = {}) => {
 
   return {
     ...render(
-      <MemoryRouter initialEntries={['/databases/test-ns/my-instance/backups']}>
+      <MemoryRouter initialEntries={['/instances/test-ns/my-instance/backups']}>
         <Routes>
           <Route
-            path="/databases/:namespace/:instanceName/backups"
+            path="/instances/:namespace/:instanceName/backups"
             element={
               <QueryClientProvider client={queryClient}>
                 <ScheduleModalContext.Provider value={contextValue}>
@@ -310,4 +310,33 @@ describe('OnDemandBackupModal', () => {
       expect(mockUpdateInstance).not.toHaveBeenCalled();
     }
   );
+
+  it('keeps the volume snapshot settings when it registers a new storage', async () => {
+    const volumeSnapshot = {
+      schedules: [{ name: 'hourly', cron: '0 * * * *', enabled: true }],
+    };
+    renderModal({
+      instance: {
+        ...mockInstance,
+        spec: {
+          ...mockInstance.spec,
+          backup: {
+            enabled: true,
+            classRef: { name: 'standard-class' },
+            volumeSnapshot,
+          },
+        },
+      },
+    });
+
+    const createButton = screen.getByRole('button', { name: /create/i });
+    await waitFor(() => expect(createButton).toBeEnabled());
+    fireEvent.click(createButton);
+
+    await waitFor(() => expect(mockUpdateInstance).toHaveBeenCalled());
+    expect(mockUpdateInstance.mock.lastCall?.[0].spec.backup).toMatchObject({
+      volumeSnapshot,
+      storages: [{ storageRef: { name: 'storage-1' } }],
+    });
+  });
 });

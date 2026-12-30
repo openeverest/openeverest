@@ -74,7 +74,7 @@ vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
 vi.mock('components/editable-item/editable-item', () => ({
   default: () => null,
 }));
-vi.mock('@percona/ui-lib', () => ({
+vi.mock('@openeverest/ui-lib', () => ({
   ActionableLabeledContent: ({
     actionButtonProps,
     children,
