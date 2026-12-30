@@ -43,6 +43,7 @@ import (
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/inuse"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
@@ -55,7 +56,8 @@ type DestinationReconciler struct {
 
 	// APIReader lists Instances from the API server before the finalizer of
 	// a destination being deleted is removed: the cache may not have seen an
-	// Instance created just before the deletion.
+	// Instance created just before the deletion. It also reads the Secrets
+	// the cache does not hold (secretcache).
 	APIReader client.Reader
 	Recorder  events.EventRecorder
 }
@@ -110,7 +112,8 @@ func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	cond, err := r.acceptedCondition(ctx, dst)
+	secrets := &secretcache.Reader{Cache: r.Client, APIReader: r.APIReader}
+	cond, err := r.acceptedCondition(ctx, dst, secrets)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -132,7 +135,7 @@ func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	return ctrl.Result{}, nil
+	return secrets.Result(), nil
 }
 
 // attachedInstances finds the Instances whose spec lists dst and counts them
@@ -168,8 +171,10 @@ func (r *DestinationReconciler) attachedInstances(ctx context.Context, dst *moni
 
 // acceptedCondition: class found, parameters valid against its schema,
 // authentication mode defined by the class with every credentials key
-// present, and the CA bundle parseable.
-func (r *DestinationReconciler) acceptedCondition(ctx context.Context, dst *monitoringv1.MonitoringDestination) (metav1.Condition, error) {
+// present, and the CA bundle parseable. It reads the Secrets with secrets.
+func (r *DestinationReconciler) acceptedCondition(
+	ctx context.Context, dst *monitoringv1.MonitoringDestination, secrets *secretcache.Reader,
+) (metav1.Condition, error) {
 	reject := func(reason, msg string) (metav1.Condition, error) {
 		return ssa.NewCondition(dst, monitoringv1.MonitoringDestinationConditionAccepted, metav1.ConditionFalse, reason, msg), nil
 	}
@@ -198,14 +203,14 @@ func (r *DestinationReconciler) acceptedCondition(ctx context.Context, dst *moni
 			class.Name, dst.Spec.Authentication.Mode, strings.Join(class.Spec.AuthModeNames(), ", "),
 		))
 	}
-	msg, err := r.credentialsProblem(ctx, dst, mode)
+	msg, err := credentialsProblem(ctx, secrets, dst, mode)
 	if err != nil {
 		return metav1.Condition{}, err
 	}
 	if msg != "" {
 		return reject(monitoringv1.ReasonCredentialsNotFound, msg)
 	}
-	if msg, err = r.caBundleProblem(ctx, dst); err != nil {
+	if msg, err = caBundleProblem(ctx, secrets, dst); err != nil {
 		return metav1.Condition{}, err
 	}
 	if msg != "" {
@@ -218,13 +223,15 @@ func (r *DestinationReconciler) acceptedCondition(ctx context.Context, dst *moni
 
 // credentialsProblem describes what is missing from the destination's
 // credentials Secret for mode, or returns "" when nothing is.
-func (r *DestinationReconciler) credentialsProblem(ctx context.Context, dst *monitoringv1.MonitoringDestination, mode *common.AuthMode) (string, error) {
+func credentialsProblem(
+	ctx context.Context, secrets *secretcache.Reader, dst *monitoringv1.MonitoringDestination, mode *common.AuthMode,
+) (string, error) {
 	ref := dst.Spec.Authentication.CredentialsSecretRef
 	if ref == nil {
 		return "", nil
 	}
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: dst.Namespace, Name: ref.Name}, secret); err != nil {
+	if err := secrets.Get(ctx, types.NamespacedName{Namespace: dst.Namespace, Name: ref.Name}, secret); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return "", fmt.Errorf("get credentials Secret %q: %w", ref.Name, err)
 		}
@@ -238,13 +245,13 @@ func (r *DestinationReconciler) credentialsProblem(ctx context.Context, dst *mon
 
 // caBundleProblem describes what is wrong with the destination's CA bundle,
 // or returns "" when nothing is.
-func (r *DestinationReconciler) caBundleProblem(ctx context.Context, dst *monitoringv1.MonitoringDestination) (string, error) {
+func caBundleProblem(ctx context.Context, secrets *secretcache.Reader, dst *monitoringv1.MonitoringDestination) (string, error) {
 	if dst.Spec.TLS == nil || dst.Spec.TLS.CA == nil || dst.Spec.TLS.CA.SecretKeyRef == nil {
 		return "", nil
 	}
 	ref := dst.Spec.TLS.CA.SecretKeyRef
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: dst.Namespace, Name: ref.Name}, secret); err != nil {
+	if err := secrets.Get(ctx, types.NamespacedName{Namespace: dst.Namespace, Name: ref.Name}, secret); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return "", fmt.Errorf("get CA Secret %q: %w", ref.Name, err)
 		}

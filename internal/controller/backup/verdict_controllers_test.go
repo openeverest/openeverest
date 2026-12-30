@@ -37,6 +37,7 @@ import (
 	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 )
 
 // backupTypeConverter types server-side apply on backup objects with their
@@ -129,7 +130,7 @@ func TestBackupStorageReconcile_Verdicts(t *testing.T) {
 	other.UID = "uid-swift"
 	other.Status.Conditions[0].LastTransitionTime = metav1.Now()
 	c := newVerdictTestClient(t, storageClass, storage, creds, claimedClass(1), other)
-	r := &BackupStorageReconciler{Client: c}
+	r := &BackupStorageReconciler{Client: c, APIReader: c}
 	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(storage)}
 
 	_, err := r.Reconcile(t.Context(), req)
@@ -166,4 +167,50 @@ func storageClassFrom(t *testing.T, c client.Client) *backupv1.BackupStorageClas
 	sc := &backupv1.BackupStorageClass{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: "s3"}, sc))
 	return sc
+}
+
+// The cache holds only labelled Secrets (secretcache): a storage reads an
+// unlabelled one from the API server, and reads it again after
+// secretcache.Resync, since no event of the cache follows its changes.
+func TestBackupStorageReadsSecretsTheCacheDoesNotHold(t *testing.T) {
+	t.Parallel()
+
+	storageClass := &backupv1.BackupStorageClass{
+		ObjectMeta: metav1.ObjectMeta{Name: "s3"},
+		Spec: backupv1.BackupStorageClassSpec{
+			AuthModes: []common.AuthMode{{Name: "AccessKey", Credentials: &common.CredentialKeys{Required: []string{"key"}}}},
+		},
+	}
+	creds := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "ns"}, Data: map[string][]byte{"key": []byte("v")}}
+	for _, tc := range []struct {
+		name       string
+		cached     bool
+		wantResult ctrl.Result
+	}{
+		{name: "labelled, in the cache", cached: true, wantResult: ctrl.Result{}},
+		{name: "unlabelled, only on the API server", cached: false, wantResult: ctrl.Result{RequeueAfter: secretcache.Resync}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			storage := verdictStorage(`{}`, nil)
+			storage.Spec.Parameters = nil
+			objects := []client.Object{storageClass.DeepCopy(), storage}
+			if tc.cached {
+				objects = append(objects, creds.DeepCopy())
+			}
+			cached := newVerdictTestClient(t, objects...)
+			live := newVerdictTestClient(t, creds.DeepCopy())
+			r := &BackupStorageReconciler{Client: cached, APIReader: live}
+			req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(storage)}
+
+			result, err := r.Reconcile(t.Context(), req)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantResult, result)
+			got := &backupv1.BackupStorage{}
+			require.NoError(t, cached.Get(t.Context(), req.NamespacedName, got))
+			cond := meta.FindStatusCondition(got.Status.Conditions, backupv1.BackupStorageConditionAccepted)
+			require.NotNil(t, cond)
+			assert.Equal(t, metav1.ConditionTrue, cond.Status, cond.Message)
+		})
+	}
 }

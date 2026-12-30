@@ -41,6 +41,7 @@ import (
 	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 )
 
 // newDestinationReconciler reads Instances through c both cached and live.
@@ -514,4 +515,41 @@ func testCAPEM(t *testing.T) string {
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	require.NoError(t, err)
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+// The cache holds only labelled Secrets (secretcache): a destination
+// reads an unlabelled one from the API server, and reads it again after
+// secretcache.Resync, since no event of the cache follows its changes.
+func TestDestinationReadsSecretsTheCacheDoesNotHold(t *testing.T) {
+	t.Parallel()
+
+	token := newSecret("pmm-prod-credentials", map[string]string{"token": "glsa_token"})
+	for _, tc := range []struct {
+		name       string
+		cached     bool
+		wantResult ctrl.Result
+	}{
+		{name: "labelled, in the cache", cached: true, wantResult: ctrl.Result{}},
+		{name: "unlabelled, only on the API server", cached: false, wantResult: ctrl.Result{RequeueAfter: secretcache.Resync}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			objects := []client.Object{pmmClass(), pmmDestination("pmm-prod")}
+			if tc.cached {
+				objects = append(objects, token)
+			}
+			cached := newFakeClient(t, objects...)
+			live := newFakeClient(t, token)
+			r := &DestinationReconciler{Client: cached, APIReader: live, Recorder: events.NewFakeRecorder(10)}
+
+			key := types.NamespacedName{Namespace: testNamespace, Name: "pmm-prod"}
+			result, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantResult, result)
+			dst := &monitoringv1.MonitoringDestination{}
+			require.NoError(t, cached.Get(t.Context(), key, dst))
+			accepted := findAccepted(t, dst.Status.Conditions)
+			assert.Equal(t, metav1.ConditionTrue, accepted.Status, accepted.Message)
+		})
+	}
 }
