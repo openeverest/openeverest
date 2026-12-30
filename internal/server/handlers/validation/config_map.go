@@ -18,8 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 
-	"github.com/percona/everest-operator/utils"
 	corev1 "k8s.io/api/core/v1"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -29,7 +29,7 @@ import (
 
 // CreateConfigMap validates and creates a ConfigMap.
 func (h *validateHandler) CreateConfigMap(ctx context.Context, cluster, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
-	if err := utils.ValidateEverestResourceName(configMap.Name, "name"); err != nil {
+	if err := validateConfigMapName(configMap.Name); err != nil {
 		return nil, errors.Join(ErrInvalidRequest, fmt.Errorf("invalid ConfigMap name: %w", err))
 	}
 
@@ -75,4 +75,23 @@ func (h *validateHandler) GetConfigMap(ctx context.Context, cluster, namespace, 
 func (h *validateHandler) DeleteConfigMap(ctx context.Context, cluster, namespace, name string) error {
 	// TODO: Check if configmap is in use by any instances before allowing deletion.
 	return h.next.DeleteConfigMap(ctx, cluster, namespace, name)
+}
+
+// configMapNameRegexp matches an RFC 1035 label.
+var configMapNameRegexp = regexp.MustCompile("^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$")
+
+// maxConfigMapNameLength is the longest name a ConfigMap created through the
+// API may have.
+const maxConfigMapNameLength = 22
+
+// validateConfigMapName checks that name is an RFC 1035 label of at most
+// maxConfigMapNameLength characters.
+func validateConfigMapName(name string) error {
+	if len(name) > maxConfigMapNameLength {
+		return fmt.Errorf("'name' can be at most %d characters long", maxConfigMapNameLength)
+	}
+	if !configMapNameRegexp.MatchString(name) {
+		return errors.New("'name' is not RFC 1035 compatible. The name should contain only lowercase alphanumeric characters or '-', start with an alphabetic character, end with an alphanumeric character")
+	}
+	return nil
 }

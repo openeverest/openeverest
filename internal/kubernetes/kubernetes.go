@@ -29,9 +29,6 @@ import (
 	"sync"
 	"time"
 
-	olmv1alpha1 "github.com/operator-framework/api/pkg/operators/v1alpha1"
-	enginefeatureseverestv1alpha1 "github.com/percona/everest-operator/api/enginefeatures.everest/v1alpha1"
-	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
 	"go.uber.org/zap"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -251,15 +248,11 @@ func NewInCluster(ctx context.Context, l *zap.SugaredLogger, cacheOptions *cache
 // CreateScheme creates a new runtime.Scheme.
 // It registers all necessary types:
 // - standard client-go types
-// - Everest CRDs
-// - OLM CRDs
+// - OpenEverest CRDs
 // - API extensions.
 func CreateScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(everestv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(enginefeatureseverestv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(olmv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(apiextv1.AddToScheme(scheme))
 	utilruntime.Must(oecorev1.AddToScheme(scheme))
 	utilruntime.Must(extensionsv1.AddToScheme(scheme))

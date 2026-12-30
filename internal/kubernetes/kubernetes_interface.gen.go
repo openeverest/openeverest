@@ -5,15 +5,11 @@ package kubernetes
 import (
 	"context"
 
-	olmv1alpha1 "github.com/operator-framework/api/pkg/operators/v1alpha1"
-	enginefeaturesv1alpha1 "github.com/percona/everest-operator/api/enginefeatures.everest/v1alpha1"
-	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
 	appsv1 "k8s.io/api/apps/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	storagev1 "k8s.io/api/storage/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/rest"
@@ -39,19 +35,6 @@ type KubernetesConnector interface {
 	// verifying passwords with hasher, such as the bounded password.Limiter
 	// of the API server.
 	AccountsWithHasher(hasher password.Hasher) accounts.Interface
-	// ListBackupStoragesV1 returns list of managed backup storages in a given namespace.
-	// This method returns a list of full objects (meta and spec).
-	ListBackupStoragesV1(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.BackupStorageList, error)
-	// GetBackupStorageV1 returns backup storages(full object) by provided name and namespace.
-	GetBackupStorageV1(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.BackupStorage, error)
-	// GetBackupStorageMetaV1 returns backup storages(metadata only) by provided name and namespace.
-	GetBackupStorageMetaV1(ctx context.Context, key ctrlclient.ObjectKey) (*metav1.PartialObjectMetadata, error)
-	// CreateBackupStorageV1 creates backup storages by provided object.
-	CreateBackupStorageV1(ctx context.Context, storage *everestv1alpha1.BackupStorage) (*everestv1alpha1.BackupStorage, error)
-	// UpdateBackupStorageV1 updates backup storages by provided new object.
-	UpdateBackupStorageV1(ctx context.Context, storage *everestv1alpha1.BackupStorage) (*everestv1alpha1.BackupStorage, error)
-	// DeleteBackupStorageV1 deletes backup storage by provided name and namespace.
-	DeleteBackupStorageV1(ctx context.Context, obj *everestv1alpha1.BackupStorage) error
 	// ListBackupStorages returns list of backup storages in a given namespace.
 	ListBackupStorages(ctx context.Context, opts ...ctrlclient.ListOption) (*backupv1.BackupStorageList, error)
 	// GetBackupStorage returns a backup storage by name and namespace.
@@ -100,62 +83,6 @@ type KubernetesConnector interface {
 	UpdateConfigMap(ctx context.Context, config *corev1.ConfigMap) (*corev1.ConfigMap, error)
 	// DeleteConfigMap deletes a configmap.
 	DeleteConfigMap(ctx context.Context, obj *corev1.ConfigMap) error
-	// ListClusterServiceVersion list all CSVs that match the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListClusterServiceVersion(ctx context.Context, opts ...ctrlclient.ListOption) (*olmv1alpha1.ClusterServiceVersionList, error)
-	// DeleteClusterServiceVersions deletes all ClusterServiceVersion that match the criteria.
-	// This function will wait until all ClusterServiceVersion are deleted.
-	//
-	//nolint:dupl // per-resource client wrappers are intentionally similar
-	DeleteClusterServiceVersions(ctx context.Context, opts ...ctrlclient.ListOption) error
-	// ListDatabaseClusters returns list of managed database clusters that match the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListDatabaseClusters(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.DatabaseClusterList, error)
-	// GetDatabaseCluster returns database cluster that matches the criteria.
-	GetDatabaseCluster(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.DatabaseCluster, error)
-	// DeleteDatabaseCluster deletes database cluster that matches the criteria.
-	DeleteDatabaseCluster(ctx context.Context, obj *everestv1alpha1.DatabaseCluster) error
-	// CreateDatabaseCluster creates database cluster.
-	CreateDatabaseCluster(ctx context.Context, cluster *everestv1alpha1.DatabaseCluster) (*everestv1alpha1.DatabaseCluster, error)
-	// UpdateDatabaseCluster updates database cluster.
-	UpdateDatabaseCluster(ctx context.Context, cluster *everestv1alpha1.DatabaseCluster) (*everestv1alpha1.DatabaseCluster, error)
-	// GetDatabaseClusterBackup returns database cluster backup that matches the criteria.
-	// This method returns a list of full objects (meta and spec).
-	GetDatabaseClusterBackup(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.DatabaseClusterBackup, error)
-	// ListDatabaseClusterBackups returns database cluster backups that match the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListDatabaseClusterBackups(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.DatabaseClusterBackupList, error)
-	// UpdateDatabaseClusterBackup updates database cluster backup.
-	UpdateDatabaseClusterBackup(ctx context.Context, backup *everestv1alpha1.DatabaseClusterBackup) (*everestv1alpha1.DatabaseClusterBackup, error)
-	// DeleteDatabaseClusterBackup deletes database cluster backup that matches the criteria.
-	DeleteDatabaseClusterBackup(ctx context.Context, obj *everestv1alpha1.DatabaseClusterBackup) error
-	// CreateDatabaseClusterBackup creates database cluster backup.
-	CreateDatabaseClusterBackup(ctx context.Context, backup *everestv1alpha1.DatabaseClusterBackup) (*everestv1alpha1.DatabaseClusterBackup, error)
-	// GetDatabaseClusterRestore returns database cluster restore that matches the criteria.
-	GetDatabaseClusterRestore(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.DatabaseClusterRestore, error)
-	// ListDatabaseClusterRestores returns database cluster restores that match the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListDatabaseClusterRestores(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.DatabaseClusterRestoreList, error)
-	// UpdateDatabaseClusterRestore updates database cluster restore.
-	UpdateDatabaseClusterRestore(ctx context.Context, restore *everestv1alpha1.DatabaseClusterRestore) (*everestv1alpha1.DatabaseClusterRestore, error)
-	// DeleteDatabaseClusterRestore deletes database cluster restore that matches the criteria.
-	DeleteDatabaseClusterRestore(ctx context.Context, obj *everestv1alpha1.DatabaseClusterRestore) error
-	// CreateDatabaseClusterRestore creates database cluster restore.
-	CreateDatabaseClusterRestore(ctx context.Context, restore *everestv1alpha1.DatabaseClusterRestore) (*everestv1alpha1.DatabaseClusterRestore, error)
-	// ListDatabaseEngines returns list of managed database engines that match the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListDatabaseEngines(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.DatabaseEngineList, error)
-	// GetDatabaseEngine returns database engine that matches the criteria.
-	GetDatabaseEngine(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.DatabaseEngine, error)
-	// UpdateDatabaseEngine updates the provided database engine.
-	UpdateDatabaseEngine(ctx context.Context, engine *everestv1alpha1.DatabaseEngine) (*everestv1alpha1.DatabaseEngine, error)
-	// SetDatabaseEngineLock sets the lock on the database engine that matches the criteria.
-	// The lock is automatically set to false once everest-operator completes its upgrade.
-	SetDatabaseEngineLock(ctx context.Context, key ctrlclient.ObjectKey, locked bool) error
-	// ListDataImporters lists all DataImporters in the cluster.
-	ListDataImporters(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.DataImporterList, error)
-	// ListDataImportJobs lists all DataImportJobs for the specified database cluster.
-	ListDataImportJobs(ctx context.Context, namespace, dbName string, _ ...ctrlclient.ListOption) (*everestv1alpha1.DataImportJobList, error)
 	// GetDeployment returns k8s deployment that matches the criteria.
 	GetDeployment(ctx context.Context, key ctrlclient.ObjectKey) (*appsv1.Deployment, error)
 	// UpdateDeployment updates a deployment and returns the updated object.
@@ -172,12 +99,6 @@ type KubernetesConnector interface {
 	CreateRestore(ctx context.Context, restore *backupv1.Restore) (*backupv1.Restore, error)
 	// DeleteRestore deletes a restore.
 	DeleteRestore(ctx context.Context, obj *backupv1.Restore) error
-	// GetInstallPlan retrieves an OLM install plan that matches the criteria.
-	GetInstallPlan(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.InstallPlan, error)
-	// UpdateInstallPlan updates OLM install plan.
-	UpdateInstallPlan(ctx context.Context, installPlan *olmv1alpha1.InstallPlan) (*olmv1alpha1.InstallPlan, error)
-	// ApproveInstallPlan approves OLM install plan that matches the criteria.
-	ApproveInstallPlan(ctx context.Context, key ctrlclient.ObjectKey) (bool, error)
 	// Kubeconfig returns the path to the kubeconfig.
 	// This value is available only if the client was created with New() function.
 	Kubeconfig() string
@@ -227,30 +148,6 @@ type KubernetesConnector interface {
 	ListPlugins(ctx context.Context, opts ...ctrlclient.ListOption) (*extensionsv1.PluginList, error)
 	// GetPlugin returns plugin that matches the criteria.
 	GetPlugin(ctx context.Context, key ctrlclient.ObjectKey) (*extensionsv1.Plugin, error)
-	// ListPodSchedulingPolicies returns a list of pod scheduling policy that matches the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListPodSchedulingPolicies(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.PodSchedulingPolicyList, error)
-	// GetPodSchedulingPolicy returns pod scheduling policy(full object) that matches the criteria.
-	GetPodSchedulingPolicy(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.PodSchedulingPolicy, error)
-	// GetPodSchedulingPolicyMeta returns pod scheduling policy(metadata only) that matches the criteria.
-	GetPodSchedulingPolicyMeta(ctx context.Context, key ctrlclient.ObjectKey) (*metav1.PartialObjectMetadata, error)
-	// DeletePodSchedulingPolicy deletes pod scheduling policy that matches the criteria.
-	DeletePodSchedulingPolicy(ctx context.Context, obj *everestv1alpha1.PodSchedulingPolicy) error
-	// CreatePodSchedulingPolicy creates pod scheduling policy.
-	CreatePodSchedulingPolicy(ctx context.Context, psp *everestv1alpha1.PodSchedulingPolicy) (*everestv1alpha1.PodSchedulingPolicy, error)
-	// UpdatePodSchedulingPolicy updates pod scheduling policy.
-	UpdatePodSchedulingPolicy(ctx context.Context, psp *everestv1alpha1.PodSchedulingPolicy) (*everestv1alpha1.PodSchedulingPolicy, error)
-	// ListLoadBalancerConfigs returns a list of load balancer config that matches the criteria.
-	// This method returns a list of full objects (meta and spec).
-	ListLoadBalancerConfigs(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.LoadBalancerConfigList, error)
-	// GetLoadBalancerConfig returns load balancer config(full object) that matches the criteria.
-	GetLoadBalancerConfig(ctx context.Context, key ctrlclient.ObjectKey) (*everestv1alpha1.LoadBalancerConfig, error)
-	// DeleteLoadBalancerConfig deletes load balancer config that matches the criteria.
-	DeleteLoadBalancerConfig(ctx context.Context, obj *everestv1alpha1.LoadBalancerConfig) error
-	// CreateLoadBalancerConfig creates load balancer config.
-	CreateLoadBalancerConfig(ctx context.Context, lbc *everestv1alpha1.LoadBalancerConfig) (*everestv1alpha1.LoadBalancerConfig, error)
-	// UpdateLoadBalancerConfig updates load balancer config.
-	UpdateLoadBalancerConfig(ctx context.Context, lbc *everestv1alpha1.LoadBalancerConfig) (*everestv1alpha1.LoadBalancerConfig, error)
 	// GetAllClusterResources goes through all cluster nodes and sums their allocatable resources.
 	GetAllClusterResources(ctx context.Context, clusterType ClusterType, volumes *corev1.PersistentVolumeList) (uint64, uint64, uint64, error)
 	// GetConsumedCPUAndMemory returns consumed CPU and Memory in given namespace. If namespace
@@ -281,16 +178,6 @@ type KubernetesConnector interface {
 	ListStorageClasses(ctx context.Context, opts ...ctrlclient.ListOption) (*storagev1.StorageClassList, error)
 	// GetStorageClass returns the storage class with the given key.
 	GetStorageClass(ctx context.Context, key ctrlclient.ObjectKey) (*storagev1.StorageClass, error)
-	// CreateSplitHorizonDNSConfig creates a SplitHorizonDNSConfig resource in Kubernetes.
-	CreateSplitHorizonDNSConfig(ctx context.Context, shdc *enginefeaturesv1alpha1.SplitHorizonDNSConfig) (*enginefeaturesv1alpha1.SplitHorizonDNSConfig, error)
-	// UpdateSplitHorizonDNSConfig updates an existing SplitHorizonDNSConfig resource in Kubernetes.
-	UpdateSplitHorizonDNSConfig(ctx context.Context, shdc *enginefeaturesv1alpha1.SplitHorizonDNSConfig) (*enginefeaturesv1alpha1.SplitHorizonDNSConfig, error)
-	// ListSplitHorizonDNSConfigs lists all SplitHorizonDNSConfig resources in Kubernetes that match the provided options.
-	ListSplitHorizonDNSConfigs(ctx context.Context, opts ...ctrlclient.ListOption) (*enginefeaturesv1alpha1.SplitHorizonDNSConfigList, error)
-	// DeleteSplitHorizonDNSConfig deletes a SplitHorizonDNSConfig resource in Kubernetes.
-	DeleteSplitHorizonDNSConfig(ctx context.Context, shdc *enginefeaturesv1alpha1.SplitHorizonDNSConfig) error
-	// GetSplitHorizonDNSConfig retrieves a SplitHorizonDNSConfig resource from Kubernetes by its namespaced name.
-	GetSplitHorizonDNSConfig(ctx context.Context, key ctrlclient.ObjectKey) (*enginefeaturesv1alpha1.SplitHorizonDNSConfig, error)
 	// ListPods returns list of pods that match the criteria.
 	// This method returns a list of full objects (meta and spec).
 	ListPods(ctx context.Context, opts ...ctrlclient.ListOption) (*corev1.PodList, error)
