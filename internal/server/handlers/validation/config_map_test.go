@@ -1,5 +1,3 @@
-// everest
-// Copyright (C) 2025 Percona LLC
 // Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,20 +12,34 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package kubernetes
+package validation
 
 import (
-	"context"
+	"strings"
+	"testing"
 
-	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"github.com/stretchr/testify/assert"
 )
 
-// ListDataImporters lists all DataImporters in the cluster.
-func (k *Kubernetes) ListDataImporters(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.DataImporterList, error) {
-	result := &everestv1alpha1.DataImporterList{}
-	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
-		return nil, err
+func TestValidateConfigMapName(t *testing.T) {
+	t.Parallel()
+
+	for name, valid := range map[string]bool{
+		"pg-config":             true,
+		"a":                     true,
+		strings.Repeat("a", 22): true,
+		strings.Repeat("a", 23): false,
+		"1config":               false,
+		"config-":               false,
+		"Config":                false,
+		"my_config":             false,
+		"":                      false,
+	} {
+		err := validateConfigMapName(name)
+		if valid {
+			assert.NoError(t, err, name)
+		} else {
+			assert.Error(t, err, name)
+		}
 	}
-	return result, nil
 }

@@ -25,6 +25,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 // psmdbDefaultUsersSecret is the users Secret of the Percona Operator for
@@ -47,7 +49,7 @@ func (c *converter) convertPSMDB() error {
 		onlyCPUAndMemory().
 		storage(object(rs0, "volumeSpec", "persistentVolumeClaim"), path+".volumeSpec.persistentVolumeClaim").
 		configuration(str(rs0, "configuration")).
-		perconaAffinity(rs0, path, corev1.LabelHostname).
+		perconaAffinity(rs0, path, corev1.LabelHostname, nil).
 		image(str(c.cr, "spec", "image"), "spec.image")
 	if !sharded {
 		engine.service(object(rs0, "expose"), path+".expose")
@@ -170,7 +172,7 @@ func (c *converter) psmdbSharding() error {
 		onlyCPUAndMemory().
 		storage(object(cfg, "volumeSpec", "persistentVolumeClaim"), cfgPath+".volumeSpec.persistentVolumeClaim").
 		configuration(str(cfg, "configuration")).
-		perconaAffinity(cfg, cfgPath, corev1.LabelHostname).
+		perconaAffinity(cfg, cfgPath, corev1.LabelHostname, nil).
 		done()
 	if err != nil {
 		return err
@@ -193,7 +195,7 @@ func (c *converter) psmdbSharding() error {
 		onlyCPUAndMemory().
 		configuration(str(mongos, "configuration")).
 		service(object(mongos, "expose"), mongosPath+".expose").
-		perconaAffinity(mongos, mongosPath, affinityOff).
+		perconaAffinity(mongos, mongosPath, affinityOff, nil).
 		done()
 }
 
@@ -271,7 +273,7 @@ func (c *converter) psmdbTLS() error {
 func (c *converter) psmdbSecrets() {
 	secrets := object(c.cr, "spec", "secrets")
 	name := c.db.Name
-	c.copySecret(cmp.Or(str(secrets, "users"), psmdbDefaultUsersSecret), usersSecretName(name), holdsUsers)
+	c.copyUsers(names.EnginePSMDB, cmp.Or(str(secrets, "users"), psmdbDefaultUsersSecret))
 	if key := str(secrets, "encryptionKey"); key != "" {
 		c.copySecret(key, name+"-mongodb-encryption-key", "the key the data is encrypted with")
 	}

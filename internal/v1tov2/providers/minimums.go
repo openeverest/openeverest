@@ -51,15 +51,10 @@ type minimumsSince struct {
 // 512Mi and storage of at least 1Gi in every release from 0.2.0 to 0.6.1
 // (internal/provider/validate.go). From 0.6.2 on, it admits the 512M of
 // memory and 1G of storage v1 accepted
-// (provider-percona-server-mongodb#188). The PXC and PostgreSQL providers
+// (provider-percona-server-mongodb#188). From 0.8.0 on, it admits an engine
+// without limits, as resources: {}, and checks only the limits that are set
+// (provider-percona-server-mongodb#222). The PXC and PostgreSQL providers
 // enforce no minimums.
-//
-// TODO(openeverest/openeverest#4098): the PSMDB release that ships
-// provider-percona-server-mongodb#222 makes the engine's limits optional:
-// add its row, with the same minimums and LimitsOptional, and refresh
-// convert/instance/testdata/provider-psmdb.yaml with it. Until then the
-// conversion refuses a MongoDB engine without limits that the release would
-// admit as resources: {}.
 func minimumsOf(e Extension) []minimumsSince {
 	if e != PSMDB {
 		return nil
@@ -79,6 +74,15 @@ func minimumsOf(e Extension) []minimumsSince {
 				CPU:     resource.MustParse("600m"),
 				Memory:  resource.MustParse("512M"),
 				Storage: resource.MustParse("1G"),
+			},
+		},
+		{
+			Since: psmdbGA,
+			Minimums: Minimums{
+				CPU:            resource.MustParse("600m"),
+				Memory:         resource.MustParse("512M"),
+				Storage:        resource.MustParse("1G"),
+				LimitsOptional: true,
 			},
 		},
 	}

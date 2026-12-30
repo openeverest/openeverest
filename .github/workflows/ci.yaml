@@ -42,6 +42,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       workflows: ${{ steps.filter.outputs.workflows }}
       cli: ${{ steps.filter.outputs.cli }}
+      scaffolding: ${{ steps.filter.outputs.scaffolding }}
     steps:
       - name: Classify changed files
         id: filter
@@ -54,6 +55,7 @@ jobs:
             echo "frontend=true"  >> "$GITHUB_OUTPUT"
             echo "workflows=true" >> "$GITHUB_OUTPUT"
             echo "cli=true"       >> "$GITHUB_OUTPUT"
+            echo "scaffolding=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -64,6 +66,7 @@ jobs:
             echo "frontend=true"  >> "$GITHUB_OUTPUT"
             echo "workflows=true" >> "$GITHUB_OUTPUT"
             echo "cli=true"       >> "$GITHUB_OUTPUT"
+            echo "scaffolding=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -71,9 +74,14 @@ jobs:
             --paginate --jq '.[].filename')
           echo "$FILES"
 
-          backend=false; frontend=false; workflows=false; cli=false
+          backend=false; frontend=false; workflows=false; cli=false; scaffolding=false
           while IFS= read -r f; do
             [ -z "$f" ] && continue
+            # What `kubebuilder create` reads, edits or runs: see api/README.md.
+            case "$f" in
+              cmd/*|config/*|PROJECT|api/*|Makefile|go.mod|go.sum|hack/*|internal/controller/*|internal/webhook/*|.github/workflows/ci.yaml)
+                scaffolding=true ;;
+            esac
             case "$f" in
               docs/*|*.md|LICENSE|CODEOWNERS|.github/ISSUE_TEMPLATE/*|.github/labels.yml) ;;
               ui/*) frontend=true ;;
@@ -97,18 +105,19 @@ jobs:
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
           echo "cli=$cli"           >> "$GITHUB_OUTPUT"
-          echo "backend=$backend frontend=$frontend workflows=$workflows cli=$cli"
+          echo "scaffolding=$scaffolding" >> "$GITHUB_OUTPUT"
+          echo "backend=$backend frontend=$frontend workflows=$workflows cli=$cli scaffolding=$scaffolding"
 
       # Frontend-only PRs need the images too: FE E2E deploys the server image.
       - name: Check out code
         if: steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontend == 'true'
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
         if: steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontend == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -141,7 +150,7 @@ jobs:
     runs-on: cncf-ubuntu-8-32-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -186,12 +195,12 @@ jobs:
     runs-on: cncf-ubuntu-8-32-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -225,12 +234,12 @@ jobs:
     runs-on: cncf-ubuntu-8-32-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -253,6 +262,40 @@ jobs:
         run: |
           make -C provider-sdk scaffold-e2e
 
+  # The team adds kinds, versions and webhooks with kubebuilder, which assumes
+  # its own layout: a layout change must not break that (api/README.md).
+  kubebuilder_scaffolding:
+    name: kubebuilder scaffolding
+    needs: prepare
+    if: needs.prepare.outputs.scaffolding == 'true'
+    timeout-minutes: 30
+    runs-on: cncf-ubuntu-8-32-x86
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Normalize XDG_CONFIG_HOME
+        run: echo "XDG_CONFIG_HOME=$HOME/.config" >> "$GITHUB_ENV"
+
+      # make generate writes the UI's and api-tests' TypeScript types.
+      - name: Setup Node and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          cache-dependency-path: |
+            ui/pnpm-lock.yaml
+            api-tests/pnpm-lock.yaml
+
+      - name: Scaffold a kind, a version, a controller and a webhook, then build and test
+        run: make kubebuilder-scaffold-e2e
+
   check:
     name: Check
     needs: prepare
@@ -267,14 +310,14 @@ jobs:
       # Head sha (not the merge ref): the lint step maps findings onto the PR
       # diff, and line numbers must match what the contributor sees.
       - name: Check out code into the Go module directory
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -408,12 +451,12 @@ jobs:
       OPENEVEREST_SERVER_SERVICE: oe-api
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -475,12 +518,12 @@ jobs:
     runs-on: cncf-ubuntu-16-64-x86
     steps:
       - name: Check out code into the Go module directory
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -541,12 +584,12 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -582,12 +625,12 @@ jobs:
     runs-on: cncf-ubuntu-16-64-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -637,12 +680,12 @@ jobs:
     runs-on: cncf-ubuntu-16-64-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -691,7 +734,7 @@ jobs:
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -721,7 +764,7 @@ jobs:
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -749,7 +792,7 @@ jobs:
     timeout-minutes: 15
     runs-on: cncf-ubuntu-8-32-x86
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -794,7 +837,7 @@ jobs:
       # Head sha (not the merge ref): the check runs on the files exactly as the
       # contributor wrote them, including for pull requests from forks.
       - name: Checkout PR branch
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -837,6 +880,7 @@ jobs:
       - lint_workflows
       - test
       - provider_sdk
+      - kubebuilder_scaffolding
       - check
       - integration_tests_api
       - integration_tests_cli

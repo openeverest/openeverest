@@ -23,6 +23,6 @@ go run hack/gen-crds-openapi/main.go -crd-dir=api/crds -output=api/openapi/crds.
 
 1. Reads all `.yaml` files from the specified CRD directory
 2. Parses each CRD manifest using the official Kubernetes API types
-3. Extracts the `openAPIV3Schema` from each CRD version
+3. Extracts the `openAPIV3Schema` of each CRD: of its only version, or of the version it stores when it has several
 4. Creates corresponding List schemas (e.g., `DatabaseClusterList`)
 5. Generates a complete OpenAPI 3.0.2 specification file with all schemas under `components.schemas`

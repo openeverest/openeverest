@@ -55,15 +55,15 @@ func TestBufferPoolSize(t *testing.T) {
 func TestRefusesBufferPool(t *testing.T) {
 	t.Parallel()
 
-	for _, version := range []string{"0.5.1", "0.6.0", "0.6.1", "9.9.9", "dev"} {
+	for _, version := range []string{"0.5.1", "0.6.0", "0.6.1", "0.6.3", "9.9.9", "dev"} {
 		_, refuses := providers.RefusesBufferPool(providers.DefaultBufferPoolRules(), providers.PXC, version)
-		assert.False(t, refuses, "no released PXC provider refuses v1's buffer pool: provider-percona-xtradb-cluster#120 is "+
-			"unreleased, and #122 is to admit it (%s)", version,
+		assert.False(t, refuses, "no PXC provider for this core refuses v1's buffer pool: 0.6.2 and 0.6.3, which have "+
+			"provider-percona-xtradb-cluster#120, predate its v1 APIs, and its release is to have #124 (%s)", version,
 		)
 	}
 
 	refused := providers.BufferPoolRule{Since: "0.7.0", Refuses: true, Issue: "#120"}
-	admitted := providers.BufferPoolRule{Since: "0.7.1", Issue: "#122"}
+	admitted := providers.BufferPoolRule{Since: "0.7.1", Issue: "#124"}
 	rules := map[providers.Extension][]providers.BufferPoolRule{providers.PXC: {refused, admitted}}
 	for _, tc := range []struct {
 		version string

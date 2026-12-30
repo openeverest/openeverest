@@ -59,7 +59,10 @@ const (
 	StepDeleteV1CRDs      = "delete-v1-crds"
 	StepRemoveOLMCRDs     = "remove-olm-crds"
 	StepRemoveV1Platform  = "remove-v1-platform"
-	StepCleanup           = "cleanup"
+	// StepRemoveV1Credentials runs after finalize's verify: it deletes
+	// v1's credentials Secrets only once the databases are checked.
+	StepRemoveV1Credentials = "remove-v1-credentials" //nolint:gosec // a step's ID, no credential.
+	StepCleanup             = "cleanup"
 )
 
 // OLMManagedLabel marks the cluster-wide RBAC objects OLM creates, such as
@@ -81,7 +84,8 @@ func SwitchSteps() []string {
 // order.
 func FinalizeSteps() []string {
 	return []string{
-		StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1Leftovers, StepDeleteV1CRDs, StepRemoveOLMCRDs, StepRemoveV1Platform, StepCleanup,
+		StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1Leftovers, StepDeleteV1CRDs, StepRemoveOLMCRDs, StepRemoveV1Platform,
+		StepRemoveV1Credentials, StepCleanup,
 	}
 }
 
@@ -491,6 +495,7 @@ func (a *actions) finalize() {
 		}
 	}
 	a.removeV1Platform()
+	a.removeV1Credentials()
 	secret := func(name string) kube.ObjRef {
 		return kube.ObjRef{APIVersion: "v1", Kind: kindSecret, Namespace: a.in.SystemNamespace, Name: name}
 	}
@@ -556,6 +561,24 @@ func (a *actions) add(phase, step string, verb planfile.Verb, obj kube.ObjRef, w
 // gone: its platform Secrets and ConfigMaps, which v2 has under its own
 // names, v1's marker on the DB namespaces, and the switched annotation of
 // the system namespace. The origin label stays.
+// removeV1Credentials lists v1's credentials Secret of each database of
+// the plan, which finalize deletes after its verify, once the database's
+// cluster reads v2's.
+func (a *actions) removeV1Credentials() {
+	for _, db := range a.in.Plan.Databases {
+		v2 := names.CredentialsSecret(db.Engine, db.Name)
+		if v2 == "" {
+			continue
+		}
+		a.add(state.PhaseFinalize, StepRemoveV1Credentials, planfile.VerbDelete,
+			kube.ObjRef{APIVersion: "v1", Kind: kindSecret, Namespace: db.Namespace, Name: names.V1CredentialsSecret(db.Name)},
+			"v1's credentials of the database, which v2 has as "+v2+": only once its cluster reads "+v2+
+				" and that Secret exists. An application that reads v1's Secret must read "+v2+
+				", or the Instance's connection details, first",
+		)
+	}
+}
+
 func (a *actions) removeV1Platform() {
 	for _, r := range names.Platform() {
 		if r.ID == names.InitialAdminPassword {

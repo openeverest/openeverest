@@ -19,10 +19,10 @@
 //
 // A migrated install looks like a fresh install of v2 in every name but a
 // closed list, which it keeps from v1 so that what points at them keeps
-// working: the system namespace, the server's Service, its TLS Secret and
-// each database's credentials Secret. The steps of the tool name these
-// objects only through the table, assess prints it for the cluster at
-// hand (For), and WriteMarkdown renders it for the documentation.
+// working: the system namespace, the server's Service and its TLS Secret.
+// The steps of the tool name these objects only through the table, assess
+// prints it for the cluster at hand (For), and WriteMarkdown renders it
+// for the documentation.
 //
 // The v2 names are core's own constants where core has one, so that a
 // rename in core is a rename here; the tests check the others against the
@@ -56,6 +56,7 @@ const (
 	Settings             ID = "settings"
 	DBNamespaceMarker    ID = "db-namespace-marker"
 	Credentials          ID = "credentials"
+	PGCredentials        ID = "credentials-postgresql"
 	Provider             ID = "provider"
 	DatabaseCluster      ID = "kind-databasecluster"
 	Backup               ID = "kind-databaseclusterbackup"
@@ -218,9 +219,18 @@ func Table() []Row {
 			Reason: "v2 finds the namespaces it manages by its own label",
 		},
 		Row{
-			ID: Credentials, Kind: kindSecret, Namespace: placeholderDBNamespace, V1: "everest-secrets-" + placeholderDatabase,
-			V2: "everest-secrets-" + placeholderDatabase, Fate: Kept, When: "for each database",
-			Reason: "the database users' credentials, which the provider keeps using",
+			ID: Credentials, Kind: kindSecret, Namespace: placeholderDBNamespace, V1: V1CredentialsSecret(placeholderDatabase),
+			V2: placeholderDatabase + credentialsSuffix, Fate: Copied, At: AtAdopt, V1Deleted: AtFinalize,
+			When: "for each MySQL and MongoDB database",
+			Reason: "the database users' credentials, which the provider has the operator read under v2's name; " +
+				"finalize deletes v1's once the cluster no longer reads it",
+		},
+		Row{
+			ID: PGCredentials, Kind: kindSecret, Namespace: placeholderDBNamespace, V1: V1CredentialsSecret(placeholderDatabase),
+			V2: placeholderDatabase + pgUserSuffix, Engine: EnginePostgreSQL, Fate: Copied, At: AtAdopt, V1Deleted: AtFinalize,
+			When: "for each PostgreSQL database",
+			Reason: "the postgres user's credentials, which the operator carries over, password and all, when the provider " +
+				"names the operator's default Secret; finalize deletes v1's once the cluster no longer reads it",
 		},
 		Row{
 			ID: Provider, Kind: "DatabaseEngine", Namespace: placeholderDBNamespace, V1: placeholderEngine,
@@ -363,6 +373,36 @@ func V1(id ID) string { return Get(id).V1 }
 // V2 returns v2's name of the row id.
 func V2(id ID) string { return Get(id).V2 }
 
+// Suffixes of the credentials Secrets of v2's providers, after the
+// Instance's name.
+const (
+	// credentialsSuffix is the MySQL and MongoDB providers': their
+	// operator reads the system users from <instance>-credentials.
+	credentialsSuffix = "-credentials"
+	// pgUserSuffix is the PostgreSQL operator's default name of the
+	// postgres user's Secret, which its provider keeps.
+	pgUserSuffix = "-pguser-postgres"
+)
+
+// V1CredentialsSecret returns the name of the Secret v1 keeps the
+// credentials of database in, whatever its engine.
+func V1CredentialsSecret(database string) string {
+	return "everest-secrets-" + database
+}
+
+// CredentialsSecret returns the name of the Secret the provider of engine,
+// as the inventory names engines, has the operator read the credentials of
+// database from, "" for an engine the table doesn't know.
+func CredentialsSecret(engine, database string) string {
+	switch engine {
+	case EnginePXC, EnginePSMDB:
+		return database + credentialsSuffix
+	case EnginePostgreSQL:
+		return database + pgUserSuffix
+	}
+	return ""
+}
+
 // SystemNamespaceName is the namespace v1 runs in and a migrated v2 too.
 const SystemNamespaceName = v1SystemNamespace
 
@@ -442,11 +482,19 @@ type Installation struct {
 	DBNamespaces []string
 	// Engines are the engines in use.
 	Engines []string
-	// Databases are the databases, as namespace/name.
-	Databases []string
+	// Databases are the databases.
+	Databases []Database
 	// Kinds are the rows of the kinds the installation has objects of,
 	// among those whose When isn't "": DatabaseCluster, Backup and so on.
 	Kinds []ID
+}
+
+// Database is a database of an Installation.
+type Database struct {
+	Namespace string
+	Name      string
+	// Engine is the engine, as the inventory names engines.
+	Engine string
 }
 
 // For returns the rows of Table that apply to in, with its names: the
@@ -530,16 +578,8 @@ func fillers() map[ID]func(Installation, Row) []Row {
 				return r
 			})
 		},
-		Credentials: func(in Installation, r Row) []Row {
-			return each(in.Databases, func(db string) Row {
-				c := r
-				namespace, name, _ := strings.Cut(db, "/")
-				c.Namespace = namespace
-				c.V1 = strings.ReplaceAll(r.V1, placeholderDatabase, name)
-				c.V2 = strings.ReplaceAll(r.V2, placeholderDatabase, name)
-				return c
-			})
-		},
+		Credentials:   credentialsOf(EnginePXC, EnginePSMDB),
+		PGCredentials: credentialsOf(EnginePostgreSQL),
 		Provider: func(in Installation, r Row) []Row {
 			var out []Row
 			for _, e := range engineNames() {
@@ -551,6 +591,25 @@ func fillers() map[ID]func(Installation, Row) []Row {
 			}
 			return out
 		},
+	}
+}
+
+// credentialsOf returns the filler of a row of the credentials: a row for
+// each database of engines.
+func credentialsOf(engines ...string) func(Installation, Row) []Row {
+	return func(in Installation, r Row) []Row {
+		var out []Row
+		for _, db := range in.Databases {
+			if !slices.Contains(engines, db.Engine) {
+				continue
+			}
+			c := r
+			c.Namespace, c.Engine = db.Namespace, db.Engine
+			c.V1 = strings.ReplaceAll(r.V1, placeholderDatabase, db.Name)
+			c.V2 = strings.ReplaceAll(r.V2, placeholderDatabase, db.Name)
+			out = append(out, c)
+		}
+		return out
 	}
 }
 

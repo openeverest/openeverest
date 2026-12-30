@@ -160,8 +160,8 @@ func set(t *testing.T, objs []client.Object, name string, value any, path ...str
 // ready is the installation of the fixtures with its PXC database only: no
 // PSMDB release can take a MongoDB database over yet, as the only release
 // built for OpenEverest 2.0.0-alpha.2 bundles an operator a minor ahead of
-// v1's, and no PostgreSQL release can until one fixes
-// provider-percona-postgresql#152 (withPostgreSQL). Its PXC database has a
+// v1's, and no PostgreSQL release of the fixtures can, as 0.8.0 is below the
+// floor of 0.8.1 (withPostgreSQL). Its PXC database has a
 // 1G memory limit and v1's buffer pool, which warns BufferPoolExceedsMemory.
 func ready(t *testing.T) []client.Object {
 	t.Helper()
@@ -256,7 +256,7 @@ func TestAssess(t *testing.T) {
 			wantDatabases: 1,
 		},
 		{
-			name:          "PostgreSQL, held back by provider-percona-postgresql#152",
+			name:          "PostgreSQL, held back by the floor",
 			objects:       withPostgreSQL,
 			wantResult:    report.Blocked,
 			wantError:     "the upgrade is blocked (1 blocker, 1 warning)",

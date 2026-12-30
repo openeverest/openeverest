@@ -37,6 +37,29 @@ export const applySchedulesToStorages = (
   }));
 };
 
+/**
+ * Saves the storages and turns backups on. Adding a schedule means the user
+ * wants backups, and a provider can leave `enabled: false` behind (PostgreSQL
+ * does when it prunes its last storage): copying it would save a schedule that
+ * never runs.
+ */
+export const withBackupStorages = (
+  instance: Instance,
+  classRefName: string,
+  storages: InstanceBackupStorage[]
+): Instance => ({
+  ...instance,
+  spec: {
+    ...instance.spec,
+    backup: {
+      ...instance.spec?.backup,
+      classRef: { name: classRefName },
+      enabled: true,
+      storages,
+    },
+  },
+});
+
 // The deletion timestamp is set first, the state follows.
 const isBeingDeleted = (backup: Backup): boolean =>
   !!backup.metadata?.deletionTimestamp ||

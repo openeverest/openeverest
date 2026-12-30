@@ -30,7 +30,6 @@ import (
 	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // pgAdoptionChanges are the fields of the PostgreSQL clusters the provider
@@ -66,6 +65,7 @@ func TestConvert(t *testing.T) {
 			provider: "percona-xtradb-cluster",
 			version:  "8.4.8",
 			topology: topologyCluster,
+			copies:   []SecretCopy{{Namespace: "everest", Source: "everest-secrets-mig-pxc", Target: "mig-pxc-credentials", Holds: holdsUsers}},
 			check: func(t *testing.T, in Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "the cluster uses the operator's certificates")
@@ -94,6 +94,7 @@ func TestConvert(t *testing.T) {
 			provider: "percona-server-mongodb",
 			version:  "7.0.43",
 			topology: topologyReplicaSet,
+			copies:   []SecretCopy{{Namespace: "everest", Source: "everest-secrets-mig-psmdb", Target: "mig-psmdb-credentials", Holds: holdsUsers}},
 			check: func(t *testing.T, _ Input, spec oecorev1.InstanceSpec) {
 				t.Helper()
 				assert.Nil(t, spec.Parameters, "v1 sets the default internal certificate name, which the provider uses too")
@@ -172,7 +173,10 @@ func TestConvert(t *testing.T) {
 				}
 				assert.Equal(t, want, proxy.Service)
 			},
-			copies: []SecretCopy{{Namespace: "team-a", Source: "pxc-sql-users", Target: "everest-secrets-pxc-sql", Holds: holdsUsers}},
+			copies: []SecretCopy{
+				{Namespace: "team-a", Source: "pxc-sql-users", Target: "pxc-sql-credentials", Holds: holdsUsers},
+				{Namespace: "team-a", Source: "pxc-sql-users", Target: "everest-secrets-pxc-sql", Holds: holdsUsers},
+			},
 			changed: []string{
 				"DatabaseCluster team-a/pxc-sql spec.podSchedulingPolicyName",
 				"DatabaseCluster team-a/pxc-sql spec.proxy.expose.loadBalancerConfigName",
@@ -204,19 +208,23 @@ func TestConvert(t *testing.T) {
 				mongos := spec.Components[componentProxy]
 				assert.Equal(t, int32(2), *mongos.Replicas)
 				assert.Equal(t, resources("600m", "1G", "", ""), mongos.Resources)
-				assert.Nil(t, mongos.SchedulingPolicy)
+				assert.Equal(t, requiredAntiAffinity(corev1.LabelHostname, nil), mongos.SchedulingPolicy,
+					"v1's mongos runs with the operator's anti-affinity, which 0.8.0 renders only when the Instance says it",
+				)
 				assert.Equal(t, corev1.ServiceTypeLoadBalancer, mongos.Service.Type)
 				assert.Equal(t, "mongo-shard.db.example.com", mongos.Service.Annotations["external-dns.alpha.kubernetes.io/hostname"])
 				assert.Equal(t, oecorev1.SourceRanges{"203.0.113.0/24"}, mongos.Service.LoadBalancerSourceRanges)
 			},
-			copies: []SecretCopy{{Namespace: "team-b", Source: "mongo-shard-creds", Target: "everest-secrets-mongo-shard", Holds: holdsUsers}},
+			copies: []SecretCopy{
+				{Namespace: "team-b", Source: "mongo-shard-creds", Target: "mongo-shard-credentials", Holds: holdsUsers},
+				{Namespace: "team-b", Source: "mongo-shard-creds", Target: "everest-secrets-mongo-shard", Holds: holdsUsers},
+			},
 			changed: []string{
 				"DatabaseCluster team-b/mongo-shard spec.podSchedulingPolicyName",
 				"DatabaseCluster team-b/mongo-shard spec.proxy.expose.loadBalancerConfigName",
 				"PerconaServerMongoDB team-b/mongo-shard spec.sharding.configsvrReplSet.configuration",
-				"PerconaServerMongoDB team-b/mongo-shard spec.sharding.mongos.affinity.antiAffinityTopologyKey",
 			},
-			skip: []string{"sharding.configsvrReplSet.configuration", "sharding.mongos.affinity"},
+			skip: []string{"sharding.configsvrReplSet.configuration"},
 		},
 		{
 			name:     "tuned PostgreSQL with a load balancer and a scheduling policy",
@@ -350,18 +358,30 @@ func TestConvertWithoutV1Resources(t *testing.T) {
 			},
 		},
 		{
-			// The engine keeps its limits: provider percona-server-mongodb
-			// refuses a replica set without them (TestConvertRefuses).
+			// Provider percona-server-mongodb 0.8.0 admits an engine without
+			// limits; the releases before refuse it (TestConvertRefuses).
+			name:    "PSMDB",
+			fixture: exportedPSMDB,
+			cr:      map[string]any{"spec.replsets[0].resources": noLimits},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine:      {},
+				componentBackupAgent: resources("300m", "1G", "", ""),
+			},
+		},
+		{
 			name:    "sharded PSMDB",
 			fixture: shardedPSMDB,
-			cr:      map[string]any{"spec.sharding.mongos.resources": noLimits},
+			cr: map[string]any{
+				"spec.replsets[0].resources": noLimits, "spec.replsets[1].resources": noLimits,
+				"spec.sharding.mongos.resources": noLimits,
+			},
 			want: map[string]*corev1.ResourceRequirements{
-				componentEngine:       resources("1", "2G", "", ""),
+				componentEngine:       {},
 				componentConfigServer: {},
 				componentProxy:        {},
 				componentBackupAgent:  resources("300m", "1G", "", ""),
 			},
-			skip: []string{"sharding.configsvrReplSet.configuration", "sharding.mongos.affinity"},
+			skip: []string{"sharding.configsvrReplSet.configuration"},
 		},
 		{
 			name:    "PostgreSQL",
@@ -633,7 +653,7 @@ func TestConvertRefuses(t *testing.T) {
 			name:    "MongoDB below the provider's minimum CPU",
 			fixture: exportedPSMDBAsIs,
 			mutate:  func(*testing.T, *Input) {},
-			err:     "spec.replsets[0].resources.limits.cpu is 500m, and provider percona-server-mongodb 0.7.0 admits at least 600m: raise the database's CPU to at least 600m in v1 first",
+			err:     "spec.replsets[0].resources.limits.cpu is 500m, and provider percona-server-mongodb 0.8.0 admits at least 600m: raise the database's CPU to at least 600m in v1 first",
 		},
 		{
 			name:    "MongoDB below the minimum memory of an older provider release",
@@ -646,35 +666,38 @@ func TestConvertRefuses(t *testing.T) {
 			err: "spec.replsets[0].resources.limits.memory is 512M, and provider percona-server-mongodb 0.6.1 admits at least 512Mi",
 		},
 		{
-			name:    "MongoDB without a memory limit",
+			name:    "MongoDB without limits, against a provider release that requires them",
 			fixture: exportedPSMDB,
 			mutate: func(t *testing.T, in *Input) {
 				t.Helper()
-				unstructured.RemoveNestedField(in.Database.Percona.Object.Object, "spec", "replsets")
-				setCR("spec.replsets", []any{map[string]any{
-					"name": "rs0", "size": int64(1), "resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
-					"volumeSpec": map[string]any{"persistentVolumeClaim": map[string]any{"resources": map[string]any{"requests": map[string]any{"storage": "2Gi"}}}},
-				}})(t, in)
+				in.Provider.Spec.Release.Version = "0.7.3"
+				setCR("spec.replsets[0].resources", map[string]any{"limits": make(map[string]any)})(t, in)
 			},
-			err: "spec.replsets[0].resources.limits.memory is not set, and provider percona-server-mongodb 0.7.0 requires it, at least 512M",
+			err: "spec.replsets[0].resources.limits.cpu is not set, and provider percona-server-mongodb 0.7.3 requires it, at least 600m",
+		},
+		{
+			name:    "MongoDB with a CPU limit and no memory limit",
+			fixture: exportedPSMDB,
+			mutate:  setCR("spec.replsets[0].resources", map[string]any{"limits": map[string]any{"cpu": "1"}}),
+			err:     "spec.replsets[0].resources sets resources without a memory limit, and provider percona-server-mongodb 0.8.0 admits the engine's resources only with one: set a memory limit on the engine in v1 first",
 		},
 		{
 			name:    "MongoDB below the provider's minimum storage",
 			fixture: exportedPSMDB,
 			mutate:  setCR("spec.replsets[0].volumeSpec.persistentVolumeClaim.resources.requests.storage", "900M"),
-			err:     "spec.replsets[0].volumeSpec.persistentVolumeClaim.resources.requests.storage is 900M, and provider percona-server-mongodb 0.7.0 admits at least 1G: expand the database's storage to at least 1G in v1 first",
+			err:     "spec.replsets[0].volumeSpec.persistentVolumeClaim.resources.requests.storage is 900M, and provider percona-server-mongodb 0.8.0 admits at least 1G: expand the database's storage to at least 1G in v1 first",
 		},
 		{
 			name:    "MongoDB with an even number of members",
 			fixture: exportedPSMDB,
 			mutate:  setCR("spec.replsets[0].size", int64(2)),
-			err:     "spec.replsets[0].size is 2, and provider percona-server-mongodb 0.7.0 admits an odd number of members: scale the database to 1 or 3 nodes in v1 first",
+			err:     "spec.replsets[0].size is 2, and provider percona-server-mongodb 0.8.0 admits an odd number of members: scale the database to 1 or 3 nodes in v1 first",
 		},
 		{
 			name:    "MongoDB with fewer than three config servers",
 			fixture: shardedPSMDB,
 			mutate:  setCR("spec.sharding.configsvrReplSet.size", int64(1)),
-			err:     "spec.sharding.configsvrReplSet.size is 1, and provider percona-server-mongodb 0.7.0 admits at least 3 config servers",
+			err:     "spec.sharding.configsvrReplSet.size is 1, and provider percona-server-mongodb 0.8.0 admits at least 3 config servers",
 		},
 		{
 			name:    "MongoDB with a name the provider refuses",
@@ -684,7 +707,7 @@ func TestConvertRefuses(t *testing.T) {
 				in.Database.Name = "a-mongodb-name-too-long"
 				setCR("spec.secrets.sslInternal", in.Database.Name+"-ssl-internal")(t, in)
 			},
-			err: "provider percona-server-mongodb 0.7.0 admits a name of at most 22 characters, and a-mongodb-name-too-long has 23: restore a backup of the database into one with a shorter name in v1 first",
+			err: "provider percona-server-mongodb 0.8.0 admits a name of at most 22 characters, and a-mongodb-name-too-long has 23: restore a backup of the database into one with a shorter name in v1 first",
 		},
 		{
 			name:    "a name the Instance CRD refuses",
@@ -1230,33 +1253,39 @@ func qualified(in Input, fields []string) []string {
 	return out
 }
 
-// TestResourceRuleErrors checks what the conversion says of resources a
-// provider release refuses on any component. No released provider enforces
-// those rules yet (providers.ResourceRulesAt), so the conversion is run
-// first, and the rules applied to what it built.
+// TestResourceRuleErrors checks what the conversion says of resources the
+// GA provider releases refuse on any component (providers.ResourceRulesAt),
+// and that the release before each admits them. The release is set on the
+// fixture's Provider: the rules are all the conversion reads of it.
 func TestResourceRuleErrors(t *testing.T) {
 	t.Parallel()
 
-	rules := providers.ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}
 	for _, tt := range []struct {
 		name    string
 		fixture fixture
 		mutate  func(t *testing.T, in *Input)
-		err     []string
+		// before is the last release that enforces no resource rules, ga
+		// the first that does.
+		before, ga string
+		err        []string
 	}{
 		{
 			name:    "an engine with requests and no memory limit",
 			fixture: exportedPG,
 			mutate:  setCR("spec.instances[0].resources", map[string]any{"requests": map[string]any{"cpu": "1", "memory": "2G"}}),
+			before:  "0.9.0", ga: "0.10.0",
 			err: []string{
-				"spec.instances[0].resources sets resources without a memory limit, and provider percona-postgresql 0.8.0 admits the engine's resources only with one: set a memory limit on the engine in v1 first",
+				"spec.instances[0].resources sets resources without a memory limit, and provider percona-postgresql 0.10.0 admits the engine's resources only with one: set a memory limit on the engine in v1 first",
 			},
 		},
 		{
 			name:    "a config server with a CPU limit only",
 			fixture: shardedPSMDB,
 			mutate:  setCR("spec.sharding.configsvrReplSet.resources", map[string]any{"limits": map[string]any{"cpu": "1"}}),
-			err:     []string{"spec.sharding.configsvrReplSet.resources sets resources without a memory limit"},
+			before:  "0.7.3", ga: "0.8.0",
+			err: []string{
+				"spec.sharding.configsvrReplSet.resources sets resources without a memory limit, and provider percona-server-mongodb 0.8.0 admits the configServer's resources only with one",
+			},
 		},
 		{
 			name:    "a request above its limit",
@@ -1265,30 +1294,34 @@ func TestResourceRuleErrors(t *testing.T) {
 				"limits":   map[string]any{"cpu": "600m", "memory": "1G"},
 				"requests": map[string]any{"cpu": "600m", "memory": "2G"},
 			}),
-			err: []string{"spec.pxc.resources.requests.memory is above spec.pxc.resources.limits.memory, which provider percona-xtradb-cluster 0.6.0 refuses: lower the engine's request or raise its limit in v1 first"},
+			before: "0.6.3", ga: "0.7.0",
+			err: []string{"spec.pxc.resources.requests.memory is above spec.pxc.resources.limits.memory, which provider percona-xtradb-cluster 0.7.0 refuses: lower the engine's request or raise its limit in v1 first"},
 		},
 		{
 			name:    "a proxy with requests and no memory limit",
 			fixture: exportedPG,
 			mutate:  setCR("spec.proxy.pgBouncer.resources", map[string]any{"requests": map[string]any{"memory": "128Mi"}}),
+			before:  "0.9.0", ga: "0.10.0",
 		},
 		{
 			name:    "no limits",
 			fixture: shardedPSMDB,
 			mutate:  setCR("spec.sharding.mongos.resources", nil),
+			before:  "0.7.3", ga: "0.8.0",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			in := tt.fixture.input(t)
-			tt.mutate(t, &in)
-			_, err := Convert(in)
-			require.NoError(t, err, "no released provider enforces the rules")
+			convert := func(version string) error {
+				in := tt.fixture.input(t)
+				tt.mutate(t, &in)
+				in.Provider.Spec.Release.Version = version
+				_, err := Convert(in)
+				return err
+			}
+			require.NoError(t, convert(tt.before), "%s enforces no resource rules", tt.before)
 
-			c, err := newConverter(in)
-			require.NoError(t, err)
-			require.NoError(t, c.convert())
-			err = c.resourceRuleErrors(rules)
+			err := convert(tt.ga)
 			if len(tt.err) == 0 {
 				assert.NoError(t, err)
 				return

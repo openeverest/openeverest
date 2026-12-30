@@ -33,7 +33,6 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
-	"golang.org/x/mod/module"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
 )
@@ -235,29 +234,6 @@ func ReleaseProblems(required Module, version string) []string {
 		problems = append(problems, fmt.Sprintf("go.mod replaces %s (%s); require it directly instead", CoreModule, required))
 	case required.local():
 		problems = append(problems, fmt.Sprintf("%s comes from a local directory; require it in go.mod instead", CoreModule))
-	}
-	return problems
-}
-
-// LibraryReleaseProblems returns why a release of provider-sdk requiring
-// required must not be published. provider-sdk is a library: minimal version
-// selection gives every provider that requires a release of it at least the
-// core that release requires, and a pseudo-version of OpenEverest's main
-// branch, such as v2.0.0-dev.2.0.20261125185706-a1ddf4732eeb, sorts above
-// every alpha and beta of that version, so a provider asking for one would
-// silently build against that commit instead. Consumers also ignore its
-// replace directives, so a release built with one is not what they get. A
-// release must therefore require a tag of OpenEverest.
-func LibraryReleaseProblems(required Module) []string {
-	var problems []string
-	switch {
-	case required.Replace != nil:
-		problems = append(problems, fmt.Sprintf("replaces %s with %s", CoreModule, required.Replace))
-	case required.local():
-		problems = append(problems, fmt.Sprintf("builds %s from a local directory, such as a go.work workspace", CoreModule))
-	}
-	if module.IsPseudoVersion(required.Version) {
-		problems = append(problems, fmt.Sprintf("requires %s@%s, a pseudo-version, not a tag", CoreModule, required.Version))
 	}
 	return problems
 }

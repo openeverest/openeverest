@@ -133,9 +133,9 @@ func stampReleases(idx *providers.Index, entry, contractVersion string, versions
 }
 
 // ruleFloors are the floors the tests of the rules choose with: the
-// defaults, but the PostgreSQL floor at 0.8.0, as it was before
-// provider-percona-postgresql#152 held every release back, so that the
-// PostgreSQL fixtures still exercise rules 2 to 4. TestSelectV117 and
+// defaults, but the PostgreSQL floor at 0.8.0, below the default of 0.8.1
+// (provider-percona-postgresql#152), so that the PostgreSQL fixtures, whose
+// newest release is 0.8.0, still exercise rules 2 to 4. TestSelectV117 and
 // TestSelectPostgreSQLSchema choose with the defaults.
 func ruleFloors() map[providers.Extension]providers.Floor {
 	floors := providers.DefaultFloors()
@@ -222,8 +222,9 @@ func TestSelectV117(t *testing.T) {
 	assert.Len(t, pxc.Candidates, 1)
 	assert.Empty(t, pxc.Advice)
 
-	// Every PostgreSQL release is held back until one fixes
-	// provider-percona-postgresql#152: TestSelectPostgreSQLSchema.
+	// 0.8.0, the fixtures' newest PostgreSQL release, is below the floor
+	// of 0.8.1 (provider-percona-postgresql#152):
+	// TestSelectPostgreSQLSchema.
 	pg := selection(t, res, providers.PostgreSQL)
 	assert.Nil(t, pg.Chosen)
 	assert.Equal(t, "provider-percona-postgresql", pg.Name)

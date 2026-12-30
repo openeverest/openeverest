@@ -10,6 +10,7 @@
 # pre-release goes to the dist-tag next (a dev build to dev), so latest stays
 # on the newest final release; a release of an older line than its tag holds
 # goes to release-X.Y, next-X.Y or dev-X.Y and leaves the tag alone. The
+# dist_tag input overrides that choice, checked by npm-packages.mjs. The
 # pack job builds with a read-only token; the publish job publishes through
 # npm trusted publishing, which names this workflow file, with provenance and
 # no npm token.
@@ -20,6 +21,10 @@ on:
     inputs:
       packages:
         description: "The packages to publish, space-separated, such as @openeverest/plugin-theme; empty means every package under ui/packages that isn't private"
+        required: false
+        default: ""
+      dist_tag:
+        description: "The npm dist-tag to publish to, such as next to publish a final version without moving latest; empty chooses it from the version (see RELEASE.md)"
         required: false
         default: ""
       dry_run:
@@ -43,6 +48,7 @@ jobs:
       contents: read
     env:
       PACKAGES: ${{ inputs.packages }}
+      DIST_TAG: ${{ inputs.dist_tag }}
     steps:
       # Anyone with write access can dispatch a workflow; a publish is for
       # maintainers and admins, from a branch whose history is reviewed.
@@ -65,7 +71,7 @@ jobs:
           fi
 
       - name: Check out
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -79,7 +85,13 @@ jobs:
           node ui/npm-packages.mjs pack "$RUNNER_TEMP/npm" "${names[@]}"
 
       - name: Publish as a dry run
-        run: node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm" --dry-run
+        run: |
+          set -euo pipefail
+          tag=()
+          if [[ -n $DIST_TAG ]]; then
+            tag=(--tag "$DIST_TAG")
+          fi
+          node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm" --dry-run "${tag[@]}"
 
       - name: Upload the packages
         if: ${{ !inputs.dry_run }}
@@ -101,14 +113,14 @@ jobs:
       id-token: write
     steps:
       - name: Check out the script
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: ui/npm-packages.mjs
           sparse-checkout-cone-mode: false
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
 
@@ -125,4 +137,12 @@ jobs:
       # No token: npm exchanges this job's OIDC token for a short-lived one,
       # and attests the provenance of each package.
       - name: Publish
-        run: node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm"
+        env:
+          DIST_TAG: ${{ inputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          tag=()
+          if [[ -n $DIST_TAG ]]; then
+            tag=(--tag "$DIST_TAG")
+          fi
+          node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm" "${tag[@]}"

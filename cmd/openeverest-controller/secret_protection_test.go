@@ -69,12 +69,18 @@ func TestSetupSecretProtection(t *testing.T) {
 
 		require.NoError(t, setupSecretProtection(rec, enabled, []secretusage.Referrer{monitoringcontroller.SecretReferrer()}))
 
-		require.Len(t, rec.added, 1)
-		_, isController := rec.added[0].(controller.Controller)
-		_, isRelease := rec.added[0].(manager.RunnableFunc)
 		if enabled {
+			// The reconciler, and the sweep of the Secrets the cache does
+			// not hold.
+			require.Len(t, rec.added, 2)
+			_, isController := rec.added[0].(controller.Controller)
+			_, isSweep := rec.added[1].(manager.RunnableFunc)
 			assert.True(t, isController, "protection enabled: the Secret usage reconciler")
+			assert.True(t, isSweep, "protection enabled: the sweep at start")
 		} else {
+			require.Len(t, rec.added, 1)
+			_, isController := rec.added[0].(controller.Controller)
+			_, isRelease := rec.added[0].(manager.RunnableFunc)
 			assert.False(t, isController, "protection disabled: no Secret usage reconciler")
 			assert.True(t, isRelease, "protection disabled: the release at start")
 		}
