@@ -53,13 +53,24 @@ type resourceRulesSince struct {
 }
 
 // resourceRulesOf returns the resource rules each provider's admission
-// enforces, oldest release first. No released provider enforces them yet.
-//
-// TODO(openeverest/openeverest#4098): the providers' GA releases enforce
-// both (spec 015, round-7 ruling C3: provider-percona-server-mongodb#222,
-// provider-percona-xtradb-cluster#114, provider-percona-postgresql#163). Add
-// a row for each release that ships them.
-func resourceRulesOf(Extension) []resourceRulesSince {
+// enforces, oldest release first. The providers' GA releases enforce both
+// (spec 015, round-7 ruling C3): PSMDB from 0.8.0
+// (provider-percona-server-mongodb#222), PXC from 0.7.0
+// (provider-percona-xtradb-cluster#114) and PostgreSQL from 0.10.0
+// (provider-percona-postgresql#163). Earlier releases enforce neither.
+func resourceRulesOf(e Extension) []resourceRulesSince {
+	both := ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}
+	switch e {
+	case PSMDB:
+		return []resourceRulesSince{{Since: "0.8.0", ResourceRules: both}}
+	case PXC:
+		return []resourceRulesSince{{Since: "0.7.0", ResourceRules: both}}
+	case PostgreSQL:
+		return []resourceRulesSince{{Since: "0.10.0", ResourceRules: both}}
+	case PMM:
+		// A monitoring plugin, which runs no Instance.
+		return nil
+	}
 	return nil
 }
 
