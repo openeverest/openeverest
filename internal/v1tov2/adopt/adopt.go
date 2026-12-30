@@ -88,11 +88,12 @@ type Options struct {
 	// ConnectionTimeout bounds the wait for the Instance's connection
 	// details.
 	ConnectionTimeout time.Duration
-	// IdleGrace is how long adopt waits for a PostgreSQL database's
-	// point-in-time recovery window once the operator's first full backup
-	// after the handover has completed, before it takes that backup as
-	// v2's first: the window opens with the next transaction committed,
-	// which an idle database doesn't make.
+	// IdleGrace bounds the wait for the point-in-time recovery window of
+	// the storage whose operator takes v2's first full backup on its own,
+	// after the Instance is ready. A window that hasn't opened by then
+	// doesn't fail adopt, which notes it instead: it opens with the first
+	// transaction committed after the backup, which an idle database
+	// doesn't make.
 	IdleGrace time.Duration
 }
 
@@ -234,7 +235,7 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 		},
 		{
 			ID: StepBackup, Title: "Back the database up under v2",
-			Timeout: o.BackupTimeout*time.Duration(max(1, len(backupStorages(d)))) + time.Minute,
+			Timeout: o.BackupTimeout*time.Duration(max(1, len(backupStorages(d)))) + o.IdleGrace + time.Minute,
 			Impact:  "The provider manages the database; v2 has no backup of it yet, so no point in time to recover to.",
 			Run:     a.backup,
 		},
