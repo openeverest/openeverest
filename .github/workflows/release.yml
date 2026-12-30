@@ -120,7 +120,7 @@ jobs:
           echo "GH_TAG=v$VERSION" >> $GITHUB_ENV
 
       - name: Check out
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.ROBOT_TOKEN }}
           # A re-run tags the commit that recorded the release, which it finds
@@ -369,7 +369,7 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Check out main
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           token: ${{ secrets.ROBOT_TOKEN }}
@@ -543,7 +543,7 @@ jobs:
       # The images are built from the tag, the commit the module tags name,
       # not from the release branch, whose head restores the replaces.
       - name: Everest - check out the release tag
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/v${{ github.event.inputs.version }}
           token: ${{ secrets.ROBOT_TOKEN }}
@@ -842,7 +842,7 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Check out the release tag
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/v${{ github.event.inputs.version }}
           persist-credentials: false
@@ -983,7 +983,7 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Check out the release tag
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/v${{ github.event.inputs.version }}
           persist-credentials: false
