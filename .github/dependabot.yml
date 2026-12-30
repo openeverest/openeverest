@@ -170,14 +170,28 @@ updates:
   # v2: main branch (current major version)
   # ============================================================================
 
+  # Every Go module that ships or builds the product, in one entry: with
+  # directories, a group is one pull request across all of them, so a library
+  # shared by several modules moves in all of them at once. The modules
+  # require one another at a placeholder version and replace it with their
+  # directory, which Dependabot must leave alone. The provider-sdk scaffold
+  # templates and test fixtures are not modules of the product.
   - package-ecosystem: "gomod"
-    directory: "/"
+    directories:
+      - "/"
+      - "/api"
+      - "/backupstorageclasses"
+      - "/client"
+      - "/provider-runtime"
+      - "/provider-sdk"
     schedule:
       interval: "weekly"
     labels:
       - "dependencies"
       - "go"
     target-branch: "main"
+    ignore:
+      - dependency-name: "github.com/openeverest/openeverest/*"
     groups:
       go:
         patterns:
@@ -189,7 +203,7 @@ updates:
       default-days: 3
       semver-major-days: 14
   - package-ecosystem: "gomod"
-    directory: "/tools"
+    directory: "/hack/tools"
     schedule:
       interval: "weekly"
     labels:
