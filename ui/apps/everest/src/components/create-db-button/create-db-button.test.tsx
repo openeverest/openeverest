@@ -97,7 +97,7 @@ describe('CreateDbButton', () => {
     fireEvent.click(button);
 
     expect(mocks.prefetchPresets).toHaveBeenCalledWith(provider);
-    expect(mocks.navigate).toHaveBeenCalledWith('/databases/new', {
+    expect(mocks.navigate).toHaveBeenCalledWith('/instances/new', {
       state: { selectedDbProvider: provider },
     });
     expect(
