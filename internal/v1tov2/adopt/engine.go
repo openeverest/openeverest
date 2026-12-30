@@ -86,6 +86,31 @@ func (d *Database) usersSecret(cr *unstructured.Unstructured) string {
 // the Secrets adopt copies.
 func (d *Database) credentialSecrets(ctx context.Context, c client.Reader, cr *unstructured.Unstructured) ([]string, error) {
 	name := d.Plan.Name
+	names := d.clusterSecrets(cr)
+	if d.Engine() == inventory.EnginePostgreSQL {
+		var l corev1.SecretList
+		if err := c.List(ctx, &l, client.InNamespace(d.Plan.Namespace), client.MatchingLabels{
+			pgClusterLabel: name, "postgres-operator.crunchydata.com/role": "pguser",
+		}); err != nil {
+			return nil, fmt.Errorf("list the users Secrets of %s: %w", d.Key(), err)
+		}
+		for i := range l.Items {
+			names = append(names, l.Items[i].Name)
+		}
+	}
+	names = append(names, "everest-secrets-"+name)
+	for _, cp := range d.Copies {
+		names = append(names, cp.Source, cp.Target)
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
+}
+
+// clusterSecrets returns the names of the Secrets of credentials and keys
+// the cluster cr of d reads, as its custom resource names them, with the
+// operator's defaults: for PostgreSQL, only those it names.
+func (d *Database) clusterSecrets(cr *unstructured.Unstructured) []string {
+	name := d.Plan.Name
 	str := func(path ...string) string {
 		s, _, _ := unstructured.NestedString(cr.Object, path...)
 		return s
@@ -119,20 +144,6 @@ func (d *Database) credentialSecrets(ctx context.Context, c client.Reader, cr *u
 				names = append(names, s)
 			}
 		}
-		var l corev1.SecretList
-		if err := c.List(ctx, &l, client.InNamespace(d.Plan.Namespace), client.MatchingLabels{
-			pgClusterLabel: name, "postgres-operator.crunchydata.com/role": "pguser",
-		}); err != nil {
-			return nil, fmt.Errorf("list the users Secrets of %s: %w", d.Key(), err)
-		}
-		for i := range l.Items {
-			names = append(names, l.Items[i].Name)
-		}
 	}
-	names = append(names, "everest-secrets-"+name)
-	for _, cp := range d.Copies {
-		names = append(names, cp.Source, cp.Target)
-	}
-	slices.Sort(names)
-	return slices.Compact(names), nil
+	return names
 }
