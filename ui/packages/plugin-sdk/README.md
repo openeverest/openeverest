@@ -58,6 +58,9 @@ file with `api.fetch` and inline it as a `data:` URI. The host CSP allows
 ```ts
 async function loadImage(api: PluginApi, path: string): Promise<string> {
   const response = await api.fetch(path); // path starts with "/"
+  if (!response.ok) {
+    throw new Error(`Failed to load ${path}: ${response.status}`);
+  }
   const blob = await response.blob();
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -70,9 +73,16 @@ async function loadImage(api: PluginApi, path: string): Promise<string> {
 // <img src={await loadImage(api, '/api/icon/abc')} />
 ```
 
-For CSS, fetch the text and render it in `<style nonce={api.cssNonce}>`. A file
-that must be loaded with `import()` has to be declared on the `Plugin` CR or
-bundled into the plugin.
+The `data:` URI keeps the response `Content-Type`. A PNG still renders when that
+type is wrong, but an SVG renders only as `image/svg+xml`. A Go backend that
+writes the bytes without setting the header gets `text/plain` or `text/xml` from
+`http.DetectContentType`, and the image breaks.
+
+For CSS, fetch the text and render it in `<style nonce={api.cssNonce}>`. An
+image that CSS loads with `url(...)` is a plain browser request again, so a path
+under `basePath` gets a 401 unless that image is inlined as a `data:` URI too.
+A file that must be loaded with `import()` has to be declared on the `Plugin`
+CR or bundled into the plugin.
 
 ## Declared extension points
 
