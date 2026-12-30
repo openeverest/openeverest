@@ -186,8 +186,26 @@ const (
 	ColumnEnabled = "enabled"
 )
 
+// validateColumns reports an error if any requested column name is unsupported.
+func validateColumns(columns []string) error {
+	for _, col := range columns {
+		switch col {
+		case ColumnUser, ColumnCapabilities, ColumnEnabled:
+		default:
+			return fmt.Errorf(
+				"unknown column %q: supported columns are %s, %s, %s",
+				col, ColumnUser, ColumnCapabilities, ColumnEnabled,
+			)
+		}
+	}
+	return nil
+}
+
 // List all user accounts in the system.
 func (c *Accounts) List(ctx context.Context, opts ListOptions) error {
+	if err := validateColumns(opts.Columns); err != nil {
+		return err
+	}
 	// Prepare table headings.
 	headings := []any{ColumnUser, ColumnCapabilities, ColumnEnabled}
 	if len(opts.Columns) > 0 {

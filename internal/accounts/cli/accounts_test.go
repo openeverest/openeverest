@@ -347,6 +347,22 @@ func TestListOutput(t *testing.T) {
 		assert.NotContains(t, out, "CAPABILITIES")
 		assert.Contains(t, out, "alice")
 	})
+
+	t.Run("unknown_column", func(t *testing.T) {
+		buf.Reset()
+		err := a.List(ctx, ListOptions{Columns: []string{"foo", ColumnUser, ColumnEnabled}})
+		require.ErrorContains(t, err, `unknown column "foo"`)
+		require.ErrorContains(t, err, "user, capabilities, enabled")
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("empty_column", func(t *testing.T) {
+		buf.Reset()
+		err := a.List(ctx, ListOptions{Columns: []string{ColumnUser, ""}})
+		require.ErrorContains(t, err, `unknown column ""`)
+		require.ErrorContains(t, err, "user, capabilities, enabled")
+		assert.Empty(t, buf.String())
+	})
 }
 
 func TestGetInitAdminPassword(t *testing.T) {
