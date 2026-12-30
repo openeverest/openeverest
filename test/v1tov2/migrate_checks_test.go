@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
 
@@ -95,7 +97,7 @@ func adoptAllowed(d *framework.Database) []framework.Allow {
 // removal of OLM's CRDs and of those ClusterRoles, and the aggregated
 // ClusterRoles losing their rules. Nothing else: no object v1 owned is
 // garbage-collected.
-func finalizeAllowed(olmRoles *olmRoles) []framework.Allow {
+func finalizeAllowed(olmRoles *olmRoles, unadopted ...*framework.Database) []framework.Allow {
 	deleted := []framework.Change{framework.Deleted}
 	allow := []framework.Allow{
 		toolState(),
@@ -104,6 +106,36 @@ func finalizeAllowed(olmRoles *olmRoles) []framework.Allow {
 		{Group: "apiregistration.k8s.io", Kind: "APIService", Name: "*.everest.percona.com", Changes: deleted, Why: "the APIServices of v1's CRDs"},
 		{Parts: []string{framework.PartOwnerReferences}, Why: "deleting v1's objects with orphan propagation drops them from their dependents' owner references"},
 		{Kind: "Secret", Name: "pxc-webhook-ssl", Changes: deleted, Why: "the PXC operator's webhook certificate, which v1's operator left"},
+		{
+			Kind: "Namespace", Name: framework.SystemNamespace, Parts: []string{framework.PartAnnotations},
+			Why: "finalize removes the switched annotation from the system namespace",
+		},
+	}
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, name := range names.V1Platform(kind) {
+			allow = append(allow, framework.Allow{
+				Kind: kind, Namespace: framework.SystemNamespace, Name: name, Changes: deleted,
+				Why: "v1's platform objects, which finalize removes",
+			})
+		}
+	}
+	for _, ns := range installation.V1.DBNamespaces() {
+		allow = append(allow, framework.Allow{
+			Kind: "Namespace", Name: ns, Parts: []string{framework.PartLabels},
+			Why: "finalize removes v1's marker label from the DB namespaces",
+		})
+	}
+	// finalize deletes v1's users Secret of a database whose cluster
+	// reads v2's; checkV1CredentialsGone checks which. A database left
+	// unadopted keeps it.
+	for _, d := range installation.Databases {
+		if slices.Contains(unadopted, d) {
+			continue
+		}
+		allow = append(allow, framework.Allow{
+			Kind: "Secret", Namespace: d.Namespace, Name: names.V1CredentialsSecret(d.Name), Changes: deleted,
+			Why: "v1's users Secret of " + d.Key() + ", once its cluster reads v2's",
+		})
 	}
 	if olmRoles == nil {
 		return allow

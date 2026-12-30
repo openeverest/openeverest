@@ -249,7 +249,7 @@ func checkDropUnadopted(ctx context.Context, t *testing.T, tool *framework.Tool,
 	stats := writers.Stop()
 	framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
-	framework.AssertUnchanged(ctx, t, before, framework.KeptAll, finalizeAllowed(nil)...)
+	framework.AssertUnchanged(ctx, t, before, framework.KeptAll, finalizeAllowed(nil, left)...)
 
 	cr, err := framework.Get(ctx, cluster.Client, left.UpstreamGVK(), left.Namespace, left.Name)
 	if assert.NoError(t, err, "%s: its custom resource is gone", left.Key()) {
