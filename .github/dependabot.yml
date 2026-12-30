@@ -175,7 +175,11 @@ updates:
   # shared by several modules moves in all of them at once. The modules
   # require one another at a placeholder version and replace it with their
   # directory, which Dependabot must leave alone. The provider-sdk scaffold
-  # templates and test fixtures are not modules of the product.
+  # templates and test fixtures are not modules of the product. Indirect
+  # requirements are updated too: most of what the modules share is indirect
+  # in at least one of them, and version updates cover only direct ones by
+  # default. A bump in a module that others replace with its directory (api)
+  # can leave them needing "make mod-tidy".
   - package-ecosystem: "gomod"
     directories:
       - "/"
@@ -190,6 +194,8 @@ updates:
       - "dependencies"
       - "go"
     target-branch: "main"
+    allow:
+      - dependency-type: "all"
     ignore:
       - dependency-name: "github.com/openeverest/openeverest/*"
     groups:
