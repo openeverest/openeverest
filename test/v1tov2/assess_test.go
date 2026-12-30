@@ -280,8 +280,12 @@ func checkNames(t *testing.T, a *assess.Assessment) {
 		want[r.Kind+" "+sys+"/"+r.V1+" "+string(id)] = r.Kind + " " + sys + "/" + r.V2
 	}
 	for _, d := range installation.Databases {
-		secret := "Secret " + d.Namespace + "/everest-secrets-" + d.Name
-		want[secret+" "+string(names.Credentials)] = secret
+		id := names.Credentials
+		if d.Engine == framework.PostgreSQL {
+			id = names.PGCredentials
+		}
+		v1 := "Secret " + d.Namespace + "/" + names.V1CredentialsSecret(d.Name)
+		want[v1+" "+string(id)] = "Secret " + d.Namespace + "/" + names.CredentialsSecret(string(d.Engine), d.Name)
 		provider, _ := names.ProviderName(string(d.Engine))
 		want["DatabaseEngine "+provider+" "+string(names.Provider)] = "Provider " + provider
 	}
