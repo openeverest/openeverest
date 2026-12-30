@@ -19,6 +19,7 @@ package v1tov2_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,14 +36,14 @@ import (
 // about as long as a busy one's.
 const idleAdoptBudget = 5 * time.Minute
 
-// idleNote is what adopt says when it took the operator's full backup as
-// v2's first because the database committed nothing since.
-const idleNote = "committed no transaction since its first v2 full backup"
+// idleNote is the note adopt finishes with when the database's
+// point-in-time recovery window hasn't opened in its grace period, as
+// nothing committed since v2's first full backup.
+const idleNote = "hasn't opened yet: it opens once a transaction commits after v2's first full backup"
 
 // idleBackupTimeout is the --backup-timeout of the idle database's
-// adoption: its first full backup takes minutes, and a wait for a commit
-// that never comes fails the test in this time rather than in adopt's
-// default hour.
+// adoption: a backup adopt waits for that never ends fails the test in
+// this time rather than in adopt's default hour.
 const idleBackupTimeout = 15 * time.Minute
 
 // idlePG is the engines lane's database that nothing writes to: a
@@ -105,8 +106,10 @@ func createIdle(ctx context.Context, t *testing.T, d *framework.Database) {
 }
 
 // checkIdleAdoption adopts d, which nothing writes to, and checks the
-// adoption completes, with v2's first full backup after the handover,
-// and changes nothing of the other databases.
+// adoption completes, without waiting for a transaction to commit, and
+// changes nothing of the other databases. Either the window opened, from
+// after the handover, or adopt notes it hasn't and reports no first v2
+// backup.
 func checkIdleAdoption(ctx context.Context, t *testing.T, tool *framework.Tool, d *framework.Database) {
 	t.Helper()
 	before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
@@ -122,20 +125,22 @@ func checkIdleAdoption(ctx context.Context, t *testing.T, tool *framework.Tool, 
 	r, ok := readAdoptReport(t, tool)[d.Key()]
 	require.True(t, ok, "%s: adopt reported nothing", d.Key())
 	assert.Equal(t, "adopted", string(r.State), d.Key())
-	if assert.NotNil(t, r.HandoverAt, "%s: no handover time reported", d.Key()) &&
-		assert.NotNil(t, r.FirstV2BackupAt, "%s: no first v2 backup reported", d.Key()) {
+	require.NotNil(t, r.HandoverAt, "%s: no handover time reported", d.Key())
+	in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
+	require.NoError(t, err)
+	// Which way adopt went: the window may open within the grace period,
+	// when something commits after the backup, such as the provider.
+	if noted := slices.ContainsFunc(r.Notes, func(n string) bool { return strings.Contains(n, idleNote) }); noted {
+		assert.Contains(t, res.String(), idleNote, "%s: the note isn't printed", d.Key())
+		assert.Nil(t, r.FirstV2BackupAt, "%s: a first v2 backup is reported, though the window hasn't opened", d.Key())
+		assert.NotContains(t, res.String(), "v2 recovers "+d.Key(), d.Key())
+		t.Logf("%s: adopt noted that the window hasn't opened yet", d.Key())
+	} else if assert.NotNil(t, r.FirstV2BackupAt, "%s: neither the note nor a first v2 backup is reported: %v", d.Key(), r.Notes) {
 		assert.True(t, r.FirstV2BackupAt.After(r.HandoverAt.Time), "%s: the first v2 backup, %s, isn't after the handover, %s",
 			d.Key(), r.FirstV2BackupAt, r.HandoverAt,
 		)
-	}
-	in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
-	require.NoError(t, err)
-	// Which way adopt went: the window may open before the backup ends,
-	// when something commits after it started, such as the provider.
-	if st, _, _ := unstructured.NestedString(storagePITR(in, d.BackupStorage), "state"); st != "Available" || strings.Contains(res.String(), idleNote) {
-		assert.Contains(t, res.String(), idleNote, "%s: the window isn't reported (%q): adopt must say it opens with the next commit", d.Key(), st)
-		t.Logf("%s: adopt took the operator's full backup, as no window was reported", d.Key())
-	} else {
+		st, _, _ := unstructured.NestedString(storagePITR(in, d.BackupStorage), "state")
+		assert.Equal(t, "Available", st, "%s: adopt reports a first v2 backup, and the window isn't open", d.Key())
 		t.Logf("%s: the window was reported normally", d.Key())
 	}
 	assert.True(t, conditionTrue(in, "Ready"), "%s: the Instance isn't Ready: %s", d.Key(), conditionMessage(in, "Ready"))

@@ -150,6 +150,7 @@ func testOptions() Options {
 		MigrationID: migration, SystemNamespace: systemNS,
 		Timeout: 2 * time.Second, BackupTimeout: time.Second, Poll: 10 * time.Millisecond,
 		StablePolls: 2, NotControlledGrace: 50 * time.Millisecond, ConnectionTimeout: 50 * time.Millisecond,
+		IdleGrace: 500 * time.Millisecond,
 	}.withDefaults()
 }
 

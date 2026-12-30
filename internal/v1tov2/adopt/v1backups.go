@@ -93,7 +93,7 @@ func operatorBackupGVK(engine inventory.Engine) (schema.GroupVersionKind, bool) 
 	case inventory.EnginePSMDB:
 		return schema.GroupVersionKind{Group: "psmdb.percona.com", Version: "v1", Kind: "PerconaServerMongoDBBackup"}, true
 	case inventory.EnginePostgreSQL:
-		return pgBackupGVK(), true
+		return schema.GroupVersionKind{Group: "pgv2.percona.com", Version: "v2", Kind: "PerconaPGBackup"}, true
 	case inventory.EnginePXC:
 	}
 	return schema.GroupVersionKind{}, false
