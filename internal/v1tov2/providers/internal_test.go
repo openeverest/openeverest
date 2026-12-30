@@ -391,13 +391,15 @@ func TestResourceMinimums(t *testing.T) {
 	assert.Equal(t, "512Mi", m.Memory.String())
 	assert.Equal(t, "1Gi", m.Storage.String())
 
-	// provider-percona-server-mongodb#188 admits what v1 accepted.
-	for _, v := range []string{"0.6.2", "0.7.0"} {
+	// provider-percona-server-mongodb#188 admits what v1 accepted, and #222
+	// makes the limits optional.
+	for v, optional := range map[string]bool{"0.6.2": false, "0.7.0": false, "0.7.3": false, "0.8.0": true, "0.8.1": true} {
 		m, ok = ResourceMinimums(PSMDB, v)
 		require.True(t, ok, v)
 		assert.Equal(t, "600m", m.CPU.String(), v)
 		assert.Equal(t, "512M", m.Memory.String(), v)
 		assert.Equal(t, "1G", m.Storage.String(), v)
+		assert.Equal(t, optional, m.LimitsOptional, v)
 	}
 
 	_, ok = ResourceMinimums(PXC, "0.5.1")
@@ -407,6 +409,7 @@ func TestResourceMinimums(t *testing.T) {
 	m, ok = ResourceMinimums(PSMDB, "latest")
 	assert.True(t, ok, "a version that isn't SemVer gets the latest release's, as Admit does")
 	assert.Equal(t, "600m", m.CPU.String())
+	assert.True(t, m.LimitsOptional)
 }
 
 func TestMinimumRefusalsWithOptionalLimits(t *testing.T) {
@@ -447,9 +450,22 @@ func TestClusterProblemsOfUnknownValues(t *testing.T) {
 func TestResourceRules(t *testing.T) {
 	t.Parallel()
 
-	for _, e := range []Extension{PXC, PSMDB, PostgreSQL} {
-		assert.Equal(t, ResourceRules{}, ResourceRulesAt(e, "0.7.0"), "no release of %s enforces them yet", e)
+	both := ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}
+	for _, tc := range []struct {
+		extension  Extension
+		before, ga string
+	}{
+		{PSMDB, "0.7.3", "0.8.0"},
+		{PXC, "0.6.3", "0.7.0"},
+		{PostgreSQL, "0.9.0", "0.10.0"},
+	} {
+		e := tc.extension
+		assert.Equal(t, ResourceRules{}, ResourceRulesAt(e, tc.before), "%s %s", e, tc.before)
+		assert.Equal(t, both, ResourceRulesAt(e, tc.ga), "%s %s", e, tc.ga)
+		assert.Equal(t, both, ResourceRulesAt(e, "v"+tc.ga), "%s v%s", e, tc.ga)
+		assert.Equal(t, both, ResourceRulesAt(e, ""), "%s: a version that isn't SemVer gets the latest release's", e)
 	}
+	assert.Equal(t, ResourceRules{}, ResourceRulesAt(PMM, "1.0.0"))
 
 	list := func(cpu, memory string) corev1.ResourceList {
 		out := corev1.ResourceList{}

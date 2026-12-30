@@ -18,7 +18,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -361,7 +360,8 @@ func psmdbFields(in *oecorev1.Instance) []string {
 // (provider.go, replsets.go, mongos.go, scheduling.go, backup.go, tls.go)
 // renders of the fields psmdbFields lists. It leaves out the
 // allowConnectionsWithoutCertificates TLS option, which waits for
-// maintenance approval on a running cluster.
+// maintenance approval on a running cluster. Its affinity is still the one
+// releases before 0.8.0 render (testdata/README.md).
 func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[string]any {
 	t.Helper()
 	components := in.Spec.Components
@@ -408,14 +408,14 @@ func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[
 		sharding["mongos"] = mongos
 	}
 
-	agent := components[componentBackupAgent]
-	backupResources := &corev1.ResourceRequirements{Limits: corev1.ResourceList{
-		corev1.ResourceMemory: resource.MustParse("1G"),
-		corev1.ResourceCPU:    resource.MustParse("300m"),
-	}}
-	if r := onlyCPUAndMemory(agent.Resources); r != nil {
-		maps.Copy(backupResources.Limits, r.Limits)
-		backupResources.Requests = r.Requests
+	// The backup agent's resources are atomic: unset gets 300m and 1G of
+	// limits, and a set group is never completed from them.
+	backupResources := onlyCPUAndMemory(components[componentBackupAgent].Resources)
+	if backupResources == nil {
+		backupResources = &corev1.ResourceRequirements{Limits: corev1.ResourceList{
+			corev1.ResourceMemory: resource.MustParse("1G"),
+			corev1.ResourceCPU:    resource.MustParse("300m"),
+		}}
 	}
 
 	tlsSpec := map[string]any{"mode": cmp.Or(tls.Mode, "preferTLS")}

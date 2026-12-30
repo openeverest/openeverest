@@ -96,6 +96,26 @@ func TestAdmit(t *testing.T) {
 			},
 		},
 		{
+			name: "limits not set, which 0.8.0 admits", extension: providers.PSMDB, version: "0.8.0",
+			shape: with(func(s *providers.Shape) { s.CPU, s.Memory = nil, q("0") }),
+		},
+		{
+			name: "limits not set, against the latest 0.7.x", extension: providers.PSMDB, version: "0.7.3",
+			shape: with(func(s *providers.Shape) { s.CPU, s.Memory = nil, nil }),
+			want: []providers.Refusal{
+				{Rule: providers.AdmitCPU, Want: "600m"},
+				{Rule: providers.AdmitMemory, Want: "512M"},
+			},
+		},
+		{
+			name: "0.8.0 checks the limits that are set", extension: providers.PSMDB, version: "0.8.0",
+			shape: with(func(s *providers.Shape) { s.CPU, s.Memory, s.Storage = nil, q("500M"), q("900M") }),
+			want: []providers.Refusal{
+				{Rule: providers.AdmitStorage, Want: "1G"},
+				{Rule: providers.AdmitMemory, Want: "512M"},
+			},
+		},
+		{
 			name: "storage unknown", extension: providers.PSMDB, version: "0.7.0",
 			shape: with(func(s *providers.Shape) { s.Storage = nil }),
 		},
