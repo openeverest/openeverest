@@ -2,10 +2,10 @@
 # Runs provider-sdk migrate, from this checkout, on the providers and
 # integrations provider-sdk/hack/migrate-consumers/consumers.yaml lists, at
 # the head of their main branch, against this checkout's modules, then builds
-# and vets each of them. A consumer fails when migrate leaves something to fix
-# by hand that the list doesn't expect, when a second run changes anything,
-# or when the build or vet fails where migrate didn't say it would. See
-# provider-sdk/hack/migrate-consumers/main.go.
+# each of them, compiles its tests and vets it. A consumer fails when migrate
+# leaves something to fix by hand that the list doesn't expect, when a second
+# run changes anything, or when one of those steps fails where migrate didn't
+# say it would. See provider-sdk/hack/migrate-consumers/main.go.
 #
 # It is not part of CI OK, and not required, on purpose: it tests other
 # repositories' main branches, which change without a pull request here, so

@@ -20,8 +20,8 @@
 //   - migrate leaves something to fix by hand that consumers.yaml doesn't
 //     expect for it;
 //   - a second run of migrate changes anything, or reports something else;
-//   - go build or go vet fails anywhere migrate didn't report as left to fix
-//     by hand.
+//   - go build, compiling the tests or go vet fails anywhere migrate didn't
+//     report as left to fix by hand.
 //
 // An expected item migrate no longer reports is only a warning: the consumer
 // fixed it, and consumers.yaml should drop it.
@@ -193,7 +193,7 @@ func (r *result) errorf(format string, args ...any) {
 }
 
 // check clones c into dir, migrates it against the modules of the checkout
-// in root, and builds and vets it.
+// in root, and builds it, compiles its tests and vets it.
 func check(ctx context.Context, log logger, c Consumer, root, dir string) result {
 	var r result
 	mod, err := checkout(ctx, log, c, root, dir)
@@ -214,7 +214,7 @@ func check(ctx context.Context, log logger, c Consumer, root, dir string) result
 		}
 	}
 	reported := Positions(first)
-	for _, step := range [][]string{{"build", "./..."}, {"vet", "./..."}} {
+	for _, step := range buildSteps() {
 		out, err := command(ctx, mod, "go", step...)
 		if err == nil {
 			continue
@@ -228,10 +228,27 @@ func check(ctx context.Context, log logger, c Consumer, root, dir string) result
 		for _, p := range pos {
 			if !reported[p] {
 				r.errorf("go %s fails at %s, which migrate didn't report", step[0], p)
+				// The next steps fail there too.
+				reported[p] = true
 			}
 		}
 	}
 	return r
+}
+
+// buildSteps build the consumer, compile its tests and vet it. They must
+// name every error, also in a package that has an error migrate expects:
+// -gcflags=-e lifts the compiler's limit of ten errors a package, and go
+// vet, which stops at the first, comes last, for its own checks. The tests
+// are compiled, not run: -exec=true runs true instead of each test binary,
+// so not even a TestMain runs.
+func buildSteps() [][]string {
+	const all = "./..."
+	return [][]string{
+		{"build", "-gcflags=-e", all},
+		{"test", "-gcflags=-e", "-exec=true", all},
+		{"vet", all},
+	}
 }
 
 // checkout clones c into dir and replaces the OpenEverest modules with those
@@ -343,7 +360,7 @@ func Positions(res *migrate.Result) map[string]bool {
 var errorPosition = regexp.MustCompile(`(?m)^(?:vet: )?(\S+\.go):(\d+)(?::\d+)?: `)
 
 // ErrorPositions returns the file:line, relative to the module root mod, of
-// each error out, the output of go build or go vet, reports.
+// each error out, the output of go build, go test or go vet, reports.
 func ErrorPositions(out []byte, mod string) []string {
 	var pos []string
 	for _, m := range errorPosition.FindAllSubmatch(out, -1) {
