@@ -70,7 +70,7 @@ spec:
           type: RuntimeDefault
       containers:
       - command:
-        - /everest-controller
+        - /openeverest-controller
         args:
           - --leader-elect
           - --health-probe-bind-address=:8081
@@ -111,10 +111,19 @@ spec:
           requests:
             cpu: 10m
             memory: 64Mi
-        env: []
+        env:
+        # The namespace the controller runs in, where it bootstraps and
+        # checks the upgrade path, without reading the ServiceAccount file.
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         volumeMounts: []
       volumes: []
       dnsPolicy: ClusterFirst
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, into the OPENEVEREST_ prefix too.
+      enableServiceLinks: false
       restartPolicy: Always
       serviceAccountName: controller-manager
       terminationGracePeriodSeconds: 10

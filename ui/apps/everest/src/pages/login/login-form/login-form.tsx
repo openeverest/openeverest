@@ -16,7 +16,7 @@ import { useContext } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Divider, Stack, Typography } from '@mui/material';
 import { FormProvider, SubmitHandler, useForm } from 'react-hook-form';
-import { TextInput } from '@percona/ui-lib';
+import { TextInput } from '@openeverest/ui-lib';
 import { AuthContext } from 'contexts/auth';
 import { HiddenInput } from 'components/hidden-input';
 import { LoginFormType, loginSchema } from 'pages/login/Login.constants';

@@ -73,7 +73,7 @@ func (e *Env) v1Summary(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s := fmt.Sprintf("%s: release %s", rels.Main.Version, rels.Main.Name)
+	s := fmt.Sprintf("%s: release %s", rels.Main.AppVersion, rels.Main.Name)
 	if n := len(rels.DBNamespaces); n > 0 {
 		s += fmt.Sprintf(" + %s", plural(n, "DB namespace release"))
 	}

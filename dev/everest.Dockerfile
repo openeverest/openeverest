@@ -1,12 +1,12 @@
 FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 AS dev
 WORKDIR /home/everest
 RUN adduser -D everest
-COPY --chown=everest:everest ./bin/everest  /home/everest/everest-api
-COPY --chown=everest:everest ./bin/manager  /home/everest/everest-controller
+COPY --chown=everest:everest ./bin/everest  /home/everest/openeverest-server
+COPY --chown=everest:everest ./bin/manager  /home/everest/openeverest-controller
 USER 1000:1000
 
 EXPOSE 8080
-ENTRYPOINT ["/home/everest/everest-api"]
+ENTRYPOINT ["/home/everest/openeverest-server"]
 
 # Build the Delve debuger
 FROM golang:1.27-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS delve
@@ -28,5 +28,5 @@ ENTRYPOINT [ "/dlv", \
     "--continue=true", \
     "--accept-multiclient=true", \
     "exec", \
-    "/home/everest/everest-api", \
+    "/home/everest/openeverest-server", \
     "--"]

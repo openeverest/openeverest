@@ -1,0 +1,44 @@
+{{- if .Values.controller.enabled }}
+# This file is auto-generated from the openeverest repo's config/rbac/ via kustomize.
+# Do not edit manually. Run: make generate-chart
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
+  name: openeverest-controller-bootstrap
+  namespace: {{ .Release.Namespace }}
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - create
+  - get
+- apiGroups:
+  - ""
+  resourceNames:
+  - openeverest-release
+  resources:
+  - configmaps
+  verbs:
+  - update
+- apiGroups:
+  - apps
+  resourceNames:
+  - openeverest-controller
+  resources:
+  - deployments
+  verbs:
+  - get
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - get
+  - list
+  - watch
+  - update
+{{- end }}

@@ -260,7 +260,7 @@ func freezeProbe(crd *unstructured.Unstructured, v map[string]any, namespace str
 		u.Object = m
 	}
 	u.SetGroupVersionKind(crdKind(crd, v))
-	u.SetName("everest-v1-to-v2-freeze-probe")
+	u.SetName("openeverest-v1-to-v2-freeze-probe")
 	if scope, _, _ := unstructured.NestedString(crd.Object, "spec", "scope"); scope == "Namespaced" {
 		u.SetNamespace(namespace)
 	}

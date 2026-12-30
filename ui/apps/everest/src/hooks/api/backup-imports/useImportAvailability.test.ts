@@ -42,7 +42,7 @@ const IMPORT_CLASS: BackupClass = {
   spec: {
     executionMode: 'ProviderManaged',
     backupStorageClasses: [],
-    supportsImport: true,
+    backupImport: 'Supported',
   },
 };
 

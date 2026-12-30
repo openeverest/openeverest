@@ -29,6 +29,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/registry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -36,11 +39,13 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/export"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/pmm"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/prepare"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -98,7 +103,7 @@ func TestPrepare(t *testing.T) {
 	require.NoError(t, err, stderr)
 	assert.Contains(t, stdout, "everest/mig-pxc: backup mig-pxc-recent")
 	assert.Contains(t, stdout, "Prepared. The work directory")
-	assert.Contains(t, stdout, "Secrets everest-v1-to-v2-export-*")
+	assert.Contains(t, stdout, "Secrets openeverest-v1-to-v2-export-*")
 
 	assert.Equal(t, before, versions(t, c), "prepare changes no object but its own")
 
@@ -171,14 +176,11 @@ func TestPrepareAsksThePMMServer(t *testing.T) {
 		a.pmmVersion = pmm.Version
 		return a
 	}
-	// monitoring-pmm has no release that takes monitoring over yet (#3915).
-	ignore := []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-
-	_, stderr, err := run(t, app(), append(planArgs(t, workdir), ignore...)...)
+	_, stderr, err := run(t, app(), planArgs(t, workdir)...)
 	require.NoError(t, err, stderr)
 
 	version.Store(new("2.44.1"))
-	stdout, _, err := executeIn(t, app(), "", append([]string{"prepare", "--workdir", workdir}, ignore...)...)
+	stdout, _, err := executeIn(t, app(), "", "prepare", "--workdir", workdir)
 	require.ErrorIs(t, err, report.ErrBlocked)
 	assert.Contains(t, stdout, "blocker  "+string(assess.PMM2Monitoring)+": ")
 	_, err = state.NewStore(c, defaultNamespace).Load(t.Context())
@@ -335,7 +337,7 @@ func TestPrepareTakeBackups(t *testing.T) {
 	i := slices.IndexFunc(pl.Databases, func(d planfile.DatabasePlan) bool { return d.Name == "mig-pg" })
 	require.GreaterOrEqual(t, i, 0)
 	require.NotNil(t, pl.Databases[i].Backup)
-	assert.Contains(t, pl.Databases[i].Backup.Imports, storage, "adopt imports the backup prepare took")
+	assert.Contains(t, pl.Databases[i].Backup.Converts, storage, "adopt converts the backup prepare took")
 }
 
 func TestPrepareTakenBackupFails(t *testing.T) {
@@ -516,4 +518,43 @@ func TestPrepareAfterRollback(t *testing.T) {
 	l, err := state.NewLedgerStore(state.NewBlobStore(c, defaultNamespace), progress, workdir).Load(t.Context())
 	require.NoError(t, err)
 	assert.NotEmpty(t, l.V1Objects)
+}
+
+func TestPullCoreChartByDigest(t *testing.T) {
+	t.Parallel()
+	ch, err := loader.Load(coreChart(t))
+	require.NoError(t, err)
+	saved, err := chartutil.Save(ch, t.TempDir())
+	require.NoError(t, err)
+	archive, err := os.ReadFile(saved) //nolint:gosec // the test's file
+	require.NoError(t, err)
+	version := ch.Metadata.Version
+	srv, digest, _ := v1test.ChartRegistry(t, "charts/"+helmx.CoreChart, version, archive)
+	ref := "oci://" + strings.TrimPrefix(srv.URL, "http://") + "/charts/" + helmx.CoreChart
+
+	pull := func(t *testing.T, workdir, digest string) error {
+		t.Helper()
+		oci, err := providers.NewOCICharts(registry.ClientOptPlainHTTP(),
+			registry.ClientOptCredentialsFile(filepath.Join(t.TempDir(), "config.json")),
+		)
+		require.NoError(t, err)
+		oci.CacheDir = filepath.Join(workdir, planfile.ChartsDir)
+		c := planfile.ChartLock{Chart: ref, Version: version, IndexDigest: digest, File: planfile.ChartFile(helmx.CoreChart, version)}
+		return pullOCIChart(t.Context(), oci, workdir, c)
+	}
+	t.Run("the digest plan recorded", func(t *testing.T) {
+		t.Parallel()
+		workdir := t.TempDir()
+		require.NoError(t, pull(t, workdir, digest))
+		got, err := os.ReadFile(filepath.Join(workdir, planfile.ChartFile(helmx.CoreChart, version))) //nolint:gosec // the test's work directory
+		require.NoError(t, err)
+		assert.Equal(t, archive, got)
+	})
+	t.Run("another digest", func(t *testing.T) {
+		t.Parallel()
+		workdir := t.TempDir()
+		err := pull(t, workdir, "sha256:"+strings.Repeat("0", 64))
+		require.ErrorIs(t, err, planfile.ErrChartDigest)
+		assert.NoFileExists(t, filepath.Join(workdir, planfile.ChartFile(helmx.CoreChart, version)))
+	})
 }

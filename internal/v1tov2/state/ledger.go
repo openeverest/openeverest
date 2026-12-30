@@ -74,6 +74,13 @@ type Ledger struct {
 	StrippedFinalizers []FinalizerRecord `json:"strippedFinalizers,omitempty"`
 	AddedLabels        []LabelRecord     `json:"addedLabels,omitempty"`
 	Pins               []PinRecord       `json:"pins,omitempty"`
+	// RemovedMarks are the marks adopt removed from the Percona
+	// operators' backups of the databases, before their handover.
+	RemovedMarks []MarkRecord `json:"removedMarks,omitempty"`
+	// V1Removals are what finalize removed of v1 besides the objects of
+	// its kinds: its platform Secrets and ConfigMaps, and its marks on
+	// the namespaces.
+	V1Removals []V1Removal `json:"v1Removals,omitempty"`
 	// SwitchSnapshot is the pods of the DB namespaces when switch started:
 	// taken again by each run of switch until freeze-v1 is done, then kept.
 	SwitchSnapshot *PodSnapshot `json:"switchSnapshot,omitempty"`
@@ -160,6 +167,27 @@ type FinalizerRecord struct {
 type LabelRecord struct {
 	Object kube.ObjRef       `json:"object"`
 	Labels map[string]string `json:"labels"`
+}
+
+// V1Removal is what finalize removed of v1 from an object that isn't of
+// v1's kinds: the object itself, when Deleted, or the labels and
+// annotations it removed, with their values.
+type V1Removal struct {
+	Object      kube.ObjRef       `json:"object"`
+	Deleted     bool              `json:"deleted,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
+// MarkRecord is what adopt removed from a Percona operator's backup so
+// that v2's provider doesn't mirror it to a Backup, and the operator's
+// schedule doesn't count it in the backups it keeps: the labels, with
+// their values, and generateName and schedulerName, "" when not removed.
+type MarkRecord struct {
+	Object        kube.ObjRef       `json:"object"`
+	Labels        map[string]string `json:"labels,omitempty"`
+	GenerateName  string            `json:"generateName,omitempty"`
+	SchedulerName string            `json:"schedulerName,omitempty"`
 }
 
 // PinRecord is an init image switch pinned on a Percona custom resource.
@@ -274,6 +302,30 @@ func (l *Ledger) AddStrippedFinalizers(obj kube.ObjRef, finalizers ...string) {
 	}
 }
 
+// AddV1Removal records r, merging it with the record of the same object,
+// by UID.
+func (l *Ledger) AddV1Removal(r V1Removal) {
+	i := slices.IndexFunc(l.V1Removals, func(have V1Removal) bool { return have.Object.UID == r.Object.UID })
+	if i < 0 {
+		l.V1Removals = append(l.V1Removals, V1Removal{Object: r.Object})
+		i = len(l.V1Removals) - 1
+	}
+	rec := &l.V1Removals[i]
+	rec.Deleted = rec.Deleted || r.Deleted
+	for k, v := range r.Labels {
+		if rec.Labels == nil {
+			rec.Labels = make(map[string]string)
+		}
+		rec.Labels[k] = v
+	}
+	for k, v := range r.Annotations {
+		if rec.Annotations == nil {
+			rec.Annotations = make(map[string]string)
+		}
+		rec.Annotations[k] = v
+	}
+}
+
 // AddLabels records that labels are added to obj, merging by (object UID,
 // label key).
 func (l *Ledger) AddLabels(obj kube.ObjRef, labels map[string]string) {
@@ -283,6 +335,33 @@ func (l *Ledger) AddLabels(obj kube.ObjRef, labels map[string]string) {
 		i = len(l.AddedLabels) - 1
 	}
 	maps.Copy(l.AddedLabels[i].Labels, labels)
+}
+
+// AddRemovedMarks records that the marks of rec are removed from its
+// object, merging by object UID: the first value recorded of a mark is
+// kept, the one the object had before adopt.
+func (l *Ledger) AddRemovedMarks(rec MarkRecord) {
+	i := slices.IndexFunc(l.RemovedMarks, func(r MarkRecord) bool { return r.Object.UID == rec.Object.UID })
+	if i < 0 {
+		l.RemovedMarks = append(l.RemovedMarks, MarkRecord{Object: rec.Object})
+		i = len(l.RemovedMarks) - 1
+	}
+	have := &l.RemovedMarks[i]
+	for k, v := range rec.Labels {
+		if _, ok := have.Labels[k]; ok {
+			continue
+		}
+		if have.Labels == nil {
+			have.Labels = make(map[string]string)
+		}
+		have.Labels[k] = v
+	}
+	if have.GenerateName == "" {
+		have.GenerateName = rec.GenerateName
+	}
+	if have.SchedulerName == "" {
+		have.SchedulerName = rec.SchedulerName
+	}
 }
 
 // AddPin records a pin, merging by (object UID, field): the first record of

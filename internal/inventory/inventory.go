@@ -27,46 +27,44 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // Snapshot is everything OpenEverest manages in one cluster at one point in
 // time. Readers must treat the objects as read-only: they may be shared with
 // an informer cache.
 type Snapshot struct {
-	InstalledExtensions    []extensionsv1alpha1.InstalledExtension
-	Plugins                []extensionsv1alpha1.Plugin
-	Providers              []corev1alpha1.Provider
-	Instances              []corev1alpha1.Instance
-	Backups                []backupv1alpha1.Backup
-	Restores               []backupv1alpha1.Restore
-	BackupClasses          []backupv1alpha1.BackupClass
-	BackupStorageClasses   []backupv1alpha1.BackupStorageClass
-	BackupStorages         []backupv1alpha1.BackupStorage
-	MonitoringClasses      []monitoringv1alpha1.MonitoringClass
-	MonitoringDestinations []monitoringv1alpha1.MonitoringDestination
-	MonitoringBindings     []monitoringv1alpha1.MonitoringBinding
+	Plugins                []extensionsv1.Plugin
+	Providers              []oecorev1.Provider
+	Instances              []oecorev1.Instance
+	Backups                []backupv1.Backup
+	Restores               []backupv1.Restore
+	BackupClasses          []backupv1.BackupClass
+	BackupStorageClasses   []backupv1.BackupStorageClass
+	BackupStorages         []backupv1.BackupStorage
+	MonitoringClasses      []monitoringv1.MonitoringClass
+	MonitoringDestinations []monitoringv1.MonitoringDestination
+	MonitoringBindings     []monitoringv1.MonitoringBinding
 }
 
 // Kinds returns one object of every kind Collect lists. A caller can check
 // that its cache holds them all before collecting.
 func Kinds() []client.Object {
 	return []client.Object{
-		&extensionsv1alpha1.InstalledExtension{},
-		&extensionsv1alpha1.Plugin{},
-		&corev1alpha1.Provider{},
-		&corev1alpha1.Instance{},
-		&backupv1alpha1.Backup{},
-		&backupv1alpha1.Restore{},
-		&backupv1alpha1.BackupClass{},
-		&backupv1alpha1.BackupStorageClass{},
-		&backupv1alpha1.BackupStorage{},
-		&monitoringv1alpha1.MonitoringClass{},
-		&monitoringv1alpha1.MonitoringDestination{},
-		&monitoringv1alpha1.MonitoringBinding{},
+		&extensionsv1.Plugin{},
+		&oecorev1.Provider{},
+		&oecorev1.Instance{},
+		&backupv1.Backup{},
+		&backupv1.Restore{},
+		&backupv1.BackupClass{},
+		&backupv1.BackupStorageClass{},
+		&backupv1.BackupStorage{},
+		&monitoringv1.MonitoringClass{},
+		&monitoringv1.MonitoringDestination{},
+		&monitoringv1.MonitoringBinding{},
 	}
 }
 
@@ -75,24 +73,22 @@ func Kinds() []client.Object {
 // the cached objects.
 func Collect(ctx context.Context, r client.Reader) (*Snapshot, error) {
 	var (
-		installedExtensions    extensionsv1alpha1.InstalledExtensionList
-		plugins                extensionsv1alpha1.PluginList
-		providers              corev1alpha1.ProviderList
-		instances              corev1alpha1.InstanceList
-		backups                backupv1alpha1.BackupList
-		restores               backupv1alpha1.RestoreList
-		backupClasses          backupv1alpha1.BackupClassList
-		backupStorageClasses   backupv1alpha1.BackupStorageClassList
-		backupStorages         backupv1alpha1.BackupStorageList
-		monitoringClasses      monitoringv1alpha1.MonitoringClassList
-		monitoringDestinations monitoringv1alpha1.MonitoringDestinationList
-		monitoringBindings     monitoringv1alpha1.MonitoringBindingList
+		plugins                extensionsv1.PluginList
+		providers              oecorev1.ProviderList
+		instances              oecorev1.InstanceList
+		backups                backupv1.BackupList
+		restores               backupv1.RestoreList
+		backupClasses          backupv1.BackupClassList
+		backupStorageClasses   backupv1.BackupStorageClassList
+		backupStorages         backupv1.BackupStorageList
+		monitoringClasses      monitoringv1.MonitoringClassList
+		monitoringDestinations monitoringv1.MonitoringDestinationList
+		monitoringBindings     monitoringv1.MonitoringBindingList
 	)
 	lists := []struct {
 		kind string
 		list client.ObjectList
 	}{
-		{"InstalledExtension", &installedExtensions},
 		{"Plugin", &plugins},
 		{"Provider", &providers},
 		{"Instance", &instances},
@@ -111,7 +107,6 @@ func Collect(ctx context.Context, r client.Reader) (*Snapshot, error) {
 		}
 	}
 	return &Snapshot{
-		InstalledExtensions:    installedExtensions.Items,
 		Plugins:                plugins.Items,
 		Providers:              providers.Items,
 		Instances:              instances.Items,

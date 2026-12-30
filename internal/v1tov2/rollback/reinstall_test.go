@@ -298,7 +298,7 @@ func libraryChart(version string) *chart.Chart {
 	}
 	ch := &chart.Chart{
 		Metadata: &chart.Metadata{
-			APIVersion: chart.APIVersionV2, Name: helmx.CoreChart, Version: version, Type: "application",
+			APIVersion: chart.APIVersionV2, Name: helmx.CoreChart, Version: version, AppVersion: version, Type: "application",
 			Dependencies: []*chart.Dependency{{Name: "common", Version: "0.0.1"}},
 		},
 		Values: map[string]any{"color": "blue"},

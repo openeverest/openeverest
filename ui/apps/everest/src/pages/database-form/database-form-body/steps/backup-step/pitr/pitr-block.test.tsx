@@ -43,7 +43,7 @@ const providerClass = (providerManaged: Record<string, unknown> = {}) => ({
   metadata: { name: 'cls' },
   spec: {
     providerManaged: {
-      supportsPITR: true,
+      pitr: 'Supported',
       limits: { maxPITREnabledStorages: 1 },
       ...providerManaged,
     },
@@ -119,7 +119,7 @@ describe('PitrBlock', () => {
   it('renders nothing when the provider does not support PITR', () => {
     renderBlock({
       schedules: [scheduleFor('s3')],
-      providerManaged: { supportsPITR: false },
+      providerManaged: { pitr: 'None' },
     });
 
     expect(screen.queryByText(Messages.title)).not.toBeInTheDocument();

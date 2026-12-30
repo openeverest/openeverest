@@ -9,7 +9,7 @@ p, role:team-a, instances, read, main/team-a/*
 p, role:team-a, instances, update, main/team-a/*
 p, role:team-a, instances, delete, main/team-a/*
 p, role:team-a, instances, read-events, main/team-a/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:team-a, storage-classes, read, main/*
 p, role:team-a, backup-classes, read, main/*
 p, role:team-a, backups, create, main/team-a/*
@@ -27,7 +27,7 @@ p, role:team-a, backup-storages, read, main/team-a/*
 p, role:team-a, backup-storages, update, main/team-a/*
 p, role:team-a, backup-storages, delete, main/team-a/*
 p, role:team-a, backup-storages, read-events, main/team-a/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:team-a, backup-storage-classes, read, main/*
 p, role:team-a, secrets, read, main/team-a/*
 p, role:team-a, secrets, use, main/team-a/*
@@ -51,7 +51,7 @@ p, role:writer, backups, create, main/prod/*
 p, role:writer, restores, create, main/prod/*
 p, role:writer, backup-storages, create, main/prod/*
 p, role:writer, monitoring-destinations, create, main/prod/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:writer, storage-classes, read, main/*
 p, role:writer, backup-classes, read, main/*
 p, role:writer, backup-storage-classes, read, main/*
@@ -73,7 +73,7 @@ p, role:writer, backup-storages, delete, main/prod/orders
 p, role:writer, monitoring-destinations, create, main/prod/orders
 p, role:writer, monitoring-destinations, update, main/prod/orders
 p, role:writer, monitoring-destinations, delete, main/prod/orders
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:writer, secrets, create, main/prod/orders
 p, role:writer, secrets, read, main/prod/orders
 p, role:writer, secrets, use, main/prod/orders
@@ -86,14 +86,14 @@ g, carol, role:writer
 p, role:mysql, providers, read, main/percona-xtradb-cluster
 p, role:mysql, providers, read, main/percona-server-mongodb
 p, role:mysql, instances, create, main/dev/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:mysql, storage-classes, read, main/*
 p, role:mysql, backup-classes, read, main/*
 g, dave, role:mysql
 
 # A backup operator who manages storages and their credentials.
 p, role:backup-operator, backup-storages, create, main/prod/s3-*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:backup-operator, backup-storage-classes, read, main/*
 p, role:backup-operator, secrets, read, main/prod/s3-*
 p, role:backup-operator, secrets, use, main/prod/s3-*
@@ -104,7 +104,7 @@ p, role:backup-operator, monitoring-destinations, read, main/prod/pmm
 p, role:backup-operator, monitoring-destinations, update, main/prod/pmm
 p, role:backup-operator, monitoring-destinations, delete, main/prod/pmm
 p, role:backup-operator, monitoring-destinations, read-events, main/prod/pmm
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:backup-operator, monitoring-classes, read, main/*
 p, role:backup-operator, secrets, create, main/prod/pmm
 p, role:backup-operator, secrets, read, main/prod/pmm
@@ -116,39 +116,39 @@ g, erin, role:backup-operator
 # Users named directly, including one only an IdP knows.
 p, frank, instances, read, main/prod/orders
 p, frank, instances, read-connection, main/prod/orders
-# everest-v1-to-v2: v1 checks only read on database-cluster-credentials
+# openeverest-v1-to-v2: v1 checks only read on database-cluster-credentials
 # p, frank, database-cluster-credentials, update, prod/orders
 p, frank@example.com, namespaces, read, main/prod
 
 # Rules v2 has no equivalent for.
-# everest-v1-to-v2: v2 has no data importers
+# openeverest-v1-to-v2: v2 has no data importers
 # p, role:importer, data-importers, read, *
-# everest-v1-to-v2: v2 has no data import jobs
+# openeverest-v1-to-v2: v2 has no data import jobs
 # p, role:importer, data-import-jobs, *, dev/*
-# everest-v1-to-v2: v2 has no split-horizon DNS
+# openeverest-v1-to-v2: v2 has no split-horizon DNS
 # p, role:importer, enginefeatures/split-horizon-dns-configs, *, */*
 g, grace, role:importer
 
 # Rules that matched nothing in v1.
-# everest-v1-to-v2: it matched no object in v1, as database-clusters objects are namespace/name
+# openeverest-v1-to-v2: it matched no object in v1, as database-clusters objects are namespace/name
 # p, heidi, database-clusters, read, *
-# everest-v1-to-v2: it matched no object in v1, as namespaces objects are name
+# openeverest-v1-to-v2: it matched no object in v1, as namespaces objects are name
 # p, heidi, namespaces, read, */*
-# everest-v1-to-v2: names are lowercase letters, digits and '-', so "Prod" matched no object in v1
+# openeverest-v1-to-v2: names are lowercase letters, digits and '-', so "Prod" matched no object in v1
 # p, heidi, database-clusters, read, Prod/*
-# everest-v1-to-v2: it matched no action in v1, which checks create, read, update and delete
+# openeverest-v1-to-v2: it matched no action in v1, which checks create, read, update and delete
 # p, heidi, database-clusters, list, prod/*
-# everest-v1-to-v2: names start and end with a letter or digit, so "-orders" matched no object in v1
+# openeverest-v1-to-v2: names start and end with a letter or digit, so "-orders" matched no object in v1
 # p, heidi, database-clusters, read, prod/-orders
 
 # Rules v2's grammar can't express.
-# everest-v1-to-v2: v2 has no '**': a '*' matches within one segment only, so rewrite it by hand
+# openeverest-v1-to-v2: v2 has no '**': a '*' matches within one segment only, so rewrite it by hand
 # p, ivan, database-clusters, read, **
-# everest-v1-to-v2: v2 allows one '*' per segment, and "*-db-*" has more, so rewrite it by hand
+# openeverest-v1-to-v2: v2 allows one '*' per segment, and "*-db-*" has more, so rewrite it by hand
 # p, ivan, database-clusters, read, prod/*-db-*
 
 # role:admin is built in.
-# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# openeverest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
 # p, role:admin, database-clusters, *, */*
 g, admin, role:admin
 

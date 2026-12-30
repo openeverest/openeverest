@@ -47,10 +47,10 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 func TestMain(m *testing.M) {
@@ -392,10 +392,15 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	bs := f.create(t, object(bsGVK(), f.db, "s3", map[string]any{
 		"metadata": map[string]any{"finalizers": []any{inUseProtection, "everest.percona.com/other"}},
 	}))
+	// v1's finalizer that keeps the backup's files when it is deleted,
+	// which only v1's operator removes.
 	dcb := f.create(t, object(dcbGVK(), f.db, "db1-b1", map[string]any{
-		"metadata": map[string]any{"ownerReferences": []any{map[string]any{
-			"apiVersion": dc.APIVersion, "kind": dc.Kind, "name": dc.Name, "uid": string(dc.UID),
-		}}},
+		"metadata": map[string]any{
+			"ownerReferences": []any{map[string]any{
+				"apiVersion": dc.APIVersion, "kind": dc.Kind, "name": dc.Name, "uid": string(dc.UID),
+			}},
+			"finalizers": []any{"everest.percona.com/dbb-storage-protection"},
+		},
 	}))
 	l.V1Objects = []kube.ObjRef{dc, bs, dcb}
 
@@ -470,6 +475,9 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 
 	// The v1 control plane.
 	helm := map[string]string{helmReleaseNameAnnotation: f.release, helmReleaseNamespaceAnnotation: f.sys}
+	// fixtureUsers are v1's accounts: admin's generated password in plain
+	// text, and alice's hash.
+	const fixtureUsers = "admin:\n  passwordHash: v1-admin-password\n  enabled: true\nalice:\n  passwordHash: v1-alice-hash\n  enabled: true\n"
 	operator := f.create(t, deployment(f.sys, "everest-operator", "ghcr.io/openeverest/openeverest-operator:1.17.1", nil))
 	server := f.create(t, deployment(f.sys, "everest-server", "ghcr.io/openeverest/openeverest:1.17.1", nil))
 	l.Workloads = []state.WorkloadRecord{{ObjRef: operator, Replicas: 1}, {ObjRef: server, Replicas: 1}}
@@ -492,15 +500,20 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	l.Webhooks = []kube.ObjRef{hook}
 
 	// The platform objects, rendered by v1's release.
-	platform := []client.Object{
+	platformObjs := []client.Object{
 		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestAccountsSecretName, Annotations: helm, Labels: map[string]string{managedByLabel: helmManagedBy}},
-			Data:       map[string][]byte{"users.yaml": []byte("admin: v1-hash")},
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: f.sys, Name: names.V1(names.Accounts), Labels: map[string]string{managedByLabel: helmManagedBy},
+				Annotations: map[string]string{
+					helmReleaseNameAnnotation: f.release, helmReleaseNamespaceAnnotation: f.sys, "insecure-password/admin": "true",
+				},
+			},
+			Data: map[string][]byte{"users.yaml": []byte(fixtureUsers)},
 		},
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestJWTSecretName, Annotations: helm}, Data: map[string][]byte{"id_rsa": []byte("v1-key")}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: names.V1(names.JWT), Annotations: helm}, Data: map[string][]byte{"id_rsa": []byte("v1-key")}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "my-tls", Annotations: helm}, Data: map[string][]byte{"tls.crt": []byte("crt"), "tls.key": []byte("key")}},
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestRBACConfigMapName, Annotations: helm}, Data: map[string]string{"enabled": "true", "policy.csv": "v1"}},
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestSettingsConfigMapName, Annotations: helm}, Data: map[string]string{"oidc.config": "v1"}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: names.V1(names.RBAC), Annotations: helm}, Data: map[string]string{"enabled": "true", "policy.csv": "v1"}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: names.V1(names.Settings), Annotations: helm}, Data: map[string]string{"oidc.config": "v1"}},
 		// The server's Service, whose address must stay.
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "everest", Annotations: helm, Labels: map[string]string{managedByLabel: helmManagedBy}},
@@ -513,7 +526,7 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	}
 	objects := make([]kube.ObjRef, 0, 16)
 	objects = append(objects, operator, server, svc)
-	for _, o := range platform {
+	for _, o := range platformObjs {
 		objects = append(objects, f.create(t, o))
 		if svc, ok := o.(*corev1.Service); ok {
 			f.server = svc.DeepCopy()
@@ -582,10 +595,10 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 			RemoveOwnerReferences: []metav1.OwnerReference{controllerRef(bs)}, Storages: []string{"s3"},
 		}}},
 		PlatformConfigMaps: []*unstructured.Unstructured{
-			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, common.EverestRBACConfigMapName,
+			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, names.V2(names.RBAC),
 				map[string]any{"data": map[string]any{"enabled": "true", "policy.csv": "v2"}},
 			),
-			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, common.EverestSettingsConfigMapName,
+			object(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, f.sys, names.V2(names.Settings),
 				map[string]any{"data": map[string]any{"oidc.config": "v1"}},
 			),
 		},
@@ -649,7 +662,7 @@ func (f *fixture) v1Record(t *testing.T, ns, name, chartName, version string, co
 	rel := &release.Release{
 		Name: name, Namespace: ns, Version: 1, Config: config,
 		Info:  &release.Info{Status: release.StatusDeployed},
-		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version, APIVersion: chart.APIVersionV2}},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version, AppVersion: version, APIVersion: chart.APIVersionV2}},
 	}
 	data, err := helmx.EncodeRecord(rel)
 	require.NoError(t, err)
@@ -677,15 +690,15 @@ func coreTemplates() []*chart.File {
 		{Name: "templates/rbac.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-rbac\ndata:\n  enabled: \"false\"\n")},
 		{Name: "templates/settings.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-settings\n")},
 		{Name: "templates/shared.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-shared\ndata:\n  from: v2\n")},
-		{Name: "templates/server.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: v2-server\ndata:\n  service: {{ .Values.server.service.type }}\n")},
-		{Name: "templates/service.yaml", Data: []byte("apiVersion: v1\nkind: Service\nmetadata:\n  name: everest\n  labels:\n    app.kubernetes.io/name: openeverest\n" +
+		{Name: "templates/server.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: v2-server\ndata:\n  tls: {{ .Values.server.tls.enabled | quote }}\n  service: {{ .Values.server.service.type }}\n")},
+		{Name: "templates/service.yaml", Data: []byte("apiVersion: v1\nkind: Service\nmetadata:\n  name: openeverest-server\n  labels:\n    app.kubernetes.io/name: openeverest\n" +
 			"spec:\n  type: {{ .Values.server.service.type }}\n  ports:\n  - name: http\n    port: 8080\n  selector:\n    app.kubernetes.io/name: openeverest-server\n")},
 	}
 }
 
 func providerTemplates(provider string) []*chart.File {
 	return []*chart.File{
-		{Name: "templates/provider.yaml", Data: []byte("apiVersion: core.openeverest.io/v1alpha1\nkind: Provider\nmetadata:\n  name: " + provider + "\n")},
+		{Name: "templates/provider.yaml", Data: []byte("apiVersion: core.openeverest.io/v1\nkind: Provider\nmetadata:\n  name: " + provider + "\n")},
 	}
 }
 
@@ -694,7 +707,7 @@ func (f *fixture) chart(t *testing.T, name, version, provider string, templates 
 	t.Helper()
 	values := "server:\n  tls:\n    enabled: false\n    secret:\n      name: everest-server-tls\n  service:\n    type: ClusterIP\n"
 	ch := &chart.Chart{
-		Metadata:  &chart.Metadata{APIVersion: chart.APIVersionV2, Name: name, Version: version, Type: "application"},
+		Metadata:  &chart.Metadata{APIVersion: chart.APIVersionV2, Name: name, Version: version, AppVersion: version, Type: "application"},
 		Raw:       []*chart.File{{Name: chartutil.ValuesfileName, Data: []byte(values)}},
 		Templates: templates,
 	}

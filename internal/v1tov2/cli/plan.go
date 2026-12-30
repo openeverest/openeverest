@@ -113,10 +113,16 @@ func runPlan(ctx context.Context, env *Env, o *planOptions) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	core := plan.CoreChart{Path: o.coreChart, Version: toolVersion().Version}
+	if core.Path == "" {
+		if core.Puller, err = newOCICharts(opts.Workdir); err != nil {
+			return nil, err
+		}
+	}
 	res, err := plan.Build(ctx, env.Client, plan.Input{
 		Cluster: env.Cluster, Tool: toolVersion(), Now: env.app.now(), Workdir: opts.Workdir,
 		SystemNamespace: opts.Namespace, Inventory: inv, Releases: releases, Selection: chosen, Charts: charts,
-		Core:   plan.CoreChart{Path: o.coreChart, Version: toolVersion().Version},
+		Core:   core,
 		Ignore: env.IgnoreBlockers,
 	})
 	if err != nil {
@@ -131,14 +137,18 @@ func runPlan(ctx context.Context, env *Env, o *planOptions) (any, error) {
 	return res.Summary, writePlan(env.Out, opts.Workdir, res)
 }
 
-// printWarnings writes the warnings of a, which doesn't block: plan goes
-// on despite them, so that a pin below the adoption floor, say, is heard
-// where the plan is made.
+// printWarnings writes the warnings of a, with their remedies, which don't
+// block: plan goes on despite them, so that a pin below the adoption floor,
+// say, is heard where the plan is made.
 func printWarnings(p *steps.Printer, a *assess.Assessment) {
 	show := func(scope string, fs []assess.Finding) {
 		for _, f := range fs {
-			if f.Severity == assess.Warning {
-				p.Printf("Warning, %s (%s): %s", scope, f.Code, f.Message)
+			if f.Severity != assess.Warning {
+				continue
+			}
+			p.Printf("Warning, %s (%s): %s", scope, f.Code, f.Message)
+			if f.Remedy != "" {
+				p.Printf("  Remedy: %s", f.Remedy)
 			}
 		}
 	}
@@ -250,7 +260,7 @@ func gapRestore(engine string) string {
 	return "v2 refuses a restore to a point in that gap."
 }
 
-// snapshotRestore says how v2 restores the v1 backups adopt imports of a
+// snapshotRestore says how v2 restores the v1 backups adopt converts of a
 // database of engine: into a new database.
 func snapshotRestore(engine string) string {
 	switch inventory.Engine(engine) {

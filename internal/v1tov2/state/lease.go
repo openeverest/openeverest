@@ -34,7 +34,7 @@ import (
 
 // LeaseName is the name of the Lease that keeps two runs of the tool from
 // changing one cluster at once, in the system namespace.
-const LeaseName = "everest-v1-to-v2"
+const LeaseName = "openeverest-v1-to-v2"
 
 // Defaults of LeaseOptions.
 const (

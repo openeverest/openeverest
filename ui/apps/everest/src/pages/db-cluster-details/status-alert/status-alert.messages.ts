@@ -47,4 +47,6 @@ export const REASON_HINTS: Record<string, string> = {
   BackupStorageCredentialsNotFound:
     'The credentials Secret of a backup storage this instance uses does not exist. Create it again.',
   BackupClassNotFound: 'The backup class this instance uses is not installed.',
+  RetriesExhausted:
+    "An approved maintenance action failed several times in a row and was stopped so it can't keep disrupting the instance. Fix what the details below describe, then retry it.",
 };

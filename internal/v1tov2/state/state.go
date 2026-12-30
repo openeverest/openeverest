@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package state keeps what everest-v1-to-v2 must remember between its
+// Package state keeps what openeverest-v1-to-v2 must remember between its
 // phases, in the cluster rather than only on the machine it runs on: the
 // progress record, the lock against concurrent runs, the ledger of the v1
 // objects it acts on, and blobs such as the export of v1.
@@ -30,10 +30,10 @@ const (
 	// keeps its state in, and the objects it creates.
 	ManagedByLabel = "app.kubernetes.io/managed-by"
 	// ManagedBy is the value of ManagedByLabel.
-	ManagedBy = "everest-v1-to-v2"
+	ManagedBy = "openeverest-v1-to-v2"
 
 	// annotationPrefix prefixes the tool's labels and annotations.
-	annotationPrefix = "everest-v1-to-v2.openeverest.io/"
+	annotationPrefix = "openeverest-v1-to-v2.openeverest.io/"
 	// CreatedByAnnotation marks, with the migration ID, an object the tool
 	// created where ManagedByLabel would change its meaning.
 	CreatedByAnnotation = annotationPrefix + "created-by"
@@ -44,6 +44,11 @@ const (
 	// InitImagePinAnnotation marks a Percona custom resource whose init
 	// image switch pinned, with the pin as JSON.
 	InitImagePinAnnotation = annotationPrefix + "init-image-pin"
+	// V1BackupLabel marks a Backup adopt converted from a v1
+	// DatabaseClusterBackup, with the DatabaseClusterBackup's name, and
+	// V1BackupUIDAnnotation with its UID.
+	V1BackupLabel         = annotationPrefix + "v1-backup"
+	V1BackupUIDAnnotation = annotationPrefix + "v1-backup-uid"
 	// AdoptedFromUIDAnnotation marks an Instance with the UID of the
 	// DatabaseCluster it adopts. It is the converter's key, which plan
 	// writes: one key, in one place.

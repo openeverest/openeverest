@@ -43,12 +43,15 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -75,10 +78,10 @@ func init() {
 //
 //nolint:gochecknoglobals // constants.
 var (
-	instanceGVK     = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Instance"}
-	backupGVK       = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Backup"}
-	backupImportGVK = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "BackupImport"}
-	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Restore"}
+	instanceGVK     = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Instance"}
+	backupGVK       = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Backup"}
+	backupImportGVK = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "BackupImport"}
+	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Restore"}
 )
 
 // migrationTool returns the tool with the work directory the whole
@@ -87,7 +90,7 @@ func migrationTool(t *testing.T) *framework.Tool {
 	t.Helper()
 	dir := filepath.Join(cfg.Artifacts, "workdirs", "migration")
 	require.NoError(t, os.MkdirAll(dir, 0o750))
-	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Timeout: adoptToolTimeout}
+	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Index: cfg.Index, Charts: cfg.Charts, Timeout: adoptToolTimeout}
 }
 
 // adoptToolTimeout bounds a run of the tool that adopts every database:
@@ -95,36 +98,12 @@ func migrationTool(t *testing.T) *framework.Tool {
 // and a single-node PXC can take most of that to recover from the roll.
 const adoptToolTimeout = 40 * time.Minute
 
-// migrationCoreChart returns the OpenEverest chart plan installs, which a
-// build of the tool from a checkout can't name: E2E_CORE_CHART, or else
-// the release E2E_CORE_CHART_VERSION names, by default the latest v2
-// release, downloaded to the artifacts.
-func migrationCoreChart(ctx context.Context, t *testing.T) string {
-	t.Helper()
-	if p := os.Getenv("E2E_CORE_CHART"); p != "" {
-		return p
-	}
-	version := os.Getenv("E2E_CORE_CHART_VERSION")
-	if version == "" {
-		version = "2.0.0-alpha.2"
-	}
-	p := filepath.Join(cfg.Artifacts, "openeverest-"+version+".tgz")
-	if _, err := os.Stat(p); err == nil { //nolint:gosec // a file in the artifacts directory.
-		return p
-	}
-	data, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, version)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(p, data, 0o600)) //nolint:gosec // a file in the artifacts directory.
-	return p
-}
-
-// pgProviderVersion is the PostgreSQL provider release the migration
-// lanes pin with --provider: E2E_PG_PROVIDER, by default 0.8.0. Provider
-// selection refuses every PostgreSQL release until one fixes
-// provider-percona-postgresql#152 (see pgSchemaIssue); bump this with the
-// floor that fix raises.
+// pgProviderVersion is the PostgreSQL provider release the lanes pin with
+// --provider: E2E_PG_PROVIDER, by default 0.9.0. The pin keeps every lane
+// on the same release whichever the Plugin Hub index offers, and lets
+// E2E_PG_PROVIDER test a build of the provider.
 func pgProviderVersion() string {
-	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.8.0")
+	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.9.0")
 }
 
 // providerPins returns the --provider flags of the plan: the PostgreSQL
@@ -354,20 +333,13 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
-	args := append([]string{"run", "--yes", "--until", "switch", "--core-chart", migrationCoreChart(ctx, t)}, providerPins()...)
+	args := append([]string{"run", "--yes", "--until", "switch", "--core-chart", coreChart(ctx, t).Path}, providerPins()...)
 	res, err := tool.Run(ctx, args...)
 	require.NoError(t, err)
 	writeArtifact(t, "run-until-switch.txt", res.String())
-	if noMonitoringRelease(t, res) {
-		// The supported path without a monitoring-pmm release: plan the
-		// monitored databases without monitoring.
-		monitoringDropped = true
-		args = append(args, monitoringIgnore()...)
-		res, err = tool.Run(ctx, args...)
-		require.NoError(t, err)
-		writeArtifact(t, "run-until-switch-without-monitoring.txt", res.String())
-	}
 	require.Equal(t, 0, res.ExitCode, res.String())
+	checkCoreImages(ctx, t)
+	checkMonitoringSwitched(ctx, t, tool)
 
 	stats := writers.Stop()
 	framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
@@ -378,17 +350,6 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	baseline = after
 }
 
-// monitoringPMMIssue is why the Plugin Hub index may have no release of
-// monitoring-pmm the tool admits: none declares the OpenEverest it was
-// built for yet.
-const monitoringPMMIssue = "https://github.com/openeverest/monitoring-pmm/issues/27"
-
-// monitoringDropped says switchToV2 planned the monitored databases
-// without monitoring, as the index had no monitoring-pmm to take it over.
-//
-//nolint:gochecknoglobals // set once per lane, by switchToV2.
-var monitoringDropped bool
-
 // pmmTokenKeys are the keys of the PMM server's token in the users Secret
 // of PXC and PSMDB, which the provider removes once the database is
 // unmonitored.
@@ -396,64 +357,19 @@ var monitoringDropped bool
 //nolint:gochecknoglobals // a constant, which Go can't declare of a slice.
 var pmmTokenKeys = []string{"pmmservertoken", "PMM_SERVER_TOKEN"}
 
-// monitoringIgnore returns the arguments that have run go on without
-// monitoring, as switchToV2 did, when it did.
-func monitoringIgnore() []string {
-	if !monitoringDropped {
-		return nil
-	}
-	return []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-}
-
-// noMonitoringRelease reports whether res is run refused by
-// NoMonitoringRelease alone, on every monitored database and no other:
-// the index of the lane (the live one, at night and on tier 1) has no
-// release of monitoring-pmm the tool admits (monitoringPMMIssue). That is
-// an expected external failure, logged as such; any other refusal fails
-// the test. Once a release is admitted, run passes and the lane migrates
-// with monitoring, and the platform checks that PMM still reports.
-func noMonitoringRelease(t *testing.T, res *framework.Result) bool {
-	t.Helper()
-	if res.ExitCode != int(cli.ExitBlocked) {
-		return false
-	}
-	var monitored, blocked []string
-	for _, d := range installation.Databases {
-		if d.MonitoringConfig != "" {
-			monitored = append(monitored, d.Key())
-		}
-	}
-	for line := range strings.Lines(res.String()) {
-		f := strings.Fields(line)
-		if len(f) < 2 || f[0] != "blocker" {
-			continue
-		}
-		if strings.TrimSuffix(f[1], ":") != string(assess.NoMonitoringRelease) {
-			return false
-		}
-		blocked = append(blocked, line)
-	}
-	if len(monitored) == 0 || len(blocked) != len(monitored) {
-		return false
-	}
-	t.Logf("expected external failure, %s: no release of monitoring-pmm in the index takes monitoring over; "+
-		"the %d monitored databases migrate without monitoring (--ignore-blocker=%s)",
-		monitoringPMMIssue, len(monitored), assess.NoMonitoringRelease,
-	)
-	return true
-}
-
 // TestMigrate is full-smoke: run --yes on the whole installation, then run
 // --yes --finalize, with a writer on every database. Every pod is replaced
 // at most once, and only by adopt; the data, credentials and endpoints
 // work; every Instance is Ready; the first v2 backup succeeds and a v1
-// backup restores through its import. finalize, with --remove-olm-crds
-// when v1 installed OLM, interrupts no database and changes nothing but
-// what it removes of v1, and nothing of v1 remains. Each schedule
-// converted from v1 then runs, and its first backup succeeds. The v1
+// backup restores through the Backup adopt converted it to. finalize,
+// with --remove-olm-crds when v1 installed OLM, interrupts no database
+// and changes nothing but what it removes of v1, and nothing of v1
+// remains. Each schedule converted from v1 then runs, and its first
+// backup succeeds. The v1
 // accounts log in to v2 with their passwords and reach what they did,
-// with the full profile's RBAC policy translated, and PMM keeps
-// reporting to the same server.
+// with the full profile's RBAC policy translated, and monitoring-pmm takes
+// v1's PMM 3 monitoring over: each monitored database's MonitoringBinding
+// is Ready, and its pmm-clients are connected to the same PMM server.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrate(t *testing.T) {
@@ -470,7 +386,7 @@ func TestMigrate(t *testing.T) {
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
 	// Without --finalize, run stops after adopt.
-	res, err := tool.Run(ctx, append([]string{"run", "--yes"}, monitoringIgnore()...)...)
+	res, err := tool.Run(ctx, "run", "--yes")
 	require.NoError(t, err)
 	writeArtifact(t, "run.txt", res.String())
 	require.Equal(t, 0, res.ExitCode, res.String())
@@ -478,7 +394,7 @@ func TestMigrate(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
-	verifyWrites(ctx, t, installation.Databases, stats)
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, installation.Databases, readAdoptReport(t, tool), replaced)
 
 	t.Run("finalize", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
@@ -526,7 +442,7 @@ func finalizeAndCheck(ctx context.Context, t *testing.T, tool *framework.Tool, r
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
-	args := append([]string{"run", "--yes", "--finalize"}, monitoringIgnore()...)
+	args := []string{"run", "--yes", "--finalize"}
 	if removeOLM {
 		args = append(args, "--remove-olm-crds")
 	}
@@ -554,7 +470,10 @@ func finalizeAndCheck(ctx context.Context, t *testing.T, tool *framework.Tool, r
 // adopting one changes nothing of the others, nor anything else in the
 // cluster but the objects of the database adopted. After them, a PostgreSQL
 // database nothing writes to, made for the lane, is adopted: without a
-// transaction committed after the handover (#4049).
+// transaction committed after the handover (#4049). Before switch, the
+// lane deletes a v1 backup keeping its data, and a database keeping its
+// backups: adopt converts neither, though an import of the storage finds
+// both (#4068).
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrateEngines(t *testing.T) {
@@ -563,6 +482,7 @@ func TestMigrateEngines(t *testing.T) {
 	tool := migrationTool(t)
 	idle := idlePG()
 	createIdle(ctx, t, idle)
+	left := createLeftovers(ctx, t)
 	switchToV2(ctx, t, tool)
 
 	reports := make(map[string]adopt.Result)
@@ -587,7 +507,7 @@ func TestMigrateEngines(t *testing.T) {
 			stats := writers.Stop()
 			replaced := watcher.Stop()
 			checkAdoptOutages(ctx, t, tool, dbs, stats)
-			verifyWrites(ctx, t, dbs, stats)
+			require.NoError(t, framework.VerifyWrites(ctx, cluster, dbs, stats))
 			report := readAdoptReport(t, tool)
 			maps.Copy(reports, report)
 			checkAdopted(ctx, t, dbs, report, replaced)
@@ -599,9 +519,13 @@ func TestMigrateEngines(t *testing.T) {
 	t.Run(idle.Name, func(t *testing.T) { //nolint:paralleltest // adoptions run in turn.
 		checkIdleAdoption(ctx, t, tool, idle)
 	})
+	// adopt brought over only what v1 listed.
+	t.Run("v1's leftovers aren't converted", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		checkLeftoversNotConverted(ctx, t, left)
+	})
 	// Then the restores of v1's backups, each into a database of its own,
 	// deleted once checked: before point-in-time recovery, whose PXC
-	// restore leaves the database down while #97 is open.
+	// restore the provider refuses (#97).
 	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
 		for _, d := range installation.Databases {
 			if d.BackupStorage != "" {
@@ -622,6 +546,16 @@ func TestMigrateEngines(t *testing.T) {
 				checkPITR(ctx, t, d, reports[d.Key()])
 			})
 		}
+	})
+	// A converted backup deleted, which v2's provider must not mirror
+	// back from the operator's backup of v1's data.
+	t.Run("a deleted converted backup stays deleted", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		checkDeletedStaysDeleted(ctx, t, left)
+	})
+	// Last, as a user would import their storages: the import lists the
+	// leftovers, and none of the converted backups again.
+	t.Run("an import lists v1's backups once", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		checkImportListsOnce(ctx, t, append(slices.Clone(installation.Databases), idle), left)
 	})
 }
 
@@ -668,7 +602,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
-	verifyWrites(ctx, t, installation.Databases, stats)
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 
 	instancesReady(ctx, t, installation.Databases)
@@ -848,8 +782,8 @@ func checkNeverRejected(ctx context.Context, t *testing.T, d *framework.Database
 // checkAdopted checks the databases dbs after their adoption: their
 // identity, credentials and rows kept, each pod replaced at most once, the
 // Instance Ready and controlling the cluster, the connection details
-// working, and their first v2 backup and v1 import done. reports is what
-// adopt reported, nil when adopt ran more than once.
+// working, their first v2 backup taken and their v1 backups converted.
+// reports is what adopt reported, nil when adopt ran more than once.
 func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, reports map[string]adopt.Result, replaced map[string]int) {
 	t.Helper()
 	after, err := framework.TakeSnapshot(ctx, cluster, dbs, installation.Rows)
@@ -859,15 +793,10 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		before.Databases[d.Key()] = baseline.Databases[d.Key()]
 	}
 	// The operators add keys to the users Secret, such as PG's uri: adopt
-	// notes them. A key gone or changed is a failure, but the PMM token of a
-	// database migrated without monitoring, which its provider removes.
+	// notes them. A key gone or changed is a failure, the PMM token of a
+	// monitored database included: its provider keeps it.
 	diffs := slices.DeleteFunc(framework.Diff(before, after, framework.Kept{Identity: true, Credentials: true, Rows: true}), func(d string) bool {
-		if strings.Contains(d, "users Secret key ") && strings.HasSuffix(d, " is new") {
-			return true
-		}
-		return monitoringDropped && slices.ContainsFunc(pmmTokenKeys, func(k string) bool {
-			return strings.Contains(d, "users Secret key "+k+" is gone")
-		})
+		return strings.Contains(d, "users Secret key ") && strings.HasSuffix(d, " is new")
 	})
 	assert.Empty(t, diffs)
 	for pod, n := range replaced {
@@ -890,8 +819,9 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		checkNeverRejected(ctx, t, d)
 		checkNoV2Imports(ctx, t, []*framework.Database{d})
 		checkConnectionDetails(ctx, t, d, in)
+		checkCredentialsCopied(ctx, t, d)
 		if d.Engine == framework.PostgreSQL {
-			expectFailure(t, pgSchemaIssue, errSchema, func() error { return checkPGSchema(ctx, d) })
+			require.NoError(t, checkPGSchema(ctx, d), d.Key())
 		}
 		if r, ok := reports[d.Key()]; ok {
 			assert.Equal(t, "adopted", string(r.State), d.Key())
@@ -915,13 +845,65 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 				assert.Equal(t, "Succeeded", s, "%s: the first v2 backup", d.Key())
 			}
 		}
-		imp, err := importOf(ctx, d)
-		if assert.NoError(t, err, d.Key()) {
-			s, _, _ := unstructured.NestedString(imp.Object, "status", "state")
-			n, _, _ := unstructured.NestedInt64(imp.Object, "status", "discoveredCount")
-			assert.Equal(t, "Succeeded", s, "%s: the import of v1's backups", d.Key())
-			assert.Positive(t, n, "%s: the import found no v1 backup", d.Key())
+		checkConverted(ctx, t, d, reports[d.Key()])
+	}
+}
+
+// checkConverted checks that adopt converted the v1 backup of d the suite
+// took to a v2 Backup of the same name, External, Retain and Succeeded,
+// and that it reported as many converted as succeeded in d's storage.
+func checkConverted(ctx context.Context, t *testing.T, d *framework.Database, r adopt.Result) {
+	t.Helper()
+	b, err := framework.Get(ctx, cluster.Client, backupGVK, d.Namespace, framework.BackupName(d))
+	if assert.NoError(t, err, "%s: its v1 backup isn't converted", d.Key()) {
+		origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
+		policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
+		s, _, _ := unstructured.NestedString(b.Object, "status", "state")
+		assert.Equal(t, "External", origin, d.Key())
+		assert.Equal(t, "Retain", policy, d.Key())
+		assert.Equal(t, "Succeeded", s, "%s: the converted backup", d.Key())
+		assert.Equal(t, framework.BackupName(d), b.GetLabels()[state.V1BackupLabel], d.Key())
+	}
+	for _, c := range r.V1Backups {
+		if c.Storage == d.BackupStorage {
+			assert.Len(t, c.Converted, c.Succeeded, "%s: adopt converted %v of the %d v1 backups that succeeded", d.Key(), c.Converted, c.Succeeded)
 		}
+	}
+}
+
+// checkCredentialsCopied checks that v1's users Secret of the adopted
+// database d is copied to v2's name, which its cluster reads once its
+// provider names it: by adopt for MySQL and MongoDB, with the same
+// credentials, and by the operator for PostgreSQL, with the same password.
+// The PMM token may differ: the provider removes it from the Secret its
+// cluster reads when the database is unmonitored under v2.
+func checkCredentialsCopied(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	target := names.CredentialsSecret(string(d.Engine), d.Name)
+	reads, err := d.ReadUsersSecret(ctx, cluster.Client)
+	require.NoError(t, err, d.Key())
+	if reads != target {
+		t.Logf("%s: its cluster reads %s, as its provider names it, not v2's %s", d.Key(), reads, target)
+	}
+	v1 := &corev1.Secret{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, v1), d.Key())
+	v2 := &corev1.Secret{}
+	err = cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: target}, v2)
+	if d.Engine == framework.PostgreSQL {
+		if reads != target {
+			return // the operator copies the password once the cluster reads it
+		}
+		require.NoError(t, err, d.Key())
+		assert.Equal(t, string(v1.Data["password"]), string(v2.Data["password"]), "%s: the postgres user's password in %s isn't v1's", d.Key(), target)
+		return
+	}
+	require.NoError(t, err, "%s: adopt copies v1's %s to %s", d.Key(), d.UsersSecret(), target)
+	assert.Equal(t, d.UsersSecret(), v2.Annotations[adopt.CopiedFromAnnotation], d.Key())
+	for _, k := range slices.Sorted(maps.Keys(v1.Data)) {
+		if slices.Contains(pmmTokenKeys, k) {
+			continue
+		}
+		assert.Equal(t, string(v1.Data[k]), string(v2.Data[k]), "%s: key %s of %s isn't v1's", d.Key(), k, target)
 	}
 }
 
@@ -944,25 +926,11 @@ func checkConnectionDetails(ctx context.Context, t *testing.T, d *framework.Data
 	assert.True(t, found, "%s: the connection details hold a password the database's users don't have", d.Key())
 }
 
-// importOf returns the BackupImport adopt made for the storage of d.
-func importOf(ctx context.Context, d *framework.Database) (*unstructured.Unstructured, error) {
-	l := &unstructured.UnstructuredList{}
-	l.SetGroupVersionKind(backupImportGVK.GroupVersion().WithKind(backupImportGVK.Kind + "List"))
-	if err := cluster.Client.List(ctx, l, client.InNamespace(d.Namespace)); err != nil {
-		return nil, err
-	}
-	for i := range l.Items {
-		if s, _, _ := unstructured.NestedString(l.Items[i].Object, "spec", "storageRef", "name"); s == d.BackupStorage {
-			return &l.Items[i], nil
-		}
-	}
-	return nil, fmt.Errorf("no BackupImport of storage %s in %s", d.BackupStorage, d.Namespace)
-}
-
-// checkV1Restore restores the v1 backup of d that adopt imported into a
+// checkV1Restore restores the v1 backup of d that adopt converted into a
 // new database, as the plan tells users to (P1 d): PG can't restore into
-// the database itself (provider-percona-postgresql#153), and PXC's prepare
-// job runs out of memory at v1's 1G (provider-percona-xtradb-cluster#97).
+// the database itself (provider-percona-postgresql#153), and PXC refuses a
+// restore at v1's 1G, as its prepare job would run out of memory
+// (provider-percona-xtradb-cluster#97).
 // The restored database must hold the row written before the backup and
 // not one written after it.
 // It runs as a subtest, so that the new database is deleted once checked.
@@ -973,8 +941,9 @@ func checkV1Restore(ctx context.Context, t *testing.T, d *framework.Database) {
 	})
 }
 
-// pxcRestoreIssue is the provider bug that fails a PXC restore at v1's
-// memory: its prepare job is OOMKilled.
+// pxcRestoreIssue is the provider bug that had a PXC restore at v1's memory
+// OOMKilled, and the database left paused: the provider now refuses such a
+// restore up front.
 const pxcRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/97"
 
 // proxyRestoreIssue is the provider bug that leaves the ProxySQL of a PXC
@@ -1018,7 +987,7 @@ func retryDataSource(ctx context.Context, d *framework.Database) error {
 // backup: v1's small buffer pool, 1.3G, needs it (#97).
 const pxcRestoreMemory = "2G"
 
-// restoreV1Backup restores the v1 backup of d that adopt imported into a
+// restoreV1Backup restores the v1 backup of d that adopt converted into a
 // new database, waiting for it up to timeout, checks the row written
 // before the backup reads back there while a row written after it
 // doesn't, and deletes the new database.
@@ -1028,7 +997,7 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 	if err := w.Write(ctx, d, 2, "written-after-the-v1-backup"); err != nil {
 		return err
 	}
-	backup := importedBackup(ctx, t, d)
+	backup := convertedBackup(ctx, t, d)
 	if backup == "" {
 		return nil
 	}
@@ -1141,8 +1110,8 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 // openeverest.io/definition=user, with the database users of d: those of
 // its v1 backups.
 func restoreUsers(ctx context.Context, d *framework.Database, name string) (*corev1.Secret, error) {
-	src := &corev1.Secret{}
-	if err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, src); err != nil {
+	data, err := (&framework.Workload{Cluster: cluster}).Credentials(ctx, d)
+	if err != nil {
 		return nil, fmt.Errorf("read the users of %s: %w", d.Key(), err)
 	}
 	users := &corev1.Secret{
@@ -1153,7 +1122,7 @@ func restoreUsers(ctx context.Context, d *framework.Database, name string) (*cor
 		},
 		Data: make(map[string][]byte),
 	}
-	for k, v := range src.Data {
+	for k, v := range data {
 		if strings.HasPrefix(k, "MONGODB_") {
 			users.Data[k] = v
 		}
@@ -1194,7 +1163,7 @@ func restoredInstance(ctx context.Context, d *framework.Database, backup string)
 			continue
 		}
 		if _, ok := m["service"]; ok {
-			m["service"] = map[string]any{"serviceType": "ClusterIP"}
+			m["service"] = map[string]any{"type": "ClusterIP"}
 		}
 		if d.Engine == framework.PXC && name == "engine" {
 			for _, kind := range []string{"requests", "limits"} {
@@ -1213,42 +1182,39 @@ func restoredInstance(ctx context.Context, d *framework.Database, backup string)
 	return in, nil
 }
 
-// made from a v1 backup of d: its path is under d's name.
-func importedBackup(ctx context.Context, t *testing.T, d *framework.Database) string {
+// convertedBackup returns the name of the newest Backup adopt converted
+// from a v1 backup of d, in d's storage, once it succeeded: the last one,
+// as PG's first, taken as the cluster started, holds no rows.
+func convertedBackup(ctx context.Context, t *testing.T, d *framework.Database) string {
 	t.Helper()
 	var name string
-	var paths []string
-	err := framework.Eventually(ctx, 5*time.Minute, 10*time.Second, "an imported backup of "+d.Key(), func() error {
+	err := framework.Eventually(ctx, 5*time.Minute, 10*time.Second, "a converted backup of "+d.Key(), func() error {
 		l := &unstructured.UnstructuredList{}
 		l.SetGroupVersionKind(backupGVK.GroupVersion().WithKind(backupGVK.Kind + "List"))
-		if err := cluster.Client.List(ctx, l, client.InNamespace(d.Namespace)); err != nil {
+		if err := cluster.Client.List(ctx, l, client.InNamespace(d.Namespace), client.HasLabels{state.V1BackupLabel}); err != nil {
 			return err
 		}
-		paths, name = paths[:0], ""
 		var newest string
+		var paths []string
 		for i := range l.Items {
 			b := l.Items[i].Object
 			path, _, _ := unstructured.NestedString(b, "spec", "origin", "external", "path")
 			storage, _, _ := unstructured.NestedString(b, "spec", "storageRef", "name")
 			state, _, _ := unstructured.NestedString(b, "status", "state")
-			if path == "" || storage != d.BackupStorage {
+			if storage != d.BackupStorage || !slices.Contains(strings.Split(path, "/"), d.Name) {
 				continue
 			}
 			paths = append(paths, path)
-			// v1's, not v2's under backups/<ns>/<name>/; the last one: PG's
-			// first, taken as the cluster started, holds no rows.
-			done, _, _ := unstructured.NestedString(b, "status", "completedAt")
-			if state == "Succeeded" && slices.Contains(strings.Split(path, "/"), d.Name) &&
-				!strings.Contains(path, "backups/"+d.Namespace+"/"+d.Name+"/") && done > newest {
+			if done, _, _ := unstructured.NestedString(b, "status", "completedAt"); state == "Succeeded" && done > newest {
 				name, newest = l.Items[i].GetName(), done
 			}
 		}
 		if name != "" {
 			return nil
 		}
-		return fmt.Errorf("none among the imported paths %v", paths)
+		return fmt.Errorf("none Succeeded among the converted paths %v", paths)
 	})
-	assert.NoError(t, err, "%s: the import made no Backup of its v1 backup", d.Key())
+	assert.NoError(t, err, "%s: adopt converted no v1 backup of it", d.Key())
 	return name
 }
 
@@ -1283,9 +1249,46 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 		v1 := slices.ContainsFunc(v1ChartPrefixes, func(p string) bool { return strings.HasPrefix(r.Chart, p) })
 		assert.False(t, v1, "the v1 Helm release %s/%s (%s) remains", r.Namespace, r.Name, r.Chart)
 	}
+	for _, d := range installation.Databases {
+		checkV1CredentialsGone(ctx, t, d)
+	}
 	ns := &corev1.Namespace{}
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: framework.SystemNamespace}, ns))
 	assert.Equal(t, baselineSystemNamespaceUID, ns.UID, "the system namespace was re-created")
+	assert.NotContains(t, ns.Annotations, contract.SwitchedAnnotation, "v1's CRDs are gone, and the switched annotation with them")
+	assert.Equal(t, common.OriginV1, ns.Labels[common.OriginLabel], "telemetry reports a migrated install")
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, name := range names.V1Platform(kind) {
+			_, err := framework.Get(ctx, cluster.Client, schema.GroupVersionKind{Version: "v1", Kind: kind}, framework.SystemNamespace, name)
+			assert.True(t, apierrors.IsNotFound(err), "v1's %s %s remains", kind, name)
+		}
+	}
+	namespaces := &corev1.NamespaceList{}
+	require.NoError(t, cluster.Client.List(ctx, namespaces, client.MatchingLabels{inventory.DBNamespaceLabel: inventory.DBNamespaceLabelValue}))
+	for _, n := range namespaces.Items {
+		assert.Fail(t, "v1's marker remains", "the namespace %s still has %s=%s", n.Name, inventory.DBNamespaceLabel, inventory.DBNamespaceLabelValue)
+	}
+	for _, name := range installation.V1.DBNamespaces() {
+		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: name}, ns))
+		assert.Equal(t, common.ManagedNamespaceValue, ns.Labels[common.ManagedNamespaceLabel], "v2 manages the DB namespace %s", name)
+	}
+}
+
+// checkV1CredentialsGone checks finalize deleted v1's users Secret of d,
+// everest-secrets-<db>, once its cluster reads v2's, and kept it while
+// its cluster still reads it.
+func checkV1CredentialsGone(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	v1 := names.V1CredentialsSecret(d.Name)
+	reads, err := d.ReadUsersSecret(ctx, cluster.Client)
+	require.NoError(t, err, d.Key())
+	err = cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: v1}, &corev1.Secret{})
+	if reads == v1 {
+		require.NoError(t, err, "%s: finalize deleted %s, which its cluster reads", d.Key(), v1)
+		t.Logf("%s: kept %s: its provider still names it", d.Key(), v1)
+		return
+	}
+	assert.True(t, apierrors.IsNotFound(err), "%s: v1's %s remains, while its cluster reads %s", d.Key(), v1, reads)
 }
 
 // v1ChartPrefixes are the charts of v1 releases, with their version as

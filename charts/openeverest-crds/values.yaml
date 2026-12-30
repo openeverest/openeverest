@@ -1,0 +1,27 @@
+compatibility:
+  # -- Treat the cluster as OpenShift: the upgrade check's hook Job leaves runAsUser to the restricted-v2 SCC, which
+  # assigns a UID from the namespace range. Detected automatically from the SecurityContextConstraints API; set it when
+  # rendering without cluster access (helm template).
+  openshift: false
+upgrade:
+  # -- Upgrade in place from this OpenEverest release, e.g. `2.0.0-alpha.1`, even though this release doesn't support upgrading from it, or roll back or downgrade from it when it's newer than this release. Without it, the chart refuses either before applying anything. `helm rollback` takes no values, so it uses the one of the revision it rolls back to.
+  acknowledgeUnsupportedFrom: ""
+  check:
+    hook:
+      # -- Also run the upgrade check in a Job, as a `pre-install`, `pre-upgrade` and `pre-rollback` hook, for what doesn't render the chart against the cluster: Argo CD syncs, which run the hook as a PreSync hook, and `helm rollback`. The Job reads the CRDs only. Only a release's chart, which records the releases it upgrades from, has the hook.
+      enabled: true
+    image:
+      # -- Image of the hook Job: the OpenEverest image, whose controller has the `upgrade-check` command.
+      repository: ghcr.io/openeverest/openeverest
+      # -- Tag of the hook Job's image. Defaults to the chart's appVersion.
+      tag: ""
+      # -- Pull policy of the hook Job's image.
+      pullPolicy: IfNotPresent
+    # -- Resources of the hook Job's container.
+    resources:
+      limits:
+        cpu: 500m
+        memory: 128Mi
+      requests:
+        cpu: 10m
+        memory: 64Mi

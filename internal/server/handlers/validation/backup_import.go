@@ -17,23 +17,23 @@ package validation
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/backupadmission"
 )
 
 // ListBackupImports proxies the request to the next handler.
-func (h *validateHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupImportList, error) {
+func (h *validateHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1.BackupImportList, error) {
 	return h.next.ListBackupImports(ctx, cluster, namespace)
 }
 
 // GetBackupImport proxies the request to the next handler.
-func (h *validateHandler) GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupImport, error) {
+func (h *validateHandler) GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupImport, error) {
 	return h.next.GetBackupImport(ctx, cluster, namespace, name)
 }
 
 // CreateBackupImport rejects a BackupImport that cannot run, or that references an object that does not exist, before
 // creating it.
-func (h *validateHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
+func (h *validateHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1.BackupImport) (*backupv1.BackupImport, error) {
 	if readsCluster(cluster) {
 		d, err := backupadmission.Import(ctx, h.kubeConnector, backupImport)
 		if err := admitOperation(ctx, d, err); err != nil {

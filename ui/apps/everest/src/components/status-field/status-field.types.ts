@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { StatusIconProps } from '@percona/ui-lib';
+import { StatusIconProps } from '@openeverest/ui-lib';
 import { StackProps } from '@mui/material';
 
 export type BaseStatus =

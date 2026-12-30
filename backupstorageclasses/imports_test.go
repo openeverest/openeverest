@@ -29,7 +29,7 @@ import (
 
 // contractsRoot is the import path of this package, the root of every
 // contract.
-const contractsRoot = "github.com/openeverest/openeverest/v2/backupstorageclasses"
+const contractsRoot = "github.com/openeverest/openeverest/backupstorageclasses/v2"
 
 // TestContractsImportNothingFromCore keeps the contracts free of OpenEverest
 // imports, so executors outside OpenEverest can depend on them alone and a
@@ -54,7 +54,7 @@ func TestContractsImportNothingFromCore(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			assert.True(t, allowedImport(p), "%s imports %s", path, p)
+			assert.True(t, allowedImport(filepath.ToSlash(filepath.Dir(path)), p), "%s imports %s", path, p)
 		}
 		return nil
 	})
@@ -62,10 +62,20 @@ func TestContractsImportNothingFromCore(t *testing.T) {
 	require.NotZero(t, files)
 }
 
-// allowedImport reports whether a contract may import path: the standard
-// library, the contracts, API types and their encoding, nothing that reaches
-// the rest of OpenEverest.
-func allowedImport(path string) bool {
+// sdkClients are the packages that build a client of a technology, and the
+// SDK each may import. They are apart from the contract so that an executor
+// that only decodes links none of the SDK.
+var sdkClients = map[string]string{ //nolint:gochecknoglobals // a test table
+	"s3/client": "github.com/aws/aws-sdk-go-v2",
+}
+
+// allowedImport reports whether the package in dir may import path: the
+// standard library, the contracts, API types and their encoding, and for a
+// client package its SDK; nothing that reaches the rest of OpenEverest.
+func allowedImport(dir, path string) bool {
+	if sdk, ok := sdkClients[dir]; ok && (path == sdk || strings.HasPrefix(path, sdk+"/")) {
+		return true
+	}
 	allowed := []string{
 		contractsRoot,
 		"k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1",

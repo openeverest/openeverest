@@ -15,6 +15,7 @@
 package framework
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -41,4 +42,38 @@ Result: the upgrade is blocked (1 blocker, 1 warning; ignored: NoMonitoringRelea
 	refused := &Result{ExitCode: 2, Stderr: "Wrote the finalize report to finalize.json\nprecondition not met: finalize can't remove v1\n"}
 	assert.Equal(t, "  precondition not met: finalize can't remove v1", refused.Why())
 	assert.Empty(t, (&Result{Stdout: "blocker  X"}).Why())
+}
+
+func TestToolCommandArgs(t *testing.T) {
+	t.Parallel()
+	tool := &Tool{
+		Cluster: &Cluster{Context: "k3d-e2e"},
+		Workdir: "/work",
+		Args:    []string{"--release", "everest"},
+		Index:   "/hub/index.json",
+		Charts:  "/hub/charts",
+	}
+	common := []string{"--release", "everest", "--context", "k3d-e2e", "--workdir", "/work"}
+	source := []string{"--index", "/hub/index.json", "--charts", "/hub/charts"}
+	// Every phase that chooses the provider releases reads the index and
+	// the charts of the suite, run included: full-smoke migrates with it.
+	for _, phase := range []string{"assess", "plan", "run"} {
+		args := []string{phase, "--yes"}
+		want := append(append(slices.Clone(args), source...), common...)
+		assert.Equal(t, want, tool.commandArgs(args), phase)
+		assert.Equal(t, []string{phase, "--yes"}, args, "%s: the caller's arguments changed", phase)
+	}
+	// The others refuse --index and --charts.
+	for _, phase := range []string{"prepare", "switch", "adopt", "finalize", "rollback", "status"} {
+		assert.Equal(t, append([]string{phase}, common...), tool.commandArgs([]string{phase}), phase)
+	}
+
+	// Without them, no phase gets them.
+	live := &Tool{Cluster: tool.Cluster, Workdir: tool.Workdir, Args: tool.Args}
+	assert.Equal(t, append([]string{"run"}, common...), live.commandArgs([]string{"run"}))
+	// Each is passed on its own.
+	charts := &Tool{Cluster: tool.Cluster, Workdir: tool.Workdir, Charts: "/hub/charts"}
+	assert.Equal(t, []string{"plan", "--charts", "/hub/charts", "--context", "k3d-e2e", "--workdir", "/work"},
+		charts.commandArgs([]string{"plan"}),
+	)
 }

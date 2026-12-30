@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -32,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
 
@@ -48,7 +48,7 @@ var inUseParts = []string{framework.PartAnnotations, framework.PartFinalizers}
 // progress record, the export of v1, the ledger and adopt's snapshots.
 func toolState() framework.Allow {
 	return framework.Allow{
-		Namespace: framework.SystemNamespace, Name: "everest-v1-to-v2*",
+		Namespace: framework.SystemNamespace, Name: "openeverest-v1-to-v2*",
 		Why: "the tool's own state: its progress record, the export of v1, the ledger and adopt's snapshots",
 	}
 }
@@ -56,8 +56,8 @@ func toolState() framework.Allow {
 // adoptAllowed allows what adopting d changes: the objects of d, which
 // are named after it in its namespace (its Instance, its Percona custom
 // resource and what the operator and the provider make for it, its users
-// Secret, its post-adoption backup), the import of v1's backups of its
-// storage, and core's count of the Instance's references. Nothing of
+// Secret, its post-adoption backup), the Backups its v1 backups are
+// converted to, and core's count of the Instance's references. Nothing of
 // another database.
 func adoptAllowed(d *framework.Database) []framework.Allow {
 	allow := []framework.Allow{toolState()}
@@ -76,12 +76,8 @@ func adoptAllowed(d *framework.Database) []framework.Allow {
 	}
 	return append(allow,
 		framework.Allow{
-			Group: backupImportGVK.Group, Kind: backupImportGVK.Kind, Namespace: d.Namespace,
-			Why: "the import of v1's backups of the storage",
-		},
-		framework.Allow{
 			Group: backupGVK.Group, Kind: backupGVK.Kind, Namespace: d.Namespace, Changes: []framework.Change{framework.Created},
-			Why: "the Backups the import makes of v1's backups, of every database of the storage",
+			Why: "the Backups adopt converts the database's v1 backups to, named as they are",
 		},
 		framework.Allow{
 			Group: "*.openeverest.io", Parts: inUseParts,
@@ -101,7 +97,7 @@ func adoptAllowed(d *framework.Database) []framework.Allow {
 // removal of OLM's CRDs and of those ClusterRoles, and the aggregated
 // ClusterRoles losing their rules. Nothing else: no object v1 owned is
 // garbage-collected.
-func finalizeAllowed(olmRoles *olmRoles) []framework.Allow {
+func finalizeAllowed(olmRoles *olmRoles, unadopted ...*framework.Database) []framework.Allow {
 	deleted := []framework.Change{framework.Deleted}
 	allow := []framework.Allow{
 		toolState(),
@@ -110,6 +106,36 @@ func finalizeAllowed(olmRoles *olmRoles) []framework.Allow {
 		{Group: "apiregistration.k8s.io", Kind: "APIService", Name: "*.everest.percona.com", Changes: deleted, Why: "the APIServices of v1's CRDs"},
 		{Parts: []string{framework.PartOwnerReferences}, Why: "deleting v1's objects with orphan propagation drops them from their dependents' owner references"},
 		{Kind: "Secret", Name: "pxc-webhook-ssl", Changes: deleted, Why: "the PXC operator's webhook certificate, which v1's operator left"},
+		{
+			Kind: "Namespace", Name: framework.SystemNamespace, Parts: []string{framework.PartAnnotations},
+			Why: "finalize removes the switched annotation from the system namespace",
+		},
+	}
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, name := range names.V1Platform(kind) {
+			allow = append(allow, framework.Allow{
+				Kind: kind, Namespace: framework.SystemNamespace, Name: name, Changes: deleted,
+				Why: "v1's platform objects, which finalize removes",
+			})
+		}
+	}
+	for _, ns := range installation.V1.DBNamespaces() {
+		allow = append(allow, framework.Allow{
+			Kind: "Namespace", Name: ns, Parts: []string{framework.PartLabels},
+			Why: "finalize removes v1's marker label from the DB namespaces",
+		})
+	}
+	// finalize deletes v1's users Secret of a database whose cluster
+	// reads v2's; checkV1CredentialsGone checks which. A database left
+	// unadopted keeps it.
+	for _, d := range installation.Databases {
+		if slices.Contains(unadopted, d) {
+			continue
+		}
+		allow = append(allow, framework.Allow{
+			Kind: "Secret", Namespace: d.Namespace, Name: names.V1CredentialsSecret(d.Name), Changes: deleted,
+			Why: "v1's users Secret of " + d.Key() + ", once its cluster reads v2's",
+		})
 	}
 	if olmRoles == nil {
 		return allow
@@ -198,33 +224,6 @@ func checkPinGone(t *testing.T, d *framework.Database, cr *unstructured.Unstruct
 	assert.False(t, found, "%s: the init image switch pinned remains, .%s is %v", d.Key(), strings.Join(path, "."), v)
 }
 
-// expectFailure runs check, which fails with want while issue is open.
-// That failure is logged as expected, without failing or skipping the
-// test. Any other failure fails the test, so that a wrong result never
-// passes as the known bug; and once check passes, the test fails too, so
-// that whoever sees it turns the check into a plain assertion.
-func expectFailure(t *testing.T, issue string, want error, check func() error) {
-	t.Helper()
-	err := check()
-	switch {
-	case err == nil:
-		t.Errorf("unexpected pass: %s looks fixed. Make this check a plain assertion, and drop the expected failure", issue)
-	case errors.Is(err, want):
-		t.Logf("expected failure, %s: %v", issue, err)
-	default:
-		t.Errorf("unexpected failure: not the %q of %s: %v", want, issue, err)
-	}
-}
-
-// pgSchemaIssue is the provider bug checkPGSchema finds: the provider
-// renders the postgres user with its own schema in the postgres
-// database, which shadows public.
-const pgSchemaIssue = "https://github.com/openeverest/provider-percona-postgresql/issues/152"
-
-// errSchema is the error of a PostgreSQL database whose user has a schema
-// of its own.
-var errSchema = errors.New("schema")
-
 // checkPGSchema checks the user of the PostgreSQL database d has no
 // schema of its own in the postgres database, where v1 had none, and that
 // a table it creates without a schema goes to public, as it did under v1.
@@ -256,7 +255,7 @@ func checkPGSchema(ctx context.Context, d *framework.Database) error {
 		problems = append(problems, fmt.Sprintf("a table created without a schema goes to %s, not public", schema))
 	}
 	if len(problems) > 0 {
-		return fmt.Errorf("%w: %s", errSchema, strings.Join(problems, "; "))
+		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
 }
@@ -273,106 +272,4 @@ func pgQuery(ctx context.Context, d *framework.Database, creds map[string][]byte
 		return "", fmt.Errorf("%s: %w", stmt, err)
 	}
 	return strings.TrimSpace(out), nil
-}
-
-// verifyWrites checks that every write acknowledged during adopt reads
-// back. While provider-percona-postgresql#152 is open, the writes made to
-// a PostgreSQL database before its adoption read as lost: they are in
-// public.e2e_w, which the user's own schema, created by the provider,
-// shadows from then on. That is an expected failure, but only when every
-// write read as lost is in public.e2e_w: anything else is data loss.
-func verifyWrites(ctx context.Context, t *testing.T, dbs []*framework.Database, stats map[string]framework.WriterStats) {
-	t.Helper()
-	var pg, others []*framework.Database
-	for _, d := range dbs {
-		if d.Engine == framework.PostgreSQL {
-			pg = append(pg, d)
-		} else {
-			others = append(others, d)
-		}
-	}
-	require.NoError(t, framework.VerifyWrites(ctx, cluster, others, stats))
-	for _, d := range pg {
-		expectFailure(t, pgSchemaIssue, errSchema, func() error {
-			st := stats[d.Key()]
-			missing, misplaced, shadowed := shadowedWrites(ctx, t, d, st)
-			err := framework.VerifyWrites(ctx, cluster, []*framework.Database{d}, stats)
-			if err == nil && len(misplaced) == 0 {
-				return nil
-			}
-			if len(missing) > 0 {
-				return fmt.Errorf("writes %v are in no schema: data loss (%w)", missing, err)
-			}
-			if len(misplaced) > 0 {
-				msg := fmt.Sprintf("writes %v are in a schema the writer didn't write them to", misplaced)
-				if err != nil {
-					return fmt.Errorf("%s (reading back: %w)", msg, err)
-				}
-				return errors.New(msg)
-			}
-			// #152 only when the writes read as lost are exactly those in
-			// public, where they were written, shadowed by the user's
-			// schema: any other failure, as a wrong value, is a failure.
-			if len(shadowed) > 0 && err != nil && err.Error() == fmt.Sprintf("%s lost %d of %d acknowledged writes of %s: %v",
-				d.Key(), len(shadowed), len(st.Acknowledged), st.Token, shadowed,
-			) {
-				return fmt.Errorf("%w: %w", errSchema, err)
-			}
-			return err
-		})
-	}
-}
-
-// shadowedWrites finds, in every schema of d's database, the writes of
-// st, and logs how many each schema holds. It returns those in no schema,
-// those in a schema the writer never targeted, and those in public that
-// the user's schema shadows, which a read without a schema misses: the writer creates
-// e2e_w unqualified, so it writes to public until the user has a schema
-// of its own (provider-percona-postgresql#152), and to that schema from
-// then on. A write in another schema, in both, after the first one in
-// the user's schema but only in public, or before it but only in the
-// user's schema, is misplaced.
-func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st framework.WriterStats) ([]int, []int, []int) {
-	t.Helper()
-	creds, err := (&framework.Workload{Cluster: cluster}).Credentials(ctx, d)
-	require.NoError(t, err)
-	user := string(creds["user"])
-	out, err := pgQuery(ctx, d, creds, "SELECT table_schema FROM information_schema.tables WHERE table_name = 'e2e_w'")
-	require.NoError(t, err)
-	in := make(map[int][]string)
-	counts := make(map[string]int)
-	for schema := range strings.FieldsSeq(out) {
-		out, err := pgQuery(ctx, d, creds, fmt.Sprintf(`SELECT seq FROM %q.e2e_w WHERE tok = '%s'`, schema, st.Token))
-		require.NoError(t, err)
-		for f := range strings.FieldsSeq(out) {
-			n, err := strconv.Atoi(f)
-			require.NoError(t, err)
-			in[n] = append(in[n], schema)
-			counts[schema]++
-		}
-	}
-	t.Logf("%s: of %d acknowledged writes of %s, by schema: %v", d.Key(), len(st.Acknowledged), st.Token, counts)
-	first := -1
-	for _, seq := range st.Acknowledged {
-		if slices.Contains(in[seq], user) && (first < 0 || seq < first) {
-			first = seq
-		}
-	}
-	var missing, misplaced, shadowed []int
-	for _, seq := range st.Acknowledged {
-		schemas := in[seq]
-		want := "public"
-		if first >= 0 && seq >= first {
-			want = user
-		}
-		switch {
-		case len(schemas) == 0:
-			missing = append(missing, seq)
-		case len(schemas) > 1 || schemas[0] != want:
-			misplaced = append(misplaced, seq)
-		case first >= 0 && want == "public":
-			shadowed = append(shadowed, seq)
-		}
-	}
-	return missing, misplaced, shadowed
 }

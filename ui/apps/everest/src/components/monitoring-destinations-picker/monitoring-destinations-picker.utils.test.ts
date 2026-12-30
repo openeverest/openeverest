@@ -59,7 +59,9 @@ const makeClass = (
       },
     }),
   },
-  status: { providers: [{ name: PROVIDER, mode }] },
+  status: {
+    providers: [{ name: PROVIDER, compatibility: 'Compatible', mode }],
+  },
 });
 
 const makeDestination = (
@@ -451,7 +453,15 @@ describe('getDestinationDisabledReason', () => {
   it('applies the integration rule only when the class is provider-managed for this provider', () => {
     const extensionManagedPmm: MonitoringClass = {
       ...pmm,
-      status: { providers: [{ name: PROVIDER, mode: 'ExtensionManaged' }] },
+      status: {
+        providers: [
+          {
+            name: PROVIDER,
+            compatibility: 'Compatible',
+            mode: 'ExtensionManaged',
+          },
+        ],
+      },
     };
 
     expect(

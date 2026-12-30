@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ComponentResources is what one Instance component asks for in its spec,
@@ -38,7 +38,7 @@ type ComponentResources struct {
 //
 // It is a lower bound of what the Instance runs: components that come only
 // from the provider's defaults, sidecars and exporters are not in the spec.
-func InstanceResources(inst *corev1alpha1.Instance) []ComponentResources {
+func InstanceResources(inst *oecorev1.Instance) []ComponentResources {
 	out := make([]ComponentResources, 0, len(inst.Spec.Components))
 	for name, c := range inst.Spec.Components {
 		replicas := float64(1)

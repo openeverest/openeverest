@@ -17,10 +17,11 @@ import { format } from 'date-fns';
 import { DATE_FORMAT } from 'consts';
 import { ConfirmDialog } from 'components/confirm-dialog/confirm-dialog';
 import { PitrStorageRow } from 'components/pitr-storage-row';
-import { PitrConfigModal } from 'components/pitr-config-modal';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
 import { getStoragePitrWindow } from '../../pitr.utils';
+import { StorageRemovalNotice } from '../../storage-removal-notice';
+import { StoragePitrConfig } from './storage-pitr-config';
 import { useStoragePitr } from './use-storage-pitr';
 import { Messages } from './storage-pitr-toggle.messages';
 
@@ -38,11 +39,9 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
     showConfig,
     configDisabled,
     activeClass,
-    currentParameters,
-    namespace,
-    isPending,
-    setEnabled,
-    setParameters,
+    removedStorageNames,
+    enable,
+    disable,
   } = useStoragePitr(storage);
   const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [configuring, setConfiguring] = useState(false);
@@ -69,7 +68,7 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
   // Enabling is a direct action; disabling always asks for confirmation.
   const handleToggle = (checked: boolean) => {
     if (checked) {
-      setEnabled(true);
+      enable();
     } else {
       setConfirmingDisable(true);
     }
@@ -97,26 +96,22 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
         cancelMessage={Messages.disable.cancel}
         submitMessage={Messages.disable.confirm}
         handleConfirm={() => {
-          setEnabled(false);
+          disable();
           setConfirmingDisable(false);
         }}
       >
-        {Messages.disable.body(storageName)}
+        {removedStorageNames.includes(storageName)
+          ? Messages.disable.bodyStorageRemoved(storageName)
+          : Messages.disable.body(storageName)}
+        <StorageRemovalNotice storageNames={removedStorageNames} />
       </ConfirmDialog>
 
       {configuring && (
-        <PitrConfigModal
-          open
+        <StoragePitrConfig
+          instance={instance}
           storageName={storageName}
           backupClass={activeClass}
-          currentParameters={currentParameters}
-          submitting={isPending}
-          namespace={namespace}
           onClose={() => setConfiguring(false)}
-          onSubmit={(parameters) => {
-            setParameters(parameters);
-            setConfiguring(false);
-          }}
         />
       )}
     </>

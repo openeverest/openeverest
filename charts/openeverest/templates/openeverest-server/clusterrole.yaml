@@ -1,0 +1,71 @@
+# The API server's cluster-wide rules. Each comment says what uses the rule;
+# the writes that only happen in the server's own namespace are in role.yaml.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server") | nindent 4 }}
+  name: openeverest-server
+rules:
+  # GET /v1/clusters/{cluster}/namespaces lists them; the session manager
+  # watches the server's own Namespace; the server refuses to start next to
+  # OpenEverest v1, whose everest-system Namespace it reads
+  # (internal/upgrade.CheckV1).
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  # The API's Secret endpoints create, patch and delete the credentials
+  # Secrets of backup storages and monitoring destinations in any database
+  # namespace (POST, PATCH and DELETE …/secrets). The session manager and
+  # the token blocklist list and watch their own Secrets by name, with a
+  # cache that isn't limited to one namespace.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  # The API's ConfigMap endpoints, in any database namespace.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "create", "delete"]
+  # internal/upgrade.CheckV1 looks for v1's operator Deployment in
+  # everest-system.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["everest-operator"]
+    verbs: ["get"]
+  # Pods: get is also what POST /v1/auth/token uses to check that the pod a
+  # plugin workload token is bound to still exists and runs as that token's
+  # ServiceAccount.
+  - apiGroups: [""]
+    resources: ["nodes", "pods", "pods/log", "persistentvolumes"]
+    verbs: ["get", "list"]
+  # Plugin workload identity: POST /v1/auth/token checks that the
+  # ServiceAccount a plugin workload token belongs to still exists with the
+  # UID the TokenReview returned.
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get"]
+  # Plugin workload identity: POST /v1/auth/token verifies a plugin daemon's
+  # projected ServiceAccount token, and its audience, with a TokenReview.
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  # Storage classes: GET /v1/clusters/{cluster}/storage-classes lists them and
+  # GET /v1/clusters/{cluster}/storage-classes/{name} gets one.
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+  # Lifecycle events: GET /v1/clusters/{cluster}/events lists and watches them, and the
+  # server records logins and logouts.
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list", "watch", "create"]
+  # The API is a proxy over OpenEverest's own resources: it reads, watches
+  # and writes them, their status included, on its users' behalf, after its
+  # own authorization.
+  - apiGroups:
+      - core.openeverest.io
+      - backup.openeverest.io
+      - monitoring.openeverest.io
+      - extensions.openeverest.io
+    resources: ["*"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

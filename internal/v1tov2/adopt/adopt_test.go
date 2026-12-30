@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,7 +158,7 @@ func TestHandoverOps(t *testing.T) {
 
 	cr := newCR("orders")
 	cr.SetResourceVersion("42")
-	const owner = `{"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",` +
+	const owner = `{"apiVersion":"core.openeverest.io/v1","kind":"Instance","name":"orders",` +
 		`"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}`
 	const guards = `{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
 		{"op":"test","path":"/metadata/resourceVersion","value":"42"},`
@@ -333,9 +334,13 @@ func TestCopySecret(t *testing.T) {
 		Namespace: testNS, Source: "keys-v1", Target: "orders-mongodb-encryption-key", Holds: "the key the data is encrypted with",
 	}}
 	src := secret("keys-v1", map[string]string{"encryption-key": "k1"})
+	// ourCopy is the copy of an earlier run, whose data changed since.
+	ourCopy := secret(cp.Target, map[string]string{"encryption-key": "k2"})
+	ourCopy.Annotations = map[string]string{state.CreatedByAnnotation: migration, CopiedFromAnnotation: "keys-v1"}
 	testCases := []struct {
 		name    string
 		target  *corev1.Secret
+		reads   []string
 		dryRun  bool
 		created bool
 		err     string
@@ -346,7 +351,23 @@ func TestCopySecret(t *testing.T) {
 		{
 			name:   "refuses to replace another encryption key",
 			target: secret(cp.Target, map[string]string{"encryption-key": "k2"}),
-			err:    "exists with other data",
+			err: "the Secret db-a/orders-mongodb-encryption-key exists with other data than keys-v1, which holds the key the data is encrypted with, " +
+				"and the provider would read it instead. adopt didn't create it, and the cluster doesn't read it: " +
+				"if nothing else does either, as when it is a leftover, delete it, then run adopt again",
+		},
+		{
+			name:   "refuses to replace its own copy that changed",
+			target: ourCopy,
+			err: "adopt copied keys-v1 to it in an earlier run, and one of the two changed since. " +
+				"Neither the cluster nor the provider reads the copy until the Instance exists: " +
+				"delete it, then run adopt again, which copies keys-v1 again",
+		},
+		{
+			name:   "never says to delete a Secret the cluster reads",
+			target: ourCopy,
+			reads:  []string{"keys-v1", cp.Target},
+			err: "The cluster reads it, as its custom resource names it, while the plan has it read keys-v1: " +
+				"don't delete or change either Secret, and report it",
 		},
 	}
 	for _, tc := range testCases {
@@ -354,13 +375,16 @@ func TestCopySecret(t *testing.T) {
 			t.Parallel()
 			objs := []client.Object{src.DeepCopy()}
 			if tc.target != nil {
-				objs = append(objs, tc.target)
+				objs = append(objs, tc.target.DeepCopy())
 			}
 			c := v1test.NewClient(t, nil, objs...)
-			created, err := copySecret(t.Context(), c, cp, migration, tc.dryRun)
+			created, err := copySecret(t.Context(), c, cp, migration, tc.reads, tc.dryRun)
 			if tc.err != "" {
 				require.ErrorIs(t, err, errDifferentData)
 				assert.ErrorContains(t, err, tc.err)
+				if slices.Contains(tc.reads, cp.Target) {
+					assert.NotContains(t, err.Error(), "delete it")
+				}
 				return
 			}
 			require.NoError(t, err)
@@ -615,7 +639,7 @@ func TestAdoptHandsTheClusterOver(t *testing.T) {
 	cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
 	require.NoError(t, err)
 	want := []metav1.OwnerReference{{
-		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: in.GetUID(),
+		APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "orders", UID: in.GetUID(),
 		Controller: new(true), BlockOwnerDeletion: new(true),
 	}}
 	assert.Equal(t, want, cr.GetOwnerReferences())
@@ -906,32 +930,21 @@ func replacePod(t *testing.T, c client.Client) {
 	require.NoError(t, c.Create(t.Context(), pod))
 }
 
-func TestBackupAndImport(t *testing.T) {
+func TestBackup(t *testing.T) {
 	t.Parallel()
 
 	d := newDatabase("orders")
 	c := adoptionCluster(t, d)
-	v1Backup := &unstructured.Unstructured{Object: map[string]any{
-		"spec":   map[string]any{"dbClusterName": "orders", "backupStorageName": "s3-main"},
-		"status": map[string]any{"state": "Succeeded"},
-	}}
-	v1Backup.SetGroupVersionKind(v1BackupGVK)
-	v1Backup.SetNamespace(testNS)
-	v1Backup.SetName("orders-b1")
-	require.NoError(t, c.Create(t.Context(), v1Backup))
-	sc, out := newContext(t, c)
+	sc, _ := newContext(t, c)
 
-	// A provider that completes each backup and import at once.
+	// A provider that completes each backup at once.
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
 	go complete(t, c, done)
 
 	res := &Result{}
-	require.NoError(t, runSteps(t, sc, d, res, StepBackup, StepImport))
+	require.NoError(t, runSteps(t, sc, d, res, StepBackup))
 	assert.Equal(t, []string{"orders-post-adoption-s3-main"}, res.Backups)
-	assert.Equal(t, []ImportResult{{Name: "v1-orders-s3-main", Storage: "s3-main", Discovered: 0, V1Backups: 1}}, res.Imports)
-	assert.Contains(t, res.Notes[0], "found 0 backups in s3-main, fewer than the 1 of db-a/orders under v1")
-	assert.Contains(t, out.String(), "warning:")
 
 	b, err := kube.Get(t.Context(), c, backupGVK, testNS, "orders-post-adoption-s3-main")
 	require.NoError(t, err)
@@ -944,14 +957,13 @@ func TestBackupAndImport(t *testing.T) {
 	assert.Equal(t, want, spec)
 }
 
-// complete marks every Backup and BackupImport of c Succeeded, until done.
+// complete marks every Backup of c Succeeded, until done.
 func complete(t *testing.T, c client.Client, done chan struct{}) {
 	t.Helper()
 	settle(t, c, done, "Succeeded")
 }
 
-// settle sets the state of every new Backup and BackupImport of c to s,
-// until done.
+// settle sets the state of every new Backup of c to s, until done.
 func settle(t *testing.T, c client.Client, done chan struct{}, s string) {
 	t.Helper()
 	ctx := context.Background()
@@ -961,16 +973,14 @@ func settle(t *testing.T, c client.Client, done chan struct{}, s string) {
 			return
 		case <-time.After(5 * time.Millisecond):
 		}
-		for _, gvk := range []schema.GroupVersionKind{backupGVK, backupImportGVK} {
-			l, err := kube.List(ctx, c, gvk, testNS)
-			if err != nil {
-				continue
-			}
-			for i := range l {
-				if have, _, _ := unstructured.NestedString(l[i].Object, "status", "state"); have == "" {
-					l[i].Object["status"] = map[string]any{"state": s}
-					_ = c.Update(ctx, &l[i])
-				}
+		l, err := kube.List(ctx, c, backupGVK, testNS)
+		if err != nil {
+			continue
+		}
+		for i := range l {
+			if have, _, _ := unstructured.NestedString(l[i].Object, "status", "state"); have == "" {
+				l[i].Object["status"] = map[string]any{"state": s}
+				_ = c.Update(ctx, &l[i])
 			}
 		}
 	}

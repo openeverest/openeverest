@@ -21,6 +21,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -30,16 +31,27 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
-// platformNames are the platform objects of v1's server that switch may
-// create or replace in the system namespace.
-var platformNames = []string{"everest-accounts", "everest-jwt", "everest-blocklist", "everest-rbac", "everest-settings"} //nolint:gochecknoglobals // a constant list.
+// platformNames returns the platform objects of v1's server in the
+// system namespace, which switch leaves as they are.
+func platformNames() []string {
+	return append(names.V1Platform(kindSecret), names.V1Platform(kindConfigMap)...)
+}
+
+// v2PlatformNames returns the platform objects of v2's server in the
+// system namespace, of kind, which switch creates from v1's or v2 creates
+// when it starts.
+func v2PlatformNames(kind string) []string {
+	return names.V2Platform(kind)
+}
 
 // Helm's ownership metadata, which a release checks before it takes an
 // object that exists.
@@ -78,12 +90,16 @@ var (
 )
 
 // restorePlatform gives the platform objects of the system namespace back
-// to v1, and deletes those switch created that v1 didn't have. Switch kept
-// v1's accounts, JWT key, revoked sessions and certificate Secrets,
-// removing only Helm's ownership: their data may have changed under v2
-// since, e.g. a password, and stays; only that metadata is restored. The
-// Secrets switch created, and the settings and RBAC ConfigMaps, which
-// switch replaced with v2's, are restored whole from the export.
+// to v1, and deletes v2's. Switch left v1's accounts, JWT key, revoked
+// sessions, settings and RBAC policy as they were, so restoring them from
+// the export changes nothing unless something changed them since; it
+// handed the server's certificate Secret over in place, removing only
+// Helm's ownership, which is restored: its data stays. A v1 object that
+// is gone is created again from the export. v2's platform objects, those
+// switch created and those v2 created since switch started, under v2's
+// names, are deleted, and so are the objects of v1's names switch
+// created that v1 didn't have. The server's Service, which switch handed
+// over to v2, gets v1's labels and annotations back.
 func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error {
 	exported := make(map[string]bool)
 	for _, exp := range r.o.Export.Platform {
@@ -94,7 +110,7 @@ func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error
 		}
 	}
 	for _, kind := range []string{kindSecret, kindConfigMap} {
-		for _, name := range platformNames {
+		for _, name := range platformNames() {
 			if exported[kind+"/"+name] {
 				continue
 			}
@@ -115,7 +131,189 @@ func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error
 			sc.Out.Actionf("delete %s: switch created it, v1 had none", kube.RefOf(u))
 		}
 	}
+	if err := r.deleteV2Platform(ctx, sc); err != nil {
+		return err
+	}
+	return r.restoreServices(ctx, sc)
+}
+
+// deleteV2Platform deletes v2's platform objects of the system namespace
+// that switch created, or that v2 created since switch started: v2's
+// chart keeps its JWT key and settings when uninstalled, and the server
+// writes its revoked sessions at run time.
+func (r *rollback) deleteV2Platform(ctx context.Context, sc *steps.Context) error {
+	for _, kind := range []string{kindSecret, kindConfigMap} {
+		for _, name := range v2PlatformNames(kind) {
+			u, err := kube.Get(ctx, sc.Client, schemaV1(kind), r.o.SystemNamespace, name)
+			if err != nil {
+				if ignoreGone(err) == nil {
+					continue
+				}
+				return fmt.Errorf("read %s %s/%s: %w", kind, r.o.SystemNamespace, name, err)
+			}
+			var why string
+			switch {
+			case isOurs(u):
+				why = "switch created it from v1's"
+			case !r.o.SwitchStarted.IsZero() && !u.GetCreationTimestamp().Time.Before(r.o.SwitchStarted.Truncate(time.Second)):
+				why = "v2 created it"
+			default:
+				continue
+			}
+			uid := u.GetUID()
+			if err := sc.Client.Delete(ctx, u, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
+				return fmt.Errorf("delete %s: %w", kube.RefOf(u), err)
+			}
+			sc.Out.Actionf("delete %s: %s", kube.RefOf(u), why)
+		}
+	}
 	return nil
+}
+
+// restoreServices gives the Services of the system namespace that switch
+// handed over to v2's controller in place, the server's, v1's labels,
+// annotations, selector and target ports back from the export, so that
+// they select v1's server again and v2's controller, gone with the core
+// release by now, no longer would. Switch removed Helm's and the GitOps
+// controllers' marks, and v1's reinstall, which adopts them, sets the
+// labels its chart renders but leaves the others; it merges its selector
+// into the live one, which would keep a key of v2's.
+func (r *rollback) restoreServices(ctx context.Context, sc *steps.Context) error {
+	for _, exp := range r.o.Export.Services {
+		if exp.GetNamespace() != r.o.SystemNamespace {
+			continue
+		}
+		ref := kube.RefOf(exp)
+		live, _, err := lookupRecorded(ctx, sc, ref)
+		if err != nil {
+			return err
+		}
+		if live == nil {
+			continue // remove-v1-release deleted it: v1's reinstall creates it
+		}
+		if err := update(ctx, sc, ref, serviceMutation(exp)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// serviceMutation sets the labels, annotations and selector of the
+// exported Service exp, and the target port of each of its ports, by
+// port number. The rest is the live Service's: its cluster IP and node
+// ports are those it always had.
+func serviceMutation(exp *unstructured.Unstructured) mutation {
+	meta := metadataMutation(exp)
+	return func(u *unstructured.Unstructured) (string, error) {
+		var did []string
+		if d, err := meta(u); err != nil || d != "" {
+			if err != nil {
+				return "", err
+			}
+			did = append(did, d)
+		}
+		want, _, err := unstructured.NestedStringMap(exp.Object, "spec", "selector")
+		if err != nil {
+			return "", fmt.Errorf("read the selector of the exported %s: %w", kube.RefOf(exp), err)
+		}
+		have, _, err := unstructured.NestedStringMap(u.Object, "spec", "selector")
+		if err != nil {
+			return "", fmt.Errorf("read the selector of %s: %w", kube.RefOf(u), err)
+		}
+		if !maps.Equal(have, want) {
+			if len(want) == 0 {
+				unstructured.RemoveNestedField(u.Object, "spec", "selector")
+			} else if err := unstructured.SetNestedStringMap(u.Object, want, "spec", "selector"); err != nil {
+				return "", fmt.Errorf("set the selector of %s: %w", kube.RefOf(u), err)
+			}
+			did = append(did, "select v1's server")
+		}
+		changed, err := restoreTargetPorts(u, exp)
+		if err != nil {
+			return "", err
+		}
+		if changed {
+			did = append(did, "restore v1's target ports")
+		}
+		return strings.Join(did, ", "), nil
+	}
+}
+
+// portNumber returns the number v, a port of an object decoded from JSON,
+// is: an int64 or, decoded by encoding/json, a float64.
+func portNumber(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case float64:
+		return int64(n), true
+	default:
+		return 0, false
+	}
+}
+
+// restoreTargetPorts sets the target port of each port of u that exp has,
+// by port number, to exp's, and reports whether it changed one.
+func restoreTargetPorts(u, exp *unstructured.Unstructured) (bool, error) {
+	wantPorts, _, err := unstructured.NestedSlice(exp.Object, "spec", "ports")
+	if err != nil {
+		return false, fmt.Errorf("read the ports of the exported %s: %w", kube.RefOf(exp), err)
+	}
+	target := make(map[int64]any, len(wantPorts))
+	for _, p := range wantPorts {
+		m, ok := p.(map[string]any)
+		if !ok {
+			continue
+		}
+		if n, ok := portNumber(m["port"]); ok {
+			target[n] = m["targetPort"]
+		}
+	}
+	ports, _, err := unstructured.NestedSlice(u.Object, "spec", "ports")
+	if err != nil {
+		return false, fmt.Errorf("read the ports of %s: %w", kube.RefOf(u), err)
+	}
+	changed := false
+	for _, p := range ports {
+		m, ok := p.(map[string]any)
+		if !ok {
+			continue
+		}
+		n, ok := portNumber(m["port"])
+		if !ok {
+			continue
+		}
+		want, ok := target[n]
+		if !ok || equality.Semantic.DeepEqual(m["targetPort"], want) {
+			continue
+		}
+		if want == nil {
+			delete(m, "targetPort")
+		} else {
+			m["targetPort"] = want
+		}
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	if err := unstructured.SetNestedSlice(u.Object, ports, "spec", "ports"); err != nil {
+		return false, fmt.Errorf("set the ports of %s: %w", kube.RefOf(u), err)
+	}
+	return true, nil
+}
+
+// metadataMutation sets the labels and annotations of the exported object
+// exp.
+func metadataMutation(exp *unstructured.Unstructured) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
+		if maps.Equal(u.GetLabels(), exp.GetLabels()) && maps.Equal(u.GetAnnotations(), exp.GetAnnotations()) {
+			return "", nil
+		}
+		u.SetLabels(exp.GetLabels())
+		u.SetAnnotations(exp.GetAnnotations())
+		return "restore v1's labels and annotations", nil
+	}
 }
 
 func (r *rollback) exportedPlatform(exp *unstructured.Unstructured) *unstructured.Unstructured {
@@ -396,8 +594,9 @@ func escapePointer(s string) string {
 }
 
 // restoreOwnership puts back the owner references and the finalizers
-// switch removed from v1's objects, and removes the labels and the v2
-// annotations it added to the credentials Secrets.
+// switch removed from v1's objects, removes the labels and the v2
+// annotations it added to the credentials Secrets, and puts back the
+// marks adopt removed from the Percona operators' backups.
 func (r *rollback) restoreOwnership(ctx context.Context, sc *steps.Context) error {
 	l, err := ledger(ctx, sc)
 	if err != nil {
@@ -415,6 +614,11 @@ func (r *rollback) restoreOwnership(ctx context.Context, sc *steps.Context) erro
 	}
 	for _, rec := range l.AddedLabels {
 		if err := update(ctx, sc, rec.Object, addedMutation(rec)); err != nil {
+			return err
+		}
+	}
+	for _, rec := range l.RemovedMarks {
+		if err := update(ctx, sc, rec.Object, marksMutation(rec)); err != nil {
 			return err
 		}
 	}
@@ -473,6 +677,41 @@ func addedMutation(rec state.LabelRecord) mutation {
 		u.SetLabels(labels)
 		u.SetAnnotations(annotations)
 		return "remove what v2 added: " + strings.Join(removed, ", "), nil
+	}
+}
+
+// marksMutation puts back the marks adopt removed from a backup of a
+// Percona operator, for v1 to find it as it was: the labels that are
+// gone, and generateName and schedulerName when unset.
+func marksMutation(rec state.MarkRecord) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
+		labels := u.GetLabels()
+		var added []string
+		for _, k := range slices.Sorted(maps.Keys(rec.Labels)) {
+			if _, ok := labels[k]; ok {
+				continue
+			}
+			if labels == nil {
+				labels = make(map[string]string)
+			}
+			labels[k] = rec.Labels[k]
+			added = append(added, "the label "+k)
+		}
+		if rec.GenerateName != "" && u.GetGenerateName() == "" {
+			u.SetGenerateName(rec.GenerateName)
+			added = append(added, "generateName")
+		}
+		if have, _, _ := unstructured.NestedString(u.Object, "schedulerName"); rec.SchedulerName != "" && have == "" {
+			if err := unstructured.SetNestedField(u.Object, rec.SchedulerName, "schedulerName"); err != nil {
+				return "", err
+			}
+			added = append(added, "schedulerName")
+		}
+		if len(added) == 0 {
+			return "", nil
+		}
+		u.SetLabels(labels)
+		return "put back " + strings.Join(added, ", "), nil
 	}
 }
 
@@ -570,7 +809,9 @@ func (r *rollback) restoreHelmOwnership(ctx context.Context, sc *steps.Context) 
 }
 
 // helmOwnershipMutation sets the Helm ownership metadata of the exported
-// namespace exp.
+// namespace exp, and removes the marks switch gave it that v1 didn't
+// have: contract.SwitchedAnnotation, common.OriginLabel and v2's DB
+// namespace marker, common.ManagedNamespaceLabel.
 func helmOwnershipMutation(exp *unstructured.Unstructured) mutation {
 	return func(u *unstructured.Unstructured) (string, error) {
 		labels, annotations := u.GetLabels(), u.GetAnnotations()
@@ -581,6 +822,19 @@ func helmOwnershipMutation(exp *unstructured.Unstructured) mutation {
 			annotations = make(map[string]string)
 		}
 		var set []string
+		if _, ok := annotations[contract.SwitchedAnnotation]; ok {
+			delete(annotations, contract.SwitchedAnnotation)
+			set = append(set, "no "+contract.SwitchedAnnotation)
+		}
+		for _, k := range []string{common.OriginLabel, common.ManagedNamespaceLabel} {
+			if _, had := exp.GetLabels()[k]; had {
+				continue
+			}
+			if _, ok := labels[k]; ok {
+				delete(labels, k)
+				set = append(set, "no "+k)
+			}
+		}
 		if v, ok := exp.GetLabels()[managedByLabel]; ok && labels[managedByLabel] != v {
 			labels[managedByLabel] = v
 			set = append(set, managedByLabel+"="+v)
@@ -659,6 +913,11 @@ func (r *rollback) notRestored(ctx context.Context, sc *steps.Context, l *state.
 	}
 	for _, rec := range l.AddedLabels {
 		if err := pending(rec.Object, addedMutation(rec)); err != nil {
+			return err
+		}
+	}
+	for _, rec := range l.RemovedMarks {
+		if err := pending(rec.Object, marksMutation(rec)); err != nil {
 			return err
 		}
 	}

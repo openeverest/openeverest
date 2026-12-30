@@ -36,7 +36,7 @@ import (
 	goversion "github.com/hashicorp/go-version"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // UpgradeSeverity classifies an UpgradeIssue.
@@ -128,7 +128,7 @@ func (h *HookContext) ProviderName() string { return h.providerName }
 //
 // current is the spec of the installed Provider CR (nil when none is
 // installed); target is the spec carried by the new chart.
-func RunUpgradePreflight(h *HookContext, provider ProviderInterface, current, target *v1alpha1.ProviderSpec, instances []v1alpha1.Instance) []UpgradeIssue {
+func RunUpgradePreflight(h *HookContext, provider ProviderInterface, current, target *oecorev1.ProviderSpec, instances []oecorev1.Instance) []UpgradeIssue {
 	issues := CheckUpgradePath(current, target)
 	issues = append(issues, PreflightUpgrade(target, instances)...)
 	if up, ok := provider.(UpgradeProvider); ok {
@@ -141,7 +141,7 @@ func RunUpgradePreflight(h *HookContext, provider ProviderInterface, current, ta
 // minUpgradableFrom floor. It returns nothing when the target declares
 // no floor, an UpgradeError when the installed release is below the floor,
 // and an UpgradeWarning when the path cannot be verified.
-func CheckUpgradePath(current, target *v1alpha1.ProviderSpec) []UpgradeIssue {
+func CheckUpgradePath(current, target *oecorev1.ProviderSpec) []UpgradeIssue {
 	if target == nil || target.Release == nil || target.Release.MinUpgradableFrom == "" {
 		return nil
 	}
@@ -205,7 +205,7 @@ func pathUnparseableIssue(what, value string) UpgradeIssue {
 // version is an UpgradeWarning with a remediation runway.
 //
 // Instances already being deleted are skipped.
-func PreflightUpgrade(target *v1alpha1.ProviderSpec, instances []v1alpha1.Instance) []UpgradeIssue {
+func PreflightUpgrade(target *oecorev1.ProviderSpec, instances []oecorev1.Instance) []UpgradeIssue {
 	if target == nil {
 		return []UpgradeIssue{{
 			Severity: UpgradeError,
@@ -224,13 +224,13 @@ func PreflightUpgrade(target *v1alpha1.ProviderSpec, instances []v1alpha1.Instan
 	return issues
 }
 
-func preflightInstance(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance) []UpgradeIssue {
+func preflightInstance(target *oecorev1.ProviderSpec, in *oecorev1.Instance) []UpgradeIssue {
 	var issues []UpgradeIssue
 
 	// Resolve the effective bundle exactly as the runtime does before Sync.
 	bundleName := EffectiveVersionBundleName(target, in)
 
-	var bundle *v1alpha1.VersionBundle
+	var bundle *oecorev1.VersionBundle
 	if bundleName != "" {
 		var err error
 		bundle, err = ResolveVersionBundle(target, bundleName)
@@ -266,7 +266,7 @@ func preflightInstance(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance) []U
 	return issues
 }
 
-func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, compName, effective string) *UpgradeIssue {
+func preflightComponent(target *oecorev1.ProviderSpec, in *oecorev1.Instance, compName, effective string) *UpgradeIssue {
 	issue := &UpgradeIssue{
 		InstanceName: in.Name,
 		Namespace:    in.Namespace,
@@ -313,7 +313,7 @@ func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, co
 		return issue
 	}
 
-	if entry.Deprecated || entry.RemovedInVersion != "" {
+	if entry.Stage == oecorev1.ComponentVersionStageDeprecated || entry.RemovedInVersion != "" {
 		issue.Severity = UpgradeWarning
 		issue.Reason = UpgradeReasonVersionDeprecated
 		if entry.RemovedInVersion != "" {
@@ -333,7 +333,7 @@ func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, co
 
 // findComponentVersion returns the catalog entry for version, or nil when the
 // component type does not list it.
-func findComponentVersion(componentType v1alpha1.ComponentType, version string) *v1alpha1.ComponentVersion {
+func findComponentVersion(componentType oecorev1.ComponentType, version string) *oecorev1.ComponentVersion {
 	for i := range componentType.Versions {
 		if componentType.Versions[i].Version == version {
 			return &componentType.Versions[i]
@@ -346,7 +346,7 @@ func findComponentVersion(componentType v1alpha1.ComponentType, version string) 
 // release version, i.e. the target release has already dropped the entry.
 // Unparseable versions — a provider definition bug — degrade to false so the
 // entry is reported as a deprecation warning instead of a hard block.
-func removedAtOrBeforeTarget(removedIn string, target *v1alpha1.ProviderSpec) bool {
+func removedAtOrBeforeTarget(removedIn string, target *oecorev1.ProviderSpec) bool {
 	if target.Release == nil || target.Release.Version == "" {
 		return false
 	}

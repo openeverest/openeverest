@@ -28,7 +28,7 @@ import {
   IconButton,
   Tooltip,
 } from '@mui/material';
-import { LoadableChildren } from '@percona/ui-lib';
+import { LoadableChildren } from '@openeverest/ui-lib';
 import { OverviewSectionProps } from './overview-section.types';
 import { Messages } from '../cluster-overview.messages';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';

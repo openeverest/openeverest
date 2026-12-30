@@ -20,7 +20,7 @@ import {
   Switch,
   Typography,
 } from '@mui/material';
-import { kebabize } from '@percona/utils';
+import { kebabize } from '@openeverest/utils';
 import { useController, useFormContext } from 'react-hook-form';
 import { SwitchInputProps } from './switch.types';
 

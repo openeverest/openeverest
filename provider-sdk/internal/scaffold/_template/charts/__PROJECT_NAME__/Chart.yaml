@@ -1,0 +1,22 @@
+apiVersion: v2
+name: [[ .ProjectName ]]
+description: A Helm chart for deploying the OpenEverest [[ .ProjectName ]] provider
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - openeverest
+  - provider
+  - database
+home: https://github.com/openeverest/[[ .ProjectName ]]
+sources:
+  - https://github.com/openeverest/[[ .ProjectName ]]
+maintainers:
+  - name: OpenEverest Contributors
+# TODO: If your provider depends on an operator Helm chart, add it here. If the
+# chart requires an API of the cluster, such as cert-manager's, also list it in
+# the annotation openeverest.io/api-versions (e.g. cert-manager.io/v1/Certificate).
+# dependencies:
+#   - name: my-operator
+#     version: "1.0.0"
+#     repository: https://example.com/helm-charts/

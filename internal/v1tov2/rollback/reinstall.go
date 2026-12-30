@@ -38,7 +38,7 @@ import (
 
 // Files of the chart replayChart builds.
 const (
-	replayDir      = "everest-v1-to-v2"
+	replayDir      = "openeverest-v1-to-v2"
 	replayManifest = replayDir + "/manifest.yaml"
 )
 

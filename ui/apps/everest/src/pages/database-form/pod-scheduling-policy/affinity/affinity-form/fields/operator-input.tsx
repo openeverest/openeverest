@@ -18,7 +18,7 @@ import {
   LABEL_SELECTOR_OPERATORS,
 } from 'shared-types/affinity.types';
 import { AffinityFormFields } from '../affinity-form.types';
-import { SelectInput } from '@percona/ui-lib';
+import { SelectInput } from '@openeverest/ui-lib';
 import { MenuItem, SxProps, Theme } from '@mui/material';
 
 type Props = {

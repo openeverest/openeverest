@@ -219,7 +219,7 @@ func TestRun(t *testing.T) {
 				assert.True(t, f.all, "run adopts every database")
 			}
 			if slices.Contains(tc.ran, state.PhaseAdopt) && !slices.Contains(tc.ran, state.PhaseFinalize) {
-				assert.Contains(t, stdout, "Next: everest-v1-to-v2 finalize")
+				assert.Contains(t, stdout, "Next: openeverest-v1-to-v2 finalize")
 			}
 		})
 	}

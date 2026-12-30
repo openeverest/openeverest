@@ -33,9 +33,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -218,38 +215,17 @@ func (p *platform) check(ctx context.Context, t *testing.T) {
 		assert.Equal(t, want, got, "%s reaches under v2 what it did under v1: namespaces and the databases listed in each, "+
 			"and by database the status codes of reading it and its credentials, and whether it sees its backups", a.Username)
 	}
-	for key, want := range p.pmmServer {
-		d := installation.Database(key)
-		in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
-		require.NoError(t, err)
-		dests, _, _ := unstructured.NestedSlice(in.Object, "spec", "monitoring", "destinations")
-		if monitoringDropped {
-			// Planned without monitoring (switchToV2): the Instance has none,
-			// and no pod reports to PMM.
-			assert.Empty(t, dests, "%s: the Instance is monitored, though planned without monitoring", key)
-			_, err := pmmServerOf(ctx, d)
-			require.Error(t, err, "%s: a pod still reports to PMM, though planned without monitoring", key)
-			continue
-		}
-		assert.NotEmpty(t, dests, "%s: the Instance isn't monitored", key)
-		got, err := pmmServerOf(ctx, d)
-		require.NoError(t, err)
-		assert.Equal(t, want, got, "%s reports to another PMM server", key)
-	}
+	checkMonitoringTakenOver(ctx, t, p.pmmServer)
 }
 
 // pmmServerOf returns the PMM server the pmm-client of a pod of d reports
 // to.
 func pmmServerOf(ctx context.Context, d *framework.Database) (string, error) {
-	sel := client.MatchingLabels{"app.kubernetes.io/instance": d.Name}
-	if d.Engine == framework.PostgreSQL {
-		sel = client.MatchingLabels{"postgres-operator.crunchydata.com/cluster": d.Name}
-	}
-	var pods corev1.PodList
-	if err := cluster.Client.List(ctx, &pods, client.InNamespace(d.Namespace), sel); err != nil {
+	pods, err := databasePods(ctx, d)
+	if err != nil {
 		return "", err
 	}
-	for _, p := range pods.Items {
+	for _, p := range pods {
 		for _, c := range p.Spec.Containers {
 			if c.Name != "pmm-client" {
 				continue

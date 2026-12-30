@@ -27,19 +27,21 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // checkComponentFields checks a component's core fields against the
 // supportedFields its topology declares. No declaration accepts every field.
 // A declared property without properties of its own accepts everything
 // beneath it. The type is checked against the catalog and the parameters
-// against their own schema instead.
+// against their own schema instead. checkStorage checks the storage type,
+// so only one the declaration lists is checked here: Persistent, which CRD
+// defaulting sets, needs no declaration.
 func checkComponentFields(
 	ctx context.Context,
 	path *field.Path,
-	component v1alpha1.ComponentSpec,
+	component oecorev1.ComponentSpec,
 	declared *common.ParametersSchema,
 	topology string,
 ) field.ErrorList {
@@ -48,13 +50,20 @@ func checkComponentFields(
 	}
 	component.Type = ""
 	component.Parameters = nil
+	if s := component.Storage; s != nil {
+		if t := effectiveStorageType(s); t == oecorev1.StorageTypePersistent || !DeclaresStorageType(declared, t) {
+			storage := *s
+			storage.Type = ""
+			component.Storage = &storage
+		}
+	}
 	value, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&component)
 	if err != nil {
 		return field.ErrorList{field.InternalError(path, err)}
 	}
 
 	schema := declared.OpenAPIV3Schema.DeepCopy()
-	withTypes(schema, reflect.TypeFor[v1alpha1.ComponentSpec]())
+	withTypes(schema, reflect.TypeFor[oecorev1.ComponentSpec]())
 	s, err := compile(schema)
 	if err != nil {
 		return field.ErrorList{field.InternalError(path, err)}

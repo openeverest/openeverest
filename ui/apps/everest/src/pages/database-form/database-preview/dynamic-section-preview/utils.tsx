@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Stack, Typography } from '@mui/material';
-import { ExpandableClampedText, KeyValueSummary } from '@percona/ui-lib';
+import { ExpandableClampedText, KeyValueSummary } from '@openeverest/ui-lib';
 import { PreviewContentText } from '../preview-section';
 import { orderComponents } from 'components/ui-generator/utils/component-renderer';
 import {

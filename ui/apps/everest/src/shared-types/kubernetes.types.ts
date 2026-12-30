@@ -15,21 +15,6 @@
 // limitations under the License.
 import { HttpApi } from '@generated/api-types';
 
-export type KubernetesCluster = {
-  id: string;
-  name: string;
-};
-
-export type KubernetesClusterList = KubernetesCluster[];
-
 export type StorageClass = HttpApi.components['schemas']['StorageClass'];
 export type StorageClassList =
   HttpApi.components['schemas']['StorageClassList'];
-
-export type GetKubernetesClusterMonitoringInfoResponse = {
-  clusterType: string;
-  storageClassNames: string[];
-};
-
-export type KubernetesClusterMonitoringInfo =
-  GetKubernetesClusterMonitoringInfoResponse;

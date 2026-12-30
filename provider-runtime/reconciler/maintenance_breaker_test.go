@@ -22,8 +22,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func TestMaintenanceBreaker(t *testing.T) {
@@ -101,8 +101,8 @@ func TestMaintenanceBreaker(t *testing.T) {
 			b.recordFailure(nn, "upgrade-to-0.3", []string{"upgrade-to-0.3"})
 		}
 
-		in := &corev1alpha1.Instance{}
-		in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
+		in := &oecorev1.Instance{}
+		in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
 		syncCtx := controller.NewContext(t.Context(), nil, in, "test-provider")
 		syncCtx.BlockMaintenance(b.blockedTokens(nn, "upgrade-to-0.3")...)
 		require.False(t, syncCtx.RequestMaintenance("upgrade-to-0.3", "restart", controller.MaintenanceRollingRestart))
@@ -120,8 +120,8 @@ func TestMaintenanceBreaker(t *testing.T) {
 func TestRequestMaintenance_BreakerHoldsApprovedAction(t *testing.T) {
 	t.Parallel()
 
-	in := &corev1alpha1.Instance{}
-	in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
+	in := &oecorev1.Instance{}
+	in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
 	syncCtx := controller.NewContext(t.Context(), nil, in, "test-provider")
 	syncCtx.BlockMaintenance("upgrade-to-0.3")
 
@@ -136,8 +136,8 @@ func TestRequestMaintenance_BreakerHoldsApprovedAction(t *testing.T) {
 func TestFlushPendingMaintenance_BreakerReason(t *testing.T) {
 	t.Parallel()
 
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
-	in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"}}
+	in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
 	syncCtx := controller.NewContext(t.Context(), nil, in.DeepCopy(), "test-provider")
 	syncCtx.BlockMaintenance("upgrade-to-0.3")
 	require.False(t, syncCtx.RequestMaintenance("upgrade-to-0.3", "brief rolling restart", controller.MaintenanceRollingRestart))
@@ -147,5 +147,5 @@ func TestFlushPendingMaintenance_BreakerReason(t *testing.T) {
 	cond := findMaintenanceCondition(in)
 	require.NotNil(t, cond)
 	assert.Equal(t, metav1.ConditionTrue, cond.Status)
-	assert.Equal(t, corev1alpha1.ReasonRetriesExhausted, cond.Reason)
+	assert.Equal(t, oecorev1.ReasonRetriesExhausted, cond.Reason)
 }

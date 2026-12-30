@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Button, Stack, Typography } from '@mui/material';
-import { CodeCopyBlock } from '@percona/ui-lib';
+import { CodeCopyBlock } from '@openeverest/ui-lib';
 import { ArrowOutward } from '@mui/icons-material';
 import EmptyState from 'components/empty-state';
 import { Messages } from './messages';
@@ -45,10 +45,6 @@ const EmptyStateNamespaces = () => {
           <CommandInstructions
             message="If you are using CLI, run the following command:"
             command="kubectl create namespace <NAMESPACE>"
-          />
-          <CommandInstructions
-            message="If you are using Helm, run the following command:"
-            command="helm install everest openeverest/everest-db-namespace --create-namespace --namespace <NAMESPACE>"
           />
         </>
       }

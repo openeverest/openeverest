@@ -32,7 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -53,7 +53,7 @@ const handoverAttempts = 5
 
 // InstanceGVK is the kind of the Instance.
 func InstanceGVK() schema.GroupVersionKind {
-	return corev1alpha1.GroupVersion.WithKind("Instance")
+	return oecorev1.GroupVersion.WithKind("Instance")
 }
 
 // markCreated marks in as created by the migration.
@@ -184,7 +184,7 @@ func providerOf(in *unstructured.Unstructured) string {
 // of an object.
 func controllerRef(in *unstructured.Unstructured) metav1.OwnerReference {
 	return metav1.OwnerReference{
-		APIVersion:         corev1alpha1.GroupVersion.String(),
+		APIVersion:         oecorev1.GroupVersion.String(),
 		Kind:               "Instance",
 		Name:               in.GetName(),
 		UID:                in.GetUID(),
@@ -246,7 +246,7 @@ func (a *adoption) recordHandover(ctx context.Context, sc *steps.Context, in *un
 
 // handoverFieldManager is the field manager of the handover patch: the
 // time the API server records for it is the handover's.
-const handoverFieldManager = "everest-v1-to-v2-adopt"
+const handoverFieldManager = "openeverest-v1-to-v2-adopt"
 
 // handOver makes the Instance in the controller of the object ref, and
 // returns when the API server recorded the handover patch: zero when it
@@ -370,7 +370,7 @@ type patchOp struct {
 // value such as false.
 func (o patchOp) MarshalJSON() ([]byte, error) {
 	m := map[string]any{"op": o.Op, "path": o.Path}
-	if o.Op != "remove" {
+	if o.Op != opRemove {
 		m["value"] = o.Value
 	}
 	return json.Marshal(m)
@@ -411,7 +411,7 @@ func v1FieldOps(cr *unstructured.Unstructured, stripPaths []string, pmmOff bool)
 	var removed []string
 	for _, p := range sortForRemoval(stripPaths) {
 		if pointerExists(cr.Object, p) {
-			ops = append(ops, patchOp{Op: "remove", Path: p})
+			ops = append(ops, patchOp{Op: opRemove, Path: p})
 			removed = append(removed, p)
 		}
 	}
@@ -428,8 +428,12 @@ func v1FieldOps(cr *unstructured.Unstructured, stripPaths []string, pmmOff bool)
 	return ops, removed
 }
 
-// opReplace is the JSON patch operation that sets a field that exists.
-const opReplace = "replace"
+// opReplace is the JSON patch operation that sets a field that exists,
+// and opRemove the one that removes one.
+const (
+	opReplace = "replace"
+	opRemove  = "remove"
+)
 
 // pitrStoragePath is the storage PXC writes its binlogs to.
 const pitrStoragePath = "/spec/backup/pitr/storageName"
