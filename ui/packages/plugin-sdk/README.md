@@ -35,7 +35,7 @@ export default register;
 |---|---|
 | `registerExtension(extension)` | Adds a UI contribution: `route`, `sidebarItem`, `clusterDetailTab`, `clusterAction`, `clusterCard`, `globalDashboardWidget`, `settingsPanel`, `instanceCreateFormSection`, `instanceEditFormSection`. |
 | `fetch(path, init?)` | Authenticated call to the plugin's own backend through the host proxy. |
-| `basePath` | The proxy path the plugin is served under, for asset URLs. |
+| `basePath` | The proxy path the plugin is served under. Only files declared on the `Plugin` CR can be loaded from it by `<img>`, `<link>` or `import()`; see [Loading assets](#loading-assets). |
 | `cssNonce` | CSP nonce for `<style>` tags; pass it to `PluginThemeProvider` from `@openeverest/plugin-theme`. |
 | `hostVersion` | Host version, `"dev"` when unknown. |
 | `uiContractVersion` | The shared React major, e.g. `"18"`. |
@@ -43,6 +43,46 @@ export default register;
 
 `cssNonce`, `hostVersion` and `uiContractVersion` are new in 0.4.0 and require
 an OpenEverest host v2.0.0-dev.4 or later.
+
+## Loading assets
+
+The host serves a plugin file without a login only if the `Plugin` CR declares
+it: the frontend bundle, `spec.icon` and the extension-point icons. Those can be
+used as `${api.basePath}/<file>` in `<img>`, `<link>` and `import()`.
+
+Any other path under `basePath` needs the session token, which only `api.fetch`
+sends. A plain `<img src="${api.basePath}/other.png">` gets a 401. Load such a
+file with `api.fetch` and inline it as a `data:` URI. The host CSP allows
+`data:` for images but not `blob:`, so don't use `URL.createObjectURL`.
+
+```ts
+async function loadImage(api: PluginApi, path: string): Promise<string> {
+  const response = await api.fetch(path); // path starts with "/"
+  if (!response.ok) {
+    throw new Error(`Failed to load ${path}: ${response.status}`);
+  }
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+// <img src={await loadImage(api, '/api/icon/abc')} />
+```
+
+The `data:` URI keeps the response `Content-Type`. A PNG still renders when that
+type is wrong, but an SVG renders only as `image/svg+xml`. A Go backend that
+writes the bytes without setting the header gets `text/plain` or `text/xml` from
+`http.DetectContentType`, and the image breaks.
+
+For CSS, fetch the text and render it in `<style nonce={api.cssNonce}>`. An
+image that CSS loads with `url(...)` is a plain browser request again, so a path
+under `basePath` gets a 401 unless that image is inlined as a `data:` URI too.
+A file that must be loaded with `import()` has to be declared on the `Plugin`
+CR or bundled into the plugin.
 
 ## Declared extension points
 
