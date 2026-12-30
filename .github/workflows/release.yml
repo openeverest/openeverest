@@ -764,13 +764,56 @@ jobs:
           subject-digest: ${{ steps.manifest_digest.outputs.everest_digest }}
           push-to-registry: true
 
+  # Creates the GitHub release of the tag as a draft, for the release manager
+  # to publish, unless it exists already. The jobs that attach assets to it,
+  # publish-cli (release-cli.yml), publish-v1-to-v2 and attach-chart, all
+  # need this one, so they find it and upload in parallel: no two of them can
+  # find no release and create two drafts for one tag. It is the one job of
+  # the run in the release-assets group, which publish-cli shares when it is
+  # dispatched by hand: GitHub keeps a single pending job per group and
+  # cancels it when another one queues, so a group with several jobs of one
+  # run cancels one of them (#4401).
+  create-release:
+    name: Create the draft release
+    needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-assets-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      GH_TAG: v${{ github.event.inputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if draft=$(gh release view "$GH_TAG" --json isDraft --jq .isDraft 2>&1); then
+            echo "The release $GH_TAG exists already (draft: $draft)."
+          elif [[ $draft == "release not found" ]]; then
+            flags=(--draft --verify-tag)
+            if [[ $VERSION == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$GH_TAG" "${flags[@]}"
+          else
+            echo "::error::Could not look up the release $GH_TAG: $draft"
+            exit 1
+          fi
+
   # openeverest, the CLI, is released with core under core's version, by its
   # own workflow so that it can move to its own repository unchanged (#4144):
   # binaries for every platform in CLI_PLATFORMS, with their checksums and
   # provenance, attached to the GitHub release of the tag.
   release-cli:
     name: Release openeverest
-    needs: setup-release-branch
+    needs: [setup-release-branch, create-release]
     if: github.event.inputs.dry_run != 'true'
     permissions:
       contents: write
@@ -849,19 +892,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Attaches the binaries to the GitHub release of the tag, with their SHA-256
-  # checksums and their build provenance attestation, which is also stored
-  # with the repository's attestations. With no release for the tag yet, it
-  # creates a draft for the release manager to publish.
+  # Attaches the binaries to the GitHub release of the tag, which
+  # create-release made, with their SHA-256 checksums and their build
+  # provenance attestation, which is also stored with the repository's
+  # attestations.
   publish-v1-to-v2:
     name: Publish openeverest-v1-to-v2
-    needs: build-v1-to-v2
+    needs: [build-v1-to-v2, create-release]
     runs-on: ubuntu-latest
-    # Shared with release-cli.yml's publish-cli, which attaches the CLI to
-    # the same release: only one of them may create its draft.
-    concurrency:
-      group: release-assets-v${{ github.event.inputs.version }}
-      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -918,13 +956,8 @@ jobs:
               # are there.
               gh release upload "$GH_TAG" "${assets[@]}"
             fi
-          elif [[ $draft == "release not found" ]]; then
-            flags=(--draft --verify-tag)
-            if [[ $VERSION == *-* ]]; then
-              flags+=(--prerelease)
-            fi
-            gh release create "$GH_TAG" "${assets[@]}" "${flags[@]}"
           else
+            # create-release made it, so it is never missing.
             echo "::error::Could not look up the release $GH_TAG: $draft"
             exit 1
           fi
@@ -1169,20 +1202,15 @@ jobs:
           push-to-registry: true
 
   # Attaches the charts the registry holds to the GitHub release of the tag,
-  # with publish-v1-to-v2's rules: with no release yet it creates a draft, and
-  # it never replaces the assets of a published release. Their provenance is
-  # stored with the repository's attestations:
+  # which create-release made, with publish-v1-to-v2's rules: it never
+  # replaces the assets of a published release. Their provenance is stored
+  # with the repository's attestations:
   # gh attestation verify <chart>-<version>.tgz --repo openeverest/openeverest
   #   --signer-workflow openeverest/openeverest/.github/workflows/release.yml
   attach-chart:
     name: Attach the chart to the release
-    needs: push-chart
+    needs: [push-chart, create-release]
     runs-on: ubuntu-latest
-    # Every job that attaches assets to a release runs in this group, so
-    # only one of them can find no release and create the draft.
-    concurrency:
-      group: release-assets-v${{ github.event.inputs.version }}
-      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -1229,13 +1257,8 @@ jobs:
               # are there.
               gh release upload "$GH_TAG" "${assets[@]}"
             fi
-          elif [[ $draft == "release not found" ]]; then
-            flags=(--draft --verify-tag)
-            if [[ $VERSION == *-* ]]; then
-              flags+=(--prerelease)
-            fi
-            gh release create "$GH_TAG" "${assets[@]}" "${flags[@]}"
           else
+            # create-release made it, so it is never missing.
             echo "::error::Could not look up the release $GH_TAG: $draft"
             exit 1
           fi
