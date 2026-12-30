@@ -20,8 +20,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/v2/internal/controller/backup"
 )
@@ -48,24 +48,24 @@ func TestS3Validations(t *testing.T) {
 		{name: "valid", bucket: "team-a-backups", endpoint: "https://s3.example.com"},
 		{name: "underscore and dots", bucket: "team_a.backups", endpoint: "https://s3.example.com"},
 		{name: "63 characters", bucket: strings.Repeat("a", 63), endpoint: "https://s3.example.com"},
-		{name: "64 characters", bucket: strings.Repeat("a", 64), endpoint: "https://s3.example.com", wantReason: backupv1alpha1.ReasonInvalidLocation},
-		{name: "too short", bucket: "ab", endpoint: "https://s3.example.com", wantReason: backupv1alpha1.ReasonInvalidLocation},
-		{name: "uppercase", bucket: "Backups", endpoint: "https://s3.example.com", wantReason: backupv1alpha1.ReasonInvalidLocation},
-		{name: "double dot", bucket: "team..a", endpoint: "https://s3.example.com", wantReason: backupv1alpha1.ReasonInvalidLocation},
-		{name: "starts with a dash", bucket: "-backups", endpoint: "https://s3.example.com", wantReason: backupv1alpha1.ReasonInvalidLocation},
+		{name: "64 characters", bucket: strings.Repeat("a", 64), endpoint: "https://s3.example.com", wantReason: backupv1.ReasonInvalidLocation},
+		{name: "too short", bucket: "ab", endpoint: "https://s3.example.com", wantReason: backupv1.ReasonInvalidLocation},
+		{name: "uppercase", bucket: "Backups", endpoint: "https://s3.example.com", wantReason: backupv1.ReasonInvalidLocation},
+		{name: "double dot", bucket: "team..a", endpoint: "https://s3.example.com", wantReason: backupv1.ReasonInvalidLocation},
+		{name: "starts with a dash", bucket: "-backups", endpoint: "https://s3.example.com", wantReason: backupv1.ReasonInvalidLocation},
 		{name: "CA on https", bucket: "backups", endpoint: "https://s3.example.com", tls: ca},
 		{name: "insecure on https", bucket: "backups", endpoint: "https://s3.example.com", tls: &common.TLSConfig{InsecureSkipVerify: true}},
 		{name: "plain http", bucket: "backups", endpoint: "http://minio.minio.svc:9000"},
 		{name: "empty tls on http", bucket: "backups", endpoint: "http://minio.minio.svc:9000", tls: &common.TLSConfig{}},
-		{name: "CA on http", bucket: "backups", endpoint: "http://minio.minio.svc:9000", tls: ca, wantReason: backupv1alpha1.ReasonInvalidParameters},
+		{name: "CA on http", bucket: "backups", endpoint: "http://minio.minio.svc:9000", tls: ca, wantReason: backupv1.ReasonInvalidParameters},
 		{
 			name: "insecure on http", bucket: "backups", endpoint: "http://minio.minio.svc:9000",
-			tls: &common.TLSConfig{InsecureSkipVerify: true}, wantReason: backupv1alpha1.ReasonInvalidParameters,
+			tls: &common.TLSConfig{InsecureSkipVerify: true}, wantReason: backupv1.ReasonInvalidParameters,
 		},
 		{name: "highest port", bucket: "backups", endpoint: "https://minio.example.com:65535"},
 		{name: "IPv6 with port", bucket: "backups", endpoint: "http://[fd00::1]:9000"},
-		{name: "port 0", bucket: "backups", endpoint: "https://minio.example.com:0", wantReason: backupv1alpha1.ReasonInvalidParameters},
-		{name: "port out of range", bucket: "backups", endpoint: "https://minio.example.com:70000", wantReason: backupv1alpha1.ReasonInvalidParameters},
+		{name: "port 0", bucket: "backups", endpoint: "https://minio.example.com:0", wantReason: backupv1.ReasonInvalidParameters},
+		{name: "port out of range", bucket: "backups", endpoint: "https://minio.example.com:70000", wantReason: backupv1.ReasonInvalidParameters},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,7 +73,7 @@ func TestS3Validations(t *testing.T) {
 
 			params := []byte(`{"region":"us-east-1","endpointURL":"` + tt.endpoint + `"}`)
 			verdict := backup.Accept(class, backup.AcceptInput{
-				Location:       backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: tt.bucket}},
+				Location:       backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: tt.bucket}},
 				Parameters:     raw(string(params)),
 				Authentication: common.Authentication{Mode: s3.AuthModeAccessKey, CredentialsSecretRef: &common.SecretRef{Name: "creds"}},
 				TLS:            tt.tls,
@@ -84,7 +84,7 @@ func TestS3Validations(t *testing.T) {
 			})
 			want := tt.wantReason
 			if want == "" {
-				want = backupv1alpha1.ReasonAccepted
+				want = backupv1.ReasonAccepted
 			}
 			assert.Equal(t, want, verdict.Reason, "Accept: %s", verdict.Message)
 

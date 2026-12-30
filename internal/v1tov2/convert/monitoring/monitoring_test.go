@@ -26,9 +26,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
@@ -78,7 +78,7 @@ func TestConvert(t *testing.T) {
 				t.Helper()
 				require.Len(t, r.Destinations, 1)
 				d := r.Destinations[0]
-				assert.Equal(t, metav1.TypeMeta{APIVersion: "monitoring.openeverest.io/v1alpha1", Kind: "MonitoringDestination"}, d.TypeMeta)
+				assert.Equal(t, metav1.TypeMeta{APIVersion: "monitoring.openeverest.io/v1", Kind: "MonitoringDestination"}, d.TypeMeta)
 				assert.Equal(t, metav1.ObjectMeta{Namespace: "everest", Name: "mig-pmm"}, d.ObjectMeta)
 				assert.Equal(t, common.ObjectRef{Name: "pmm"}, d.Spec.ClassRef)
 				assert.Equal(t, common.Authentication{Mode: "ServiceAccountToken", CredentialsSecretRef: &common.SecretRef{Name: "mig-pmm-pmm-token"}}, d.Spec.Authentication)
@@ -422,7 +422,7 @@ func TestConvertErrors(t *testing.T) {
 		name   string
 		mutate func(t *testing.T, c *unstructured.Unstructured)
 		// class changes the pmm class; nil means no class.
-		class func(c *monitoringv1alpha1.MonitoringClass)
+		class func(c *monitoringv1.MonitoringClass)
 		opts  Options
 		db    func(t *testing.T) *inventory.Database
 		err   string
@@ -561,25 +561,25 @@ func TestConvertErrors(t *testing.T) {
 		},
 		{
 			name:  "a class without the ServiceAccountToken mode",
-			class: func(c *monitoringv1alpha1.MonitoringClass) { c.Spec.AuthModes = []common.AuthMode{{Name: "BasicAuth"}} },
+			class: func(c *monitoringv1.MonitoringClass) { c.Spec.AuthModes = []common.AuthMode{{Name: "BasicAuth"}} },
 			err:   "the MonitoringClass pmm has no authentication mode ServiceAccountToken, the one a v1 MonitoringConfig's token converts to; it has BasicAuth",
 		},
 		{
 			name: "a class whose ServiceAccountToken mode requires another key",
-			class: func(c *monitoringv1alpha1.MonitoringClass) {
+			class: func(c *monitoringv1.MonitoringClass) {
 				c.Spec.AuthModes[0].Credentials.Required = []string{"token", "username"}
 			},
 			err: "the authentication mode ServiceAccountToken of the MonitoringClass pmm requires the keys [username] besides token",
 		},
 		{
 			name:  "a class name other than the class's",
-			class: func(*monitoringv1alpha1.MonitoringClass) {},
+			class: func(*monitoringv1.MonitoringClass) {},
 			opts:  Options{ClassName: "pmm-prod"},
 			err:   `the class name "pmm-prod" isn't that of the MonitoringClass given, "pmm"`,
 		},
 		{
 			name: "a URL the class's destination parameters schema refuses",
-			class: func(c *monitoringv1alpha1.MonitoringClass) {
+			class: func(c *monitoringv1.MonitoringClass) {
 				url := c.Spec.DestinationParametersSchema.OpenAPIV3Schema.Properties["url"]
 				url.Pattern = "^https://"
 				c.Spec.DestinationParametersSchema.OpenAPIV3Schema.Properties["url"] = url
@@ -592,7 +592,7 @@ func TestConvertErrors(t *testing.T) {
 		},
 		{
 			name:  "PMM client resources a class without an instance parameters schema refuses",
-			class: func(c *monitoringv1alpha1.MonitoringClass) { c.Spec.InstanceParametersSchema = nil },
+			class: func(c *monitoringv1.MonitoringClass) { c.Spec.InstanceParametersSchema = nil },
 			db: func(t *testing.T) *inventory.Database {
 				t.Helper()
 				db := dbFixture(t, "pxc", "", "mig-pmm")
@@ -603,7 +603,7 @@ func TestConvertErrors(t *testing.T) {
 		},
 		{
 			name: "PMM client resources the class's instance parameters schema refuses",
-			class: func(c *monitoringv1alpha1.MonitoringClass) {
+			class: func(c *monitoringv1.MonitoringClass) {
 				resources := c.Spec.InstanceParametersSchema.OpenAPIV3Schema.Properties["resources"]
 				limits := resources.Properties["limits"]
 				limits.MaxProperties = new(int64(1))
@@ -707,8 +707,8 @@ func TestConvertIsDeterministic(t *testing.T) {
 	assert.Equal(t, []string{"apps/pmm-b-pmm-token", "everest/pmm-a-pmm-token", "everest/pmm-b-pmm-token"}, targets)
 	assert.Equal(t, []string{"apps/mig-pg", "everest/mig-pg", "everest/mig-psmdb", "everest/mig-pxc"}, slices.Sorted(maps.Keys(first.Instances)))
 	assert.Equal(t, []Note{{Object: "MonitoringConfig everest/pmm-c", Message: "no database uses it, so it is not carried over"}}, first.Dropped)
-	want := &corev1alpha1.InstanceMonitoringSpec{
-		Destinations: []corev1alpha1.InstanceMonitoringDestination{{Name: "pmm-b", DestinationRef: common.MonitoringDestinationRef{Name: "pmm-b"}}},
+	want := &oecorev1.InstanceMonitoringSpec{
+		Destinations: []oecorev1.InstanceMonitoringDestination{{Name: "pmm-b", DestinationRef: common.MonitoringDestinationRef{Name: "pmm-b"}}},
 	}
 	assert.Equal(t, want, first.Instances["apps/mig-pg"])
 

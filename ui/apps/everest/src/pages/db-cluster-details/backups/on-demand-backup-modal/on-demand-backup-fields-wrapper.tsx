@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { MenuItem } from '@mui/material';
-import { SelectInput, TextInput } from '@percona/ui-lib';
+import { SelectInput, TextInput } from '@openeverest/ui-lib';
 import { useBackupClassesList } from 'hooks/api/backup-classes/useBackupClasses';
 import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useClusterName } from 'hooks/api/useClusterName';

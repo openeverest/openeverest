@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -29,6 +30,10 @@ import (
 type AssembledConfig struct {
 	// Name is the provider name from definition/provider.yaml.
 	Name string
+
+	// Identity is the display name, description, vendor and icon from
+	// definition/provider.yaml.
+	Identity Identity
 
 	// ComponentTypes maps component type names to their version catalogs
 	// from versions.yaml, with the kind provider.yaml declares for each type.
@@ -80,8 +85,9 @@ type AssembledConfig struct {
 // Assemble reads the definition directory and builds an assembled provider configuration.
 //
 // It reads:
-//   - definition/provider.yaml    — provider name, component→type mapping, the
-//     kind of each component type and lifecycle support
+//   - definition/provider.yaml    — provider name and identity (display name,
+//     description, vendor, icon), component→type mapping, the kind of each
+//     component type and lifecycle support
 //   - definition/versions.yaml    — component type version catalogs
 //   - definition/monitoring.yaml  — monitoring contract (optional)
 //   - definition/topologies/*/topology.yaml — topology configs and UI schemas
@@ -107,10 +113,20 @@ func Assemble(defDir string) (*AssembledConfig, error) {
 	if name, ok := provider["name"].(string); ok {
 		cfg.Name = name
 	}
+	if err := checkProviderName(cfg.Name); err != nil {
+		return nil, fmt.Errorf("invalid provider.yaml: %w", err)
+	}
 
 	if dt, ok := provider["defaultTopology"].(string); ok {
 		cfg.DefaultTopology = dt
 	}
+
+	// Display name, description, vendor and icon.
+	identity, err := assembleIdentity(defDir, provider)
+	if err != nil {
+		return nil, fmt.Errorf("invalid provider.yaml: %w", err)
+	}
+	cfg.Identity = identity
 
 	// Components from provider.yaml.
 	if comps, ok := provider["components"]; ok {
@@ -284,6 +300,21 @@ func buildTopologySpec(configMap map[string]any, typeRefs map[string]bool) map[s
 	}
 
 	return result
+}
+
+// providerPrefix starts the name of a provider's repository, chart and
+// image, never the name of its Provider.
+const providerPrefix = "provider-"
+
+// checkProviderName refuses a Provider named provider-<x>: a Provider is
+// named after its bare engine, <x>, which is the value of
+// spec.providerRef.name on every Instance and can't change once released.
+func checkProviderName(name string) error {
+	if bare, found := strings.CutPrefix(name, providerPrefix); found {
+		return fmt.Errorf("name %q: a Provider is named after its bare engine, without the %q prefix of its repository "+
+			"and chart; name it %q", name, providerPrefix, bare)
+	}
+	return nil
 }
 
 func readYAML(path string) (map[string]any, error) {

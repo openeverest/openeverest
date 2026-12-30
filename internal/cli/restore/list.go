@@ -30,7 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
@@ -69,7 +69,7 @@ func NewListRunner(cfg Config, l *zap.SugaredLogger) *ListRunner {
 // Run fetches restores for the given instance and prints them to stdout, either
 // as a table (pretty mode) or as raw JSON.
 func (rl *ListRunner) Run(ctx context.Context, opts ListOptions, cfgPath string) error {
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: rl.config.Pretty}, rl.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: rl.config.Pretty}, rl.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}
@@ -154,7 +154,7 @@ func restoreBackup(r *client.Restore) string {
 	return r.Spec.DataSource.Backup.BackupRef.Name
 }
 
-func restoreState(r *client.Restore) backupv1alpha1.RestoreState {
+func restoreState(r *client.Restore) backupv1.RestoreState {
 	if r.Status.State == "" {
 		return ""
 	}

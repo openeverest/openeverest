@@ -54,6 +54,9 @@ type Export struct {
 	// Namespaces are the system and DB namespaces, and the other
 	// namespaces the v1 releases render, with their metadata.
 	Namespaces []*unstructured.Unstructured
+	// Services are the Services v1's releases render: switch hands the
+	// server's over to v2 in place.
+	Services []*unstructured.Unstructured
 }
 
 // Release returns the revision of the release name in namespace, or nil.
@@ -81,6 +84,7 @@ func (e *Export) Namespace(name string) *unstructured.Unstructured {
 //	releases/<namespace>/<release>/v<revision>.json  a record Secret, or the release it holds
 //	platform/{secret,configmap}/<name>.yaml          a platform object
 //	namespaces/<name>.yaml                           a namespace
+//	objects/<namespace>/core/service/<name>.yaml     a Service
 func ParseExport(files Files) (*Export, error) {
 	e := &Export{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
@@ -119,6 +123,13 @@ func (e *Export) add(name string, data []byte) error {
 			return err
 		}
 		e.Namespaces = append(e.Namespaces, u)
+	case parts[0] == export.ObjectsDir && len(parts) == 5 && isYAML(parts[4]) &&
+		name == export.ObjectPath(schemaV1(kindService), parts[1], strings.TrimSuffix(parts[4], path.Ext(parts[4]))):
+		u, err := decodeObject(data, "service")
+		if err != nil {
+			return err
+		}
+		e.Services = append(e.Services, u)
 	}
 	return nil
 }
@@ -174,6 +185,9 @@ func decodeObject(data []byte, kind string) (*unstructured.Unstructured, error) 
 		case "namespace":
 			u.SetAPIVersion("v1")
 			u.SetKind(kindNamespace)
+		case "service":
+			u.SetAPIVersion("v1")
+			u.SetKind(kindService)
 		default:
 			return nil, fmt.Errorf("no kind, and %s says none", kind)
 		}

@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ErrConfigMapSchemaValidation is returned when a configmap fails schema validation.
@@ -39,7 +39,7 @@ var ErrConfigMapSchemaValidation = errors.New("configmap does not conform to sch
 //
 // Returns ErrConfigMapSchemaValidation if the configmap is nil, missing the definition label,
 // or the definition does not exist in the provider spec.
-func ValidateConfigMapSchema(configMap *corev1.ConfigMap, providerSpec *corev1alpha1.ProviderSpec) error {
+func ValidateConfigMapSchema(configMap *corev1.ConfigMap, providerSpec *oecorev1.ProviderSpec) error {
 	if configMap == nil {
 		return fmt.Errorf("configmap cannot be nil: %w", ErrConfigMapSchemaValidation)
 	}

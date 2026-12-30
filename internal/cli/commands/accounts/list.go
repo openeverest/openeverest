@@ -33,9 +33,9 @@ var (
 	accountsListCmd = &cobra.Command{
 		Use:     "list [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts list --no-headers",
-		Long:    "List all Everest user accounts",
-		Short:   "List all Everest user accounts",
+		Example: "openeverest accounts list --no-headers",
+		Long:    "List all OpenEverest user accounts",
+		Short:   "List all OpenEverest user accounts",
 		PreRun:  accountsListPreRun,
 		Run:     accountsListRun,
 	}
@@ -59,10 +59,11 @@ func accountsListPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsListCfg.Pretty = cli.IsPretty(cmd)
 	accountsListCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsListCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 }
 
 func accountsListRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsListCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsListCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsListCfg.Pretty)
 		os.Exit(1)

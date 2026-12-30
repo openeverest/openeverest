@@ -31,11 +31,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/inventory"
 	"github.com/openeverest/openeverest/v2/internal/version"
 )
@@ -166,13 +166,13 @@ func emitSnapshot(e *emitter, s *inventory.Snapshot) {
 	emitRestores(e, s.Restores)
 }
 
-func emitPlugins(e *emitter, plugins []extensionsv1alpha1.Plugin) {
+func emitPlugins(e *emitter, plugins []extensionsv1.Plugin) {
 	for i := range plugins {
 		e.gauge(pluginInfo, 1, plugins[i].Name, plugins[i].Spec.Version)
 	}
 }
 
-func emitProviders(e *emitter, providers []corev1alpha1.Provider) {
+func emitProviders(e *emitter, providers []oecorev1.Provider) {
 	for i := range providers {
 		p := &providers[i]
 		e.gauge(providerInfo, 1, p.Name, p.Status.ContractVersion)
@@ -191,7 +191,7 @@ func emitClasses(e *emitter, s *inventory.Snapshot) {
 	for i := range s.MonitoringClasses {
 		mc := &s.MonitoringClasses[i]
 		e.gauge(classInfo, 1, kindMonitoringClass, mc.Name, mc.Spec.ControllerName)
-		emitAccepted(e, kindMonitoringClass, mc.Name, mc.Status.Conditions, monitoringv1alpha1.MonitoringClassConditionAccepted)
+		emitAccepted(e, kindMonitoringClass, mc.Name, mc.Status.Conditions, monitoringv1.MonitoringClassConditionAccepted)
 	}
 	for i := range s.BackupClasses {
 		bc := &s.BackupClasses[i]
@@ -200,7 +200,7 @@ func emitClasses(e *emitter, s *inventory.Snapshot) {
 			controller = bc.Spec.ProviderManaged.ProviderRef.Name
 		}
 		e.gauge(classInfo, 1, kindBackupClass, bc.Name, controller)
-		emitAccepted(e, kindBackupClass, bc.Name, bc.Status.Conditions, backupv1alpha1.BackupClassConditionAccepted)
+		emitAccepted(e, kindBackupClass, bc.Name, bc.Status.Conditions, backupv1.BackupClassConditionAccepted)
 	}
 	for i := range s.BackupStorageClasses {
 		e.gauge(classInfo, 1, kindBackupStorageClass, s.BackupStorageClasses[i].Name, "")
@@ -216,12 +216,12 @@ func emitAccepted(e *emitter, kind, name string, conditions []metav1.Condition, 
 	}
 }
 
-func emitBackupStorages(e *emitter, storages []backupv1alpha1.BackupStorage) {
+func emitBackupStorages(e *emitter, storages []backupv1.BackupStorage) {
 	for i := range storages {
 		bs := &storages[i]
 		e.gauge(backupStorageInfo, 1, bs.Namespace, bs.Name, bs.Spec.BackupStorageClassRef.Name)
 		for _, cond := range bs.Status.Conditions {
-			if cond.Type == backupv1alpha1.BackupStorageConditionAccepted {
+			if cond.Type == backupv1.BackupStorageConditionAccepted {
 				e.conditionStatus(backupStorageAccepted, cond, bs.Namespace, bs.Name)
 				break
 			}
@@ -229,12 +229,12 @@ func emitBackupStorages(e *emitter, storages []backupv1alpha1.BackupStorage) {
 	}
 }
 
-func emitMonitoringDestinations(e *emitter, destinations []monitoringv1alpha1.MonitoringDestination) {
+func emitMonitoringDestinations(e *emitter, destinations []monitoringv1.MonitoringDestination) {
 	for i := range destinations {
 		md := &destinations[i]
 		e.gauge(monitoringDestinationInfo, 1, md.Namespace, md.Name, md.Spec.ClassRef.Name)
 		for _, cond := range md.Status.Conditions {
-			if cond.Type == monitoringv1alpha1.MonitoringDestinationConditionReady {
+			if cond.Type == monitoringv1.MonitoringDestinationConditionReady {
 				e.conditionStatus(monitoringDestinationReady, cond, md.Namespace, md.Name)
 				break
 			}
@@ -242,7 +242,7 @@ func emitMonitoringDestinations(e *emitter, destinations []monitoringv1alpha1.Mo
 	}
 }
 
-func emitInstances(e *emitter, instances []corev1alpha1.Instance) {
+func emitInstances(e *emitter, instances []oecorev1.Instance) {
 	for i := range instances {
 		inst := &instances[i]
 		ns, name := inst.Namespace, inst.Name
@@ -263,14 +263,14 @@ func emitInstances(e *emitter, instances []corev1alpha1.Instance) {
 // it, or the one its spec asks for before the provider has reported. An
 // Instance that leaves spec.version to the provider's default has only the
 // former.
-func instanceVersion(inst *corev1alpha1.Instance) string {
+func instanceVersion(inst *oecorev1.Instance) string {
 	if inst.Status.Version != "" {
 		return inst.Status.Version
 	}
 	return inst.Spec.Version
 }
 
-func emitComponentReplicas(e *emitter, inst *corev1alpha1.Instance) {
+func emitComponentReplicas(e *emitter, inst *oecorev1.Instance) {
 	for _, c := range inst.Status.Components {
 		for kind, replicas := range map[string]*int32{
 			"desired": c.DesiredReplicas,
@@ -284,7 +284,7 @@ func emitComponentReplicas(e *emitter, inst *corev1alpha1.Instance) {
 	}
 }
 
-func emitInstanceResources(e *emitter, inst *corev1alpha1.Instance) {
+func emitInstanceResources(e *emitter, inst *oecorev1.Instance) {
 	for _, r := range inventory.InstanceResources(inst) {
 		for res, v := range r.Requests {
 			e.gauge(instanceResourceRequests, v, inst.Namespace, inst.Name, r.Component, string(res))
@@ -295,7 +295,7 @@ func emitInstanceResources(e *emitter, inst *corev1alpha1.Instance) {
 	}
 }
 
-func emitPITR(e *emitter, inst *corev1alpha1.Instance) {
+func emitPITR(e *emitter, inst *oecorev1.Instance) {
 	if inst.Status.Backup == nil {
 		return
 	}
@@ -304,7 +304,7 @@ func emitPITR(e *emitter, inst *corev1alpha1.Instance) {
 			continue
 		}
 		available := 0.0
-		if st.PITR.State == corev1alpha1.PITRStateAvailable {
+		if st.PITR.State == oecorev1.PITRStateAvailable {
 			available = 1
 		}
 		e.gauge(instancePITRAvailable, available, inst.Namespace, inst.Name, st.Name)
@@ -315,7 +315,7 @@ type backupKey struct{ namespace, instance, storage, state string }
 
 type storageKey struct{ namespace, instance, storage string }
 
-func emitBackups(e *emitter, backups []backupv1alpha1.Backup, instances []corev1alpha1.Instance) {
+func emitBackups(e *emitter, backups []backupv1.Backup, instances []oecorev1.Instance) {
 	counts := make(map[backupKey]int)
 	lastSuccess := make(map[storageKey]time.Time)
 	for i := range backups {
@@ -326,7 +326,7 @@ func emitBackups(e *emitter, backups []backupv1alpha1.Backup, instances []corev1
 		}
 		storage := b.Spec.StorageRef.Name
 		counts[backupKey{b.Namespace, instance, storage, stateOrUnknown(string(b.Status.State))}]++
-		if b.Status.State != backupv1alpha1.BackupStateSucceeded || instance == "" {
+		if b.Status.State != backupv1.BackupStateSucceeded || instance == "" {
 			continue
 		}
 		completed := b.CreationTimestamp.Time
@@ -353,7 +353,7 @@ func emitBackups(e *emitter, backups []backupv1alpha1.Backup, instances []corev1
 	}
 }
 
-func scheduledStorages(instances []corev1alpha1.Instance) map[storageKey]struct{} {
+func scheduledStorages(instances []oecorev1.Instance) map[storageKey]struct{} {
 	keys := make(map[storageKey]struct{})
 	for i := range instances {
 		inst := &instances[i]
@@ -374,7 +374,7 @@ func scheduledStorages(instances []corev1alpha1.Instance) map[storageKey]struct{
 
 type restoreKey struct{ namespace, instance, state string }
 
-func emitRestores(e *emitter, restores []backupv1alpha1.Restore) {
+func emitRestores(e *emitter, restores []backupv1.Restore) {
 	counts := make(map[restoreKey]int)
 	for i := range restores {
 		r := &restores[i]

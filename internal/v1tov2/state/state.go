@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package state keeps what everest-v1-to-v2 must remember between its
+// Package state keeps what openeverest-v1-to-v2 must remember between its
 // phases, in the cluster rather than only on the machine it runs on: the
 // progress record, the lock against concurrent runs, the ledger of the v1
 // objects it acts on, and blobs such as the export of v1.
@@ -30,10 +30,10 @@ const (
 	// keeps its state in, and the objects it creates.
 	ManagedByLabel = "app.kubernetes.io/managed-by"
 	// ManagedBy is the value of ManagedByLabel.
-	ManagedBy = "everest-v1-to-v2"
+	ManagedBy = "openeverest-v1-to-v2"
 
 	// annotationPrefix prefixes the tool's labels and annotations.
-	annotationPrefix = "everest-v1-to-v2.openeverest.io/"
+	annotationPrefix = "openeverest-v1-to-v2.openeverest.io/"
 	// CreatedByAnnotation marks, with the migration ID, an object the tool
 	// created where ManagedByLabel would change its meaning.
 	CreatedByAnnotation = annotationPrefix + "created-by"

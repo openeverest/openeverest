@@ -24,7 +24,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
@@ -201,7 +201,7 @@ func buildBackupClassManifest(bc BackupClassAssembled, schemas map[string]any, p
 	metadata := map[string]any{"name": bc.Name}
 	annotations := map[string]any{}
 	if stamp.release != "" {
-		annotations[backupv1alpha1.ProviderVersionAnnotation] = stamp.release
+		annotations[backupv1.ProviderVersionAnnotation] = stamp.release
 	}
 	if stamp.contractVersion != "" {
 		annotations[contract.VersionAnnotation] = stamp.contractVersion
@@ -210,7 +210,7 @@ func buildBackupClassManifest(bc BackupClassAssembled, schemas map[string]any, p
 		metadata["annotations"] = annotations
 	}
 	return map[string]any{
-		"apiVersion": "backup.openeverest.io/v1alpha1",
+		"apiVersion": "backup.openeverest.io/v1",
 		"kind":       "BackupClass",
 		"metadata":   metadata,
 		"spec":       spec,

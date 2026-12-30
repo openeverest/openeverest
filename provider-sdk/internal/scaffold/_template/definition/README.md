@@ -10,7 +10,7 @@ OpenEverest provider. Everything related to the provider's **identity**,
 
 ```
 definition/
-├── provider.yaml                    # Provider name, component→type mapping, type kinds
+├── provider.yaml                    # Provider name and identity, component→type mapping, type kinds
 ├── versions.yaml                    # Component types and their version/image catalog
 ├── monitoring.yaml                  # Monitoring contract (optional)
 ├── types.go                         # Shared types (e.g. TopologyType)
@@ -26,7 +26,7 @@ definition/
 
 | File | Purpose | When to edit |
 |------|---------|--------------|
-| `provider.yaml` | Names the provider, maps logical component names to types and declares each type's kind (e.g. `mongod: {kind: mongodb}`). | When adding/removing a component or declaring a kind. |
+| `provider.yaml` | Names the provider and says how OpenEverest shows it (display name, description, vendor, icon), maps logical component names to types and declares each type's kind (e.g. `mongod: {kind: mongodb}`). | When adding/removing a component, declaring a kind or changing how the provider is shown. |
 | `versions.yaml` | Lists available versions and container images per component type. | When adding operator releases. |
 | `monitoring.yaml` | Declares the monitoring integrations the provider renders and what each component type exposes. Optional; ships commented out. | When adding monitoring support to a component type. |
 | `types.go` | Shared Go types used across the provider. | When adding provider-wide types. |

@@ -11,12 +11,13 @@ metadata:
 spec:
   group: extensions.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Plugin
     listKind: PluginList
     plural: plugins
     shortNames:
     - plg
-    - plugin
     singular: plugin
   scope: Cluster
   versions:
@@ -27,19 +28,26 @@ spec:
     - jsonPath: .spec.version
       name: Version
       type: string
-    - jsonPath: .spec.backend.url
+    - jsonPath: .spec.state
+      name: State
+      type: string
+    - jsonPath: .spec.backend.serviceRef.name
+      name: Service
+      type: string
+    - jsonPath: .spec.backend.externalUrl
       name: Backend URL
       type: string
-    - jsonPath: .spec.enabled
-      name: Enabled
-      type: boolean
-    name: v1alpha1
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1
     schema:
       openAPIV3Schema:
         description: |-
           Plugin is the Schema for the plugins API. It registers an external plugin
           with the Everest platform, enabling its UI bundle to be loaded dynamically
-          and its backend to be reverse-proxied through the Everest server.
+          and its backend to be reverse-proxied through the Everest server. Its name
+          matches PluginNamePattern.
         properties:
           apiVersion:
             description: |-
@@ -81,6 +89,7 @@ spec:
                             resource:
                               description: Resource is the exact OpenEverest RBAC
                                 resource (e.g. "instances").
+                              maxLength: 63
                               pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                               type: string
                             verb:
@@ -99,6 +108,7 @@ spec:
                           - resource
                           - verb
                           type: object
+                        maxItems: 64
                         type: array
                         x-kubernetes-list-map-keys:
                         - verb
@@ -127,6 +137,7 @@ spec:
                             resource:
                               description: Resource is the exact OpenEverest RBAC
                                 resource (e.g. "instances").
+                              maxLength: 63
                               pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                               type: string
                             verb:
@@ -145,6 +156,7 @@ spec:
                           - resource
                           - verb
                           type: object
+                        maxItems: 64
                         type: array
                         x-kubernetes-list-map-keys:
                         - verb
@@ -159,13 +171,13 @@ spec:
                           enabled Plugin.
                         properties:
                           name:
-                            description: Name of the ServiceAccount.
+                            description: Name of the referenced object.
                             maxLength: 253
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                             type: string
                           namespace:
-                            description: Namespace of the ServiceAccount.
+                            description: Namespace of the referenced object.
                             maxLength: 63
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
@@ -174,6 +186,7 @@ spec:
                         - name
                         - namespace
                         type: object
+                        x-kubernetes-map-type: atomic
                     required:
                     - serviceAccountRef
                     type: object
@@ -182,28 +195,18 @@ spec:
                 description: Backend defines the optional backend contribution of
                   the plugin.
                 properties:
-                  credentialsSecretRef:
-                    description: |-
-                      CredentialsSecretRef references a Secret in the same namespace as
-                      the InstalledExtension entry whose "token" key is forwarded as the
-                      Authorization header to the external backend. Only meaningful when
-                      ExternalURL is set.
-                    properties:
-                      name:
-                        description: Name of the referenced Secret.
-                        maxLength: 253
-                        minLength: 1
-                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
-                        type: string
-                    required:
-                    - name
-                    type: object
-                    x-kubernetes-map-type: atomic
                   externalUrl:
                     description: |-
                       ExternalURL is the HTTPS base URL of an externally hosted backend
-                      (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
+                      (e.g. "https://sql-explorer.example.com"). Mutually exclusive with
+                      ServiceRef. It must be https, as the proxy forwards a delegated user
+                      token to the backend, and must not carry user info.
+                    maxLength: 2048
+                    pattern: ^https://[^/?#@]+([/?#].*)?$
                     type: string
+                    x-kubernetes-validations:
+                    - message: externalUrl must be a valid URL
+                      rule: isURL(self)
                   serviceRef:
                     description: |-
                       ServiceRef references an in-cluster Kubernetes Service.
@@ -212,9 +215,15 @@ spec:
                     properties:
                       name:
                         description: Name of the Service.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                         type: string
                       namespace:
                         description: Namespace of the Service.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                         type: string
                       port:
                         description: Port is the service port number.
@@ -227,13 +236,29 @@ spec:
                     - namespace
                     - port
                     type: object
+                    x-kubernetes-map-type: atomic
                 type: object
+                x-kubernetes-validations:
+                - message: exactly one of serviceRef or externalUrl is required
+                  rule: '[has(self.serviceRef), has(self.externalUrl)].exists_one(x,
+                    x)'
               compatibleHostVersions:
                 description: |-
                   CompatibleHostVersions is a SemVer range expression specifying which
                   OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
                   This is the API-compatibility gate: it guards the host application version,
                   which bumps for backend reasons unrelated to the UI runtime.
+
+                  The range is one or more alternatives separated by "||", each one or
+                  more comparators separated by spaces, and a comparator an optional
+                  operator (>=, <=, >, <, =, ^ or ~) followed by a full SemVer 2.0
+                  version without a "v" prefix. Partial versions, "x" wildcards and
+                  hyphen ranges are not accepted.
+                maxLength: 128
+                pattern: ^((>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                  +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*(
+                  *\|\| *(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                  +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*)*)?$
                 type: string
               compatibleUiContractVersions:
                 description: |-
@@ -241,29 +266,35 @@ spec:
                   UI-contract versions this plugin's frontend supports (e.g. "^18.0.0"). The
                   UI contract is the shared React major — the only runtime a bundled-MUI
                   plugin shares with the host (see issue #2661) — so this is checked
-                  separately from CompatibleHostVersions at load time.
+                  separately from CompatibleHostVersions at load time. It follows the
+                  syntax of CompatibleHostVersions.
+                maxLength: 128
+                pattern: ^((>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                  +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*(
+                  *\|\| *(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(
+                  +(>=|<=|>|<|=|\^|~)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)*)*)?$
                 type: string
               description:
                 description: Description is a short human-readable description of
                   what the plugin does.
+                maxLength: 1024
                 type: string
               displayName:
                 description: DisplayName is the human-readable name shown in the UI
                   sidebar.
+                maxLength: 63
                 type: string
-              enabled:
-                default: true
-                description: |-
-                  Enabled controls whether the plugin is active. A disabled plugin
-                  is not returned by the list endpoint and its proxy routes are inactive.
-                type: boolean
               frontend:
                 description: Frontend defines the optional frontend contribution of
                   the plugin.
                 properties:
                   bundleIntegrity:
-                    description: BundleIntegrity is an optional SRI hash for verifying
-                      the bundle.
+                    description: |-
+                      BundleIntegrity is an optional Subresource Integrity hash for verifying
+                      the bundle: one SHA-256, SHA-384 or SHA-512 digest in base64, prefixed
+                      with its algorithm and a hyphen (e.g. "sha384-" and the digest).
+                    maxLength: 128
+                    pattern: ^(sha256|sha384|sha512)-[A-Za-z0-9+/]+={0,2}$
                     type: string
                   bundlePath:
                     default: /main.js
@@ -271,58 +302,150 @@ spec:
                       BundlePath is the path on the backend that serves the plugin's
                       frontend ESM bundle (e.g. "/main.js"). The Everest server exposes
                       this as /v1/plugins/<name>/<bundlePath> for the UI to import().
+                      It is an absolute path of non-empty segments of unreserved URL
+                      characters, without "." or ".." segments, query or fragment, by the
+                      segment rule of PluginSpec.Icon.
+                    maxLength: 512
+                    pattern: ^(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))+$
                     type: string
                   extensionPoints:
                     description: |-
                       ExtensionPoints declares the UI extension points this plugin fills.
                       This enables the host to show/hide contributions before loading the bundle
-                      and enables RBAC-based filtering.
+                      and enables RBAC-based filtering. The list is replaced as a whole: its
+                      entries have no natural key, and the plugin's chart owns it.
                     items:
                       description: PluginExtensionPoint declares a single UI extension
                         point contribution.
                       properties:
                         icon:
-                          description: Icon is an optional icon identifier.
+                          description: |-
+                            Icon is the path of an image on the plugin's backend shown with the
+                            contribution (e.g. "/icon.png" for a "sidebarItem"). It is served
+                            like PluginSpec.Icon, as a declared asset of the plugin proxy, and
+                            follows the same rules.
+                          maxLength: 255
+                          pattern: ^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$
                           type: string
                         label:
                           description: Label is the human-readable label displayed
                             for this contribution.
+                          maxLength: 63
                           type: string
                         path:
-                          description: Path is an optional sub-path (used by "route"
-                            and tab-type extension points).
+                          description: |-
+                            Path is an optional sub-path (used by "route", tab-type and
+                            "providerCatalog" extension points): an absolute route (e.g.
+                            "/my-plugin") or a relative slug (e.g. "inspector" for a
+                            clusterDetailTab), with the segment rule of PluginSpec.Icon. For
+                            "providerCatalog" it is relative to the plugin's page, starts with "/"
+                            and does not repeat the plugin's name: "/providers" links to
+                            /plugins/<name>/providers, and no path links to the plugin's page.
+                          maxLength: 512
+                          pattern: ^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$
                           type: string
                         providers:
                           description: |-
                             Providers is an optional list of Provider names this extension point
                             applies to. Values match spec.providerRef.name on the Instance CR, e.g.
-                            "provider-percona-postgresql", "percona-server-mongodb",
-                            "percona-xtradb-cluster". Provider names are not prefix-consistent
-                            across providers; check the target provider's own definition.
+                            "percona-postgresql", "percona-server-mongodb",
+                            "percona-xtradb-cluster". A Provider is named after its bare engine,
+                            without the provider- prefix of its repository and chart.
                             When omitted or empty, the extension point is shown for all providers.
                           items:
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                             type: string
+                          maxItems: 32
                           type: array
+                          x-kubernetes-list-type: set
                         type:
                           description: |-
-                            Type is the kind of extension point (e.g. "route", "sidebarItem",
-                            "clusterDetailTab", "clusterAction", "clusterCard",
-                            "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
-                            "instanceEditFormSection", "themeOverride").
+                            Type is the kind of extension point: one the UI implements. Types may
+                            be added, so a client ignores an extension point whose type it does
+                            not know.
+
+                            "providerCatalog" is only declared here, never registered by the
+                            bundle: it names a page of the plugin listing providers that aren't
+                            installed yet, and the UI links to it, using Label and Path, without
+                            loading the plugin, e.g. when no provider is installed. A catalog of
+                            anything else would be a type of its own.
+                          enum:
+                          - route
+                          - sidebarItem
+                          - clusterDetailTab
+                          - clusterAction
+                          - clusterCard
+                          - globalDashboardWidget
+                          - settingsPanel
+                          - instanceCreateFormSection
+                          - instanceEditFormSection
+                          - providerCatalog
+                          maxLength: 63
                           type: string
                       required:
                       - type
                       type: object
+                      x-kubernetes-validations:
+                      - message: a providerCatalog path must start with /
+                        rule: self.type != 'providerCatalog' || !has(self.path) ||
+                          self.path.startsWith('/')
+                    maxItems: 64
                     type: array
+                    x-kubernetes-list-type: atomic
                 type: object
               icon:
-                description: Icon is a URL to the plugin's icon image.
+                description: |-
+                  Icon is the path of the plugin's icon image on its backend (e.g.
+                  "/icon.png"). The plugin proxy serves it under
+                  /v1/clusters/<cluster>/plugins/<name>/ without authentication, as a
+                  declared asset. URLs of other servers are not accepted. Prefer
+                  IconData, which needs no request to the backend.
+
+                  The pattern accepts a relative or absolute path of non-empty segments
+                  of unreserved URL characters, without "." or ".." segments: a segment
+                  is up to two dots and then a character other than a dot, or three
+                  dots or more. It has no scheme, host, query, fragment or escapes, so
+                  it always names a file of this plugin.
+                maxLength: 255
+                pattern: ^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$
+                type: string
+              iconData:
+                description: IconData is the plugin's icon, inlined as a PNG or WebP
+                  data URL.
+                maxLength: 21871
+                pattern: ^data:image/(png|webp);base64,([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
+                type: string
+                x-kubernetes-validations:
+                - message: must be a PNG or WebP image whose data URL media type matches
+                    its contents
+                  rule: self.startsWith('data:image/png;base64,iVBORw0KGgo') || (self.startsWith('data:image/webp;base64,UklGR')
+                    && size(self) >= 39 && self.substring(35, 39) == 'RUJQ')
+                - message: must hold at most 16 KiB (16384 bytes) of image data
+                  rule: '(size(self) - (self.startsWith(''data:image/png;'') ? 22
+                    : 23)) / 4 * 3 - (self.endsWith(''=='') ? 2 : (self.endsWith(''='')
+                    ? 1 : 0)) <= 16384'
+              state:
+                default: Enabled
+                description: |-
+                  State controls whether the plugin is active. A Disabled plugin is
+                  not returned by the list endpoint, its proxy routes are inactive and
+                  it is issued no API tokens. More states may be added, so a client
+                  that meets one it does not know treats the plugin as not Enabled.
+                enum:
+                - Enabled
+                - Disabled
                 type: string
               vendor:
                 description: Vendor is the name of the plugin author or organisation.
+                maxLength: 63
                 type: string
               version:
-                description: Version is the SemVer version of the plugin.
+                description: |-
+                  Version is the SemVer 2.0 version of the plugin (e.g. "1.2.0"), without
+                  a "v" prefix.
+                maxLength: 63
+                pattern: ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$
                 type: string
             required:
             - displayName
@@ -385,6 +508,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -393,6 +517,10 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: a Plugin name must be a lowercase letter followed by at most 62
+            lowercase letters, digits and hyphens
+          rule: self.metadata.name.matches('^[a-z][a-z0-9-]{0,62}$')
     served: true
     storage: true
     subresources:

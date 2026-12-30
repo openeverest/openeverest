@@ -16,52 +16,53 @@ package plan
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
-	"helm.sh/helm/v3/pkg/repo"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
-// DefaultCoreRepository is the Helm repository of OpenEverest's chart.
-const DefaultCoreRepository = "https://openeverest.github.io/helm-charts/"
+// DefaultCoreChart is the OCI repository of OpenEverest's chart, where the
+// Release workflow publishes the chart of every core release, signed,
+// under the release's version.
+const DefaultCoreChart = "oci://ghcr.io/openeverest/charts/" + helmx.CoreChart
+
+// ChartPuller pulls a chart from an OCI registry: providers.OCICharts.
+type ChartPuller interface {
+	// Pull returns the archive of the chart at ref, an oci:// reference,
+	// of version, and the digest of its manifest, which must be digest
+	// unless digest is "".
+	Pull(ctx context.Context, ref, version, digest string) ([]byte, string, error)
+}
 
 // CoreChart is where the OpenEverest chart the migration installs comes
 // from.
 type CoreChart struct {
 	// Path, when set, is a chart archive or directory to use instead of
-	// the repository's, for development builds and tests.
+	// the published one, for development builds and tests.
 	Path string
-	// Repository is the Helm repository, DefaultCoreRepository by default.
-	Repository string
+	// Ref is the chart's OCI repository, DefaultCoreChart by default.
+	Ref string
 	// Version is the chart's version: the tool's.
 	Version string
-	// HTTPClient fetches from the repository, one whose requests time out
-	// after fetchTimeout by default.
-	HTTPClient *http.Client
+	// Puller pulls it, unless Path is set.
+	Puller ChartPuller
 }
 
 // coreChart puts the core chart in the work directory, and returns its
@@ -72,9 +73,10 @@ func coreChart(ctx context.Context, workdir string, src CoreChart) (planfile.Cha
 		if err != nil {
 			return planfile.ChartLock{}, fmt.Errorf("load the chart of --core-chart: %w", err)
 		}
-		if ch.Name() != helmx.CoreChart || ch.Metadata.Version == "" || strings.HasPrefix(ch.Metadata.Version, "1.") {
-			return planfile.ChartLock{}, fmt.Errorf("--core-chart %s is chart %s %s, not %s 2.x",
-				src.Path, ch.Name(), ch.Metadata.Version, helmx.CoreChart,
+		if ch.Name() != helmx.CoreChart || ch.Metadata.Version == "" || ch.Metadata.AppVersion == "" ||
+			strings.HasPrefix(ch.Metadata.AppVersion, "1.") {
+			return planfile.ChartLock{}, fmt.Errorf("--core-chart %s is chart %s %s with appVersion %q, not %s with appVersion 2.x",
+				src.Path, ch.Name(), ch.Metadata.Version, ch.Metadata.AppVersion, helmx.CoreChart,
 			)
 		}
 		lock := planfile.ChartLock{
@@ -94,44 +96,43 @@ func coreChart(ctx context.Context, workdir string, src CoreChart) (planfile.Cha
 		return planfile.ChartLock{}, errors.New("this is a development build of the tool, whose OpenEverest chart isn't " +
 			"published: pass the chart to install with --core-chart")
 	}
-	repoURL := src.Repository
-	if repoURL == "" {
-		repoURL = DefaultCoreRepository
+	if src.Puller == nil {
+		return planfile.ChartLock{}, errors.New("no registry client to pull the OpenEverest chart with")
 	}
-	lock := planfile.ChartLock{
-		Chart: strings.TrimSuffix(repoURL, "/") + "/" + helmx.CoreChart, Version: version,
-		File: planfile.ChartFile(helmx.CoreChart, version),
+	ref := src.Ref
+	if ref == "" {
+		ref = DefaultCoreChart
 	}
-	cv, err := coreChartVersion(ctx, src.HTTPClient, repoURL, version)
+	lock := planfile.ChartLock{Chart: ref, Version: version, File: planfile.ChartFile(helmx.CoreChart, version)}
+	data, digest, err := src.Puller.Pull(ctx, ref, version, "")
 	if err != nil {
-		return planfile.ChartLock{}, err
+		return planfile.ChartLock{}, fmt.Errorf("pull the OpenEverest chart: %w", err)
 	}
-	lock.IndexDigest = cv.Digest
-	// A published chart never changes: keep the copy of an earlier plan,
-	// if it is the archive the repository's index lists.
-	if verifyIndexDigest(lock.Path(workdir), cv.Digest) != nil {
-		data, err := fetchChart(ctx, src.HTTPClient, repoURL, cv)
-		if err != nil {
-			return planfile.ChartLock{}, err
-		}
-		if err := state.WriteFile(lock.Path(workdir), data); err != nil {
-			return planfile.ChartLock{}, fmt.Errorf("keep the chart in the work directory: %w", err)
-		}
+	lock.IndexDigest = digest
+	if err := state.WriteFile(lock.Path(workdir), data); err != nil {
+		return planfile.ChartLock{}, fmt.Errorf("keep the chart in the work directory: %w", err)
+	}
+	if err := checkAppVersion(lock.Path(workdir), version); err != nil {
+		return planfile.ChartLock{}, err
 	}
 	lock.ArchiveSHA256, err = planfile.FileSHA256(lock.Path(workdir))
 	return lock, err
 }
 
-// verifyIndexDigest checks that the archive at path has digest, the
-// sha256 a Helm repository's index lists for it; an index without digests
-// has the archive checked only by the lockfile.
-func verifyIndexDigest(path, digest string) error {
-	sum, err := planfile.FileSHA256(path)
+// checkAppVersion checks that the core chart archive at path carries the
+// OpenEverest release version, the tool's: the release a chart carries is
+// its appVersion, which the core chart keeps equal to its version. The
+// tool selects its chart by version, as Helm does, and refuses one whose
+// appVersion says another release.
+func checkAppVersion(path, version string) error {
+	ch, err := loader.Load(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("load the chart %s: %w", path, err)
 	}
-	if digest != "" && sum != strings.TrimPrefix(digest, "sha256:") {
-		return fmt.Errorf("%w: %s has sha256 %s, the repository's index lists %s", planfile.ErrChartDigest, path, sum, digest)
+	if ch.Metadata.AppVersion != version {
+		return fmt.Errorf("chart %s %s has appVersion %q, not %s: it carries another OpenEverest release than this tool's",
+			ch.Name(), ch.Metadata.Version, ch.Metadata.AppVersion, version,
+		)
 	}
 	return nil
 }
@@ -147,87 +148,6 @@ func copyChart(src, dst string, ch *chart.Chart) error {
 		return state.WriteFile(dst, data)
 	}
 	return writeChart(dst, ch)
-}
-
-// FetchCoreChart downloads version of OpenEverest's chart from the Helm
-// repository at repoURL, checked against the digest its index lists, and
-// returns it with that digest.
-func FetchCoreChart(ctx context.Context, c *http.Client, repoURL, version string) ([]byte, string, error) {
-	cv, err := coreChartVersion(ctx, c, repoURL, version)
-	if err != nil {
-		return nil, "", err
-	}
-	data, err := fetchChart(ctx, c, repoURL, cv)
-	return data, cv.Digest, err
-}
-
-// coreChartVersion returns the entry of version of OpenEverest's chart in
-// the index of the Helm repository at repoURL.
-func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version string) (*repo.ChartVersion, error) {
-	if c == nil {
-		c = defaultClient
-	}
-	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
-	if err != nil {
-		return nil, fmt.Errorf("parse the chart repository %s: %w", repoURL, err)
-	}
-	data, err := get(ctx, c, base.JoinPath("index.yaml").String())
-	if err != nil {
-		return nil, fmt.Errorf("read the index of %s: %w", repoURL, err)
-	}
-	idx := &repo.IndexFile{}
-	if err := yaml.Unmarshal(data, idx); err != nil {
-		return nil, fmt.Errorf("decode the index of %s: %w", repoURL, err)
-	}
-	cv, err := idx.Get(helmx.CoreChart, version)
-	if err != nil || len(cv.URLs) == 0 {
-		return nil, fmt.Errorf("the repository %s has no chart %s %s", repoURL, helmx.CoreChart, version)
-	}
-	return cv, nil
-}
-
-// fetchChart downloads the chart of the index entry cv of the Helm
-// repository at repoURL, and checks it against the entry's digest.
-func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.ChartVersion) ([]byte, error) {
-	if c == nil {
-		c = defaultClient
-	}
-	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
-	if err != nil {
-		return nil, fmt.Errorf("parse the chart repository %s: %w", repoURL, err)
-	}
-	u, err := base.Parse(cv.URLs[0])
-	if err != nil {
-		return nil, fmt.Errorf("the URL of chart %s %s: %w", cv.Name, cv.Version, err)
-	}
-	data, err := get(ctx, c, u.String())
-	if err != nil {
-		return nil, fmt.Errorf("download chart %s %s: %w", cv.Name, cv.Version, err)
-	}
-	sum := sha256.Sum256(data)
-	if got := hex.EncodeToString(sum[:]); cv.Digest != "" && got != strings.TrimPrefix(cv.Digest, "sha256:") {
-		return nil, fmt.Errorf("%w: chart %s %s downloaded from %s has sha256 %s, but the repository's index lists %s",
-			planfile.ErrChartDigest, cv.Name, cv.Version, u, got, cv.Digest,
-		)
-	}
-	return data, nil
-}
-
-const (
-	// maxChartSize bounds the size of a chart or a repository's index.
-	maxChartSize = 64 << 20
-	// fetchTimeout bounds a request of a chart or a repository's index,
-	// so that a stalled connection fails, and is retried.
-	fetchTimeout = 2 * time.Minute
-)
-
-// defaultClient fetches charts when the caller gives no client.
-//
-//nolint:gochecknoglobals // shared, as http.DefaultClient is.
-var defaultClient = &http.Client{Timeout: fetchTimeout}
-
-func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
-	return netretry.Get(ctx, c, u, nil, maxChartSize)
 }
 
 // saveChart keeps ch in the work directory as lock.File, unless it is
@@ -269,9 +189,9 @@ func writeChart(p string, ch *chart.Chart) error {
 // classes are what a provider or monitoring chart installs that the
 // conversion reads: its Provider, BackupClasses and MonitoringClasses.
 type classes struct {
-	Provider          *corev1alpha1.Provider
-	BackupClasses     []*backupv1alpha1.BackupClass
-	MonitoringClasses []*monitoringv1alpha1.MonitoringClass
+	Provider          *oecorev1.Provider
+	BackupClasses     []*backupv1.BackupClass
+	MonitoringClasses []*monitoringv1.MonitoringClass
 }
 
 // renderClasses renders ch with its default values, as release in
@@ -316,15 +236,15 @@ func (c *classes) add(o *unstructured.Unstructured) error {
 	gvk := o.GroupVersionKind()
 	var into any
 	switch {
-	case gvk.Group == corev1alpha1.GroupVersion.Group && gvk.Kind == "Provider":
-		c.Provider = &corev1alpha1.Provider{}
+	case gvk.Group == oecorev1.GroupVersion.Group && gvk.Kind == "Provider":
+		c.Provider = &oecorev1.Provider{}
 		into = c.Provider
-	case gvk.Group == backupv1alpha1.GroupVersion.Group && gvk.Kind == "BackupClass":
-		bc := &backupv1alpha1.BackupClass{}
+	case gvk.Group == backupv1.GroupVersion.Group && gvk.Kind == "BackupClass":
+		bc := &backupv1.BackupClass{}
 		c.BackupClasses = append(c.BackupClasses, bc)
 		into = bc
-	case gvk.Group == monitoringv1alpha1.GroupVersion.Group && gvk.Kind == "MonitoringClass":
-		mc := &monitoringv1alpha1.MonitoringClass{}
+	case gvk.Group == monitoringv1.GroupVersion.Group && gvk.Kind == "MonitoringClass":
+		mc := &monitoringv1.MonitoringClass{}
 		c.MonitoringClasses = append(c.MonitoringClasses, mc)
 		into = mc
 	default:

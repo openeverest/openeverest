@@ -255,6 +255,6 @@ func newRelease(namespace, name string, revision int, status release.Status, cha
 		Namespace: namespace,
 		Version:   revision,
 		Info:      &release.Info{Status: status, FirstDeployed: helmtime.Time{Time: first}},
-		Chart:     &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version}},
+		Chart:     &chart.Chart{Metadata: &chart.Metadata{Name: chartName, Version: version, AppVersion: version}},
 	}
 }

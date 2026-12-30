@@ -21,21 +21,21 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
 )
 
 func TestDestinationReadinessChanged(t *testing.T) {
 	t.Parallel()
-	destination := func(attached int32, generation int64, ready ...metav1.Condition) *monitoringv1alpha1.MonitoringDestination {
-		return &monitoringv1alpha1.MonitoringDestination{
+	destination := func(attached int32, generation int64, ready ...metav1.Condition) *monitoringv1.MonitoringDestination {
+		return &monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{Name: "pmm-prod", Namespace: "team-a", Generation: generation},
-			Status:     monitoringv1alpha1.MonitoringDestinationStatus{AttachedInstances: attached, Conditions: ready},
+			Status:     monitoringv1.MonitoringDestinationStatus{AttachedInstances: attached, Conditions: ready},
 		}
 	}
 	ready := func(status metav1.ConditionStatus, reason, message string, observedGeneration int64) metav1.Condition {
 		return metav1.Condition{
-			Type: monitoringv1alpha1.MonitoringDestinationConditionReady, Status: status, Reason: reason,
+			Type: monitoringv1.MonitoringDestinationConditionReady, Status: status, Reason: reason,
 			Message: message, ObservedGeneration: observedGeneration,
 		}
 	}
@@ -43,7 +43,7 @@ func TestDestinationReadinessChanged(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		old, new *monitoringv1alpha1.MonitoringDestination
+		old, new *monitoringv1.MonitoringDestination
 		want     bool
 	}{
 		{name: "first probe", old: destination(0, 2), new: destination(0, 2, ok), want: true},

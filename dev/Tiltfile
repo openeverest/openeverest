@@ -4,8 +4,6 @@ def str2bool(v):
 
 # ===========================
 # CONSTANTS
-EVEREST_NAMESPACE = 'everest-system'
-EVEREST_MONITORING_NAMESPACE = 'everest-monitoring'
 UI_ADMIN_PASSWORD = 'admin'
 
 # Load Config
@@ -32,6 +30,11 @@ if os.path.exists(local_env_file):
     print ('Loading local .env file={0}'.format(local_env_file))
     dotenv(fn=local_env_file)
 
+# The namespace core is installed into. Fresh installs use
+# openeverest-system; set OPENEVEREST_NAMESPACE to try another.
+OPENEVEREST_NAMESPACE = os.getenv('OPENEVEREST_NAMESPACE', 'openeverest-system')
+print('Installing OpenEverest into namespace: {0}'.format(OPENEVEREST_NAMESPACE))
+
 k8s_context = os.getenv('K8S_CONTEXT', '')
 if k8s_context:
     print('Using Kubernetes context: {0}'.format(k8s_context))
@@ -54,9 +57,8 @@ if not os.path.exists(frontend_dir):
     fail('Frontend dir does not exist: {0}'.format(frontend_dir))
 print('Using frontend dir: {0}'.format(frontend_dir))
 
-everest_chart_dir = os.getenv('EVEREST_CHART_DIR')
-if not everest_chart_dir:
-    fail('EVEREST_CHART_DIR must be set')
+# The chart in this checkout, unless OPENEVEREST_CHART_DIR names another.
+everest_chart_dir = os.getenv('OPENEVEREST_CHART_DIR') or '{0}/charts/openeverest'.format(backend_dir)
 everest_chart_dir = os.path.realpath(everest_chart_dir)
 if not os.path.exists(everest_chart_dir):
     fail('Chart dir does not exist: {0}'.format(everest_chart_dir))
@@ -70,7 +72,7 @@ print('Using chart dir: {0}'.format(everest_chart_dir))
 
 # Check for Everest server backend Go build options
 go_default_build_env = 'CGO_ENABLED=0 GOOS=linux'
-everest_backend_build_env = os.getenv('EVEREST_BACKEND_BUILD_ENV', go_default_build_env)
+everest_backend_build_env = os.getenv('OPENEVEREST_BACKEND_BUILD_ENV', go_default_build_env)
 print('Using Everest server backend build ENV vars: {0}'.format(everest_backend_build_env))
 
 # External resources set up
@@ -81,7 +83,7 @@ if docker_registry_url:
     default_registry(docker_registry_url)
 
 # Check for Everest debug
-everest_debug = str2bool(os.getenv('EVEREST_DEBUG', 'False'))
+everest_debug = str2bool(os.getenv('OPENEVEREST_DEBUG', 'False'))
 print('Using Everest debug: {0}'.format(everest_debug))
 
 # Check whether we need to create backup storage
@@ -103,10 +105,10 @@ watch_settings(
 
 # Create namespace
 load('ext://namespace', 'namespace_create')
-namespace_create(EVEREST_NAMESPACE)
+namespace_create(OPENEVEREST_NAMESPACE)
 k8s_resource(
   objects=[
-    '{0}:namespace'.format(EVEREST_NAMESPACE)
+    '{0}:namespace'.format(OPENEVEREST_NAMESPACE)
   ],
   new_name='everest-namespace',
 )
@@ -128,7 +130,7 @@ k8s_resource(
 
 for namespace in namespaces:
   local_resource('update-label-%s' % namespace, 
-  cmd='kubectl label namespace %s --overwrite app.kubernetes.io/managed-by=everest' % namespace, 
+  cmd='kubectl label namespace %s --overwrite openeverest.io/managed-namespace=true' % namespace, 
   resource_deps = [
     'namespaces',
   ])
@@ -157,18 +159,6 @@ def helm_remote_deps_present(chart_dir):
         if not os.path.exists(tgz):
             print('Missing helm dep, will run make deps: {0}'.format(tgz))
             return False
-    # Check pmm3 subchart (has its own remote dependency)
-    pmm3_lock_file = '{0}/charts/pmm3/Chart.lock'.format(chart_dir)
-    if os.path.exists(pmm3_lock_file):
-        pmm3_lock = read_yaml(pmm3_lock_file)
-        if pmm3_lock:
-            for dep in pmm3_lock.get('dependencies', []):
-                if dep.get('repository', '').startswith('file://'):
-                    continue
-                tgz = '{0}/charts/pmm3/charts/{1}-{2}.tgz'.format(chart_dir, dep['name'], dep['version'])
-                if not os.path.exists(tgz):
-                    print('Missing helm dep, will run make deps: {0}'.format(tgz))
-                    return False
     return True
 
 # Synchronous guard: runs 'make deps' only when .tgz files are missing (first clone,
@@ -187,8 +177,7 @@ if not helm_remote_deps_present(everest_chart_dir):
 # This correctly handles checking out older versions that may remove .tgz files.
 local_resource(
     'helm-deps',
-    '''if GOWORK=off go tool -modfile="{go_mod}" helm dependency list "{chart_dir}" | grep -q missing || \
-   GOWORK=off go tool -modfile="{go_mod}" helm dependency list "{chart_dir}/charts/pmm3" | grep -q missing; then
+    '''if GOWORK=off go tool -modfile="{go_mod}" helm dependency list "{chart_dir}" | grep -q missing; then
     HELM='GOWORK=off go tool -modfile="{go_mod}" helm' make -C "{chart_dir}" deps-build
 else
     echo "Helm deps already up to date, skipping"
@@ -198,15 +187,12 @@ fi'''.format(
     ),
     deps=[
         '{0}/Chart.lock'.format(everest_chart_dir),
-        '{0}/charts/pmm3/Chart.lock'.format(everest_chart_dir),
     ],
     labels=['everest'],
 )
 
 everest_helm_set = [
     'telemetry=false',
-    'upgrade.preflightChecks=false',
-    'monitoringNamespace={0}'.format(EVEREST_MONITORING_NAMESPACE),
     'server.initialAdminPassword={0}'.format(UI_ADMIN_PASSWORD),
 ]
 if not enable_plugin_hub:
@@ -216,14 +202,14 @@ elif not enable_plugin_hub_installer:
 
 everest_yaml = helm(
     everest_chart_dir,
-    name='everest',
-    namespace=EVEREST_NAMESPACE,
+    name='openeverest',
+    namespace=OPENEVEREST_NAMESPACE,
     skip_crds=True,
     values=['./helm-values/webhook-tls-cert-values.yaml'],
     set=everest_helm_set,
 )
 # Helm hooks (upgrade preflight checks) are not needed in a dev environment.
-hooks_yaml, everest_yaml = filter_yaml(everest_yaml, kind='Job', namespace=EVEREST_NAMESPACE)
+hooks_yaml, everest_yaml = filter_yaml(everest_yaml, kind='Job', namespace=OPENEVEREST_NAMESPACE)
 # Built-in BackupStorageClasses are deployed from this repo's config/backupstorageclasses
 # (see backup-storage-classes below) so local changes apply without regenerating the chart.
 chart_backup_storage_classes_yaml, everest_yaml = filter_yaml(everest_yaml, kind='BackupStorageClass')
@@ -236,10 +222,10 @@ def patch_everest_debug(in_yaml):
   print('Patching Everest Server deployment for running with debugger')
   objects = decode_yaml_stream(in_yaml)
   for o in objects:
-    if o.get('kind') == 'Deployment' and o.get('metadata').get('name') == 'everest-server':
+    if o.get('kind') == 'Deployment' and o.get('metadata').get('name') == 'openeverest-server':
       o['spec']['template']['spec']['securityContext']= {'runAsNonRoot': False}
       for c in o['spec']['template']['spec']['containers']:
-        if c.get('name') == 'everest':
+        if c.get('name') == 'server':
           c['ports'] = [{'containerPort': 8080}, {'containerPort': 40000}]
           # In debugger mode the process may be in paused state, need to avoid pod restart
           c['readinessProbe'] = None
@@ -256,18 +242,18 @@ CONTROLLER_TILT_IMAGE = 'ghcr.io/openeverest/openeverest:tilt-controller'
 def patch_server_tilt_image(in_yaml):
   objects = decode_yaml_stream(in_yaml)
   for o in objects:
-    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'everest-server':
+    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'openeverest-server':
       for c in o['spec']['template']['spec']['containers']:
-        if c.get('name') == 'everest':
+        if c.get('name') == 'server':
           c['image'] = SERVER_TILT_IMAGE
   return encode_yaml_stream(objects)
 
 def patch_controller_tilt_image(in_yaml):
   objects = decode_yaml_stream(in_yaml)
   for o in objects:
-    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'everest-controller':
+    if o.get('kind') == 'Deployment' and o.get('metadata', {}).get('name') == 'openeverest-controller':
       for c in o['spec']['template']['spec']['containers']:
-        if c.get('name') == 'manager':
+        if c.get('name') == 'controller':
           c['image'] = CONTROLLER_TILT_IMAGE
   return encode_yaml_stream(objects)
 
@@ -295,7 +281,7 @@ if enable_frontend:
 
   local_resource(
     'frontend-build',
-    'make -C "{0}" build EVEREST_OUT_DIR="{1}/public/dist"'.format(frontend_dir, backend_dir),
+    'make -C "{0}" build OPENEVEREST_OUT_DIR="{1}/public/dist"'.format(frontend_dir, backend_dir),
     deps=[
         '{0}/apps'.format(frontend_dir),
     ],
@@ -313,7 +299,7 @@ if enable_frontend:
 # Live update the Everest container without generating a new pod
 everest_build_target='build'
 everest_target='dev'
-everest_entrypoint=["/home/everest/everest-api"]
+everest_entrypoint=["/home/everest/openeverest-server"]
 everest_port_forwards=[
     port_forward(8080, 8080, 'Everest Server API'),
 ]
@@ -328,7 +314,7 @@ if everest_debug:
         "--continue=true",
         "--accept-multiclient=true",
         "exec",
-        "/home/everest/everest-api",
+        "/home/everest/openeverest-server",
         "--",
     ]
     everest_port_forwards=[
@@ -338,13 +324,12 @@ if everest_debug:
 
 local_resource(
     'backend-generate',
-    'make -C "{0}" gen'.format(backend_dir),
+    'make -C "{0}" generate'.format(backend_dir),
     deps=[
         '{0}/api'.format(backend_dir),
         '{0}/internal/server/handlers'.format(backend_dir),
         '{0}/pkg/kubernetes'.format(backend_dir),
         '{0}/pkg/rbac'.format(backend_dir),
-        '{0}/pkg/version_service'.format(backend_dir),
         ],
     ignore=[
         '{0}/**/mocks'.format(backend_dir),
@@ -388,7 +373,7 @@ local_resource(
     labels=["everest"]
 )
 
-# Server image: restart wrapper runs ./everest-api.
+# Server image: restart wrapper runs ./openeverest-server.
 # Both binaries must be in the build context because the Dockerfile copies both.
 docker_build_with_restart(SERVER_TILT_IMAGE,
   context=backend_dir,
@@ -397,35 +382,34 @@ docker_build_with_restart(SERVER_TILT_IMAGE,
   entrypoint=everest_entrypoint,
   only=['{0}/bin/everest'.format(backend_dir), '{0}/bin/manager'.format(backend_dir)],
   live_update=[
-    sync('{0}/bin/everest'.format(backend_dir), '/home/everest/everest-api'),
+    sync('{0}/bin/everest'.format(backend_dir), '/home/everest/openeverest-server'),
   ]
 )
 
 # Controller image: separate Tilt-local image ref so the restart wrapper
-# uses /home/everest/everest-controller instead of /home/everest/everest-api.
+# uses /home/everest/openeverest-controller instead of /home/everest/openeverest-server.
 docker_build_with_restart(CONTROLLER_TILT_IMAGE,
   context=backend_dir,
   dockerfile='./everest.Dockerfile',
   target=everest_target,
-  entrypoint=['/home/everest/everest-controller'],
+  entrypoint=['/home/everest/openeverest-controller'],
   only=['{0}/bin/everest'.format(backend_dir), '{0}/bin/manager'.format(backend_dir)],
   live_update=[
-    sync('{0}/bin/manager'.format(backend_dir), '/home/everest/everest-controller'),
+    sync('{0}/bin/manager'.format(backend_dir), '/home/everest/openeverest-controller'),
   ]
 )
 
 k8s_resource(
-    workload='everest-server',
+    workload='openeverest-server',
     objects=[
-    'openeverest-initial-admin-password:secret:{0}'.format(EVEREST_NAMESPACE),
-    'everest-jwt:secret:{0}'.format(EVEREST_NAMESPACE),
-    'everest-rbac:configmap:{0}'.format(EVEREST_NAMESPACE),
-    'everest-settings:configmap:{0}'.format(EVEREST_NAMESPACE),
-    'everest-admin-role:role:{0}'.format(EVEREST_NAMESPACE),
-    'everest-admin-cluster-role:clusterrole',
-    'everest-admin-cluster-role-binding:clusterrolebinding',
-    'everest-admin:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
-    'everest-admin-role-binding:rolebinding'
+    # openeverest-jwt, openeverest-rbac and openeverest-settings aren't
+    # rendered: the server creates them (see the chart's README).
+    'openeverest-initial-admin-password:secret:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-server:role:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-server:clusterrole',
+    'openeverest-server:clusterrolebinding',
+    'openeverest-server:serviceaccount:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-server:rolebinding'
     ],
     resource_deps = [
       'everest-namespace',
@@ -438,14 +422,14 @@ k8s_resource(
 )
 
 k8s_resource(
-    workload='everest-controller',
+    workload='openeverest-controller',
     objects=[
-    'everest-controller-manager:serviceaccount:{0}'.format(EVEREST_NAMESPACE),
-    'everest-controller-leader-election-role:role:{0}'.format(EVEREST_NAMESPACE),
-    'everest-controller-manager-role:clusterrole',
-    'everest-controller-leader-election-rolebinding:rolebinding:{0}'.format(EVEREST_NAMESPACE),
-    'everest-controller-manager-rolebinding:clusterrolebinding',
-    'everest-controller-webhook-server-cert:secret:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-controller:serviceaccount:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-controller-leader-election:role:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-controller:clusterrole',
+    'openeverest-controller-leader-election:rolebinding:{0}'.format(OPENEVEREST_NAMESPACE),
+    'openeverest-controller:clusterrolebinding',
+    'openeverest-controller-webhook-tls:secret:{0}'.format(OPENEVEREST_NAMESPACE),
     ],
     resource_deps = [
       'everest-namespace',
@@ -577,7 +561,7 @@ k8s_resource(
 # The plugin-hub subchart (helm dep of the everest chart) ships a Plugin CR.
 # Its CRD is applied by the 'crds' resource above; without this explicit
 # dependency Tilt may try to apply the CR before the CRD is established
-# ("no matches for kind Plugin in version extensions.openeverest.io/v1alpha1").
+# ("no matches for kind Plugin in version extensions.openeverest.io/v1").
 # The Deployment/Service use `plugin-hub.fullname` → `everest-plugin-hub`,
 # but the Plugin CR uses `{{ .Chart.Name }}` → `plugin-hub`.
 # Skipped entirely when disabled via `enablePluginHub: false`, since the helm

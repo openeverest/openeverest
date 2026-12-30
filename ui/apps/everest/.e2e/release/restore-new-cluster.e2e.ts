@@ -105,7 +105,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         try {
           const cleanupToken = await getCITokenFromLocalStorage();
           const ctx = await apiRequest.newContext({
-            baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+            baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
           });
           for (const name of [clusterName, restoredClusterName]) {
             await ctx.delete(
@@ -393,7 +393,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
           .first()
           .textContent();
 
-        await findRowAndClickActions(page, firstBackup, 'Create New DB');
+        await findRowAndClickActions(page, firstBackup, 'Create new instance');
         await expect(
           page.getByTestId('select-input-backup-name')
         ).not.toBeEmpty();

@@ -31,7 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
@@ -74,7 +74,7 @@ func NewListRunner(cfg Config, l *zap.SugaredLogger) *ListRunner {
 // or as raw JSON. Credentials are never part of the response: a BackupStorage only
 // names the Secret that holds them.
 func (sl *ListRunner) Run(ctx context.Context, opts ListOptions, cfgPath string) error {
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: sl.config.Pretty}, sl.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: sl.config.Pretty}, sl.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func backupStorageBucket(bs *client.BackupStorage) string {
 // the controller has set it.
 func backupStorageAccepted(bs *client.BackupStorage) string {
 	for _, cond := range bs.Status.Conditions {
-		if cond.Type == backupv1alpha1.BackupStorageConditionAccepted {
+		if cond.Type == backupv1.BackupStorageConditionAccepted {
 			return string(cond.Status)
 		}
 	}

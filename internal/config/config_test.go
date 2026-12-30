@@ -37,7 +37,7 @@ func TestParseConfigAccessTokenTTL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.ttl, func(t *testing.T) {
-			t.Setenv("NAMESPACE", "everest-system")
+			t.Setenv("NAMESPACE", "openeverest-system")
 			if tt.ttl != "" {
 				t.Setenv("ACCESS_TOKEN_TTL", tt.ttl)
 			}
@@ -66,7 +66,7 @@ func TestParseConfigReviewRequestsInFlightPerUser(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {
-			t.Setenv("NAMESPACE", "everest-system")
+			t.Setenv("NAMESPACE", "openeverest-system")
 			if tt.value != "" {
 				t.Setenv("REVIEW_REQUESTS_IN_FLIGHT_PER_USER", tt.value)
 			}
@@ -95,7 +95,7 @@ func TestParseConfigEventStreamsPerUser(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {
-			t.Setenv("NAMESPACE", "everest-system")
+			t.Setenv("NAMESPACE", "openeverest-system")
 			if tt.value != "" {
 				t.Setenv("EVENT_STREAMS_PER_USER", tt.value)
 			}
@@ -124,7 +124,7 @@ func TestParseConfigPasswordHashConcurrency(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {
-			t.Setenv("NAMESPACE", "everest-system")
+			t.Setenv("NAMESPACE", "openeverest-system")
 			if tt.value != "" {
 				t.Setenv("PASSWORD_HASH_CONCURRENCY", tt.value)
 			}
@@ -150,7 +150,7 @@ func TestParseConfigMetricsBindAddress(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {
-			t.Setenv("NAMESPACE", "everest-system")
+			t.Setenv("NAMESPACE", "openeverest-system")
 			t.Setenv("METRICS_BIND_ADDRESS", tt.value)
 			c, err := ParseConfig()
 			require.NoError(t, err)
@@ -166,7 +166,7 @@ func TestParseConfigWorkloadTokenAudience(t *testing.T) {
 		want     string
 		wantErr  bool
 	}{
-		{name: "default", want: "openeverest-workload:everest-system"},
+		{name: "default", want: "openeverest-workload:openeverest-system"},
 		{name: "explicit", audience: "openeverest-workload:prod-eu", want: "openeverest-workload:prod-eu"},
 		{name: "blank", audience: "  ", wantErr: true},
 		{name: "Kubernetes API URL", audience: "https://kubernetes.default.svc.cluster.local", wantErr: true},
@@ -175,7 +175,7 @@ func TestParseConfigWorkloadTokenAudience(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("NAMESPACE", "everest-system")
+			t.Setenv("NAMESPACE", "openeverest-system")
 			if tt.audience != "" {
 				t.Setenv("WORKLOAD_TOKEN_AUDIENCE", tt.audience)
 			}

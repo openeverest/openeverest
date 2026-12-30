@@ -35,7 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	monitoringcontroller "github.com/openeverest/openeverest/v2/internal/controller/monitoring"
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
@@ -69,12 +69,18 @@ func TestSetupSecretProtection(t *testing.T) {
 
 		require.NoError(t, setupSecretProtection(rec, enabled, []secretusage.Referrer{monitoringcontroller.SecretReferrer()}))
 
-		require.Len(t, rec.added, 1)
-		_, isController := rec.added[0].(controller.Controller)
-		_, isRelease := rec.added[0].(manager.RunnableFunc)
 		if enabled {
+			// The reconciler, and the sweep of the Secrets the cache does
+			// not hold.
+			require.Len(t, rec.added, 2)
+			_, isController := rec.added[0].(controller.Controller)
+			_, isSweep := rec.added[1].(manager.RunnableFunc)
 			assert.True(t, isController, "protection enabled: the Secret usage reconciler")
+			assert.True(t, isSweep, "protection enabled: the sweep at start")
 		} else {
+			require.Len(t, rec.added, 1)
+			_, isController := rec.added[0].(controller.Controller)
+			_, isRelease := rec.added[0].(manager.RunnableFunc)
 			assert.False(t, isController, "protection disabled: no Secret usage reconciler")
 			assert.True(t, isRelease, "protection disabled: the release at start")
 		}
@@ -90,8 +96,8 @@ func TestReleaseSecrets(t *testing.T) {
 		Annotations: map[string]string{common.AttachedDestinationsAnnotation: "1", "example.com/note": "x"},
 		Finalizers:  []string{common.OpenEverestInUseProtectionFinalizer, "example.com/keep"},
 	}}
-	dst := &monitoringv1alpha1.MonitoringDestination{ObjectMeta: metav1.ObjectMeta{
-		Name: "pmm-prod", Namespace: "team-a", Finalizers: []string{monitoringv1alpha1.InUseProtectionFinalizer},
+	dst := &monitoringv1.MonitoringDestination{ObjectMeta: metav1.ObjectMeta{
+		Name: "pmm-prod", Namespace: "team-a", Finalizers: []string{monitoringv1.InUseProtectionFinalizer},
 	}}
 	// The first patch fails, as when the API server is briefly unavailable.
 	var patches atomic.Int32
@@ -112,9 +118,9 @@ func TestReleaseSecrets(t *testing.T) {
 	assert.Equal(t, map[string]string{"example.com/note": "x"}, stored.Annotations)
 	assert.Equal(t, int32(2), patches.Load(), "retried once")
 
-	storedDst := &monitoringv1alpha1.MonitoringDestination{}
+	storedDst := &monitoringv1.MonitoringDestination{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(dst), storedDst))
-	assert.Equal(t, []string{monitoringv1alpha1.InUseProtectionFinalizer}, storedDst.Finalizers, "only Secrets are released")
+	assert.Equal(t, []string{monitoringv1.InUseProtectionFinalizer}, storedDst.Finalizers, "only Secrets are released")
 }
 
 func TestReleaseSecretsStopsWithTheManager(t *testing.T) {

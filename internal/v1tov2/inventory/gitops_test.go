@@ -21,87 +21,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/release"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
-
-func TestGitOpsOf(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name        string
-		labels      map[string]string
-		annotations map[string]string
-		want        *GitOps
-	}{
-		{name: "nothing"},
-		{
-			name:        "Argo CD's tracking annotation",
-			annotations: map[string]string{"argocd.argoproj.io/tracking-id": "app:/Namespace:everest"},
-			want:        &GitOps{Manager: GitOpsArgoCD, Mark: "annotation argocd.argoproj.io/tracking-id"},
-		},
-		{
-			name:   "Argo CD's custom tracking label",
-			labels: map[string]string{"argocd.argoproj.io/instance": "app"},
-			want:   &GitOps{Manager: GitOpsArgoCD, Mark: "label argocd.argoproj.io/instance"},
-		},
-		{
-			name:   "Argo CD's default tracking label",
-			labels: map[string]string{"app.kubernetes.io/instance": "dbs"},
-			want:   &GitOps{Manager: GitOpsArgoCD, Mark: "label app.kubernetes.io/instance=dbs, which Argo CD tracks by default and other tools set too"},
-		},
-		{
-			name:        "Helm's instance label",
-			labels:      map[string]string{"app.kubernetes.io/instance": "everest", "app.kubernetes.io/managed-by": "Helm"},
-			annotations: map[string]string{"meta.helm.sh/release-name": "everest"},
-		},
-		{
-			name:   "Flux's Kustomization",
-			labels: map[string]string{"kustomize.toolkit.fluxcd.io/name": "dbs", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"},
-			want:   &GitOps{Manager: GitOpsFlux, Mark: "label kustomize.toolkit.fluxcd.io/name"},
-		},
-		{
-			name:   "Flux's HelmRelease",
-			labels: map[string]string{"helm.toolkit.fluxcd.io/name": "dbs"},
-			want:   &GitOps{Manager: GitOpsFlux, Mark: "label helm.toolkit.fluxcd.io/name"},
-		},
-		{
-			name:        "Flux, by annotation",
-			annotations: map[string]string{"kustomize.toolkit.fluxcd.io/checksum": "x"},
-			want:        &GitOps{Manager: GitOpsFlux, Mark: "annotation kustomize.toolkit.fluxcd.io/checksum"},
-		},
-		{
-			name:        "Rancher Fleet",
-			annotations: map[string]string{"objectset.rio.cattle.io/id": "default-dbs"},
-			labels:      map[string]string{"objectset.rio.cattle.io/hash": "0123"},
-			want:        &GitOps{Manager: GitOpsFleet, Mark: "annotation objectset.rio.cattle.io/id"},
-		},
-		{
-			name:   "Rancher Fleet, by its own label",
-			labels: map[string]string{"fleet.cattle.io/bundle-name": "dbs"},
-			want:   &GitOps{Manager: GitOpsFleet, Mark: "label fleet.cattle.io/bundle-name"},
-		},
-		{
-			name:        "kubectl apply",
-			annotations: map[string]string{"kubectl.kubernetes.io/last-applied-configuration": "{}"},
-		},
-		{
-			name:   "v1's own label",
-			labels: map[string]string{DBNamespaceLabel: DBNamespaceLabelValue},
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			meta := &metav1.ObjectMeta{Labels: tc.labels, Annotations: tc.annotations}
-			assert.Equal(t, tc.want, GitOpsOf(meta))
-		})
-	}
-	assert.Nil(t, GitOpsOf(nil))
-}
 
 func TestBackupStorageGCS(t *testing.T) {
 	t.Parallel()
@@ -153,11 +78,11 @@ func TestDiscoverGitOpsAndPMMSettings(t *testing.T) {
 	inv, err := Discover(t.Context(), v1test.NewClient(t, servedKinds(), objs...), systemNamespace, releaseName)
 	require.NoError(t, err)
 
-	argo := &GitOps{Manager: GitOpsArgoCD, Mark: "annotation argocd.argoproj.io/tracking-id"}
+	argo := &gitops.Controller{Manager: gitops.ArgoCD, Mark: "annotation argocd.argoproj.io/tracking-id"}
 	assert.Equal(t, argo, inv.NamespaceGitOps)
 	require.NotNil(t, inv.Release)
 	assert.Nil(t, inv.Release.GitOps, "Helm installed it")
-	assert.Equal(t, map[string]GitOps{dbNamespace: {Manager: GitOpsFlux, Mark: "label kustomize.toolkit.fluxcd.io/name"}}, inv.DBNamespacesGitOps)
+	assert.Equal(t, map[string]gitops.Controller{dbNamespace: {Manager: gitops.Flux, Mark: "label kustomize.toolkit.fluxcd.io/name"}}, inv.DBNamespacesGitOps)
 	for _, db := range inv.Databases {
 		if db.Name == "mig-pxc" {
 			assert.Equal(t, argo, db.GitOps)
@@ -201,57 +126,7 @@ func TestDiscoverGitOpsAndPMMSettings(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, inv.Release)
 	assert.Equal(t,
-		&GitOps{Manager: GitOpsFlux, Mark: "label helm.toolkit.fluxcd.io/name", Object: "Deployment everest-server"},
+		&gitops.Controller{Manager: gitops.Flux, Mark: "label helm.toolkit.fluxcd.io/name", Object: "Deployment everest-server"},
 		inv.Release.GitOps,
 	)
-}
-
-func TestGitOpsOfManifest(t *testing.T) {
-	t.Parallel()
-
-	testCases := map[string]struct {
-		manifest string
-		want     *GitOps
-	}{
-		"Helm alone": {manifest: `---
-# Source: everest/templates/deployment.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: everest-server
-  labels:
-    app.kubernetes.io/instance: everest
-`},
-		"Flux's helm-controller": {
-			manifest: `---
-# Source: everest/templates/sa.yaml
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: everest
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: everest-server
-  labels:
-    helm.toolkit.fluxcd.io/name: everest
-    helm.toolkit.fluxcd.io/namespace: flux-system
-`,
-			want: &GitOps{Manager: GitOpsFlux, Mark: "label helm.toolkit.fluxcd.io/name", Object: "Deployment everest-server"},
-		},
-		"Rancher Fleet": {
-			manifest: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\n  annotations:\n    objectset.rio.cattle.io/id: default-everest\n",
-			want:     &GitOps{Manager: GitOpsFleet, Mark: "annotation objectset.rio.cattle.io/id", Object: "ConfigMap c"},
-		},
-		"empty":               {},
-		"not YAML":            {manifest: "\t: ["},
-		"comments, no object": {manifest: "# Source: x\n---\n"},
-	}
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, gitOpsOfManifest(tc.manifest))
-		})
-	}
 }

@@ -58,10 +58,21 @@ describe('updateDbInstance', () => {
   });
 
   it('suppresses 403 notifications when the form handles the response', async () => {
-    await updateDbInstance('dev', 'orders', instance, true);
+    await updateDbInstance('dev', 'orders', instance, {
+      suppressForbiddenNotifications: true,
+    });
 
     const config = updateDbInstanceFn.mock.calls[0][4];
     expect(config.disableNotifications(forbidden)).toBe(true);
+  });
+
+  it('suppresses 422 notifications when the form handles the response', async () => {
+    await updateDbInstance('dev', 'orders', instance, {
+      suppressInvalidNotifications: true,
+    });
+
+    const config = updateDbInstanceFn.mock.calls[0][4];
+    expect(config.disableNotifications(httpError(422))).toBe(true);
   });
 });
 
@@ -115,5 +126,74 @@ describe('useUpdateDbInstanceWithConflictRetry', () => {
       variant: 'error',
     });
     expect(result.current.isPending).toBe(false);
+  });
+
+  describe('of an instance stored without a disk size', () => {
+    const makeInstance = (size?: string, replicas = 1): Instance => ({
+      ...stored,
+      spec: {
+        ...stored.spec,
+        components: { engine: { replicas, storage: { size } } },
+      },
+      status: { components: [{ name: 'engine', storage: { size: '10Gi' } }] },
+    });
+    const unsized = makeInstance();
+
+    const saveAfterConflictWith = async (latest: Instance) => {
+      updateDbInstanceFn.mockRejectedValueOnce(httpError(409));
+      getDbInstanceFn.mockResolvedValue(latest);
+      const { result } = renderHook(
+        () => useUpdateDbInstanceWithConflictRetry(unsized),
+        { wrapper }
+      );
+      act(() => result.current.mutate(makeInstance(undefined, 2)));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      return updateDbInstanceFn.mock.calls.map(([, , , { spec }]) => spec);
+    };
+
+    it('saves the size its volumes have with any edit and says so once', async () => {
+      const saved = await saveAfterConflictWith(unsized);
+
+      const expected = {
+        components: { engine: { replicas: 2, storage: { size: '10Gi' } } },
+      };
+      expect(saved).toEqual([
+        expect.objectContaining(expected),
+        expect.objectContaining(expected),
+      ]);
+      expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
+      expect(enqueueSnackbar).toHaveBeenCalledWith(
+        expect.stringContaining('10 Gi'),
+        { variant: 'info' }
+      );
+    });
+
+    it('keeps the size somebody else set in the meantime', async () => {
+      const saved = await saveAfterConflictWith(makeInstance('25Gi'));
+
+      expect(saved[1]).toMatchObject({
+        components: { engine: { replicas: 2, storage: { size: '25Gi' } } },
+      });
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not put back a disk size the edit removed', async () => {
+    const withStorage = (storage: { size?: string }): Instance => ({
+      ...stored,
+      spec: { ...stored.spec, components: { engine: { storage } } },
+      status: { components: [{ name: 'engine', storage: { size: '10Gi' } }] },
+    });
+    const { result } = renderHook(
+      () => useUpdateDbInstanceWithConflictRetry(withStorage({ size: '10Gi' })),
+      { wrapper }
+    );
+    act(() => result.current.mutate(withStorage({})));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(
+      updateDbInstanceFn.mock.calls[0][3].spec.components.engine.storage
+    ).toEqual({});
+    expect(enqueueSnackbar).not.toHaveBeenCalled();
   });
 });

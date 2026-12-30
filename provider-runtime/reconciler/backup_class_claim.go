@@ -24,7 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
 	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
@@ -37,21 +37,21 @@ import (
 type backupClassClaimReconciler struct {
 	client   client.Client
 	provider string
-	shipped  []backupv1alpha1.BackupClass
+	shipped  []backupv1.BackupClass
 }
 
 // setupBackupClassClaimReconciler starts claiming the classes that name
 // provider, judging them against shipped.
-func setupBackupClassClaimReconciler(mgr ctrl.Manager, provider string, shipped []backupv1alpha1.BackupClass) error {
+func setupBackupClassClaimReconciler(mgr ctrl.Manager, provider string, shipped []backupv1.BackupClass) error {
 	r := &backupClassClaimReconciler{client: mgr.GetClient(), provider: provider, shipped: shipped}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&backupv1alpha1.BackupClass{}, builder.WithPredicates(predicate.NewPredicateFuncs(r.claims))).
+		For(&backupv1.BackupClass{}, builder.WithPredicates(predicate.NewPredicateFuncs(r.claims))).
 		Named(provider + "-backup-class-claim").
 		Complete(r)
 }
 
 func (r *backupClassClaimReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	class := &backupv1alpha1.BackupClass{}
+	class := &backupv1.BackupClass{}
 	if err := r.client.Get(ctx, req.NamespacedName, class); err != nil {
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
@@ -74,6 +74,6 @@ func (r *backupClassClaimReconciler) Reconcile(ctx context.Context, req reconcil
 
 // claims reports whether obj is a BackupClass this provider executes.
 func (r *backupClassClaimReconciler) claims(obj client.Object) bool {
-	class, ok := obj.(*backupv1alpha1.BackupClass)
+	class, ok := obj.(*backupv1.BackupClass)
 	return ok && class.Spec.ExecutorProvider() == r.provider
 }

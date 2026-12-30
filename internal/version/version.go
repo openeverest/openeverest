@@ -25,14 +25,12 @@ import (
 )
 
 var (
-	// ProjectName is a component name, e.g. everest API Server, everestctl.
+	// ProjectName is a component name, e.g. openeverest.
 	ProjectName string //nolint:gochecknoglobals
 	// Version is a component version e.g. v0.3.0-1-a93bef.
 	Version string //nolint:gochecknoglobals
 	// FullCommit is a git commit hash.
 	FullCommit string //nolint:gochecknoglobals
-	// EverestChannelOverride overrides the default olm channel for Everest operator.
-	EverestChannelOverride string //nolint:gochecknoglobals
 )
 
 // IsRC checks if the version is a release candidate.

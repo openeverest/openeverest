@@ -24,10 +24,11 @@ import (
 )
 
 var instanceCmd = &cobra.Command{
-	Use:   "instance <command> [flags]",
-	Args:  common.NoSubcommandArgs,
-	Short: "Manage Everest instances",
-	Long:  "Manage Everest instances",
+	Use:     "instance <command> [flags]",
+	GroupID: groupAPI,
+	Args:    common.NoSubcommandArgs,
+	Short:   "Manage OpenEverest instances",
+	Long:    "Manage OpenEverest instances",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -40,4 +41,5 @@ func init() {
 	instanceCmd.AddCommand(instance.GetListCmd())
 	instanceCmd.AddCommand(instance.GetUpdateCmd())
 	instanceCmd.AddCommand(instance.GetDeleteCmd())
+	markPreview(instanceCmd)
 }

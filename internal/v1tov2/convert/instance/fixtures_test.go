@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
@@ -88,11 +88,11 @@ func load(t *testing.T, path string) *unstructured.Unstructured {
 	return u
 }
 
-func loadProvider(t *testing.T, engine string) *corev1alpha1.Provider {
+func loadProvider(t *testing.T, engine string) *oecorev1.Provider {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "provider-"+engine+".yaml")) //nolint:gosec // the test's own fixtures
 	require.NoError(t, err)
-	p := &corev1alpha1.Provider{}
+	p := &oecorev1.Provider{}
 	require.NoError(t, yaml.Unmarshal(b, p))
 	return p
 }

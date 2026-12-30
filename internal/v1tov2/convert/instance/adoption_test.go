@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,8 +39,8 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller" //nolint:depguard // test oracle: the helpers the providers render images with
 	"github.com/openeverest/openeverest/provider-runtime/v2/validation" //nolint:depguard // test oracle: the checks the providers' admission runs
@@ -68,7 +69,7 @@ const psmdbDefaultConfiguration = `
 // before the provider's own Validate: the parameters against the schemas the
 // Provider declares, each component against its topology's supportedFields,
 // and the topology, components and versions against the catalog.
-func admit(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider) {
+func admit(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) {
 	t.Helper()
 	res := validation.Run(t.Context(), declaredOnly{}, controller.ValidationInput{Instance: in.DeepCopy(), Provider: p})
 	assert.Empty(t, res.Errors, "provider admission: %s", validation.Summary(res.Errors))
@@ -139,13 +140,16 @@ func renderedDifferences(t *testing.T, in Input, res *Result, skip ...string) ([
 	live, rendered = normalized(t, live), normalized(t, rendered)
 	effective(live, inst.Name)
 	effective(rendered, inst.Name)
-	copies := make(map[string]string)
+	// A Secret may be copied to more names than the provider renders: v1's
+	// users to v2's name and to v1's, for releases before v2's name.
+	copies := make(map[string][]string)
 	for _, c := range res.SecretCopies {
-		copies[c.Source] = c.Target
+		copies[c.Source] = append(copies[c.Source], c.Target)
 	}
 	for _, path := range secrets {
-		if v, ok := lookup(live, path).(string); ok && copies[v] != "" {
-			set(live, path, copies[v])
+		v, ok := lookup(live, path).(string)
+		if r, _ := lookup(rendered, path).(string); ok && slices.Contains(copies[v], r) {
+			set(live, path, r)
 		}
 	}
 
@@ -173,7 +177,7 @@ func isSkipped(path string, skip []string) bool {
 	return false
 }
 
-func pxcFields(in *corev1alpha1.Instance) []string {
+func pxcFields(in *oecorev1.Instance) []string {
 	proxy := in.Spec.Components[componentProxy].Type
 	expose := map[string]string{pxcHAProxy: "exposePrimary", pxcProxySQL: "expose"}[proxy]
 	fields := []string{
@@ -197,7 +201,7 @@ func pxcFields(in *corev1alpha1.Instance) []string {
 // renderPXC renders what provider-percona-xtradb-cluster's SyncPXC
 // (provider.go, proxy_resources.go, scheduling.go, tls.go) renders of the
 // fields pxcFields lists, for the cluster whose spec is live.
-func renderPXC(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider, live map[string]any) map[string]any {
+func renderPXC(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider, live map[string]any) map[string]any {
 	t.Helper()
 	engine, proxy := in.Spec.Components[componentEngine], in.Spec.Components[componentProxy]
 	tls := tlsOf(t, in)
@@ -253,7 +257,7 @@ func renderPXC(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider
 			expose:          exposeOf(proxy.Service),
 			"affinity":      perconaAffinityOf(proxy.SchedulingPolicy, affinityOff),
 		},
-		"secretsName":           usersSecretName(in.Name),
+		"secretsName":           usersSecretName(string(inventory.EnginePXC), in.Name),
 		"sslSecretName":         tls.CertificateSecretName,
 		"sslInternalSecretName": cmp.Or(tls.InternalCertificateSecretName, in.Name+"-ssl-internal"),
 		"tls":                   map[string]any{"enabled": enabled, "issuerConf": issuer, "SANs": names},
@@ -276,7 +280,7 @@ func pxcDefaultProxyResources() *corev1.ResourceRequirements {
 // emptyDir, and keeps the claim but for its size, which only grows to the
 // component's or the 2Gi default, and its class, which it sets only when the
 // claim has none.
-func proxySQLVolume(t *testing.T, storage, engineStorage *corev1alpha1.Storage, existing map[string]any) map[string]any {
+func proxySQLVolume(t *testing.T, storage, engineStorage *oecorev1.Storage, existing map[string]any) map[string]any {
 	t.Helper()
 	if existing["emptyDir"] != nil {
 		return map[string]any{"emptyDir": make(map[string]any)}
@@ -323,7 +327,7 @@ func effectivePXC(spec map[string]any, name string) {
 	}
 }
 
-func psmdbFields(in *corev1alpha1.Instance) []string {
+func psmdbFields(in *oecorev1.Instance) []string {
 	fields := []string{
 		"image", "sharding.enabled", "backup.image", "backup.resources",
 		"secrets.users", "secrets.encryptionKey", "secrets.keyFile", "secrets.ssl", "secrets.sslInternal",
@@ -358,7 +362,7 @@ func psmdbFields(in *corev1alpha1.Instance) []string {
 // renders of the fields psmdbFields lists. It leaves out the
 // allowConnectionsWithoutCertificates TLS option, which waits for
 // maintenance approval on a running cluster.
-func renderPSMDB(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider) map[string]any {
+func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[string]any {
 	t.Helper()
 	components := in.Spec.Components
 	engine := components[componentEngine]
@@ -366,7 +370,7 @@ func renderPSMDB(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provid
 	bundle := versionBundle(t, in, p)
 	tls := tlsOf(t, in)
 
-	replset := func(name string, component corev1alpha1.ComponentSpec, expose bool, svc *corev1alpha1.Service) map[string]any {
+	replset := func(name string, component oecorev1.ComponentSpec, expose bool, svc *oecorev1.Service) map[string]any {
 		return map[string]any{
 			"name":          name,
 			"size":          replicasOr(component.Replicas, 3),
@@ -378,7 +382,7 @@ func renderPSMDB(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provid
 		}
 	}
 	shards := int32(1)
-	var engineService *corev1alpha1.Service
+	var engineService *oecorev1.Service
 	if sharded {
 		shards = numShardsOf(in)
 	} else {
@@ -432,7 +436,7 @@ func renderPSMDB(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provid
 			"resources": backupResources,
 		},
 		"secrets": map[string]any{
-			"users":         usersSecretName(in.Name),
+			"users":         usersSecretName(string(inventory.EnginePSMDB), in.Name),
 			"encryptionKey": in.Name + "-mongodb-encryption-key",
 			"ssl":           tls.CertificateSecretName,
 			"sslInternal":   cmp.Or(tls.InternalCertificateSecretName, in.Name+"-ssl-internal"),
@@ -464,7 +468,7 @@ func effectivePSMDB(spec map[string]any, name string) {
 	effectiveAffinity(spec, "sharding.mongos.affinity")
 }
 
-func pgFields(*corev1alpha1.Instance) []string {
+func pgFields(*oecorev1.Instance) []string {
 	return []string{
 		"users[0].name", "users[0].secretName", "users[1]", "backups.pgbackrest.image",
 		"image", "postgresVersion", "instances[0].name", "instances[0].replicas",
@@ -485,7 +489,7 @@ func pgFields(*corev1alpha1.Instance) []string {
 // of the fields pgFields lists, for the cluster whose spec is live. It leaves
 // out the databases of the postgres user, which v1 doesn't set: they only
 // grant it the postgres database, which it owns already.
-func renderPG(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider, live map[string]any) map[string]any {
+func renderPG(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider, live map[string]any) map[string]any {
 	t.Helper()
 	engine, proxy := in.Spec.Components[componentEngine], in.Spec.Components[componentProxy]
 	bundle := versionBundle(t, in, p)
@@ -618,7 +622,7 @@ type tlsParameters struct {
 	} `json:"issuer"`
 }
 
-func tlsOf(t *testing.T, in *corev1alpha1.Instance) tlsParameters {
+func tlsOf(t *testing.T, in *oecorev1.Instance) tlsParameters {
 	t.Helper()
 	var params struct {
 		TLS tlsParameters `json:"tls"`
@@ -630,7 +634,7 @@ func tlsOf(t *testing.T, in *corev1alpha1.Instance) tlsParameters {
 }
 
 // configurationOf returns the configuration parameter of a component.
-func configurationOf(t *testing.T, component corev1alpha1.ComponentSpec) string {
+func configurationOf(t *testing.T, component oecorev1.ComponentSpec) string {
 	t.Helper()
 	if component.Parameters == nil {
 		return ""
@@ -654,7 +658,7 @@ func parsedYAML(t *testing.T, text string) map[string]any {
 
 // versionBundle returns the component versions of the Instance's bundle,
 // which the runtime resolves into the components before Sync.
-func versionBundle(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider) map[string]string {
+func versionBundle(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[string]string {
 	t.Helper()
 	bundle, err := controller.ResolveVersionBundle(&p.Spec, controller.EffectiveVersionBundleName(&p.Spec, in))
 	require.NoError(t, err)
@@ -662,7 +666,7 @@ func versionBundle(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Prov
 }
 
 // imageOfType returns the image of a version of a component type.
-func imageOfType(p *corev1alpha1.Provider, componentType, version string) string {
+func imageOfType(p *oecorev1.Provider, componentType, version string) string {
 	for _, v := range p.Spec.ComponentTypes[componentType].Versions {
 		if v.Version == version {
 			return v.Image
@@ -671,7 +675,7 @@ func imageOfType(p *corev1alpha1.Provider, componentType, version string) string
 	return ""
 }
 
-func numShardsOf(in *corev1alpha1.Instance) int32 {
+func numShardsOf(in *oecorev1.Instance) int32 {
 	var params struct {
 		NumShards int32 `json:"numShards"`
 	}
@@ -689,28 +693,28 @@ func replicasOr(replicas *int32, def int32) int32 {
 }
 
 // exposeOf renders a Service as the PXC and PostgreSQL providers do.
-func exposeOf(svc *corev1alpha1.Service) map[string]any {
+func exposeOf(svc *oecorev1.Service) map[string]any {
 	if svc == nil {
 		return nil
 	}
-	expose := map[string]any{"type": string(svc.ServiceType), "annotations": svc.Annotations}
-	if svc.LoadBalancerService != nil {
-		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges())
+	expose := map[string]any{"type": string(svc.Type), "annotations": svc.Annotations}
+	if len(svc.LoadBalancerSourceRanges) > 0 {
+		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerSourceRanges.NormalizedSourceRanges())
 	}
 	return expose
 }
 
 // mongoExpose renders a Service as the MongoDB provider's configureExpose
 // does.
-func mongoExpose(svc *corev1alpha1.Service) map[string]any {
+func mongoExpose(svc *oecorev1.Service) map[string]any {
 	expose := map[string]any{"type": string(corev1.ServiceTypeClusterIP)}
 	if svc == nil {
 		return expose
 	}
-	expose["type"] = string(svc.ServiceType)
+	expose["type"] = string(svc.Type)
 	expose["annotations"] = svc.Annotations
-	if svc.ServiceType == corev1.ServiceTypeLoadBalancer && svc.LoadBalancerService != nil {
-		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges())
+	if svc.Type == corev1.ServiceTypeLoadBalancer && len(svc.LoadBalancerSourceRanges) > 0 {
+		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerSourceRanges.NormalizedSourceRanges())
 	}
 	return expose
 }
@@ -721,7 +725,7 @@ func withEnabled(expose map[string]any, enabled bool) map[string]any {
 }
 
 // mongodVolume renders the MongoDB provider's data volume claim.
-func mongodVolume(storage *corev1alpha1.Storage) map[string]any {
+func mongodVolume(storage *oecorev1.Storage) map[string]any {
 	claim := map[string]any{"resources": map[string]any{"requests": map[string]any{"storage": "10Gi"}}}
 	if storage == nil {
 		return claim
@@ -756,7 +760,7 @@ func onlyCPUAndMemory(resources *corev1.ResourceRequirements) *corev1.ResourceRe
 // perconaAffinityOf renders a scheduling policy's affinity as the PXC and
 // MongoDB providers do: the advanced affinity, else the anti-affinity
 // topology key def.
-func perconaAffinityOf(policy *commonv1alpha1.SchedulingPolicy, def string) map[string]any {
+func perconaAffinityOf(policy *commonv1.SchedulingPolicy, def string) map[string]any {
 	if policy != nil && policy.Affinity != nil {
 		return map[string]any{"advanced": policy.Affinity}
 	}

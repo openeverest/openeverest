@@ -24,7 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
-import { ColorModeContext } from '@percona/design';
+import { ColorModeContext } from '@openeverest/design';
 import { AuthContext } from 'contexts/auth';
 import { getAuthToken } from 'api/session-token';
 import { jwtDecode } from 'jwt-decode';

@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
@@ -340,7 +340,7 @@ type presetsByName struct {
 	params map[string]string
 }
 
-func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespace, _ string) (*corev1alpha1.InstancePresetList, error) {
+func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespace, _ string) (*oecorev1.InstancePresetList, error) {
 	name := p.params["instancePreset"]
 	if name == "" {
 		return nil, errOnlyNamedPresets
@@ -352,10 +352,10 @@ func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespa
 	item := *preset.DeepCopy()
 	item.SetName(name)
 	item.SetNamespace(namespace)
-	return &corev1alpha1.InstancePresetList{Items: []corev1alpha1.InstancePreset{item}}, nil
+	return &oecorev1.InstancePresetList{Items: []oecorev1.InstancePreset{item}}, nil
 }
 
-func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, _ string) (*corev1alpha1.ClusterInstancePresetList, error) {
+func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, _ string) (*oecorev1.ClusterInstancePresetList, error) {
 	name := p.params["clusterInstancePreset"]
 	if name == "" {
 		return nil, errOnlyNamedPresets
@@ -366,7 +366,7 @@ func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, 
 	}
 	item := *preset.DeepCopy()
 	item.SetName(name)
-	return &corev1alpha1.ClusterInstancePresetList{Items: []corev1alpha1.ClusterInstancePreset{item}}, nil
+	return &oecorev1.ClusterInstancePresetList{Items: []oecorev1.ClusterInstancePreset{item}}, nil
 }
 
 // errOnlyNamedPresets is the error of a list presetsByName can't answer.
@@ -387,12 +387,12 @@ func answers(next handlers.Handler, method string) bool {
 // and no metadata besides the name, the namespace and the annotation
 // naming it. It returns empty for any other call.
 func copyField(c *replayCall, bound map[string]string, next handlers.Handler) string {
-	instance, ok := c.body.(*corev1alpha1.Instance)
+	instance, ok := c.body.(*oecorev1.Instance)
 	if !ok || c.op.ID != "createInstance" {
 		return ""
 	}
 	var (
-		spec       corev1alpha1.InstanceSpec
+		spec       oecorev1.InstanceSpec
 		kind       string
 		name       string
 		annotation string

@@ -77,7 +77,7 @@ func (id *Deleter) Run(ctx context.Context, opts DeleteOptions, cfgPath string) 
 		return fmt.Errorf("invalid --deletion-policy %q: must be Cascade or Orphan", opts.DeletionPolicy)
 	}
 
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: id.config.Pretty}, id.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: id.config.Pretty}, id.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}

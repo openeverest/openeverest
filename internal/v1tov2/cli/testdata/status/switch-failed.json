@@ -36,7 +36,7 @@
     "step": "remove-olm",
     "what": "delete Subscription db-a/percona-xtradb-cluster-operator: boom",
     "rerunSafe": true,
-    "next": "everest-v1-to-v2 switch"
+    "next": "openeverest-v1-to-v2 switch"
   },
-  "next": "everest-v1-to-v2 switch, to resume it, or everest-v1-to-v2 rollback"
+  "next": "openeverest-v1-to-v2 switch, to resume it, or openeverest-v1-to-v2 rollback"
 }

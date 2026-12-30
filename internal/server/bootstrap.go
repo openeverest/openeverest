@@ -22,6 +22,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/openeverest/openeverest/v2/internal/accounts/password"
@@ -40,14 +41,20 @@ type bootstrapSecretClient interface {
 func ensureBootstrapSecrets(
 	ctx context.Context,
 	client bootstrapSecretClient,
-	namespace string,
+	namespace, release string,
 ) (*rsa.PrivateKey, error) {
 	jwtSecret, err := getOrCreateSecret(
 		ctx,
 		client,
 		types.NamespacedName{Namespace: namespace, Name: common.EverestJWTSecretName},
 		func() (*corev1.Secret, error) {
-			return kubernetes.NewJWTSecret(namespace)
+			secret, err := kubernetes.NewJWTSecret(namespace)
+			if err != nil {
+				return nil, err
+			}
+			// The chart renders it when server.jwtKey is set.
+			common.SetHelmRelease(secret, release)
+			return secret, nil
 		},
 	)
 	if err != nil {
@@ -142,4 +149,37 @@ func getOrCreateSecret(
 		return nil, fmt.Errorf("read persisted Secret %s after concurrent create: %w", key, err)
 	}
 	return created, nil
+}
+
+type bootstrapConfigMapClient interface {
+	GetConfigMap(ctx context.Context, key types.NamespacedName) (*corev1.ConfigMap, error)
+	CreateConfigMap(ctx context.Context, cm *corev1.ConfigMap) (*corev1.ConfigMap, error)
+}
+
+// ensureDefaultConfigMaps creates the RBAC and settings ConfigMaps of
+// namespace when they are missing, with the defaults the controller also
+// creates: the chart renders them only when values set them, and the
+// server reads both at start, whether or not a controller runs. They get
+// the ownership metadata of release, so that it adopts them once its values
+// set them.
+func ensureDefaultConfigMaps(ctx context.Context, client bootstrapConfigMapClient, namespace, release string) error {
+	for name, data := range map[string]map[string]string{
+		common.EverestRBACConfigMapName:     common.DefaultRBACData(),
+		common.EverestSettingsConfigMapName: nil,
+	} {
+		key := types.NamespacedName{Namespace: namespace, Name: name}
+		_, err := client.GetConfigMap(ctx, key)
+		if err == nil {
+			continue
+		}
+		if !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("get ConfigMap %s: %w", key, err)
+		}
+		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}, Data: data}
+		common.SetHelmRelease(cm, release)
+		if _, err := client.CreateConfigMap(ctx, cm); err != nil && !k8serrors.IsAlreadyExists(err) {
+			return fmt.Errorf("create ConfigMap %s: %w", key, err)
+		}
+	}
+	return nil
 }

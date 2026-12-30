@@ -34,14 +34,14 @@ var (
 	accountsCreateCmd = &cobra.Command{
 		Use:     "create [flags]",
 		Args:    cobra.NoArgs,
-		Example: "everestctl accounts create --username user1 --password $USER_PASS",
-		Short:   "Create a new Everest user account",
-		Long:    "Create a new Everest user account",
+		Example: "openeverest accounts create --username user1 --password $USER_PASS",
+		Short:   "Create a new OpenEverest user account",
+		Long:    "Create a new OpenEverest user account",
 		PreRun:  accountsCreatePreRun,
 		Run:     accountsCreateRun,
 	}
 
-	accountsCreateCfg  = &accountscli.Config{}
+	accountsCreateCfg  = &accountscli.Config{Writes: true}
 	accountsCreateOpts = &accountscli.CreateOptions{}
 )
 
@@ -55,6 +55,7 @@ func accountsCreatePreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsCreateCfg.Pretty = cli.IsPretty(cmd)
 	accountsCreateCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
+	accountsCreateCfg.OpenEverestNamespace = cmd.Flag(cli.FlagOpenEverestNamespace).Value.String()
 
 	// Check username
 	if accountsCreateOpts.Username != "" {
@@ -92,7 +93,7 @@ func accountsCreatePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func accountsCreateRun(cmd *cobra.Command, _ []string) {
-	cliA, err := accountscli.NewAccounts(*accountsCreateCfg, logger.GetLogger())
+	cliA, err := accountscli.NewAccounts(cmd.Context(), *accountsCreateCfg, logger.GetLogger())
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), accountsCreateCfg.Pretty)
 		os.Exit(1)

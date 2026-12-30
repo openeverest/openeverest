@@ -3,172 +3,172 @@
 actions:
 - target: $.components.schemas.Backup
   update:
-    x-go-type: backupv1alpha1.Backup
+    x-go-type: backupv1.Backup
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupClass
   update:
-    x-go-type: backupv1alpha1.BackupClass
+    x-go-type: backupv1.BackupClass
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupClassList
   update:
-    x-go-type: backupv1alpha1.BackupClassList
+    x-go-type: backupv1.BackupClassList
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupImport
   update:
-    x-go-type: backupv1alpha1.BackupImport
+    x-go-type: backupv1.BackupImport
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupImportList
   update:
-    x-go-type: backupv1alpha1.BackupImportList
+    x-go-type: backupv1.BackupImportList
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupList
   update:
-    x-go-type: backupv1alpha1.BackupList
+    x-go-type: backupv1.BackupList
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupStorage
   update:
-    x-go-type: backupv1alpha1.BackupStorage
+    x-go-type: backupv1.BackupStorage
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupStorageClass
   update:
-    x-go-type: backupv1alpha1.BackupStorageClass
+    x-go-type: backupv1.BackupStorageClass
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupStorageClassList
   update:
-    x-go-type: backupv1alpha1.BackupStorageClassList
+    x-go-type: backupv1.BackupStorageClassList
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.BackupStorageList
   update:
-    x-go-type: backupv1alpha1.BackupStorageList
+    x-go-type: backupv1.BackupStorageList
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.ClusterInstancePreset
   update:
-    x-go-type: corev1alpha1.ClusterInstancePreset
+    x-go-type: corev1.ClusterInstancePreset
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.ClusterInstancePresetList
   update:
-    x-go-type: corev1alpha1.ClusterInstancePresetList
+    x-go-type: corev1.ClusterInstancePresetList
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.Instance
   update:
-    x-go-type: corev1alpha1.Instance
+    x-go-type: corev1.Instance
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.InstanceList
   update:
-    x-go-type: corev1alpha1.InstanceList
+    x-go-type: corev1.InstanceList
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.InstancePreset
   update:
-    x-go-type: corev1alpha1.InstancePreset
+    x-go-type: corev1.InstancePreset
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.InstancePresetList
   update:
-    x-go-type: corev1alpha1.InstancePresetList
+    x-go-type: corev1.InstancePresetList
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.MonitoringBinding
   update:
-    x-go-type: monitoringv1alpha1.MonitoringBinding
+    x-go-type: monitoringv1.MonitoringBinding
     x-go-type-import:
-      name: monitoringv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
+      name: monitoringv1
+      path: github.com/openeverest/openeverest/api/v2/monitoring/v1
 - target: $.components.schemas.MonitoringBindingList
   update:
-    x-go-type: monitoringv1alpha1.MonitoringBindingList
+    x-go-type: monitoringv1.MonitoringBindingList
     x-go-type-import:
-      name: monitoringv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
+      name: monitoringv1
+      path: github.com/openeverest/openeverest/api/v2/monitoring/v1
 - target: $.components.schemas.MonitoringClass
   update:
-    x-go-type: monitoringv1alpha1.MonitoringClass
+    x-go-type: monitoringv1.MonitoringClass
     x-go-type-import:
-      name: monitoringv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
+      name: monitoringv1
+      path: github.com/openeverest/openeverest/api/v2/monitoring/v1
 - target: $.components.schemas.MonitoringClassList
   update:
-    x-go-type: monitoringv1alpha1.MonitoringClassList
+    x-go-type: monitoringv1.MonitoringClassList
     x-go-type-import:
-      name: monitoringv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
+      name: monitoringv1
+      path: github.com/openeverest/openeverest/api/v2/monitoring/v1
 - target: $.components.schemas.MonitoringDestination
   update:
-    x-go-type: monitoringv1alpha1.MonitoringDestination
+    x-go-type: monitoringv1.MonitoringDestination
     x-go-type-import:
-      name: monitoringv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
+      name: monitoringv1
+      path: github.com/openeverest/openeverest/api/v2/monitoring/v1
 - target: $.components.schemas.MonitoringDestinationList
   update:
-    x-go-type: monitoringv1alpha1.MonitoringDestinationList
+    x-go-type: monitoringv1.MonitoringDestinationList
     x-go-type-import:
-      name: monitoringv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1
+      name: monitoringv1
+      path: github.com/openeverest/openeverest/api/v2/monitoring/v1
 - target: $.components.schemas.Plugin
   update:
-    x-go-type: extensionsv1alpha1.Plugin
+    x-go-type: extensionsv1.Plugin
     x-go-type-import:
-      name: extensionsv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/extensions/v1alpha1
+      name: extensionsv1
+      path: github.com/openeverest/openeverest/api/v2/extensions/v1
 - target: $.components.schemas.PluginList
   update:
-    x-go-type: extensionsv1alpha1.PluginList
+    x-go-type: extensionsv1.PluginList
     x-go-type-import:
-      name: extensionsv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/extensions/v1alpha1
+      name: extensionsv1
+      path: github.com/openeverest/openeverest/api/v2/extensions/v1
 - target: $.components.schemas.Provider
   update:
-    x-go-type: corev1alpha1.Provider
+    x-go-type: corev1.Provider
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.ProviderList
   update:
-    x-go-type: corev1alpha1.ProviderList
+    x-go-type: corev1.ProviderList
     x-go-type-import:
-      name: corev1alpha1
-      path: github.com/openeverest/openeverest/api/v2/core/v1alpha1
+      name: corev1
+      path: github.com/openeverest/openeverest/api/v2/core/v1
 - target: $.components.schemas.Restore
   update:
-    x-go-type: backupv1alpha1.Restore
+    x-go-type: backupv1.Restore
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 - target: $.components.schemas.RestoreList
   update:
-    x-go-type: backupv1alpha1.RestoreList
+    x-go-type: backupv1.RestoreList
     x-go-type-import:
-      name: backupv1alpha1
-      path: github.com/openeverest/openeverest/api/v2/backup/v1alpha1
+      name: backupv1
+      path: github.com/openeverest/openeverest/api/v2/backup/v1
 info:
   title: Go types of the OpenEverest CRD schemas
   version: 1.0.0

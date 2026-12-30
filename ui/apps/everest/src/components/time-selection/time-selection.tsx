@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Alert, Box, MenuItem } from '@mui/material';
-import { SelectInput } from '@percona/ui-lib';
+import { SelectInput } from '@openeverest/ui-lib';
 import { useMemo, useEffect } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { HoursField } from './fields/hours-field';

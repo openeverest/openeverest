@@ -27,7 +27,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -45,7 +44,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clientgo "k8s.io/client-go/kubernetes"
 	"k8s.io/utils/clock"
-	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/accounts"
@@ -160,9 +158,12 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed creating Kubernetes client"))
 	}
-	signingKey, err := ensureBootstrapSecrets(ctx, kubeConnector, kubeConnector.Namespace())
+	signingKey, err := ensureBootstrapSecrets(ctx, kubeConnector, kubeConnector.Namespace(), c.HelmRelease)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed ensuring API server secrets"))
+	}
+	if err := ensureDefaultConfigMaps(ctx, kubeConnector, kubeConnector.Namespace(), c.HelmRelease); err != nil {
+		return nil, errors.Join(err, errors.New("failed ensuring API server ConfigMaps"))
 	}
 
 	kubeStreamer := clientgo.NewForConfigOrDie(kubeConnector.Config())
@@ -263,7 +264,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	}
 	e.echo.HTTPErrorHandler = e.errorHandlerChain()
 
-	if err := e.setupHandlers(l, kubeConnector, c.VersionServiceURL); err != nil {
+	if err := e.setupHandlers(l, kubeConnector); err != nil {
 		return nil, err
 	}
 
@@ -391,7 +392,6 @@ func (e *EverestServer) registerRoutes() error {
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
 
-	apiGroup.Use(e.checkOperatorUpgradeState)
 	apiGroup.Use(kubernetesWarnings)
 	api.RegisterHandlers(apiGroup, e)
 
@@ -479,9 +479,8 @@ func (e *EverestServer) requestLoggerMiddleware() echo.MiddlewareFunc {
 func (e *EverestServer) setupHandlers(
 	log *zap.SugaredLogger,
 	kubeConnector kubernetes.KubernetesConnector,
-	vsURL string,
 ) error {
-	k8sH := k8shandler.New(log, kubeConnector, vsURL)
+	k8sH := k8shandler.New(log, kubeConnector)
 	valH := valhandler.New(log, kubeConnector)
 	rbacH := rbachandler.New(log, e.authorizer)
 	// RBAC runs first: the validation handler dials request-supplied endpoints with request-supplied credentials.
@@ -595,28 +594,15 @@ func newSkipperFunc() (echomiddleware.Skipper, error) {
 }
 
 func (e *EverestServer) startHTTPS(ctx context.Context, addr string) error {
-	// The certwatcher will watch the certificate and key files
-	// and reload the certificate if they change.
-	watcher, err := certwatcher.New(
-		path.Join(e.config.TLSCertsPath, "tls.crt"),
-		path.Join(e.config.TLSCertsPath, "tls.key"),
-	)
+	getCertificate, err := e.serverCertificate(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to create cert watcher: %w", err)
+		return err
 	}
-
-	// blocking operation, run in background.
-	go func() {
-		if err := watcher.Start(ctx); err != nil {
-			e.l.Error(errors.Join(err, errors.New("failed to start cert watcher")))
-		}
-	}()
-
-	e.echo.TLSServer = e.newTLSServer(addr, watcher)
+	e.echo.TLSServer = e.newTLSServer(addr, getCertificate)
 	return e.echo.StartServer(e.echo.TLSServer)
 }
 
-func (e *EverestServer) newTLSServer(addr string, watcher *certwatcher.CertWatcher) *http.Server {
+func (e *EverestServer) newTLSServer(addr string, getCertificate getCertificateFunc) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		ReadHeaderTimeout: httpReadHeaderTimeout,
@@ -624,7 +610,7 @@ func (e *EverestServer) newTLSServer(addr string, watcher *certwatcher.CertWatch
 		IdleTimeout:       httpIdleTimeout,
 		TLSConfig: &tls.Config{
 			// server periodically calls GetCertificate and reloads the certificate.
-			GetCertificate: watcher.GetCertificate,
+			GetCertificate: getCertificate,
 		},
 	}
 }

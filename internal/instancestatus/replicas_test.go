@@ -23,14 +23,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // componentCase is one entry of the "components" of testdata/display.json.
 type componentCase struct {
-	Name      string                       `json:"name"`
-	About     string                       `json:"about"`
-	Component corev1alpha1.ComponentStatus `json:"component"`
+	Name      string                   `json:"name"`
+	About     string                   `json:"about"`
+	Component oecorev1.ComponentStatus `json:"component"`
 	Want      struct {
 		Ready          int32  `json:"ready"`
 		Total          int32  `json:"total"`

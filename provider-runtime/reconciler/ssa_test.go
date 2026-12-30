@@ -41,9 +41,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
@@ -93,7 +94,7 @@ func newSSATestClient(t *testing.T, objs ...client.Object) client.WithWatch { //
 		).
 		WithReturnManagedFields().
 		WithObjects(objs...).
-		WithStatusSubresource(&v1alpha1.Instance{}, &backupv1alpha1.BackupClass{}).
+		WithStatusSubresource(&oecorev1.Instance{}, &backupv1.BackupClass{}).
 		Build()
 }
 
@@ -113,56 +114,56 @@ func statusOwners(obj client.Object) []string {
 func TestBackupClassClaim(t *testing.T) {
 	t.Parallel()
 
-	shipped := func() backupv1alpha1.BackupClass {
-		bc := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
-		bc.Annotations = map[string]string{backupv1alpha1.ProviderVersionAnnotation: "1.2.0"}
+	shipped := func() backupv1.BackupClass {
+		bc := testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")
+		bc.Annotations = map[string]string{backupv1.ProviderVersionAnnotation: "1.2.0"}
 		return *bc
 	}
 
 	tests := []struct {
 		name       string
-		class      func() *backupv1alpha1.BackupClass
+		class      func() *backupv1.BackupClass
 		wantStatus metav1.ConditionStatus
 		wantReason string
 	}{
 		{
 			name: "a shipped class",
-			class: func() *backupv1alpha1.BackupClass {
+			class: func() *backupv1.BackupClass {
 				bc := shipped()
 				return &bc
 			},
 			wantStatus: metav1.ConditionTrue,
-			wantReason: backupv1alpha1.ReasonAccepted,
+			wantReason: backupv1.ReasonAccepted,
 		},
 		{
 			name: "a drifted class",
-			class: func() *backupv1alpha1.BackupClass {
+			class: func() *backupv1.BackupClass {
 				bc := shipped()
-				bc.Spec.SupportsImport = true
+				bc.Spec.BackupImport = backupv1.BackupCapabilitySupported
 				return &bc
 			},
 			wantStatus: metav1.ConditionFalse,
-			wantReason: backupv1alpha1.ReasonSpecDrift,
+			wantReason: backupv1.ReasonSpecDrift,
 		},
 		{
 			name: "a class of the next release",
-			class: func() *backupv1alpha1.BackupClass {
+			class: func() *backupv1.BackupClass {
 				bc := shipped()
-				bc.Annotations[backupv1alpha1.ProviderVersionAnnotation] = "1.3.0"
+				bc.Annotations[backupv1.ProviderVersionAnnotation] = "1.3.0"
 				return &bc
 			},
 			wantStatus: metav1.ConditionUnknown,
-			wantReason: backupv1alpha1.ReasonNewerDefinition,
+			wantReason: backupv1.ReasonNewerDefinition,
 		},
 		{
 			name: "a class the provider does not ship",
-			class: func() *backupv1alpha1.BackupClass {
+			class: func() *backupv1.BackupClass {
 				bc := shipped()
 				bc.Name = "pbm-physical"
 				return &bc
 			},
 			wantStatus: metav1.ConditionFalse,
-			wantReason: backupv1alpha1.ReasonUnknownClass,
+			wantReason: backupv1.ReasonUnknownClass,
 		},
 	}
 	for _, tc := range tests {
@@ -171,19 +172,19 @@ func TestBackupClassClaim(t *testing.T) {
 			class := tc.class()
 			class.Generation = 3
 			// Core's verdict, which the claim must not touch.
-			class.Status.Providers = []backupv1alpha1.BackupClassProviderCompatibility{{
-				Name: "test-provider", Compatibility: backupv1alpha1.CompatibilityPending,
-				Reason: backupv1alpha1.ReasonClassNotAccepted, ClassGeneration: 3,
+			class.Status.Providers = []common.ProviderVerdict{{
+				Name: "test-provider", Compatibility: common.CompatibilityPending,
+				Reason: backupv1.ReasonClassNotAccepted, ClassGeneration: 3,
 			}}
 			c := newSSATestClient(t, class)
-			r := &backupClassClaimReconciler{client: c, provider: "test-provider", shipped: []backupv1alpha1.BackupClass{shipped()}}
+			r := &backupClassClaimReconciler{client: c, provider: "test-provider", shipped: []backupv1.BackupClass{shipped()}}
 
 			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(class)})
 			require.NoError(t, err)
 
-			got := &backupv1alpha1.BackupClass{}
+			got := &backupv1.BackupClass{}
 			require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(class), got))
-			cond := meta.FindStatusCondition(got.Status.Conditions, backupv1alpha1.BackupClassConditionAccepted)
+			cond := meta.FindStatusCondition(got.Status.Conditions, backupv1.BackupClassConditionAccepted)
 			require.NotNil(t, cond)
 			assert.Equal(t, tc.wantStatus, cond.Status)
 			assert.Equal(t, tc.wantReason, cond.Reason)
@@ -199,13 +200,13 @@ func TestBackupClassClaim(t *testing.T) {
 func TestBackupClassClaim_IgnoresOthers(t *testing.T) {
 	t.Parallel()
 
-	foreign := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "other")
+	foreign := testBackupClass(backupv1.BackupExecutionModeProviderManaged, "other")
 	foreign.Name = "other-class"
 	otherMode := testBackupClass(otherMode)
 	otherMode.Name = "job-class"
-	claimed := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+	claimed := testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")
 	claimed.Status.Conditions = []metav1.Condition{{
-		Type: backupv1alpha1.BackupClassConditionAccepted, Status: metav1.ConditionTrue, Reason: backupv1alpha1.ReasonAccepted,
+		Type: backupv1.BackupClassConditionAccepted, Status: metav1.ConditionTrue, Reason: backupv1.ReasonAccepted,
 		Message: "provider test-provider executes BackupClass pbm", ObservedGeneration: 1, LastTransitionTime: metav1.Now(),
 	}}
 	var writes int
@@ -218,10 +219,10 @@ func TestBackupClassClaim_IgnoresOthers(t *testing.T) {
 	r := &backupClassClaimReconciler{
 		client:   c,
 		provider: "test-provider",
-		shipped:  []backupv1alpha1.BackupClass{*testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")},
+		shipped:  []backupv1.BackupClass{*testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")},
 	}
 
-	for _, bc := range []*backupv1alpha1.BackupClass{foreign, otherMode, claimed} {
+	for _, bc := range []*backupv1.BackupClass{foreign, otherMode, claimed} {
 		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(bc)})
 		require.NoError(t, err)
 	}
@@ -233,7 +234,7 @@ func TestBackupClassClaim_IgnoresOthers(t *testing.T) {
 
 // applyCoreCondition applies conditions on the Instance's status as core
 // would, under its own field manager.
-func applyCoreCondition(t *testing.T, c client.Client, in *v1alpha1.Instance, conds ...metav1.Condition) {
+func applyCoreCondition(t *testing.T, c client.Client, in *oecorev1.Instance, conds ...metav1.Condition) {
 	t.Helper()
 	list := make([]any, 0, len(conds))
 	for i := range conds {
@@ -269,7 +270,7 @@ func TestReconcile_KeepsStatusOfOtherWriters(t *testing.T) {
 			if err := c.Get(ctx, key, obj, opts...); err != nil {
 				return err
 			}
-			if got, ok := obj.(*v1alpha1.Instance); ok {
+			if got, ok := obj.(*oecorev1.Instance); ok {
 				meta.RemoveStatusCondition(&got.Status.Conditions, coreCondition().Type)
 			}
 			return nil
@@ -280,26 +281,26 @@ func TestReconcile_KeepsStatusOfOtherWriters(t *testing.T) {
 		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(in)})
 		require.NoError(t, err)
 
-		got := &v1alpha1.Instance{}
+		got := &oecorev1.Instance{}
 		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(in), got))
 		core := meta.FindStatusCondition(got.Status.Conditions, coreCondition().Type)
 		require.NotNil(t, core, "the core's condition survives the reconcile")
 		assert.Equal(t, "set by core", core.Message)
-		ready := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady)
+		ready := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionReady)
 		require.NotNil(t, ready)
 		assert.Equal(t, metav1.ConditionTrue, ready.Status)
-		assert.Equal(t, v1alpha1.InstancePhaseProvisioned, got.Status.Phase)
+		assert.Equal(t, oecorev1.InstancePhaseProvisioned, got.Status.Phase)
 		wantOwners := []string{coreFieldOwner + "/Apply", contract.ProviderStatusFieldOwner("test-provider") + "/Apply"}
 		assert.Equal(t, wantOwners, statusOwners(got))
 	}
 
 	applyCoreCondition(t, c, in)
-	got := &v1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(in), got))
 	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, coreCondition().Type),
 		"the runtime never took the core's condition over, so core removes it",
 	)
-	assert.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady))
+	assert.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionReady))
 }
 
 // TestApplyStatus_RemovesWhatItStopsSetting checks that a field the runtime
@@ -312,19 +313,19 @@ func TestApplyStatus_RemovesWhatItStopsSetting(t *testing.T) {
 	r := &ProviderReconciler{provider: &readyTestProvider{status: controller.Ready()}, Client: c}
 	key := client.ObjectKeyFromObject(in)
 
-	got := &v1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), key, got))
-	got.Status.Phase = v1alpha1.InstancePhaseProvisioned
-	setCondition(got, v1alpha1.ConditionUpgrading, metav1.ConditionTrue, "RollingOutImage", "Rolling out 8.0.8", metav1.Now())
+	got.Status.Phase = oecorev1.InstancePhaseProvisioned
+	setCondition(got, oecorev1.ConditionUpgrading, metav1.ConditionTrue, "RollingOutImage", "Rolling out 8.0.8", metav1.Now())
 	require.NoError(t, r.applyStatus(t.Context(), got))
 	require.NoError(t, c.Get(t.Context(), key, got))
-	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionUpgrading))
+	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUpgrading))
 
-	meta.RemoveStatusCondition(&got.Status.Conditions, v1alpha1.ConditionUpgrading)
+	meta.RemoveStatusCondition(&got.Status.Conditions, oecorev1.ConditionUpgrading)
 	require.NoError(t, r.applyStatus(t.Context(), got))
 	require.NoError(t, c.Get(t.Context(), key, got))
-	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionUpgrading))
-	assert.Equal(t, v1alpha1.InstancePhaseProvisioned, got.Status.Phase)
+	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUpgrading))
+	assert.Equal(t, oecorev1.InstancePhaseProvisioned, got.Status.Phase)
 }
 
 func TestDefaultFieldManager(t *testing.T) {
@@ -339,7 +340,7 @@ func TestDefaultFieldManager(t *testing.T) {
 // apply would drop it.
 func TestRuntimeConditionCoversEverySetCondition(t *testing.T) {
 	t.Parallel()
-	values := stringConstants(t, filepath.Join("..", "..", "api", "core", "v1alpha1"))
+	values := stringConstants(t, filepath.Join("..", "..", "api", "core", "v1"))
 
 	fset := token.NewFileSet()
 	names, err := filepath.Glob("*.go")
@@ -348,7 +349,7 @@ func TestRuntimeConditionCoversEverySetCondition(t *testing.T) {
 	require.NoError(t, err)
 	names = append(names, summaryNames...)
 	var files []*ast.File
-	// The v1alpha1 constants composite literals set each field to, such as
+	// The core v1 constants composite literals set each field to, such as
 	// monitoringRollUp.condType, for a condition type passed in a field.
 	fieldValues := make(map[string][]*ast.SelectorExpr)
 	for _, name := range names {
@@ -367,7 +368,7 @@ func TestRuntimeConditionCoversEverySetCondition(t *testing.T) {
 			if !ok {
 				return true
 			}
-			if sel, ok := kv.Value.(*ast.SelectorExpr); ok && isV1alpha1(sel) {
+			if sel, ok := kv.Value.(*ast.SelectorExpr); ok && isCoreV1(sel) {
 				fieldValues[key.Name] = append(fieldValues[key.Name], sel)
 			}
 			return true
@@ -391,18 +392,18 @@ func TestRuntimeConditionCoversEverySetCondition(t *testing.T) {
 				return true
 			}
 			sel, ok := typeArg.(*ast.SelectorExpr)
-			if !assert.True(t, ok, "%s: the condition type is a v1alpha1 condition constant", pos) {
+			if !assert.True(t, ok, "%s: the condition type is a core v1 condition constant", pos) {
 				return true
 			}
 			types := []*ast.SelectorExpr{sel}
-			if !isV1alpha1(sel) {
+			if !isCoreV1(sel) {
 				types = fieldValues[sel.Sel.Name]
-				assert.NotEmpty(t, types, "%s: %s is set to no v1alpha1 constant in a composite literal", pos, sel.Sel.Name)
+				assert.NotEmpty(t, types, "%s: %s is set to no core v1 constant in a composite literal", pos, sel.Sel.Name)
 			}
 			for _, typ := range types {
 				value, ok := values[typ.Sel.Name]
-				if assert.True(t, ok, "%s: %s is not a constant of api/core/v1alpha1", pos, typ.Sel.Name) {
-					assert.True(t, runtimeCondition(value), "%s: add v1alpha1.%s to runtimeCondition", pos, typ.Sel.Name)
+				if assert.True(t, ok, "%s: %s is not a constant of api/core/v1", pos, typ.Sel.Name) {
+					assert.True(t, runtimeCondition(value), "%s: add oecorev1.%s to runtimeCondition", pos, typ.Sel.Name)
 				}
 			}
 			return true
@@ -410,7 +411,7 @@ func TestRuntimeConditionCoversEverySetCondition(t *testing.T) {
 	}
 	assert.NotZero(t, calls)
 	for _, op := range summary.Operations() {
-		assert.True(t, runtimeCondition(op), "add v1alpha1.Condition%s to runtimeCondition", op)
+		assert.True(t, runtimeCondition(op), "add oecorev1.Condition%s to runtimeCondition", op)
 	}
 }
 
@@ -419,7 +420,7 @@ func TestRuntimeConditionCoversEverySetCondition(t *testing.T) {
 // condition over from core, and then remove it.
 func TestRuntimeConditionLeavesCoreConditions(t *testing.T) {
 	t.Parallel()
-	assert.False(t, runtimeCondition(v1alpha1.ConditionUnattended))
+	assert.False(t, runtimeCondition(oecorev1.ConditionUnattended))
 }
 
 // conditionTypeArg returns the condition type argument of a call that sets
@@ -440,10 +441,10 @@ func conditionTypeArg(call *ast.CallExpr) ast.Expr {
 	return nil
 }
 
-// isV1alpha1 reports whether sel names a member of the v1alpha1 package.
-func isV1alpha1(sel *ast.SelectorExpr) bool {
+// isCoreV1 reports whether sel names a member of the core v1 package.
+func isCoreV1(sel *ast.SelectorExpr) bool {
 	x, ok := sel.X.(*ast.Ident)
-	return ok && x.Name == "v1alpha1"
+	return ok && x.Name == "oecorev1"
 }
 
 // stringConstants returns the string constants declared in the package in

@@ -2,7 +2,7 @@
 # since it depends on service name and namespace that are out of this kustomize package.
 # It should be run by config/default
 resources:
-# The CRDs live with their Go types, in the api module. `make gen` deletes the
+# The CRDs live with their Go types, in the api module. `make generate` deletes the
 # bases/ line that `kubebuilder create api` adds below: see api/README.md.
 - ../../api/crds
 # +kubebuilder:scaffold:crdkustomizeresource

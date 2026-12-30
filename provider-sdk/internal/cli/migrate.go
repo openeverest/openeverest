@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -25,15 +26,17 @@ import (
 )
 
 var migrateOpts struct {
-	dir     string
-	version string
-	tidy    bool
+	dir            string
+	version        string
+	moduleVersions []string
+	tidy           bool
 }
 
 func init() {
 	f := migrateCmd.Flags()
 	f.StringVar(&migrateOpts.dir, "dir", ".", "Root directory of the module to migrate")
 	f.StringVar(&migrateOpts.version, "version", "", "Version of the OpenEverest modules to require (default: the version this provider-sdk is released with)")
+	f.StringArrayVar(&migrateOpts.moduleVersions, "module-version", nil, "<module>@<version> to require a module of OpenEverest at instead of --version, for a module set the release kept at an earlier tag, such as "+migrate.SDKModule+"@v2.0.0-rc.2; repeatable")
 	f.BoolVar(&migrateOpts.tidy, "tidy", false, "Run go mod tidy afterwards, unless something is left to fix by hand")
 
 	rootCmd.AddCommand(migrateCmd)
@@ -41,7 +44,7 @@ func init() {
 
 var migrateCmd = &cobra.Command{
 	Use:          "migrate",
-	Short:        "Move a provider or integration onto the OpenEverest modules of provider-sdk/v2",
+	Short:        "Move a provider or integration onto the OpenEverest modules and the v1 APIs",
 	SilenceUsage: true,
 	Long: `Migrate the Go module in the working directory, a provider or an
 integration built against OpenEverest up to v2.0.0-alpha.2 and provider-sdk
@@ -60,7 +63,17 @@ controller.NewS3Client, which it implements in internal/openeverestcompat on
 top of the APIs that replace them. It updates go.mod: it drops
 ` + migrate.OldCoreModule + ` and ` + migrate.OldSDKModule + `, requires the new
 modules the code uses at --version, and rewrites the tool directives of
-provider-sdk and classgen. It records the migration in .provider-sdk.yaml.
+provider-sdk and classgen.
+
+It also moves the module onto the v1 versions of the API groups, which
+replaced v1alpha1: the imports named after v1alpha1 take the names core uses
+(oecorev1, backupv1, ...), and every <group>.openeverest.io/v1alpha1 in Go
+strings, manifests, charts, tests and docs becomes v1. It renames the fields
+the v1 API renamed, in Go with the types of the module (after go mod tidy, so
+run it with --tidy) and in the YAML of OpenEverest objects, and reports those
+it can't convert. It rewrites the lines of Makefiles, scripts and workflows
+that read the CRDs or the version of core, and gci's prefix in .golangci.yml.
+It records both migrations in .provider-sdk.yaml.
 
 It is idempotent: a second run reports nothing to do. What it cannot migrate,
 such as a use of a core package that is internal now, it reports with the
@@ -69,9 +82,11 @@ error the build gives, and so it does a dependency that still requires
 which fails to compile where they meet, or panics with "Double registration of
 different types" where both register in one scheme.
 
-Run it with the provider-sdk of the release to migrate to:
+Run it with the provider-sdk of the release to migrate to, as a tool of the
+module, by its full path (the provider-sdk v0 tool has the same name):
 
-  go run ` + migrate.SDKModule + `/cmd/provider-sdk@<version> migrate --tidy`,
+  go get -tool ` + migrate.SDKModule + `/cmd/provider-sdk@<version>
+  go tool ` + migrate.SDKModule + `/cmd/provider-sdk migrate --tidy`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		version := migrateOpts.version
 		if version == "" {
@@ -81,11 +96,21 @@ Run it with the provider-sdk of the release to migrate to:
 			}
 			version = v
 		}
+		moduleVersions := map[string]string{}
+		for _, mv := range migrateOpts.moduleVersions {
+			mod, v, ok := strings.Cut(mv, "@")
+			if !ok {
+				return fmt.Errorf("--module-version %q is not <module>@<version>", mv)
+			}
+			moduleVersions[mod] = v
+		}
 		res, err := migrate.Run(migrate.Options{
 			Dir:               migrateOpts.dir,
 			Version:           version,
+			ModuleVersions:    moduleVersions,
 			Tidy:              migrateOpts.tidy,
 			CheckDependencies: true,
+			TypeCheck:         true,
 		})
 		if res != nil {
 			printMigration(os.Stdout, res)
@@ -93,8 +118,8 @@ Run it with the provider-sdk of the release to migrate to:
 		if err != nil {
 			return err
 		}
-		if len(res.Problems) > 0 || len(res.Blockers) > 0 {
-			return fmt.Errorf("%d problem(s) and %d dependency(ies) left to fix by hand, listed above", len(res.Problems), len(res.Blockers))
+		if n := len(res.Problems) + len(res.APIChanges); n > 0 || len(res.Blockers) > 0 {
+			return fmt.Errorf("%d problem(s) and %d dependency(ies) left to fix by hand, listed above", n, len(res.Blockers))
 		}
 		return nil
 	},
@@ -126,6 +151,12 @@ func printMigration(w io.Writer, res *migrate.Result) {
 			fmt.Fprintf(w, "  %s\n", p)
 		}
 	}
+	if len(res.APIChanges) > 0 {
+		fmt.Fprintf(w, "\nFix by hand: the v1 API changed these, and the build fails on them or the API server rejects them:\n")
+		for _, p := range res.APIChanges {
+			fmt.Fprintf(w, "  %s\n", p)
+		}
+	}
 	if len(res.Blockers) > 0 {
 		fmt.Fprintf(w, "\nThese dependencies still require the old modules:\n")
 		for _, b := range res.Blockers {
@@ -133,14 +164,13 @@ func printMigration(w io.Writer, res *migrate.Result) {
 		}
 		fmt.Fprintf(w, `A dependency built against %s links its API types beside those of
 %s. Where the two meet, go build reports errors such as
-  cannot use x (variable of type *"%s/core/v1alpha1".Instance) as *"%s/api/core/v1alpha1".Instance value
-and where both register in one scheme, the provider panics at startup with
-  Double registration of different types for core.openeverest.io/v1alpha1, Kind=Instance
+  cannot use x (variable of type *"%s/core/v1".Instance) as *"%s/api/core/v1alpha1".Instance value
+and what it reads and writes is core.openeverest.io/v1alpha1, which OpenEverest no longer serves.
 Bump each of them to a release built on %s, or migrate it first.
 `, migrate.OldCoreModule, migrate.APIModule, migrate.APIModule, migrate.OldCoreModule, migrate.APIModule)
 	}
 	if len(res.References) > 0 {
-		fmt.Fprintf(w, "\nReview by hand: these name the old modules in strings or files other than Go sources:\n")
+		fmt.Fprintf(w, "\nReview by hand: these name the old modules, old commands or legacy names, in strings or files other than Go sources:\n")
 		for _, r := range res.References {
 			fmt.Fprintf(w, "  %s\n", r)
 		}
@@ -152,6 +182,8 @@ Bump each of them to a release built on %s, or migrate it first.
 	switch {
 	case len(res.Problems) > 0:
 		fmt.Fprintf(w, "\nNext: fix the problems above, then run go mod tidy && go build ./... && go test ./...\n")
+	case len(res.APIChanges) > 0:
+		fmt.Fprintf(w, "\nNext: fix the uses of the v1 API above, then run go build ./... && go test ./...\n")
 	case res.Tidied:
 		fmt.Fprintf(w, "\nRan go mod tidy. Next: go build ./... && go test ./...\n")
 	case goModChanged:

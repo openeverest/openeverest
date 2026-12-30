@@ -208,8 +208,6 @@ updates:
       semver-major-days: 14
   - package-ecosystem: "docker"
     directories:
-      - "/build/package/cli"
-      - "/build/package/helmtools"
       - "/build/package/server"
     schedule:
       interval: "weekly"

@@ -353,7 +353,7 @@ func decide(in input) decision {
 	case chosen[0] == labelChange && !isDevelopment(in.headVersion):
 		return decision{failure: fmt.Sprintf(
 			"This pull request is labelled %s, but api/contract/VERSION is still %s. Record the change in api/contract/CHANGES, "+
-				"then run make gen-contract, which moves api/contract/VERSION to the development value.",
+				"then run make generate-contract, which moves api/contract/VERSION to the development value.",
 			labelChange, in.headVersion,
 		)}
 	case chosen[0] == labelNoChange && isDevelopment(in.headVersion):

@@ -27,7 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
@@ -40,7 +40,7 @@ import (
 // through either of two fields, so it takes one list per field, merged with
 // each storage once. The backup class filter is computed here from the
 // class's spec.backupStorageClasses.
-func (h *k8sHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
+func (h *k8sHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1.BackupStorageList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -50,7 +50,7 @@ func (h *k8sHandler) ListBackupStorages(ctx context.Context, cluster, namespace 
 	}
 	fields := ctrlclient.MatchingFields{}
 	if class := pointer.Get(params.BackupStorageClass); class != "" {
-		fields[backupv1alpha1.BackupStorageClassField] = class
+		fields[backupv1.BackupStorageClassField] = class
 	}
 	list, err := listBackupStoragesReferencing(ctx, kc, namespace, fields, pointer.Get(params.Secret))
 	backupClass := pointer.Get(params.BackupClass)
@@ -59,13 +59,13 @@ func (h *k8sHandler) ListBackupStorages(ctx context.Context, cluster, namespace 
 	}
 	class, err := kc.GetBackupClass(ctx, types.NamespacedName{Name: backupClass})
 	if apierrors.IsNotFound(err) {
-		list.Items = []backupv1alpha1.BackupStorage{}
+		list.Items = []backupv1.BackupStorage{}
 		return list, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get BackupClass %q: %w", backupClass, err)
 	}
-	filtered := make([]backupv1alpha1.BackupStorage, 0, len(list.Items))
+	filtered := make([]backupv1.BackupStorage, 0, len(list.Items))
 	for _, bs := range list.Items {
 		if class.CanWriteTo(&bs).Compatible {
 			filtered = append(filtered, bs)
@@ -80,7 +80,7 @@ func (h *k8sHandler) ListBackupStorages(ctx context.Context, cluster, namespace 
 // the storages that reference the Secret as credentials and those that
 // reference it as CA bundle come from two lists, merged with each storage
 // once and sorted by name.
-func listBackupStoragesReferencing(ctx context.Context, kc kubernetes.KubernetesConnector, namespace string, fields ctrlclient.MatchingFields, secret string) (*backupv1alpha1.BackupStorageList, error) {
+func listBackupStoragesReferencing(ctx context.Context, kc kubernetes.KubernetesConnector, namespace string, fields ctrlclient.MatchingFields, secret string) (*backupv1.BackupStorageList, error) {
 	if secret == "" {
 		return listBackupStorages(ctx, kc, namespace, fields)
 	}
@@ -89,33 +89,33 @@ func listBackupStoragesReferencing(ctx context.Context, kc kubernetes.Kubernetes
 		selected[field] = secret
 		return selected
 	}
-	merged, err := listBackupStorages(ctx, kc, namespace, withSecret(backupv1alpha1.BackupStorageCredentialsSecretField))
+	merged, err := listBackupStorages(ctx, kc, namespace, withSecret(backupv1.BackupStorageCredentialsSecretField))
 	if err != nil {
 		return nil, err
 	}
-	byCA, err := listBackupStorages(ctx, kc, namespace, withSecret(backupv1alpha1.BackupStorageCASecretField))
+	byCA, err := listBackupStorages(ctx, kc, namespace, withSecret(backupv1.BackupStorageCASecretField))
 	if err != nil {
 		return nil, err
 	}
 	for _, bs := range byCA.Items {
-		if !slices.ContainsFunc(merged.Items, func(b backupv1alpha1.BackupStorage) bool {
+		if !slices.ContainsFunc(merged.Items, func(b backupv1.BackupStorage) bool {
 			return b.GetName() == bs.GetName()
 		}) {
 			merged.Items = append(merged.Items, bs)
 		}
 	}
 	if merged.Items == nil {
-		merged.Items = []backupv1alpha1.BackupStorage{}
+		merged.Items = []backupv1.BackupStorage{}
 	}
 	// Two reads have no single resourceVersion to report.
 	merged.ResourceVersion = ""
-	slices.SortFunc(merged.Items, func(a, b backupv1alpha1.BackupStorage) int {
+	slices.SortFunc(merged.Items, func(a, b backupv1.BackupStorage) int {
 		return strings.Compare(a.GetName(), b.GetName())
 	})
 	return merged, nil
 }
 
-func listBackupStorages(ctx context.Context, kc kubernetes.KubernetesConnector, namespace string, fields ctrlclient.MatchingFields) (*backupv1alpha1.BackupStorageList, error) {
+func listBackupStorages(ctx context.Context, kc kubernetes.KubernetesConnector, namespace string, fields ctrlclient.MatchingFields) (*backupv1.BackupStorageList, error) {
 	opts := []ctrlclient.ListOption{ctrlclient.InNamespace(namespace)}
 	if len(fields) > 0 {
 		opts = append(opts, fields)
@@ -124,7 +124,7 @@ func listBackupStorages(ctx context.Context, kc kubernetes.KubernetesConnector, 
 }
 
 // GetBackupStorage returns a backup storage by name and namespace.
-func (h *k8sHandler) GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupStorage, error) {
+func (h *k8sHandler) GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupStorage, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func (h *k8sHandler) GetBackupStorage(ctx context.Context, cluster, namespace, n
 
 // CreateBackupStorage creates a backup storage. Its credentials Secret is
 // created beforehand, through the Secrets API.
-func (h *k8sHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *k8sHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -143,7 +143,7 @@ func (h *k8sHandler) CreateBackupStorage(ctx context.Context, cluster string, bs
 }
 
 // UpdateBackupStorage updates a backup storage.
-func (h *k8sHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *k8sHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -153,12 +153,12 @@ func (h *k8sHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs
 
 // PatchBackupStorage applies a merge patch to a backup storage, leaving the read-modify-write to the API server.
 // Strict validation is not optional: without it a misspelt path is pruned and returns 200 having changed nothing.
-func (h *k8sHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+func (h *k8sHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1.BackupStorage, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
 	}
-	bs := &backupv1alpha1.BackupStorage{
+	bs := &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
 	}
 	return kc.PatchBackupStorage(ctx, bs,
@@ -191,7 +191,7 @@ func (h *k8sHandler) DeleteBackupStorage(ctx context.Context, cluster, namespace
 }
 
 // ListBackupStorageClasses returns the backup storage classes.
-func (h *k8sHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
+func (h *k8sHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1.BackupStorageClassList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -200,7 +200,7 @@ func (h *k8sHandler) ListBackupStorageClasses(ctx context.Context, cluster strin
 }
 
 // GetBackupStorageClass returns a backup storage class by name.
-func (h *k8sHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupStorageClass, error) {
+func (h *k8sHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1.BackupStorageClass, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err

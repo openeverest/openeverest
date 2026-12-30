@@ -31,7 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -96,7 +96,7 @@ func requirePluginTokenDenied(t *testing.T, err error) {
 func TestWorkload_ListInstances(t *testing.T) {
 	t.Parallel()
 
-	instances := &corev1alpha1.InstanceList{Items: []corev1alpha1.Instance{
+	instances := &oecorev1.InstanceList{Items: []oecorev1.Instance{
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "db1"}},
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "db2"}},
 	}}
@@ -168,7 +168,7 @@ func TestWorkload_Denials(t *testing.T) {
 		{
 			desc: "instance create",
 			call: func(h *rbacHandler, user rbac.User) error {
-				_, err := h.CreateInstance(testUserContext(user), common.LocalClusterName, &corev1alpha1.Instance{
+				_, err := h.CreateInstance(testUserContext(user), common.LocalClusterName, &oecorev1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "db"},
 				})
 				return err
@@ -177,7 +177,7 @@ func TestWorkload_Denials(t *testing.T) {
 		{
 			desc: "instance create from a preset",
 			call: func(h *rbacHandler, user rbac.User) error {
-				_, err := h.CreateInstance(testUserContext(user), common.LocalClusterName, &corev1alpha1.Instance{
+				_, err := h.CreateInstance(testUserContext(user), common.LocalClusterName, &oecorev1.Instance{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace:   "ns",
 						Name:        "db",
@@ -253,7 +253,7 @@ func TestWorkload_GetInstanceDeclared(t *testing.T) {
 		t.Run(modeName(enabled), func(t *testing.T) {
 			t.Parallel()
 			next := &handlers.MockHandler{}
-			next.On("GetInstance", mock.Anything, common.LocalClusterName, "ns", "db").Return(&corev1alpha1.Instance{}, nil)
+			next.On("GetInstance", mock.Anything, common.LocalClusterName, "ns", "db").Return(&oecorev1.Instance{}, nil)
 			h := newWorkloadHandler(t, "", enabled, next)
 
 			_, err := h.GetInstance(testUserContext(auditWorkload(declare(rbac.ActionRead, rbac.ResourceInstances))), common.LocalClusterName, "ns", "db")
@@ -264,8 +264,8 @@ func TestWorkload_GetInstanceDeclared(t *testing.T) {
 
 func userEvent(name string) eventsv1.Event {
 	return eventsv1.Event{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "everest-system", Name: name},
-		Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "everest-system", Name: "alice"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "openeverest-system", Name: name},
+		Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "openeverest-system", Name: "alice"},
 	}
 }
 

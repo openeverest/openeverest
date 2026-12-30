@@ -36,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 )
 
@@ -70,10 +71,13 @@ type Inventory struct {
 	DBNamespaces []string `json:"dbNamespaces"`
 	// DBNamespacesGitOps maps the DB namespaces a GitOps controller applies,
 	// as their metadata shows, to that controller.
-	DBNamespacesGitOps map[string]GitOps `json:"dbNamespacesGitOps,omitempty"`
+	DBNamespacesGitOps map[string]gitops.Controller `json:"dbNamespacesGitOps,omitempty"`
 	// NamespaceGitOps is the GitOps controller that applies Namespace, as
 	// its metadata shows.
-	NamespaceGitOps *GitOps `json:"namespaceGitOps,omitempty"`
+	NamespaceGitOps *gitops.Controller `json:"namespaceGitOps,omitempty"`
+	// Platform is what v1's server keeps in Namespace that the migration
+	// keeps or gives a v2 name.
+	Platform *Platform `json:"platform,omitempty"`
 	// Operators are the Percona operators installed in the DB namespaces,
 	// sorted by namespace, engine and version.
 	Operators []Operator `json:"operators"`
@@ -156,9 +160,12 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 	var system corev1.Namespace
 	switch err := c.Get(ctx, client.ObjectKey{Name: namespace}, &system); {
 	case err == nil:
-		inv.NamespaceGitOps = GitOpsOf(&system)
+		inv.NamespaceGitOps = gitops.Of(&system)
 	case !apierrors.IsNotFound(err):
 		return nil, fmt.Errorf("read namespace %s: %w", namespace, err)
+	}
+	if inv.Platform, err = discoverPlatform(ctx, c, namespace, inv.Release); err != nil {
+		return nil, err
 	}
 	namespaces, err := dbNamespaceObjects(ctx, c)
 	if err != nil {
@@ -166,9 +173,9 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 	}
 	for _, ns := range namespaces {
 		inv.DBNamespaces = append(inv.DBNamespaces, ns.Name)
-		if g := GitOpsOf(&ns); g != nil {
+		if g := gitops.Of(&ns); g != nil {
 			if inv.DBNamespacesGitOps == nil {
-				inv.DBNamespacesGitOps = make(map[string]GitOps)
+				inv.DBNamespacesGitOps = make(map[string]gitops.Controller)
 			}
 			inv.DBNamespacesGitOps[ns.Name] = *g
 		}

@@ -39,7 +39,7 @@ var (
 		Use:   "create [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Create an on-demand backup",
-		Long: `Create an on-demand Backup for an instance via the Everest API.
+		Long: `Create an on-demand Backup for an instance via the OpenEverest API.
 
 The instance, namespace and class flags are required, and so is one of
 --storage, for a backup written to a BackupStorage, or --volume-snapshot,
@@ -50,31 +50,31 @@ a terminal state (Succeeded or Failed); --timeout bounds how long --wait
 blocks for. Ctrl-C during --wait stops the CLI but leaves the backup running
 server-side.`,
 		Example: `  # Take an on-demand backup
-  everestctl backup create --instance my-mongo --namespace everest \
+  openeverest backup create --instance my-mongo --namespace everest \
     --class percona-backup-mongodb --storage my-s3
 
   # Take a volume snapshot backup with a class that supports them
-  everestctl backup create --instance my-docdb --namespace everest \
+  openeverest backup create --instance my-docdb --namespace everest \
     --class documentdb-snapshot --volume-snapshot
 
   # With explicit name and wait for completion
-  everestctl backup create --instance my-mongo --namespace everest \
+  openeverest backup create --instance my-mongo --namespace everest \
     --class percona-backup-mongodb --storage my-s3 --name pre-upgrade --wait
 
   # Wait with a custom timeout
-  everestctl backup create --instance my-mongo --namespace everest \
+  openeverest backup create --instance my-mongo --namespace everest \
     --class percona-backup-mongodb --storage my-s3 --wait --timeout 10m
 
   # Retain the underlying data if the Backup CR is later deleted
-  everestctl backup create --instance my-mongo --namespace everest \
+  openeverest backup create --instance my-mongo --namespace everest \
     --class percona-backup-mongodb --storage my-s3 --deletion-policy Retain
 
   # Specific cluster and context
-  everestctl backup create --instance my-mongo --namespace everest \
+  openeverest backup create --instance my-mongo --namespace everest \
     --class percona-backup-mongodb --storage my-s3 --cluster staging --context staging-ctx
 
   # Bounded wait for CI, then grab the state (Ctrl-C only stops waiting; the backup keeps running)
-  everestctl backup create --instance my-mongo --namespace everest \
+  openeverest backup create --instance my-mongo --namespace everest \
     --class percona-backup-mongodb --storage my-s3 --wait --timeout 15m -o json | jq '.status.state'`,
 		PreRun: createPreRun,
 		Run:    createRun,
@@ -92,7 +92,7 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.Name, cli.FlagBackupName, "", "Backup name (default: generated from instance name)")
 	createCmd.Flags().StringVar(&createOpts.DeletionPolicy, cli.FlagBackupDeletionPolicy, "", "Delete or Retain the underlying backup data when the Backup CR is deleted (default: Delete)")
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagBackupCluster, "main", "Cluster name")
-	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagBackupContext, "", "Context to use (default: current context)")
+	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagBackupContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	createCmd.Flags().BoolVar(&createOpts.Wait, cli.FlagBackupWait, false, "Block until the backup reaches a terminal state; exit non-zero if it fails or times out")
 	createCmd.Flags().DurationVar(&createOpts.Timeout, cli.FlagBackupTimeout, 30*time.Minute, "Maximum time to wait (only valid with --wait); must be positive")
 
@@ -109,7 +109,7 @@ func createPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func createRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), createCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)
@@ -135,7 +135,7 @@ func createRun(cmd *cobra.Command, _ []string) {
 	// Name omitted from the cancel message: the runner already printed it
 	// before waiting began.
 	os.Exit(waitcmd.ExitCode(runErr, logger.GetLogger(), createCfg.Pretty,
-		"wait cancelled; the backup is still running — check with 'everestctl backup list'",
+		"wait cancelled; the backup is still running — check with 'openeverest backup list'",
 		fmt.Sprintf("timed out after %s waiting for backup to complete", createOpts.Timeout),
 	))
 }

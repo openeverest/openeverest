@@ -28,7 +28,7 @@ const makeSchedule = (
   enabled: true,
   cron: '0 0 * * *',
   storageName: 'storage-a',
-  retention: { type: 'count', count: 3 },
+  retention: { type: 'Count', count: 3 },
   ...overrides,
 });
 
@@ -227,7 +227,7 @@ describe('scheduleModalDefaultValues', () => {
       name: 'my-schedule',
       storageName: 'my-storage',
       cron: '0 12 * * *',
-      retention: { type: 'count', count: 5 },
+      retention: { type: 'Count', count: 5 },
       parameters: { compressionType: 'gzip' },
     });
 
@@ -254,7 +254,7 @@ describe('scheduleModalDefaultValues', () => {
         WizardMode.Edit,
         selectedSchedule
       );
-      expect(result[ScheduleFormFields.retentionType]).toBe('count');
+      expect(result[ScheduleFormFields.retentionType]).toBe('Count');
       expect(result[ScheduleFormFields.retentionCopies]).toBe('5');
     });
 
@@ -262,10 +262,10 @@ describe('scheduleModalDefaultValues', () => {
       const result = scheduleModalDefaultValues(
         WizardMode.Edit,
         makeSchedule({
-          retention: { type: 'time', duration: '30d' },
+          retention: { type: 'Time', duration: '30d' },
         })
       );
-      expect(result[ScheduleFormFields.retentionType]).toBe('time');
+      expect(result[ScheduleFormFields.retentionType]).toBe('Time');
       expect(result[ScheduleFormFields.retentionDurationValue]).toBe('30');
       expect(result[ScheduleFormFields.retentionDurationUnit]).toBe('d');
     });

@@ -30,18 +30,18 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // MaintenanceSeverity re-exports the Instance API severity scale for provider
 // ergonomics.
-type MaintenanceSeverity = v1alpha1.MaintenanceSeverity
+type MaintenanceSeverity = oecorev1.MaintenanceSeverity
 
 // Severity levels, ordered by observable impact.
 const (
-	MaintenanceNonDisruptive  = v1alpha1.MaintenanceNonDisruptive
-	MaintenanceRollingRestart = v1alpha1.MaintenanceRollingRestart
-	MaintenanceDowntime       = v1alpha1.MaintenanceDowntime
+	MaintenanceNonDisruptive  = oecorev1.MaintenanceNonDisruptive
+	MaintenanceRollingRestart = oecorev1.MaintenanceRollingRestart
+	MaintenanceDowntime       = oecorev1.MaintenanceDowntime
 )
 
 // severityRank orders severities for tolerance comparison. Unknown values
@@ -96,7 +96,7 @@ func (c *Context) RequestMaintenance(token, description string, severity Mainten
 		}
 		c.maintenanceBreakerHeld = true
 	}
-	c.pendingMaintenance = append(c.pendingMaintenance, v1alpha1.PendingMaintenanceAction{
+	c.pendingMaintenance = append(c.pendingMaintenance, oecorev1.PendingMaintenanceAction{
 		Description:   description,
 		Severity:      severity,
 		ApprovalToken: token,
@@ -104,13 +104,13 @@ func (c *Context) RequestMaintenance(token, description string, severity Mainten
 	return false
 }
 
-func lifecycleTransitioning(in *v1alpha1.Instance) bool {
+func lifecycleTransitioning(in *oecorev1.Instance) bool {
 	if in.StopRequested() {
 		return true
 	}
-	stopped := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionStopped)
+	stopped := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionStopped)
 	return stopped != nil &&
-		(stopped.Status == metav1.ConditionTrue || stopped.Reason == v1alpha1.ReasonStarting)
+		(stopped.Status == metav1.ConditionTrue || stopped.Reason == oecorev1.ReasonStarting)
 }
 
 // maintenanceApproved reports whether an action is within the Instance's
@@ -133,7 +133,7 @@ func (c *Context) maintenanceApproved(token string, severity MaintenanceSeverity
 // GetPendingMaintenance returns the actions RequestMaintenance held this
 // reconcile pass, in request order. Used by the reconciler to flush
 // status.pendingMaintenance.
-func (c *Context) GetPendingMaintenance() []v1alpha1.PendingMaintenanceAction {
+func (c *Context) GetPendingMaintenance() []oecorev1.PendingMaintenanceAction {
 	return c.pendingMaintenance
 }
 

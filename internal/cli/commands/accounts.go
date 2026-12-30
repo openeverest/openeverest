@@ -20,15 +20,17 @@ package commands
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/openeverest/openeverest/v2/internal/cli"
 	"github.com/openeverest/openeverest/v2/internal/cli/commands/accounts"
 	"github.com/openeverest/openeverest/v2/internal/cli/commands/common"
 )
 
 var accountsCmd = &cobra.Command{
-	Use:   "accounts <command> [flags]",
-	Args:  common.NoSubcommandArgs,
-	Long:  "Manage Everest accounts",
-	Short: "Manage Everest accounts",
+	Use:     "accounts <command> [flags]",
+	GroupID: groupAdmin,
+	Args:    common.NoSubcommandArgs,
+	Long:    "Manage OpenEverest accounts",
+	Short:   "Manage OpenEverest accounts",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -36,6 +38,7 @@ var accountsCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(accountsCmd)
+	cli.AddOpenEverestNamespaceFlag(accountsCmd.PersistentFlags())
 
 	accountsCmd.AddCommand(accounts.GetCreateCmd())
 	accountsCmd.AddCommand(accounts.GetListCmd())

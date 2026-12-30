@@ -39,7 +39,7 @@ Shows the status in one line ("Up · Upgrading"), the message that explains it,
 the version and the per-component ready/total counts. Then, when there are
 any: the problems observed, the checks that pass, fail or are still pending,
 the operations in progress and the notices that want a decision. The
-Kubernetes conditions reported by the Everest API come last. Pass -o json /
+Kubernetes conditions reported by the OpenEverest API come last. Pass -o json /
 --verbose to get the raw API response instead of the formatted output.
 
 With --watch / -w the command polls continuously until Ctrl-C, token expiry,
@@ -47,20 +47,20 @@ or the instance is deleted. Each tick appends a --- separator in pretty and
 -o yaml modes (a YAML multi-document stream), or emits one JSON object per
 line (NDJSON) in -o json mode.`,
 		Example: `  # Single fetch
-  everestctl instance status --name my-mongo --namespace everest
+  openeverest instance status --name my-mongo --namespace everest
 
   # Continuously watch until Ctrl-C
-  everestctl instance status --name my-mongo --namespace everest --watch
+  openeverest instance status --name my-mongo --namespace everest --watch
 
   # Watch with custom poll interval
-  everestctl instance status --name my-mongo --namespace everest -w --interval 5s
+  openeverest instance status --name my-mongo --namespace everest -w --interval 5s
 
   # Stream NDJSON — pipe to jq
-  everestctl instance status --name my-mongo --namespace everest --watch -o json \
+  openeverest instance status --name my-mongo --namespace everest --watch -o json \
     | jq -r '.status.conditions[]? | select(.type == "Ready") | .reason'
 
   # Specific cluster and context
-  everestctl instance status --name my-mongo --namespace everest \
+  openeverest instance status --name my-mongo --namespace everest \
     --cluster staging --context staging-ctx`,
 		PreRun: statusPreRun,
 		Run:    statusRun,
@@ -73,7 +73,7 @@ func init() {
 	statusCmd.Flags().StringVar(&statusOpts.Name, cli.FlagInstanceName, "", "Instance name (required)")
 	statusCmd.Flags().StringVarP(&statusOpts.Namespace, cli.FlagInstanceNamespace, "n", "", "Namespace the instance lives in (required)")
 	statusCmd.Flags().StringVar(&statusOpts.Cluster, cli.FlagInstanceCluster, "main", "Cluster name")
-	statusCmd.Flags().StringVar(&statusOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: current context)")
+	statusCmd.Flags().StringVar(&statusOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	statusCmd.Flags().BoolVarP(&statusOpts.Watch, cli.FlagInstanceWatch, "w", false, "Poll continuously until Ctrl-C or token expiry")
 	statusCmd.Flags().DurationVar(&statusOpts.Interval, cli.FlagInstanceInterval, 2*time.Second, "Poll interval (only valid with --watch)")
 
@@ -87,7 +87,7 @@ func statusPreRun(cmd *cobra.Command, _ []string) { //nolint:revive
 }
 
 func statusRun(cmd *cobra.Command, _ []string) { //nolint:revive
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), statusCfg.Pretty)
 		os.Exit(1)

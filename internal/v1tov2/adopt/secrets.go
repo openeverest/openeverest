@@ -39,7 +39,7 @@ import (
 )
 
 // CopiedFromAnnotation names the Secret a copy was made from.
-const CopiedFromAnnotation = "everest-v1-to-v2.openeverest.io/copied-from"
+const CopiedFromAnnotation = "openeverest-v1-to-v2.openeverest.io/copied-from"
 
 // errDifferentData is the error of a copy whose target exists with other
 // data.
@@ -78,7 +78,10 @@ func AdmissionStep(dbs []*Database, migrationID string) steps.Step {
 // handover patch of each object of its handover list. An Instance of that
 // name the tool didn't create for d is a refusal: adopt never takes over
 // someone's Instance. When the tool's Instance exists, adoption resumes,
-// and the handover of the objects it doesn't control yet is checked.
+// and the handover of the objects it doesn't control yet is checked. The
+// copies aren't compared with their sources then: they were checked
+// before the Instance was created, and the cluster may read them, and
+// change them, since.
 func admit(ctx context.Context, sc *steps.Context, d *Database, migrationID string) error {
 	if err := d.checkHandoverList(); err != nil {
 		return err
@@ -96,14 +99,12 @@ func admit(ctx context.Context, sc *steps.Context, d *Database, migrationID stri
 		return fmt.Errorf("read the Instance: %w", err)
 	}
 	var errs []error
-	for _, cp := range d.Copies {
-		if _, err := copySecret(ctx, sc.Client, cp, migrationID, true); err != nil {
-			errs = append(errs, err)
-		}
-	}
 	if err == nil {
 		errs = append(errs, admitHandover(ctx, sc, d, existing)...)
 	} else {
+		if err := d.copyEach(ctx, sc.Client, migrationID, true, nil); err != nil {
+			errs = append(errs, err)
+		}
 		markCreated(in, migrationID)
 		if err := sc.Client.Create(ctx, in, client.DryRunAll); err != nil {
 			errs = append(errs, fmt.Errorf("the Instance is refused: %w", err))
@@ -180,24 +181,80 @@ func admitHandoverOf(ctx context.Context, sc *steps.Context, d *Database, in *un
 // dryRunUID stands for the Instance's UID in a dry-run handover patch.
 const dryRunUID = "00000000-0000-0000-0000-000000000000"
 
-// copySecrets creates the copies of d's Secrets the provider reads.
+// copySecrets creates the copies of d's Secrets the provider reads. It
+// runs on every adopt until the Instance exists, so that a copy deleted
+// since an earlier run is made again before the provider reads it. Once
+// the tool's Instance exists, it does nothing: the copies were checked
+// before, and the cluster may read them, and change them, since.
 func (a *adoption) copySecrets(ctx context.Context, sc *steps.Context) error {
-	for _, cp := range a.db.Copies {
-		created, err := copySecret(ctx, sc.Client, cp, a.opts.MigrationID, false)
-		if err != nil {
-			return err
-		}
-		if created {
-			sc.Out.Actionf("copy Secret %s/%s to %s (%s)", cp.Namespace, cp.Source, cp.Target, cp.Holds)
-		} else {
-			sc.Out.Actionf("Secret %s/%s holds the data of %s already", cp.Namespace, cp.Target, cp.Source)
-		}
+	if len(a.db.Copies) == 0 {
+		return nil
 	}
-	return nil
+	exists, err := a.db.instanceExists(ctx, sc.Client)
+	if err != nil {
+		return err
+	}
+	if exists {
+		sc.Out.Actionf("its Instance exists: the copies were checked before it was created, and its cluster may have changed them since")
+		return nil
+	}
+	return a.db.copyEach(ctx, sc.Client, a.opts.MigrationID, false, sc.Out)
 }
 
-// verifyCopies checks each copy holds the data of its source.
+// copyEach copies each Secret of d with copySecret, and reports what it
+// did to out, when it isn't nil. A dry run reports every copy that can't
+// be made; otherwise copyEach stops at the first.
+func (d *Database) copyEach(ctx context.Context, c client.Client, migrationID string, dryRun bool, out *steps.Printer) error {
+	if len(d.Copies) == 0 {
+		return nil
+	}
+	cr, err := d.cr(ctx, c)
+	if err != nil {
+		return err
+	}
+	reads := d.clusterSecrets(cr)
+	var errs []error
+	for _, cp := range d.Copies {
+		created, err := copySecret(ctx, c, cp, migrationID, reads, dryRun)
+		switch {
+		case err != nil && dryRun:
+			errs = append(errs, err)
+			continue
+		case err != nil:
+			return err
+		case out == nil:
+		case created:
+			out.Actionf("copy Secret %s/%s to %s (%s)", cp.Namespace, cp.Source, cp.Target, cp.Holds)
+		default:
+			out.Actionf("Secret %s/%s holds the data of %s already", cp.Namespace, cp.Target, cp.Source)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// instanceExists reports whether the Instance the tool created for d
+// exists. An Instance of that name the tool didn't create is not d's:
+// admission and create-instance refuse it.
+func (d *Database) instanceExists(ctx context.Context, c client.Reader) (bool, error) {
+	in, err := kube.Get(ctx, c, InstanceGVK(), d.Plan.Namespace, d.Plan.Name)
+	switch {
+	case apierrors.IsNotFound(err):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("read the Instance %s: %w", d.Key(), err)
+	}
+	return d.checkOurs(in) == nil, nil
+}
+
+// verifyCopies checks each copy holds the data of its source, until the
+// Instance exists.
 func (a *adoption) verifyCopies(ctx context.Context, sc *steps.Context) error {
+	if len(a.db.Copies) == 0 {
+		return nil
+	}
+	if exists, err := a.db.instanceExists(ctx, sc.Client); err != nil || exists {
+		return err
+	}
 	for _, cp := range a.db.Copies {
 		src, err := getSecret(ctx, sc.Client, cp.Namespace, cp.Source)
 		if err != nil {
@@ -216,9 +273,10 @@ func (a *adoption) verifyCopies(ctx context.Context, sc *steps.Context) error {
 
 // copySecret copies cp.Source to cp.Target, unless cp.Target holds the
 // same data already, and reports whether it created it. It never replaces
-// a Secret with other data: that is an error. With dryRun, it creates
-// nothing.
-func copySecret(ctx context.Context, c client.Client, cp planfile.SecretCopy, migrationID string, dryRun bool) (bool, error) {
+// a Secret with other data: that is an error. reads are the Secrets the
+// cluster reads, which the error never has the user delete. With dryRun,
+// it creates nothing. It runs only before the Instance exists.
+func copySecret(ctx context.Context, c client.Client, cp planfile.SecretCopy, migrationID string, reads []string, dryRun bool) (bool, error) {
 	src, err := getSecret(ctx, c, cp.Namespace, cp.Source)
 	if err != nil {
 		return false, err
@@ -228,11 +286,7 @@ func copySecret(ctx context.Context, c client.Client, cp planfile.SecretCopy, mi
 	switch {
 	case err == nil:
 		if hashData(dst.Data) != hashData(src.Data) {
-			return false, fmt.Errorf("the Secret %s/%s %w than %s, which holds %s: "+
-				"the provider would read it instead, so adopting would fail. "+
-				"Delete it if it is a leftover, or make it a copy of %s, then run adopt again",
-				cp.Namespace, cp.Target, errDifferentData, cp.Source, cp.Holds, cp.Source,
-			)
+			return false, differentData(cp, dst, migrationID, reads)
 		}
 		return false, nil
 	case !apierrors.IsNotFound(err):
@@ -255,11 +309,34 @@ func copySecret(ctx context.Context, c client.Client, cp planfile.SecretCopy, mi
 	if err := c.Create(ctx, dst, opts...); err != nil {
 		if apierrors.IsAlreadyExists(err) && !dryRun {
 			// Created since the Get: compare again.
-			return copySecret(ctx, c, cp, migrationID, dryRun)
+			return copySecret(ctx, c, cp, migrationID, reads, dryRun)
 		}
 		return false, fmt.Errorf("copy Secret %s/%s to %s: %w", cp.Namespace, cp.Source, cp.Target, err)
 	}
 	return true, nil
+}
+
+// differentData returns the error of the copy cp whose target, dst,
+// exists with other data, before the Instance exists: the provider
+// doesn't read dst yet, so the error may say to delete it, but never when
+// the cluster reads it, as reads tells.
+func differentData(cp planfile.SecretCopy, dst *corev1.Secret, migrationID string, reads []string) error {
+	var advice string
+	switch {
+	case slices.Contains(reads, cp.Target):
+		advice = fmt.Sprintf("The cluster reads it, as its custom resource names it, while the plan has it read %s: "+
+			"don't delete or change either Secret, and report it", cp.Source)
+	case dst.Annotations[state.CreatedByAnnotation] == migrationID && dst.Annotations[CopiedFromAnnotation] == cp.Source:
+		advice = fmt.Sprintf("adopt copied %s to it in an earlier run, and one of the two changed since. "+
+			"Neither the cluster nor the provider reads the copy until the Instance exists: "+
+			"delete it, then run adopt again, which copies %s again", cp.Source, cp.Source)
+	default:
+		advice = "adopt didn't create it, and the cluster doesn't read it: " +
+			"if nothing else does either, as when it is a leftover, delete it, then run adopt again"
+	}
+	return fmt.Errorf("the Secret %s/%s %w than %s, which holds %s, and the provider would read it instead. %s",
+		cp.Namespace, cp.Target, errDifferentData, cp.Source, cp.Holds, advice,
+	)
 }
 
 func getSecret(ctx context.Context, c client.Reader, namespace, name string) (*corev1.Secret, error) {

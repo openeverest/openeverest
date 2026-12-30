@@ -27,7 +27,7 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
@@ -85,7 +85,7 @@ func (bd *Deleter) Run(ctx context.Context, opts DeleteOptions, cfgPath string) 
 		return deletion.EmitDryRun(bd.config.Pretty, bd.config.YAML, opts.DryRun, "backup storage", opts.Name, opts.Namespace)
 	}
 
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: bd.config.Pretty}, bd.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: bd.config.Pretty}, bd.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func deleteCondition(bs *client.BackupStorage) (wait.Outcome, string) {
 // Deleting condition names the referrers.
 func deletionPendingMessage(bs *client.BackupStorage) string {
 	for _, cond := range bs.Status.Conditions {
-		if cond.Type == backupv1alpha1.BackupStorageConditionDeleting && cond.Status == metav1.ConditionTrue {
+		if cond.Type == backupv1.BackupStorageConditionDeleting && cond.Status == metav1.ConditionTrue {
 			return fmt.Sprintf("%s: %s", cond.Reason, cond.Message)
 		}
 	}

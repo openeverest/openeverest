@@ -1,6 +1,6 @@
 # The Provider of provider-percona-xtradb-cluster, as its chart renders it from
 # charts/provider-percona-xtradb-cluster/generated/provider-spec.yaml, without the UI schemas.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: percona-xtradb-cluster

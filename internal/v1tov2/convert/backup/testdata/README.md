@@ -11,6 +11,6 @@ The BackupClasses of the v2 providers, copied unchanged from their charts' `gene
 
 - `backupclass-pxc.yaml`: provider-percona-xtradb-cluster v0.6.0.
 - `backupclass-psmdb.yaml`: provider-percona-server-mongodb v0.7.0. The tests remove its PITR parameters schema to cover the releases before it, which declare none.
-- `backupclass-pg.yaml`: provider-percona-postgresql v0.8.0.
+- `backupclass-pg.yaml`: provider-percona-postgresql v0.8.0, with `providerRef` set to `percona-postgresql`, the name its Provider has after the rename (openeverest/provider-percona-postgresql#188).
 
 The tests read the DatabaseClusters of `internal/v1tov2/testdata`, which have no backup schedules and PITR off, and change copies of them and of these objects to cover other configurations, so keep the files as they are.

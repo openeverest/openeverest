@@ -279,7 +279,9 @@ func (c *converter) pgTLS() error {
 }
 
 // pgUsers reports the users the provider doesn't render. It renders the
-// list whole, with only the postgres user, whose Secret it keeps.
+// list whole, with only the postgres user, under the Secret name of v2
+// (names.CredentialsSecret), to which the operator carries the user's
+// password over.
 func (c *converter) pgUsers() {
 	for i, item := range list(c.cr, "spec", "users") {
 		user, _ := item.(map[string]any)

@@ -27,7 +27,8 @@ import (
 	"github.com/labstack/echo/v4"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
@@ -49,14 +50,7 @@ const pluginContextKey = "everest.plugin"
 // pluginErrorKey is the JSON field the plugin proxy reports its own errors in.
 const pluginErrorKey = "error"
 
-var (
-	errUnauthenticated = errors.New("unauthenticated")
-	// errBackendCredentialsUnsupported is returned for a plugin that names a
-	// credentials Secret: Plugin is cluster-scoped and SecretRef has no
-	// namespace, so the Secret cannot be resolved. Proxying without it would
-	// silently send the backend unauthenticated requests.
-	errBackendCredentialsUnsupported = errors.New("plugin backend credentials are not supported yet")
-)
+var errUnauthenticated = errors.New("unauthenticated")
 
 // pluginProxy handles plugin discovery and reverse-proxying.
 // It reads Plugin CRs from the Kubernetes API on every request
@@ -78,8 +72,22 @@ func registerPluginProxyRoutes(e *echo.Echo, pp *pluginProxy, authMW ...echo.Mid
 	for _, mw := range slices.Backward(authMW) {
 		authed = mw(authed)
 	}
-	e.Any(pluginProxyPath, servedClusterOnly(authed))
-	e.Any(pluginProxyPath+"/*", servedClusterOnly(pp.declaredAssetOr(authed)))
+	e.Any(pluginProxyPath, servedClusterOnly(canonicalPluginOnly(authed)))
+	e.Any(pluginProxyPath+"/*", servedClusterOnly(canonicalPluginOnly(pp.declaredAssetOr(authed))))
+}
+
+// canonicalPluginOnly answers 404 for a plugin name that is not canonical
+// (spec 003 §7.1). The CRD refuses such names, but one stored before it did
+// must not be reached, nor authorised against an RBAC object built from it.
+func canonicalPluginOnly(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if !pluginv1.IsValidPluginName(c.Param("name")) {
+			return c.JSON(http.StatusNotFound, map[string]string{
+				pluginErrorKey: "plugin not found: " + c.Param("name"),
+			})
+		}
+		return next(c)
+	}
 }
 
 // servedClusterOnly answers 404 for any cluster but the one this server
@@ -116,7 +124,7 @@ func (pp *pluginProxy) declaredAssetOr(authed echo.HandlerFunc) echo.HandlerFunc
 			return authed(c)
 		}
 		c.Set(pluginContextKey, plugin)
-		if !plugin.Spec.Enabled || plugin.Spec.Backend == nil {
+		if !plugin.Spec.IsEnabled() || plugin.Spec.Backend == nil {
 			return authed(c)
 		}
 		target, err := pluginBackendURL(plugin.Spec.Backend)
@@ -142,7 +150,7 @@ func (pp *pluginProxy) declaredAssetOr(authed echo.HandlerFunc) echo.HandlerFunc
 // declaredAssetURLs returns the URLs of the static assets a plugin declares,
 // exactly as ListPlugins advertises them to the UI: its frontend bundle and
 // those of its icons served through the plugin proxy.
-func declaredAssetURLs(cluster string, plugin *pluginv1alpha1.Plugin) []string {
+func declaredAssetURLs(cluster string, plugin *pluginv1.Plugin) []string {
 	icons := []string{plugin.Spec.Icon}
 	if fe := plugin.Spec.Frontend; fe != nil {
 		for _, ep := range fe.ExtensionPoints {
@@ -177,7 +185,7 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 	}
 
 	name := c.Param("name")
-	plugin, ok := c.Get(pluginContextKey).(*pluginv1alpha1.Plugin)
+	plugin, ok := c.Get(pluginContextKey).(*pluginv1.Plugin)
 	if !ok {
 		plugin, err = pp.kubeConnector.GetPlugin(c.Request().Context(), pluginKey(name))
 		if err != nil {
@@ -186,7 +194,7 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 			})
 		}
 	}
-	if !plugin.Spec.Enabled {
+	if !plugin.Spec.IsEnabled() {
 		return c.JSON(http.StatusNotFound, map[string]string{
 			pluginErrorKey: "plugin is disabled: " + name,
 		})
@@ -197,11 +205,6 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 		})
 	}
 	target, err := pluginBackendURL(plugin.Spec.Backend)
-	if errors.Is(err, errBackendCredentialsUnsupported) {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{
-			pluginErrorKey: err.Error(),
-		})
-	}
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			pluginErrorKey: "cannot resolve plugin backend: " + err.Error(),
@@ -258,16 +261,19 @@ func (pp *pluginProxy) canUsePlugin(c echo.Context) (bool, error) {
 // client address and scheme Everest resolved through its trusted proxies, not
 // ones the caller claims. The backend cannot set cookies either: its
 // responses are served from the Everest origin, where a cookie would reach
-// every Everest endpoint. Nor can it send an Everest-Authz-Revision: a
-// plugin must not make clients revalidate their access decisions, and a
-// proxied response carries none of the server's either (spec 013 §4.10).
+// every Everest endpoint. Nor can it send any header reserved to core
+// (contract.IsReservedHeader), such as OpenEverest-Authz-Revision: a plugin
+// must not make clients revalidate their access decisions, and a proxied
+// response carries none of the server's either (spec 013 §4.10).
 //
 // The backend path is the part of the request path after the plugin's base,
 // exactly as the caller escaped it, joined to the backend URL's own path.
 //
-// The user's identity travels in X-Everest-User as the delegated user token,
-// when there is one; any X-Everest-User the caller sent is always dropped
-// (spec 003 §10.2).
+// The user's identity travels in OpenEverest-Delegated-Token as the delegated
+// user token, when there is one (spec 003 §10.2). Every reserved header the
+// caller sent is always dropped first, under its OpenEverest name or a
+// former Everest one such as X-Everest-User, so a backend that still reads
+// an old name never trusts a value the proxy did not mint.
 func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken string) error {
 	rawSub := "/" + c.Param("*")
 	sub, err := url.PathUnescape(rawSub)
@@ -290,9 +296,9 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 			out.Header.Del("X-Real-IP")
 			out.Header.Del("Authorization")
 			out.Header.Del("Cookie")
-			out.Header.Del(delegatedUserHeader)
+			deleteReservedHeaders(out.Header)
 			if delegatedToken != "" {
-				out.Header.Set(delegatedUserHeader, delegatedToken)
+				out.Header.Set(delegatedTokenHeader, delegatedToken) //nolint:canonicalheader // the contract spells it OpenEverest-; Set canonicalizes it
 			}
 			pr.SetXForwarded()
 			// SetXForwarded names the immediate peer and its scheme, which
@@ -303,7 +309,7 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
-			resp.Header.Del(authzRevisionHeader)
+			deleteReservedHeaders(resp.Header)
 			return nil
 		},
 	}
@@ -313,9 +319,19 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 	return nil
 }
 
+// deleteReservedHeaders deletes from h every header reserved to core, in any
+// case: those only the proxy or the server may set.
+func deleteReservedHeaders(h http.Header) {
+	for name := range h {
+		if contract.IsReservedHeader(name) {
+			delete(h, name)
+		}
+	}
+}
+
 // mintDelegatedToken mints the delegated user token for the authenticated
 // caller of c and the Plugin named by the route.
-func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1.Plugin) (string, error) {
+func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1.Plugin) (string, error) {
 	token, err := common.ExtractToken(c.Request().Context())
 	if err != nil {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
@@ -331,13 +347,11 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 	return delegated, nil
 }
 
-// pluginBackendURL returns the base URL of the plugin's backend.
-// Priority: ServiceRef > ExternalURL.
-func pluginBackendURL(backend *pluginv1alpha1.PluginBackend) (*url.URL, error) {
-	if backend.CredentialsSecretRef != nil {
-		return nil, errBackendCredentialsUnsupported
-	}
-
+// pluginBackendURL returns the base URL of the plugin's backend. The CRD
+// admits exactly one of ServiceRef and ExternalURL, and only an https
+// ExternalURL; a Plugin stored before it did may set both, and ServiceRef
+// wins.
+func pluginBackendURL(backend *pluginv1.PluginBackend) (*url.URL, error) {
 	var raw string
 	switch {
 	case backend.ServiceRef != nil:

@@ -13,7 +13,7 @@ This is for core contributors, reviewers and release managers: how the contract 
 | `CHANGES` | hand-edited | the contract changes no artifact shows |
 | `releases/<version>.yaml` | frozen | the record of each core release |
 
-`make gen-contract` writes the generated files: never edit them. A record is added at each release and never changes after.
+`make generate-contract` writes the generated files: never edit them. A record is added at each release and never changes after.
 
 ## The contract version
 
@@ -34,7 +34,7 @@ An extension stamped with a development value was built against an unreleased co
 
 ## How the version moves
 
-Nobody bumps the version by hand. `make gen-contract`, part of `make gen`, works it out and writes it to these generated files, which must not be edited:
+Nobody bumps the version by hand. `make generate-contract`, part of `make generate`, works it out and writes it to these generated files, which must not be edited:
 
 | File | Holds |
 |---|---|
@@ -46,7 +46,7 @@ The package exports the window and nothing else that is generated, because nothi
 
 A workflow that needs a fact whose reading takes a rule or parsing asks the generator rather than repeat them: `go run ./hack/gen-contract show version|min-version|scheme|development|record-schemes [-version V] [-ref R]` prints the version or the minimum of the working tree or of a ref, the fingerprint scheme the generator computes, whether a version is a development value, or the schemes a release record holds, read from the objects of a ref as `rebaseline` reads a tag. Only on a v1 ref (`v1.x`, `release-1.Y`, a `v1` tag) does a missing file print nothing; on any other it fails, saying how the branch gets the contract (see [Branches without the contract](#branches-without-the-contract)). Reading `VERSION` takes neither, so tests and workflows that only need it read it from a ref with `git show <ref>:api/contract/VERSION`, one reason the paths are permanent.
 
-`make gen-contract` works the version out in two steps.
+`make generate-contract` works the version out in two steps.
 
 **1. Fingerprint the contract.** [`hack/gen-contract`](../hack/gen-contract) hashes the contract artifacts, which its `inputs` declare once, grouped into logical inputs. An input is named after what it is, not where it lives:
 
@@ -80,9 +80,9 @@ Each artifact then has a canonical form, compact JSON with sorted keys and exact
 
 While no compared input differs, `Version` is the latest record's `contractVersion` and `UpgradableFrom` its `upgradableFrom`. Once one differs, `Version` is the development value after the latest release, and `UpgradableFrom` is empty: a development build is never an upgrade target. The generator says which inputs differ, and [`make contract-diff`](#seeing-what-changed) shows how. `MinVersion` is the latest record's `minContractVersion` either way; it moves only at a release.
 
-So a pull request that changes the contract after a release moves `VERSION` to the development value, and CI's check that `make gen` leaves no diff makes sure the regenerated files are committed. Further changes keep that value until the next release.
+So a pull request that changes the contract after a release moves `VERSION` to the development value, and CI's check that `make generate` leaves no diff makes sure the regenerated files are committed. Further changes keep that value until the next release.
 
-**No silent flips.** When the latest record has no digests under the current scheme, nothing can tell whether the contract changed since that release, and either guess would move the version for no reason or keep it while the contract changed. So `make gen-contract`, and every command that compares, fails everywhere with the commands that add them:
+**No silent flips.** When the latest record has no digests under the current scheme, nothing can tell whether the contract changed since that release, and either guess would move the version for no reason or keep it while the contract changed. So `make generate-contract`, and every command that compares, fails everywhere with the commands that add them:
 
 ```sh
 git fetch upstream --tags   # or origin: the remote of openeverest/openeverest
@@ -177,11 +177,11 @@ Only v1 predates the contract: `v1.x`, and the release branches and tags of majo
 - `contract-decision` fails a pull request whose base branch lacks them, and one that removes them. A pull request whose base branch lacks them and which adds them passes with a notice: it brings the contract to the branch.
 - The nightly `contract-verify` fails on a v2 release branch, `release-X.Y` with `X` of 2 or more, that lacks them.
 
-A release branch cut before the contract landed, such as `release-2.0`, gets it when `main` is merged into it, which is a step of preparing its next pre-release (2.0.0-alpha.2 for `release-2.0`): until then the nightly `contract-verify` fails on it, saying so, and the Release workflow refuses to record a release from it. [RELEASE.md](../../RELEASE.md) lists the merge as a step of preparing such a pre-release. The merge pull request is the one exempt from the decision. In the merge, take `main`'s side of the files `make gen-contract` writes and run it again; the seed record then makes the branch's version `2.0.0-alpha.1.next`, as on `main`.
+A release branch cut before the contract landed, such as `release-2.0`, gets it when `main` is merged into it, which is a step of preparing its next pre-release (2.0.0-alpha.2 for `release-2.0`): until then the nightly `contract-verify` fails on it, saying so, and the Release workflow refuses to record a release from it. [RELEASE.md](../../RELEASE.md) lists the merge as a step of preparing such a pre-release. The merge pull request is the one exempt from the decision. In the merge, take `main`'s side of the files `make generate-contract` writes and run it again; the seed record then makes the branch's version `2.0.0-alpha.1.next`, as on `main`.
 
 ## Where core publishes its window
 
-`make gen-contract` also stamps the window on the manifests core ships, after the generators that write them (`make gen-crds-manifests` and `make gen-backupstorageclasses` run it again for that reason):
+`make generate-contract` also stamps the window on the manifests core ships, after the generators that write them (`make manifests` and `make generate-backupstorageclasses` run it again for that reason):
 
 | Where | Carries |
 |---|---|
@@ -194,7 +194,7 @@ The CRDs are where extension tooling reads the window, because:
 - any client that can read a CRD finds the window there, without having to guess the namespace core is installed in;
 - the window changes in the same apply as the schemas it describes.
 
-The helm-charts repository builds its CRDs and built-in classes from `config/crd` and `config/backupstorageclasses` with kustomize, so the annotations travel with them, and it copies them into the chart's `Chart.yaml`, where `everestctl upgrade` reads the `upgradable-from` of the release it upgrades to.
+The Helm chart in `charts/openeverest` gets its CRDs and built-in classes from `config/crd` and `config/backupstorageclasses`, which `make generate-chart` builds with kustomize, so the annotations travel with them, and a chart release copies them into the chart's `Chart.yaml`, where the chart's pre-upgrade check reads the `upgradable-from` of the release it upgrades to.
 
 `GET /v1/version` does not repeat the window. It would report the constants of the API server's binary, which can disagree with the CRDs the cluster serves, and the releases a core can be upgraded from matter only before an upgrade, from the release being upgraded to, never from the running one.
 
@@ -215,10 +215,10 @@ The workflow checks the format of the inputs first, then runs, on the release br
 go run ./hack/gen-contract -check-release -version 2.1.0
 git fetch --no-tags origin refs/tags/v2.0.0:refs/tags/v2.0.0   # and v2.0.1: the releases it is upgraded from
 go run ./hack/gen-contract release -version 2.1.0 -type upgradable -min 2.0.0 -upgradable-from 2.0.0,2.0.1 -tag-repo .
-make gen-contract
+make generate-contract
 ```
 
-The check fails a patch release of a final release that changed the contract, and lets any other release through with a notice. `release` writes `releases/2.1.0.yaml`, in the [v1 format](#release-records), with the fingerprints of the branch's contract under the current scheme. It reads the records of the releases in `-upgradable-from` from their tags, which the workflow fetches: a release cut on another branch since this one forked has no record on it yet, and a missing tag fails the release. `make gen-contract` then finds those fingerprints in the latest record, so `VERSION` becomes the release's contract version and the CRDs carry its window and `upgradable-from`. The workflow commits all of it with the version it sets in the `Makefile`, tags that commit, and pushes the branch and the tag in one atomic push (`git push --atomic`), so the branch never carries a record without its tag, and the tag ships the window. `release` refuses:
+The check fails a patch release of a final release that changed the contract, and lets any other release through with a notice. `release` writes `releases/2.1.0.yaml`, in the [v1 format](#release-records), with the fingerprints of the branch's contract under the current scheme. It reads the records of the releases in `-upgradable-from` from their tags, which the workflow fetches: a release cut on another branch since this one forked has no record on it yet, and a missing tag fails the release. `make generate-contract` then finds those fingerprints in the latest record, so `VERSION` becomes the release's contract version and the CRDs carry its window and `upgradable-from`. The workflow commits all of it with the version it sets in the `Makefile`, tags that commit, and pushes the branch and the tag in one atomic push (`git push --atomic`), so the branch never carries a record without its tag, and the tag ships the window. `release` refuses:
 
 - a version that is not SemVer 2.0.0, carries build metadata, or is a development value, such as `2.1.0-alpha.0` or `2.1.0-rc.1.next`, so no release can take a name `main` uses;
 - a release that has a record already, or is not newer than the latest release recorded on the branch, since every record is worked out from the one before;
@@ -233,9 +233,9 @@ A dev build, such as `2.0.0-dev.5`, is a snapshot, not a release. It sorts above
 
 **A re-run.** Running the workflow again for a version whose record exists keeps the record. When the tag exists too, there is nothing to tag. When it does not, as after a run that pushed the branch but not the tag, the workflow tags the commit that added the record, which is what the record describes, but only if `-check-release -version <version>` passes there, which for the latest recorded release means the tree holds the contract its record says. Otherwise the version can no longer be released: release a new patch version.
 
-**`main` learns every release.** `main` works out its version from the latest release it has a record of, so after tagging, the workflow opens a pull request against `main` from the branch `contract/record-v<version>`, with the record the tag carries and what `make gen-contract` derives from it on `main`. When the record lacks `main`'s fingerprint scheme, the workflow adds it with `rebaseline`, from the tag, and the pull request names both schemes, which `gen-contract show record-schemes` and `show scheme` give it; the [records check](#records-are-frozen) verifies that nothing else changed. It labels the pull request with the [decision](#the-decision-labels) its `VERSION` implies, as `gen-contract show development` says, removing the other label, and enables auto-merge: required reviews and checks still apply, and the merge queue checks the record against the `main` it lands on. When another record pull request merges first, the generated files of this one go stale and CI's `make gen` check fails: re-run the workflow's "Record the release on main" job, which starts again from `main` and updates the same branch and pull request.
+**`main` learns every release.** `main` works out its version from the latest release it has a record of, so after tagging, the workflow opens a pull request against `main` from the branch `contract/record-v<version>`, with the record the tag carries and what `make generate-contract` derives from it on `main`. When the record lacks `main`'s fingerprint scheme, the workflow adds it with `rebaseline`, from the tag, and the pull request names both schemes, which `generate-contract show record-schemes` and `show scheme` give it; the [records check](#records-are-frozen) verifies that nothing else changed. It labels the pull request with the [decision](#the-decision-labels) its `VERSION` implies, as `generate-contract show development` says, removing the other label, and enables auto-merge: required reviews and checks still apply, and the merge queue checks the record against the `main` it lands on. When another record pull request merges first, the generated files of this one go stale and CI's `make generate` check fails: re-run the workflow's "Record the release on main" job, which starts again from `main` and updates the same branch and pull request.
 
-**A patch release does not change the contract.** CI runs `make check-contract-release` with the `X.Y` of the target branch on every pull request into a `release-X.Y` branch, and fetches the tag of the latest release so that a failure shows the diff. Change the contract on `main`, and ship it in the next minor release. When `main` is merged into a release branch, as it is before each pre-release of a major version, the files `make gen-contract` writes can conflict: take `main`'s and run `make gen-contract` on the result. If the result leaves the latest record without the fingerprint scheme of the branch's generator, `make gen-contract` says so and how to [rebaseline](#fingerprint-schemes) it.
+**A patch release does not change the contract.** CI runs `make check-contract-release` with the `X.Y` of the target branch on every pull request into a `release-X.Y` branch, and fetches the tag of the latest release so that a failure shows the diff. Change the contract on `main`, and ship it in the next minor release. When `main` is merged into a release branch, as it is before each pre-release of a major version, the files `make generate-contract` writes can conflict: take `main`'s and run `make generate-contract` on the result. If the result leaves the latest record without the fingerprint scheme of the branch's generator, `make generate-contract` says so and how to [rebaseline](#fingerprint-schemes) it.
 
 ## `CHANGES`: changes no artifact shows
 
@@ -247,7 +247,7 @@ Record such a change in [`CHANGES`](CHANGES) as an entry, on a line of its own n
 - #1234: the API server sends every Instance write from the UI through the provider's webhook as a dry run first, so provider webhooks must declare sideEffects None or NoneOnDryRun.
 ```
 
-then run `make gen-contract`. The entries are the `changes` input, so the version moves as it does for any other contract change. Comments (`#` alone or followed by a space) and blank lines are not hashed, so the file can explain itself without moving the version. Every other line must be an entry, `- #<pull request>: <text>`, or `make gen-contract` fails, so nothing meant as an entry can fail to count. Entries are hashed in the order of the file; add new ones at the end.
+then run `make generate-contract`. The entries are the `changes` input, so the version moves as it does for any other contract change. Comments (`#` alone or followed by a space) and blank lines are not hashed, so the file can explain itself without moving the version. Every other line must be an entry, `- #<pull request>: <text>`, or `make generate-contract` fails, so nothing meant as an entry can fail to count. Entries are hashed in the order of the file; add new ones at the end.
 
 ## The decision labels
 
@@ -255,7 +255,7 @@ The fingerprint cannot see a change like the one above, so a person has to say w
 
 | Label | Means | Requires |
 |---|---|---|
-| `contract-change` | An extension built against the base branch could break or need to change. | `VERSION` in the pull request is the development value: if no artifact changed, record the change in `CHANGES` and run `make gen-contract`. |
+| `contract-change` | An extension built against the base branch could break or need to change. | `VERSION` in the pull request is the development value: if no artifact changed, record the change in `CHANGES` and run `make generate-contract`. |
 | `no-contract-change` | It does not. | `VERSION` in the pull request is still the release value. A pull request that changes a contract artifact changes the contract, whatever its label. |
 
 The fingerprint strips function bodies and does not read `vectors.json`, so for the rules the label is the reviewer's call. Changing a rule in `check.go` or `acknowledge.go` (`Check`, `Valid`, `Compare`, `IsDevelopment`, `AcknowledgementHolds`), or what an existing case in `vectors.json` expects, is a contract change: label it `contract-change` and add a `CHANGES` entry, since no artifact shows it. Adding cases is not: label it `no-contract-change`.

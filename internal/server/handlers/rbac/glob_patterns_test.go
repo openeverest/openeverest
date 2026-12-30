@@ -24,7 +24,7 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -39,19 +39,19 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 	mockHandler := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListInstances", mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.InstanceList{
-				Items: []corev1alpha1.Instance{
+			&oecorev1.InstanceList{
+				Items: []oecorev1.Instance{
 					{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "db2", Namespace: "ns1"}},
 				},
 			}, nil,
 		)
 		h.On("GetInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
+			&oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
 			nil,
 		)
 		h.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
+			&oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
 			nil,
 		)
 		return h
@@ -193,7 +193,7 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 					userGetter: testUserGetter,
 				})
 
-				instance := &corev1alpha1.Instance{
+				instance := &oecorev1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
 				}
 				_, err = h.CreateInstance(ctx, "prod", instance)

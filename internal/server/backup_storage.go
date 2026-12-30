@@ -21,7 +21,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
@@ -39,7 +39,7 @@ func (e *EverestServer) ListBackupStorages(c echo.Context, cluster, namespace st
 
 // CreateBackupStorage creates a new backup storage.
 func (e *EverestServer) CreateBackupStorage(c echo.Context, cluster, namespace string, _ api.CreateBackupStorageParams) error {
-	bs := &backupv1alpha1.BackupStorage{}
+	bs := &backupv1.BackupStorage{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("CreateBackupStorage: failed to read request body: %v", err)
@@ -87,7 +87,7 @@ func (e *EverestServer) PatchBackupStorage(c echo.Context, cluster, namespace, n
 
 // UpdateBackupStorage updates a backup storage.
 func (e *EverestServer) UpdateBackupStorage(c echo.Context, cluster, namespace, name string, _ api.UpdateBackupStorageParams) error {
-	bs := &backupv1alpha1.BackupStorage{}
+	bs := &backupv1.BackupStorage{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("UpdateBackupStorage: failed to read request body: %v", err)

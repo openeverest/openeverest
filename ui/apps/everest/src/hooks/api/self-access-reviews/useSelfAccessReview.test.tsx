@@ -125,7 +125,7 @@ const respond = (
     status,
     statusText: String(status),
     headers: new AxiosHeaders(
-      revision === undefined ? {} : { 'everest-authz-revision': revision }
+      revision === undefined ? {} : { 'openeverest-authz-revision': revision }
     ),
     config,
   };

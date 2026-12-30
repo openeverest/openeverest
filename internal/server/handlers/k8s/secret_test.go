@@ -129,7 +129,7 @@ func TestCreateSecretDropsOwnerReferencesFinalizersAndCounts(t *testing.T) {
 				common.OpenEverestDefinitionLabel:      "ServiceAccountToken",
 			},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: "core.openeverest.io/v1alpha1",
+				APIVersion: "core.openeverest.io/v1",
 				Kind:       "Instance",
 				Name:       "orders",
 				UID:        "1234",
@@ -641,7 +641,7 @@ func TestSecretView(t *testing.T) {
 				"monitoring.openeverest.io/attached-destinations":  "2",
 			},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion:         "monitoring.openeverest.io/v1alpha1",
+				APIVersion:         "monitoring.openeverest.io/v1",
 				Kind:               "MonitoringDestination",
 				Name:               "pmm-prod",
 				UID:                "2222",
@@ -677,7 +677,7 @@ func TestSecretView(t *testing.T) {
 				"monitoring.openeverest.io/attached-destinations": "2",
 			},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: "monitoring.openeverest.io/v1alpha1",
+				APIVersion: "monitoring.openeverest.io/v1",
 				Kind:       "MonitoringDestination",
 				Name:       "pmm-prod",
 				UID:        "2222",

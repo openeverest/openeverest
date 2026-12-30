@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -41,15 +42,16 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/util/flowcontrol"
+	"k8s.io/client-go/util/homedir"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 type (
@@ -73,8 +75,6 @@ const (
 
 	// OLMNamespace is the namespace where OLM is installed.
 	OLMNamespace = "everest-olm"
-
-	openShiftCatalogNamespace = "openshift-marketplace"
 
 	pollInterval = 5 * time.Second
 	pollTimeout  = 15 * time.Minute
@@ -120,19 +120,16 @@ func (k *Kubernetes) Kubeconfig() string {
 	return k.kubeconfig
 }
 
-// New returns new Kubernetes object based on provided kubeconfig.
+// New returns a new Kubernetes object for the kubeconfig kubeconfigPath
+// names, found the way kubectl finds it (KubeconfigLoadingRules).
 func New(kubeconfigPath string, l *zap.SugaredLogger, namespace string) (KubernetesConnector, error) {
-	home := os.Getenv("HOME")
-	path := strings.ReplaceAll(kubeconfigPath, "~", home)
-	path = filepath.Clean(path)
-	fileData, err := os.ReadFile(path)
-	if err != nil {
-		return nil, errors.Join(err, errors.New("could not read kubeconfig file"))
+	rules := KubeconfigLoadingRules(kubeconfigPath)
+	restConfig, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{}).ClientConfig()
+	if clientcmd.IsEmptyConfig(err) {
+		return nil, noClusterError(rules)
 	}
-
-	restConfig, err := clientcmd.RESTConfigFromKubeConfig(fileData)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not load the kubeconfig: %w", err)
 	}
 
 	restConfig.QPS = defaultQPSLimit
@@ -151,9 +148,57 @@ func New(kubeconfigPath string, l *zap.SugaredLogger, namespace string) (Kuberne
 		watchClient: watchClient,
 		l:           l.With("component", "kubernetes"),
 		restConfig:  restConfig,
-		kubeconfig:  path,
+		kubeconfig:  rules.GetDefaultFilename(),
 		namespace:   namespace,
 	}, nil
+}
+
+// noClusterError is the error of New when the kubeconfig rules find names
+// no cluster: it names every file the rules looked in, and says when the
+// kubeconfig has contexts but no current-context. client-go's own error
+// names no file, and suggests KUBERNETES_MASTER, which the CLI doesn't read.
+func noClusterError(rules *clientcmd.ClientConfigLoadingRules) error {
+	files := rules.GetLoadingPrecedence()
+	looked := make([]string, 0, len(files))
+	for _, f := range files {
+		if _, err := os.Stat(f); errors.Is(err, fs.ErrNotExist) {
+			f += " (not found)"
+		}
+		looked = append(looked, f)
+	}
+	where := "Looked in: " + strings.Join(looked, ", ")
+	if cfg, err := rules.Load(); err == nil && cfg.CurrentContext == "" && len(cfg.Contexts) > 0 {
+		return fmt.Errorf("the kubeconfig sets no current-context, so there is no cluster to connect to. "+
+			"Choose one with 'kubectl config use-context <name>'. %s", where)
+	}
+	return fmt.Errorf("found no cluster to connect to in the kubeconfig. "+
+		"Pass --kubeconfig, or set KUBECONFIG to the kubeconfig files to use. %s", where)
+}
+
+// KubeconfigLoadingRules returns the rules kubectl loads a kubeconfig by:
+// the file path names when it is set, else the files the KUBECONFIG
+// environment variable lists, separated by the OS's list separator (":",
+// or ";" on Windows), merged, else .kube/config in the home directory,
+// which client-go finds on Windows too, where HOME is usually unset. A
+// leading "~" in path, or in a file KUBECONFIG lists, stands for the home
+// directory, for a path that a shell did not expand, such as one from an
+// env file.
+func KubeconfigLoadingRules(path string) *clientcmd.ClientConfigLoadingRules {
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	rules.ExplicitPath = expandHome(path)
+	for i, f := range rules.Precedence {
+		rules.Precedence[i] = expandHome(f)
+	}
+	return rules
+}
+
+// expandHome replaces a leading "~", alone or followed by a path
+// separator, with the home directory.
+func expandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, "~"+string(filepath.Separator)) {
+		return path
+	}
+	return filepath.Join(homedir.HomeDir(), path[1:])
 }
 
 // NewInCluster creates a new kubernetes client using incluster authentication.
@@ -216,10 +261,10 @@ func CreateScheme() *runtime.Scheme {
 	utilruntime.Must(enginefeatureseverestv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(olmv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(apiextv1.AddToScheme(scheme))
-	utilruntime.Must(v1alpha1.AddToScheme(scheme))
-	utilruntime.Must(extensionsv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(monitoringv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(backupv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(oecorev1.AddToScheme(scheme))
+	utilruntime.Must(extensionsv1.AddToScheme(scheme))
+	utilruntime.Must(monitoringv1.AddToScheme(scheme))
+	utilruntime.Must(backupv1.AddToScheme(scheme))
 	return scheme
 }
 
@@ -266,35 +311,6 @@ func (k *Kubernetes) GetEverestID(ctx context.Context) (string, error) {
 	return string(namespace.UID), nil
 }
 
-// GetClusterType tries to guess the underlying kubernetes cluster based on storage class.
-func (k *Kubernetes) GetClusterType(ctx context.Context) (ClusterType, error) {
-	if ok, err := k.isOpenshift(ctx); err != nil {
-		return ClusterTypeUnknown, err
-	} else if ok {
-		return ClusterTypeOpenShift, nil
-	}
-
-	// For other types, we will check the storage classes.
-	storageClasses, err := k.ListStorageClasses(ctx)
-	if err != nil {
-		return ClusterTypeUnknown, err
-	}
-	for _, storageClass := range storageClasses.Items {
-		if strings.Contains(storageClass.Provisioner, "aws") {
-			return ClusterTypeEKS, nil
-		}
-		if strings.Contains(storageClass.Provisioner, "gke") {
-			return ClusterTypeGKE, nil
-		}
-		if strings.Contains(storageClass.Provisioner, "minikube") ||
-			strings.Contains(storageClass.Provisioner, "kubevirt.io/hostpath-provisioner") ||
-			strings.Contains(storageClass.Provisioner, "standard") {
-			return ClusterTypeMinikube, nil
-		}
-	}
-	return ClusterTypeGeneric, nil
-}
-
 //nolint:ireturn // lazily initializes and returns the discovery client interface
 func (k *Kubernetes) getDiscoveryClient() discovery.DiscoveryInterface {
 	k.discoveryOnce.Do(func() {
@@ -309,14 +325,6 @@ func (k *Kubernetes) getDiscoveryClient() discovery.DiscoveryInterface {
 		}
 	})
 	return k.discoveryClient
-}
-
-func (k *Kubernetes) isOpenshift(ctx context.Context) (bool, error) {
-	ns, err := k.GetNamespace(ctx, types.NamespacedName{Name: openShiftCatalogNamespace})
-	if err != nil {
-		return false, ctrlclient.IgnoreNotFound(err)
-	}
-	return ns != nil, nil
 }
 
 func mergeNamespacesEnvVar(str1, str2 string) string {

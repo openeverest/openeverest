@@ -124,6 +124,11 @@ MongoDB provider has `engine` and `configServer` components that are both type `
 same software, different jobs. Here there is one of each, which is the simplest case, not the
 general one.
 
+`provider.yaml` can also carry how OpenEverest shows the provider: `displayName`, `description`,
+`vendor` and `icon`, a square PNG or WebP of at most 16 KiB that `generate` inlines into the
+`Provider`. All four are optional; see
+[Display name, description, vendor and icon](PROVIDER_DEVELOPMENT.md#display-name-description-vendor-and-icon).
+
 ### Versions
 
 `definition/versions.yaml`:

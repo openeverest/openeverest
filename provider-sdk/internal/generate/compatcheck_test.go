@@ -47,7 +47,7 @@ of the objects OpenEverest interprets that the chart applies.
   "root" .
   "stamp" (index .Chart.Annotations "openeverest.io/contract-version")
   "crds" (list "providers.core.openeverest.io" "backupclasses.backup.openeverest.io")
-  "object" (dict "apiVersion" "core.openeverest.io/v1alpha1" "kind" "Provider" "crd" "providers.core.openeverest.io" "name" (.Values.provider | default dict).name)
+  "object" (dict "apiVersion" "core.openeverest.io/v1" "kind" "Provider" "crd" "providers.core.openeverest.io" "name" (.Values.provider | default dict).name)
 ) -}}
 `, got)
 }
@@ -80,7 +80,7 @@ func chartFiles(stamp string) map[string]string {
 		"values.yaml":                      "provider:\n  name: x\n",
 		"templates/" + ContractHelperFile:  ContractHelper,
 		"templates/" + CompatCheckFile:     CompatCheck([]string{testProvidersCRD}),
-		"templates/provider.yaml":          "apiVersion: core.openeverest.io/v1alpha1\nkind: Provider\nmetadata:\n  name: {{ .Values.provider.name }}\n  annotations:\n    {{- include \"openeverest.contract.annotations\" . | nindent 4 }}\n",
+		"templates/provider.yaml":          "apiVersion: core.openeverest.io/v1\nkind: Provider\nmetadata:\n  name: {{ .Values.provider.name }}\n  annotations:\n    {{- include \"openeverest.contract.annotations\" . | nindent 4 }}\n",
 		"templates/backupclasses.yaml":     "{{- range $path, $_ := .Files.Glob \"generated/backupclasses/*.yaml\" }}\n---\n{{ $.Files.Get $path }}\n{{- end }}\n",
 		"generated/backupclasses/.gitkeep": "",
 	}
@@ -89,7 +89,7 @@ func chartFiles(stamp string) map[string]string {
 func TestAppliedCRDs(t *testing.T) {
 	t.Parallel()
 
-	backupClass := "apiVersion: backup.openeverest.io/v1alpha1\nkind: BackupClass\nmetadata:\n  name: pbm\n"
+	backupClass := "apiVersion: backup.openeverest.io/v1\nkind: BackupClass\nmetadata:\n  name: pbm\n"
 	operator := map[string]string{
 		"charts/operator/Chart.yaml": "apiVersion: v2\nname: operator\nversion: 0.1.0\n",
 		"charts/operator/templates/preflight.yaml": "{{- if not (.Capabilities.APIVersions.Has \"cert-manager.io/v1/Certificate\") -}}\n" +
@@ -107,15 +107,15 @@ func TestAppliedCRDs(t *testing.T) {
 		"generated BackupClasses": {
 			changes: map[string]string{
 				"generated/backupclasses/pbm.yaml":  backupClass,
-				"generated/backupclasses/pitr.yaml": "apiVersion: backup.openeverest.io/v1alpha1\nkind: BackupClass\nmetadata:\n  name: pitr\n",
+				"generated/backupclasses/pitr.yaml": "apiVersion: backup.openeverest.io/v1\nkind: BackupClass\nmetadata:\n  name: pitr\n",
 			},
 			want: []string{testProvidersCRD, testBackupClassesCRD},
 		},
 		"hand-written classes, sorted after the Provider's": {
 			changes: map[string]string{
 				"generated/backupclasses/pbm.yaml": backupClass,
-				"templates/classes.yaml": "apiVersion: monitoring.openeverest.io/v1alpha1\nkind: MonitoringClass\nmetadata:\n  name: pmm\n" +
-					"---\napiVersion: backup.openeverest.io/v1alpha1\nkind: BackupStorageClass\nmetadata:\n  name: swift\n" +
+				"templates/classes.yaml": "apiVersion: monitoring.openeverest.io/v1\nkind: MonitoringClass\nmetadata:\n  name: pmm\n" +
+					"---\napiVersion: backup.openeverest.io/v1\nkind: BackupStorageClass\nmetadata:\n  name: swift\n" +
 					"---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: other\n",
 			},
 			want: []string{
@@ -131,14 +131,14 @@ func TestAppliedCRDs(t *testing.T) {
 		},
 		"ClusterInstancePresets": {
 			changes: map[string]string{
-				"templates/presets.yaml": "apiVersion: core.openeverest.io/v1alpha1\nkind: ClusterInstancePreset\nmetadata:\n  name: small\n",
+				"templates/presets.yaml": "apiVersion: core.openeverest.io/v1\nkind: ClusterInstancePreset\nmetadata:\n  name: small\n",
 			},
 			want: []string{testProvidersCRD, "clusterinstancepresets.core.openeverest.io"},
 		},
 		"the objects of subcharts": {
 			changes: map[string]string{
 				"charts/sub/Chart.yaml":         "apiVersion: v2\nname: sub\nversion: 0.1.0\n",
-				"charts/sub/templates/pmm.yaml": "apiVersion: monitoring.openeverest.io/v1alpha1\nkind: MonitoringClass\nmetadata:\n  name: pmm\n",
+				"charts/sub/templates/pmm.yaml": "apiVersion: monitoring.openeverest.io/v1\nkind: MonitoringClass\nmetadata:\n  name: pmm\n",
 			},
 			want: []string{testProvidersCRD},
 		},

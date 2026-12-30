@@ -12,7 +12,6 @@
     "report": "playwright show-report",
     "generate-types": "openapi-typescript ../api/openapi/http-api.yaml --output ./generated/types.ts"
   },
-  "prettier": "@percona/prettier-config",
   "keywords": [],
   "author": "",
   "license": "ISC",

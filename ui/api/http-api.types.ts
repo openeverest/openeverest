@@ -184,7 +184,7 @@ export interface paths {
         };
         /**
          * The caller's authorization revision
-         * @description Returns the caller's authorization revision, the `Everest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+         * @description Returns the caller's authorization revision, the `OpenEverest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
          *     Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
          *     The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
          *
@@ -425,6 +425,7 @@ export interface paths {
          * Update instance preset
          * @description This API updates the instance preset specified by the `name` in the specified `namespace` and `cluster`,
          *     replacing the entire resource with the new one.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance preset changes in between. On 409, read the instance preset again and retry.
          */
         put: operations["updateInstancePreset"];
         post?: never;
@@ -572,7 +573,7 @@ export interface paths {
          *     seconds of its Plugin being disabled or removed, or declaring other
          *     permissions.
          *
-         *     Like every response, a stream carries the caller's `Everest-Authz-Revision`
+         *     Like every response, a stream carries the caller's `OpenEverest-Authz-Revision`
          *     header when it opens. The stream does not report later changes to it: read
          *     `GET /v1/authorization/revision` for the current revision.
          *
@@ -638,6 +639,7 @@ export interface paths {
          * Update instance
          * @description This API updates the database instance specified by the `instance` name in the specified `namespace` and `cluster`, replacing the entire resource with the new one.
          *     To change only specific fields, use PATCH instead.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance changes in between. On 409, read the instance again and retry.
          *     Every monitoring destination added to `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
          *     A storage class a component names in `spec.components.*.storage.storageClass` requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
          */
@@ -1005,6 +1007,7 @@ export interface paths {
          * Update backup storage
          * @description This API updates the backup storage specified by the `name` in the specified `namespace` and `cluster`.
          *     It requires `read` on the backup storage class and, when the update changes `spec`, `use` (`secrets:use`) on every Secret the updated backup storage references, including those it already referenced. An update of labels or annotations only needs no `use`.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the backup storage changes in between. On 409, read the backup storage again and retry.
          */
         put: operations["updateBackupStorage"];
         post?: never;
@@ -1019,7 +1022,7 @@ export interface paths {
          * Patch backup storage
          * @description This API applies Merge Patch to the backup storage specified by the `name` in the specified `namespace` and `cluster`.
          *     Members absent from the patch keep their current value, and a member set to `null` is removed. A path that does not exist on the BackupStorage
-         *     is rejected rather than ignored. The patch is conditional on `metadata.resourceVersion` when it includes one, and otherwise on the version the server checked it against; it fails with 409 if the backup storage has changed since.
+         *     is rejected rather than ignored. Include `metadata.resourceVersion` to make the patch conditional, which fails with 409 if the backup storage has changed.
          *     Credentials are never part of the payload: update the Secret named by `spec.authentication.credentialsSecretRef` with `PATCH .../secrets/{name}` instead.
          *     A patch that changes `spec` requires `use` (`secrets:use`) on every Secret the patched backup storage references, including those it already referenced, since changing parameters such as `endpointURL` sends their contents elsewhere. A patch of labels or annotations only needs no `use`.
          */
@@ -1037,7 +1040,7 @@ export interface paths {
          * List monitoring classes
          * @description This API lists all monitoring classes in the specified cluster.
          *     Monitoring classes are installed with their extension and are read-only over this API.
-         *     Optionally filter by provider: only the classes whose `status.providers` entry for that provider carries a `mode` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
+         *     Optionally filter by provider: only the classes whose `status.providers` entry for that provider is `Compatible` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
          */
         get: operations["listMonitoringClasses"];
         put?: never;
@@ -1364,7 +1367,7 @@ export interface components {
         };
         /** @description The answer to every item of a review request. */
         SelfAccessReview: {
-            /** @description The `Everest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
+            /** @description The `OpenEverest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
             revision?: string;
             items: components["schemas"]["SelfAccessReviewAnswer"][];
         };
@@ -1448,7 +1451,7 @@ export interface components {
         /** @description The caller's authorization revision. */
         AuthorizationRevision: {
             /**
-             * @description The caller's `Everest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+             * @description The caller's `OpenEverest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
              *     Absent when the server computes no revision, which says nothing about the revision and is never a change.
              * @example Z0n2Vt1xq8Q6sJm4bW3kTw
              */
@@ -1719,214 +1722,6 @@ export interface components {
              */
             token?: string;
         };
-        /** @description Backup storage parameters */
-        CreateBackupStorageParams: {
-            /**
-             * @description A user defined string name of the storage in the DNS name format https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
-             * @example aws-dev
-             */
-            name: string;
-            description?: string;
-            /** @enum {string} */
-            type: "s3" | "azure";
-            /** @description The cloud storage bucket/container name */
-            bucketName: string;
-            accessKey: string;
-            secretKey: string;
-            url?: string;
-            region?: string;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this backup storage
-             */
-            allowedNamespaces?: string[];
-            /** @default true */
-            verifyTLS?: boolean;
-            /** @default false */
-            forcePathStyle?: boolean;
-        };
-        /** @description Backup storage parameters */
-        UpdateBackupStorageParams: {
-            description?: string;
-            /** @description The cloud storage bucket/container name */
-            bucketName?: string;
-            accessKey?: string;
-            secretKey?: string;
-            url?: string;
-            region?: string;
-            verifyTLS?: boolean;
-            forcePathStyle?: boolean;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this backup storage
-             */
-            allowedNamespaces?: string[];
-        };
-        /** @description Operator version checks for a single database */
-        OperatorVersionCheckForDatabase: {
-            /** @description Name of the database cluster */
-            name?: string;
-            message?: string;
-            /**
-             * @description Pending task for the database cluster
-             * @enum {string}
-             */
-            pendingTask?: "restart";
-        };
-        /** @description Operator version check results */
-        OperatorVersion: {
-            /** @description The current operator version */
-            currentVersion?: string;
-            databases?: components["schemas"]["OperatorVersionCheckForDatabase"][];
-        };
-        /**
-         * @deprecated
-         * @description Operator upgrade preflight check results for a database
-         */
-        OperatorUpgradePreflightForDatabase: {
-            /** @description Name of the database cluster */
-            name?: string;
-            message?: string;
-            /**
-             * @description Pending task for the database cluster
-             * @enum {string}
-             */
-            pendingTask?: "ready" | "notReady" | "restart" | "upgradeEngine";
-        };
-        UpgradeTask: {
-            /** @description Name of the database cluster */
-            name?: string;
-            message?: string;
-            /**
-             * @description Pending task for the database cluster
-             * @enum {string}
-             */
-            pendingTask?: "ready" | "notReady" | "restart" | "upgradeEngine";
-        };
-        Upgrade: {
-            /** @description Name of the operator */
-            name?: string;
-            /** @description The current operator version */
-            currentVersion?: string;
-            /** @description The next version of the operator to upgrade to. */
-            targetVersion?: string;
-        };
-        /** @description Operators upgrade plan */
-        UpgradePlan: {
-            upgrades?: components["schemas"]["Upgrade"][];
-            pendingActions?: components["schemas"]["UpgradeTask"][];
-        };
-        /**
-         * @deprecated
-         * @description Operator upgrade preflight check results
-         */
-        OperatorUpgradePreflight: {
-            /** @description The current operator version */
-            currentVersion?: string;
-            databases?: components["schemas"]["OperatorUpgradePreflightForDatabase"][];
-        };
-        /** @description Backup storage information */
-        BackupStorageV1: {
-            /** @enum {string} */
-            type: "s3" | "azure";
-            namespace?: string;
-            name: string;
-            description?: string;
-            bucketName: string;
-            url?: string;
-            region?: string;
-            /** @default true */
-            verifyTLS?: boolean;
-            /** @default false */
-            forcePathStyle?: boolean;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this backup storage
-             */
-            allowedNamespaces?: string[];
-        };
-        BackupStoragesListV1: components["schemas"]["BackupStorageV1"][];
-        /** @description Monitoring instance information */
-        MonitoringInstanceBase: {
-            /** @enum {string} */
-            type?: "pmm";
-            url?: string;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this monitoring instance
-             */
-            allowedNamespaces?: string[];
-            /** @description VerifyTLS is set to ensure TLS/SSL verification. */
-            verifyTLS?: boolean;
-        };
-        /** @description Monitoring instance information */
-        MonitoringInstanceBaseWithName: components["schemas"]["MonitoringInstanceBase"] & {
-            /**
-             * @description A user defined string name of the storage in the DNS name format https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
-             * @example pmm-instance
-             */
-            name?: string;
-            namespace?: string;
-        };
-        MonitoringInstancePMM: {
-            pmm?: {
-                /** @example admin */
-                user?: string;
-                /** @example password */
-                password?: string;
-                /** @example apikey */
-                apiKey?: string;
-            };
-        };
-        /** @description Monitoring instance create information */
-        MonitoringInstanceCreateParams: components["schemas"]["MonitoringInstanceBaseWithName"] & components["schemas"]["MonitoringInstancePMM"];
-        /** @description Monitoring instance update information */
-        MonitoringInstanceUpdateParams: components["schemas"]["MonitoringInstanceBase"] & components["schemas"]["MonitoringInstancePMM"];
-        /** @description Monitoring instance information */
-        MonitoringInstance: components["schemas"]["MonitoringInstanceBaseWithName"];
-        MonitoringInstancesList: components["schemas"]["MonitoringInstance"][];
-        /** @description kubernetes object */
-        DatabaseClusterCredential: {
-            /** @example postgres://user:secret@100.100.100.100:5432 */
-            connectionUrl?: string;
-            /** @example root */
-            username?: string;
-            /** @example root */
-            password?: string;
-        };
-        /** @description components related data */
-        DatabaseClusterComponents: {
-            status?: string;
-            name?: string;
-            type?: string;
-            started?: string;
-            restarts?: number;
-            ready?: string;
-            containers?: components["schemas"]["DatabaseClusterComponentContainer"][];
-        }[];
-        DatabaseClusterComponentContainer: {
-            name?: string;
-            started?: string;
-            ready?: boolean;
-            restarts?: number;
-            status?: string;
-        };
-        /** @description point-in-time recovery related data */
-        DatabaseClusterPitr: {
-            /**
-             * Format: date-time
-             * @example 2023-12-31T23:59:59Z
-             */
-            earliestDate?: string;
-            /**
-             * Format: date-time
-             * @example 2023-12-31T23:59:59Z
-             */
-            latestDate?: string;
-            latestBackupName?: string;
-            /** @description indicates if there are pitr logs gaps detected after this backup was taken */
-            gaps?: boolean;
-        };
         /** @description Everest version info */
         Version: {
             projectName: string;
@@ -1946,10 +1741,6 @@ export interface components {
             /** @description OIDC scopes */
             scopes: string[];
         };
-        /** @description sizeLimit is the total amount of local storage required for this EmptyDir volume. The size limit is also applicable for memory medium. The maximum usage on memory medium EmptyDir would be the minimum value between the SizeLimit specified here and the sum of memory limits of all containers in a pod. The default is nil which means that the limit is undefined. More info: http://kubernetes.io/docs/user-guide/volumes#emptydir */
-        SizeLimit: components["schemas"]["Integer"] | components["schemas"]["String"];
-        Integer: number;
-        String: string;
         /**
          * @description StorageClass describes the parameters for a class of storage for which PersistentVolumes can be dynamically provisioned.
          *
@@ -1995,28 +1786,6 @@ export interface components {
             metadata?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"];
             /** @description items is the list of StorageClasses */
             items: components["schemas"]["StorageClass"][];
-        };
-        /** @description Status is a return value for calls that don't return other objects. */
-        "io.k8s.apimachinery.pkg.apis.meta.v1.Status_v2": {
-            /** @description APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources */
-            apiVersion?: string;
-            /**
-             * Format: int32
-             * @description Suggested HTTP return code for this status, 0 if not set.
-             */
-            code?: number;
-            /** @description Extended data associated with the reason.  Each reason may define its own extended details. This field is optional and the data returned is not guaranteed to conform to any schema except that defined by the reason type. */
-            details?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.StatusDetails_v2"];
-            /** @description Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds */
-            kind?: string;
-            /** @description A human-readable description of the status of this operation. */
-            message?: string;
-            /** @description Standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds */
-            metadata?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"];
-            /** @description A machine-readable description of why this operation is in the "Failure" status. If this value is empty there is no information available. A Reason clarifies an HTTP status code but does not override it. */
-            reason?: string;
-            /** @description Status of the operation. One of: "Success" or "Failure". More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status */
-            status?: string;
         };
         /** @description Secret holds secret data of a certain type. The total bytes of the values in the Data field must be less than MaxSecretSize bytes. */
         Secret: {
@@ -2081,39 +1850,6 @@ export interface components {
              *     DEPRECATED Kubernetes will stop propagating this field in 1.20 release and the field is planned to be removed in 1.21 release.
              */
             selfLink?: string;
-        };
-        /** @description StatusDetails is a set of additional properties that MAY be set by the server to provide additional information about a response. The Reason field of a Status object defines what attributes will be set. Clients must ignore fields that do not match the defined type of each attribute, and should assume that any attribute may be empty, invalid, or under defined. */
-        "io.k8s.apimachinery.pkg.apis.meta.v1.StatusDetails_v2": {
-            /** @description The Causes array includes more details associated with the StatusReason failure. Not all StatusReasons may provide detailed causes. */
-            causes?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.StatusCause"][];
-            /** @description The group attribute of the resource associated with the status StatusReason. */
-            group?: string;
-            /** @description The kind attribute of the resource associated with the status StatusReason. On some operations may differ from the requested resource Kind. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds */
-            kind?: string;
-            /** @description The name attribute of the resource associated with the status StatusReason (when there is a single name which can be described). */
-            name?: string;
-            /**
-             * Format: int32
-             * @description If specified, the time in seconds before the operation should be retried. Some errors may indicate the client must take an alternate action - for those errors this field may indicate how long to wait before taking the alternate action.
-             */
-            retryAfterSeconds?: number;
-            /** @description UID of the resource. (when there is a single resource which can be described). More info: http://kubernetes.io/docs/user-guide/identifiers#uids */
-            uid?: string;
-        };
-        /** @description StatusCause provides more information about an api.Status failure, including cases when multiple errors are encountered. */
-        "io.k8s.apimachinery.pkg.apis.meta.v1.StatusCause": {
-            /**
-             * @description The field of the resource that has caused this error, as named by its JSON serialization. May include dot and postfix notation for nested attributes. Arrays are zero-indexed.  Fields may appear more than once in an array of causes due to fields having multiple errors. Optional.
-             *
-             *     Examples:
-             *       "name" - the field "name" on the current resource
-             *       "items[0].name" - the field "name" on the first array entry in "items"
-             */
-            field?: string;
-            /** @description A human-readable description of the cause of the error.  This field may be presented as-is to a reader. */
-            message?: string;
-            /** @description A machine-readable description of the cause of the error. If this value is empty there is no information available. */
-            reason?: string;
         };
         Cluster: {
             name: string;
@@ -2252,6 +1988,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -2311,23 +2051,23 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -2383,23 +2123,23 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                     };
@@ -2407,7 +2147,10 @@ export interface components {
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -3291,23 +3034,17 @@ export interface components {
                                 [key: string]: string;
                             };
                             /**
-                             * @description LoadBalancerService contains LoadBalancer-specific configuration.
-                             *     Only applicable for "LoadBalancer" ServiceType.
+                             * @description LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                             *     allowed to reach the load balancer. Only applicable when Type is
+                             *     LoadBalancer. Unset, there is no restriction.
                              */
-                            loadBalancerService?: {
-                                /**
-                                 * @description SourceRanges lists IP source ranges (CIDR notation) that are
-                                 *     allowed to access the load balancer.
-                                 *     If unset, there is no limitations.
-                                 */
-                                sourceRanges?: string[];
-                            };
+                            loadBalancerSourceRanges?: string[];
                             /**
-                             * @description ServiceType defines how the component is exposed.
-                             *     The provider ultimately decides and validates supported service types.
-                             * @default ClusterIP
+                             * @description Type defines how the component is exposed. The provider ultimately
+                             *     decides and validates the service types it supports.
+                             * @enum {string}
                              */
-                            serviceType?: string;
+                            type?: "ClusterIP" | "NodePort" | "LoadBalancer";
                         };
                         /**
                          * @description Storage requirements for this component.
@@ -3333,7 +3070,6 @@ export interface components {
                              *     provider declares it for the component and topology. A change of
                              *     type is refused unless the provider supports it: the type the
                              *     component runs is recorded in status.components[].storage.type.
-                             * @default Persistent
                              * @enum {string}
                              */
                             type?: "Persistent" | "Ephemeral";
@@ -3372,7 +3108,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -3380,12 +3116,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -3434,7 +3170,6 @@ export interface components {
                  *     has started: switching policies after .metadata.deletionTimestamp
                  *     has been set is rejected so the cascade path cannot race with
                  *     itself.
-                 * @default Cascade
                  * @enum {string}
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
@@ -3480,7 +3215,6 @@ export interface components {
                      *     below this impact applies automatically, anything above it is held on
                      *     status.pendingMaintenance. It is cause-agnostic — the tolerance applies
                      *     whether the action was raised by a provider upgrade or anything else.
-                     * @default NonDisruptive
                      * @enum {string}
                      */
                     autoApproveUpTo?: "NonDisruptive" | "RollingRestart" | "Downtime";
@@ -3503,7 +3237,6 @@ export interface components {
                         destinationRef: {
                             /**
                              * @description Kind of the referenced object.
-                             * @default MonitoringDestination
                              * @enum {string}
                              */
                             kind?: "MonitoringDestination";
@@ -3538,7 +3271,6 @@ export interface components {
                              *     logs the engine writes (e.g. the slow log) stays with the engine
                              *     configuration. The streams being written are listed in
                              *     status.monitoring.sources.logs.
-                             * @default OnDemand
                              * @enum {string}
                              */
                             policy?: "OnDemand" | "Always";
@@ -3552,7 +3284,6 @@ export interface components {
                              *     without a destination, for scrapers that OpenEverest does not
                              *     configure. The serving endpoints are listed in
                              *     status.monitoring.sources.metrics.
-                             * @default OnDemand
                              * @enum {string}
                              */
                             policy?: "OnDemand" | "Always";
@@ -3731,6 +3462,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -3790,23 +3525,23 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -3862,23 +3597,23 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                     };
@@ -3886,7 +3621,10 @@ export interface components {
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -4770,23 +4508,17 @@ export interface components {
                                 [key: string]: string;
                             };
                             /**
-                             * @description LoadBalancerService contains LoadBalancer-specific configuration.
-                             *     Only applicable for "LoadBalancer" ServiceType.
+                             * @description LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                             *     allowed to reach the load balancer. Only applicable when Type is
+                             *     LoadBalancer. Unset, there is no restriction.
                              */
-                            loadBalancerService?: {
-                                /**
-                                 * @description SourceRanges lists IP source ranges (CIDR notation) that are
-                                 *     allowed to access the load balancer.
-                                 *     If unset, there is no limitations.
-                                 */
-                                sourceRanges?: string[];
-                            };
+                            loadBalancerSourceRanges?: string[];
                             /**
-                             * @description ServiceType defines how the component is exposed.
-                             *     The provider ultimately decides and validates supported service types.
-                             * @default ClusterIP
+                             * @description Type defines how the component is exposed. The provider ultimately
+                             *     decides and validates the service types it supports.
+                             * @enum {string}
                              */
-                            serviceType?: string;
+                            type?: "ClusterIP" | "NodePort" | "LoadBalancer";
                         };
                         /**
                          * @description Storage requirements for this component.
@@ -4812,7 +4544,6 @@ export interface components {
                              *     provider declares it for the component and topology. A change of
                              *     type is refused unless the provider supports it: the type the
                              *     component runs is recorded in status.components[].storage.type.
-                             * @default Persistent
                              * @enum {string}
                              */
                             type?: "Persistent" | "Ephemeral";
@@ -4851,7 +4582,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -4859,12 +4590,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -4913,7 +4644,6 @@ export interface components {
                  *     has started: switching policies after .metadata.deletionTimestamp
                  *     has been set is rejected so the cascade path cannot race with
                  *     itself.
-                 * @default Cascade
                  * @enum {string}
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
@@ -4959,7 +4689,6 @@ export interface components {
                      *     below this impact applies automatically, anything above it is held on
                      *     status.pendingMaintenance. It is cause-agnostic — the tolerance applies
                      *     whether the action was raised by a provider upgrade or anything else.
-                     * @default NonDisruptive
                      * @enum {string}
                      */
                     autoApproveUpTo?: "NonDisruptive" | "RollingRestart" | "Downtime";
@@ -4982,7 +4711,6 @@ export interface components {
                         destinationRef: {
                             /**
                              * @description Kind of the referenced object.
-                             * @default MonitoringDestination
                              * @enum {string}
                              */
                             kind?: "MonitoringDestination";
@@ -5017,7 +4745,6 @@ export interface components {
                              *     logs the engine writes (e.g. the slow log) stays with the engine
                              *     configuration. The streams being written are listed in
                              *     status.monitoring.sources.logs.
-                             * @default OnDemand
                              * @enum {string}
                              */
                             policy?: "OnDemand" | "Always";
@@ -5031,7 +4758,6 @@ export interface components {
                              *     without a destination, for scrapers that OpenEverest does not
                              *     configure. The serving endpoints are listed in
                              *     status.monitoring.sources.metrics.
-                             * @default OnDemand
                              * @enum {string}
                              */
                             policy?: "OnDemand" | "Always";
@@ -5170,6 +4896,11 @@ export interface components {
             metadata?: components["schemas"]["ObjectMeta"];
             /** @description ProviderSpec defines the desired state of Provider */
             spec: {
+                /**
+                 * @description ComponentTypes is the catalog of the software the provider runs,
+                 *     keyed by type name (e.g. "mongod", "pgbouncer"): each type's kind and
+                 *     the versions, with their images, that the provider supports.
+                 */
                 componentTypes?: {
                     [key: string]: {
                         /**
@@ -5185,13 +4916,12 @@ export interface components {
                          *     allowed. A type without a kind matches no kind filter.
                          */
                         kind?: string;
+                        /**
+                         * @description Versions lists the versions of the type the provider supports, each
+                         *     with its container image. Versions are unique.
+                         */
                         versions?: {
-                            /**
-                             * @description Deprecated marks a version as still supported but scheduled for
-                             *     removal. Instances running on it get a proactive warning with a
-                             *     remediation runway instead of a blocked upgrade.
-                             */
-                            deprecated?: boolean;
+                            /** @description Image is the container image the provider runs for this version. */
                             image?: string;
                             /**
                              * @description RemovedInVersion is the provider version (P) in which this engine
@@ -5199,10 +4929,28 @@ export interface components {
                              *     an Instance still uses this engine version is a blocking error.
                              */
                             removedInVersion?: string;
-                            version?: string;
+                            /**
+                             * @description Stage says where the version is in its support lifecycle. Omitted
+                             *     means Supported. Deprecated marks a version as still supported but
+                             *     scheduled for removal: Instances running on it get a proactive warning
+                             *     with a remediation runway instead of a blocked upgrade. More stages may
+                             *     be added, so a client treats one it does not know as Supported.
+                             * @enum {string}
+                             */
+                            stage?: "Preview" | "Supported" | "Deprecated";
+                            /**
+                             * @description Version is the version an Instance selects in
+                             *     spec.components[].version (e.g. "8.0.12-4").
+                             */
+                            version: string;
                         }[];
                     };
                 };
+                /**
+                 * @description Components are the components an Instance of this provider can have,
+                 *     keyed by the name Instance.spec.components uses (e.g. "engine",
+                 *     "proxy"), each with the type it runs.
+                 */
                 components?: {
                     [key: string]: {
                         /**
@@ -5216,6 +4964,10 @@ export interface components {
                              */
                             openAPIV3Schema?: unknown;
                         };
+                        /**
+                         * @description Type names the entry in ProviderSpec.ComponentTypes the component
+                         *     runs.
+                         */
                         type?: string;
                     };
                 };
@@ -5250,6 +5002,18 @@ export interface components {
                  *     omits Spec.Version.
                  */
                 defaultVersion?: string;
+                /** @description Description is a short human-readable description of the provider. */
+                description?: string;
+                /**
+                 * @description DisplayName is the human-readable name of the provider (e.g.
+                 *     "Percona Server for MongoDB"). Clients fall back to the object's name.
+                 */
+                displayName?: string;
+                /**
+                 * @description IconData is the provider's icon, inlined as a PNG or WebP data URL so
+                 *     clients can show it without fetching anything.
+                 */
+                iconData?: string;
                 /**
                  * @description Lifecycle declares the lifecycle operations supported by the provider.
                  *     Unset means the provider cannot stop Instances, and Instances asking
@@ -5419,10 +5183,21 @@ export interface components {
                         uiSchema?: Record<string, never>;
                     };
                 };
+                /**
+                 * @description Topologies are the deployment shapes the provider supports, keyed by
+                 *     the name Instance.spec.topology.type uses (e.g. "replicaSet",
+                 *     "sharded"): which components each runs, and its parameters.
+                 */
                 topologies?: {
                     [key: string]: {
+                        /**
+                         * @description Components are the components the topology runs, keyed by their
+                         *     name in ProviderSpec.Components. An Instance of the topology must
+                         *     set every component that is not optional.
+                         */
                         components?: {
                             [key: string]: {
+                                /** @description Optional lets an Instance of the topology leave the component out. */
                                 optional?: boolean;
                                 /**
                                  * @description SupportedFields declares which ComponentSpec fields this component
@@ -5470,11 +5245,14 @@ export interface components {
                 };
                 /** @description UISchema holds the UI rendering hints for each topology. */
                 uiSchema?: Record<string, never>;
+                /** @description Vendor is the name of the provider's author or organisation. */
+                vendor?: string;
                 /**
                  * @description Versions defines curated version bundles — named sets of component
                  *     versions that are known to be mutually compatible. Users reference
                  *     a bundle via Instance.Spec.Version. If the user does not set a version,
-                 *     the bundle named by DefaultVersion is used automatically.
+                 *     the bundle named by DefaultVersion is used automatically. Bundle
+                 *     names are unique.
                  */
                 versions?: {
                     /**
@@ -5557,7 +5335,11 @@ export interface components {
                 name?: string;
             };
         };
-        /** @description Instance is the Schema for the instances API */
+        /**
+         * @description Instance is the Schema for the instances API. Its name is an RFC 1035
+         *     label of at most 63 characters, as it names the Instance's Services and is
+         *     the value of the core.openeverest.io/instance label.
+         */
         Instance: {
             /**
              * @description APIVersion defines the versioned schema of this representation of an object.
@@ -5606,6 +5388,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -5665,23 +5451,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -5737,23 +5524,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                     };
@@ -5761,7 +5549,10 @@ export interface components {
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -6645,23 +6436,18 @@ export interface components {
                                 [key: string]: string;
                             };
                             /**
-                             * @description LoadBalancerService contains LoadBalancer-specific configuration.
-                             *     Only applicable for "LoadBalancer" ServiceType.
+                             * @description LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                             *     allowed to reach the load balancer. Only applicable when Type is
+                             *     LoadBalancer. Unset, there is no restriction.
                              */
-                            loadBalancerService?: {
-                                /**
-                                 * @description SourceRanges lists IP source ranges (CIDR notation) that are
-                                 *     allowed to access the load balancer.
-                                 *     If unset, there is no limitations.
-                                 */
-                                sourceRanges?: string[];
-                            };
+                            loadBalancerSourceRanges?: string[];
                             /**
-                             * @description ServiceType defines how the component is exposed.
-                             *     The provider ultimately decides and validates supported service types.
+                             * @description Type defines how the component is exposed. The provider ultimately
+                             *     decides and validates the service types it supports.
                              * @default ClusterIP
+                             * @enum {string}
                              */
-                            serviceType?: string;
+                            type?: "ClusterIP" | "NodePort" | "LoadBalancer";
                         };
                         /**
                          * @description Storage requirements for this component.
@@ -6726,7 +6512,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -6734,12 +6520,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -7298,8 +7084,14 @@ export interface components {
                                     /** @description Name of the referenced Secret. */
                                     name: string;
                                 };
-                                /** @description Required means the endpoint rejects connections without TLS. */
-                                required?: boolean;
+                                /**
+                                 * @description Mode says whether the endpoint rejects connections without TLS
+                                 *     (Required) or also accepts them (Optional). Omitted means Optional.
+                                 *     More modes may be added, so a client treats one it does not know as
+                                 *     Required.
+                                 * @enum {string}
+                                 */
+                                mode?: "Required" | "Optional";
                             };
                         }[];
                         /**
@@ -7572,7 +7364,13 @@ export interface components {
              */
             kind?: string;
             metadata?: components["schemas"]["ObjectMeta"];
-            /** @description BackupSpec defines the desired state of Backup. */
+            /**
+             * @description BackupSpec defines the desired state of Backup.
+             *
+             *     A Backup is a one-shot operation, so its spec is immutable once created:
+             *     every field but deletionPolicy, which says what to do with the data when
+             *     the Backup is deleted, is fixed at creation.
+             */
             spec: {
                 /**
                  * @description ClassRef references the cluster-scoped BackupClass that defines how
@@ -7592,10 +7390,10 @@ export interface components {
                  *     engine-native backup resource but to leave the underlying data in
                  *     place, so it can be recovered later out-of-band.
                  *
-                 *     The field is mutable on a live Backup but is frozen once deletion
-                 *     has started: switching policies after .metadata.deletionTimestamp
-                 *     has been set is rejected so the cleanup path cannot race with
-                 *     itself.
+                 *     It is the only field of the spec that may change after creation,
+                 *     but it is frozen once deletion has started: switching policies
+                 *     after .metadata.deletionTimestamp has been set is rejected so the
+                 *     cleanup path cannot race with itself.
                  * @default Delete
                  * @enum {string}
                  */
@@ -7712,6 +7510,11 @@ export interface components {
                  *     For external backups this mirrors spec.origin.external.completedAt.
                  */
                 completedAt?: string;
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -7753,13 +7556,14 @@ export interface components {
                  * @enum {string}
                  */
                 executionMode?: "ProviderManaged";
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the Backup CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the Backup the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description OperatorBackupRef points at the operator-native backup resource the
                  *     provider created (e.g., PerconaServerMongoDBBackup). Populated only
@@ -7785,10 +7589,11 @@ export interface components {
                  */
                 path?: string;
                 /**
-                 * @description Size is the size of the backup data as reported by the engine.
-                 *     Empty for external backups.
+                 * @description Size is the size of the backup data as reported by the engine, as a
+                 *     quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+                 *     when the engine does not report one.
                  */
-                size?: string;
+                size?: number | string;
                 /**
                  * @description SourceMetadata is the source Instance metadata recorded with the backup.
                  *     For external backups this mirrors spec.origin.external.sourceMetadata;
@@ -7862,7 +7667,10 @@ export interface components {
              */
             kind?: string;
             metadata?: components["schemas"]["ObjectMeta"];
-            /** @description RestoreSpec defines the desired state of Restore. */
+            /**
+             * @description RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+             *     operation, so its spec is immutable once created.
+             */
             spec: {
                 /**
                  * @description DataSource identifies the data to restore from. The same type is used
@@ -7886,7 +7694,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -7894,12 +7702,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -7952,6 +7760,11 @@ export interface components {
                  * @description CompletedAt is the time when the restore completed successfully.
                  */
                 completedAt?: string;
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -7993,13 +7806,14 @@ export interface components {
                  * @enum {string}
                  */
                 executionMode?: "ProviderManaged";
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the Restore CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the Restore the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description OperatorRestoreRef points at the operator-native restore resource the
                  *     provider created (e.g., PerconaServerMongoDBRestore). Populated only
@@ -8062,6 +7876,13 @@ export interface components {
             metadata?: components["schemas"]["ObjectMeta"];
             /** @description BackupClassSpec defines the desired state of BackupClass. */
             spec: {
+                /**
+                 * @description BackupImport is whether the executor of this class can discover and
+                 *     import restorable backups already sitting in a BackupStorage, through
+                 *     a BackupImport. Absent means None.
+                 * @enum {string}
+                 */
+                backupImport?: "Supported" | "None";
                 /**
                  * @description BackupStorageClasses lists the BackupStorageClasses the class's executor
                  *     can write to, each with the authentication modes it supports. A
@@ -8127,18 +7948,6 @@ export interface components {
                  */
                 executionMode: "ProviderManaged";
                 /**
-                 * @description InstanceConstraints defines compatibility requirements that must be
-                 *     satisfied by an Instance before this backup class can be used with it.
-                 */
-                instanceConstraints?: {
-                    /**
-                     * @description RequiredFields contains a list of fields that must be set in the Instance spec.
-                     *     Each key is a JSON path expressions that points to a field in the Instance spec.
-                     *     For example, ".spec.engine.type" or ".spec.dataSource.dataImport.config.someField".
-                     */
-                    requiredFields?: string[];
-                };
-                /**
                  * @description ParametersSchema declares the OpenAPI v3 schema describing the
                  *     backup-time parameters accepted by this class. Backup.spec.parameters
                  *     and InstanceBackupSchedule.parameters are both validated against it.
@@ -8188,6 +7997,13 @@ export interface components {
                         maxStorages?: number;
                     };
                     /**
+                     * @description PITR is whether this class supports point-in-time recovery: whether
+                     *     an Instance may enable spec.backup.storages[].pitr and a Restore may
+                     *     set a recovery target. Absent means None.
+                     * @enum {string}
+                     */
+                    pitr?: "Supported" | "None";
+                    /**
                      * @description PITRParametersSchema declares the OpenAPI v3 schema for per-storage
                      *     PITR parameters (InstanceBackupStoragePITR.Parameters). The provider
                      *     validates Instance.spec.backup PITR payloads against it inside
@@ -8209,11 +8025,6 @@ export interface components {
                         /** @description Name of the referenced object. */
                         name: string;
                     };
-                    /**
-                     * @description SupportsPITR indicates whether this class supports point-in-time recovery.
-                     *     Used by Restore validation when Restore.spec.dataSource.pitr is set.
-                     */
-                    supportsPITR?: boolean;
                 };
                 /**
                  * @description RestoreParametersSchema declares the OpenAPI v3 schema describing the
@@ -8227,11 +8038,6 @@ export interface components {
                      */
                     openAPIV3Schema?: unknown;
                 };
-                /**
-                 * @description SupportsImport indicates whether the owner of this class can discover and
-                 *     import restorable backups already sitting in a BackupStorage.
-                 */
-                supportsImport?: boolean;
                 /**
                  * @description UISchema contains free-form rendering hints for the frontend forms that
                  *     configure backup, restore, and PITR for an Instance using this class.
@@ -8397,6 +8203,11 @@ export interface components {
             };
             /** @description status defines the observed state of BackupImport */
             status?: {
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -8444,18 +8255,19 @@ export interface components {
                  *     storage.
                  */
                 discoveredCount?: number;
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the BackupImport CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the BackupImport the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description State is the current state of the backup import.
                  * @enum {string}
                  */
-                state?: "Pending" | "Succeeded" | "Failed" | "Error";
+                state?: "Pending" | "Running" | "Succeeded" | "Failed" | "Error";
             };
         };
         /** @description BackupImportList is an object that contains the list of the existing backupimports. */
@@ -8577,7 +8389,12 @@ export interface components {
                 name?: string;
             };
         };
-        /** @description BackupStorage is the Schema for the backupstorages API. */
+        /**
+         * @description BackupStorage is the Schema for the backupstorages API. Its name is at
+         *     most 63 characters: an Instance's providers use it as the storage key on
+         *     the engine (for example the PBM and XtraBackup storage names), and a
+         *     label value holds at most 63.
+         */
         BackupStorage: {
             /**
              * @description APIVersion defines the versioned schema of this representation of an object.
@@ -8865,7 +8682,7 @@ export interface components {
                          * @description Connection requires the component to accept native-protocol
                          *     connections from monitoring agents (connection: Supported).
                          */
-                        connection?: boolean;
+                        connection?: Record<string, never>;
                         /**
                          * @description Kinds, when set, makes only the components whose type's kind
                          *     (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
@@ -8876,12 +8693,12 @@ export interface components {
                          * @description Logs requires the component to publish log streams
                          *     (logs.source: Native or Sidecar).
                          */
-                        logs?: boolean;
+                        logs?: Record<string, never>;
                         /**
                          * @description Metrics requires the component to expose OpenMetrics
                          *     (metrics: Native or Exporter).
                          */
-                        metrics?: boolean;
+                        metrics?: Record<string, never>;
                     };
                     /**
                      * @description Signals lists the source signals this class consumes when a provider
@@ -8922,7 +8739,8 @@ export interface components {
                      */
                     agentImage: string;
                     /**
-                     * @description AgentVersion is the semantic version of AgentImage, matched against
+                     * @description AgentVersion is the semantic version (SemVer 2.0, without a "v"
+                     *     prefix, e.g. "3.8.0") of AgentImage, matched against
                      *     Provider.spec.monitoring.integrations.<integration>.agentVersions.
                      */
                     agentVersion: string;
@@ -8998,27 +8816,34 @@ export interface components {
                 providers?: {
                     /**
                      * Format: int64
-                     * @description ClassGeneration is the class's metadata.generation the entry was
-                     *     computed for. An entry computed for another generation is stale.
+                     * @description ClassGeneration is the generation of the class the entry was computed
+                     *     for. An entry for another generation counts as Pending.
                      */
                     classGeneration?: number;
                     /**
+                     * @description Compatibility is whether Instances of the Provider can use the class.
+                     * @enum {string}
+                     */
+                    compatibility: "Compatible" | "Pending" | "Incompatible";
+                    /**
                      * @description Disruption is the worst that enabling the class does to the pods of
-                     *     one of the Provider's Instances. Set when Mode is set.
+                     *     one of the Provider's Instances. Set when, and only when,
+                     *     Compatibility is Compatible.
                      * @enum {string}
                      */
                     disruption?: "None" | "RollingRestart";
-                    /** @description Message is the human-readable detail for Reason. */
+                    /** @description Message is the human-readable detail of Reason. */
                     message?: string;
                     /**
                      * @description Mode is the execution mode a binding of this class gets for the
-                     *     Provider's Instances. Empty when the Provider is incompatible.
+                     *     Provider's Instances. Set when, and only when, Compatibility is
+                     *     Compatible.
                      * @enum {string}
                      */
                     mode?: "ProviderManaged" | "ExtensionManaged";
                     /** @description Name is the Provider name. */
                     name: string;
-                    /** @description Reason explains an empty Mode. */
+                    /** @description Reason is why the class is not Compatible. */
                     reason?: string;
                 }[];
             };
@@ -9398,7 +9223,7 @@ export interface components {
          * @description The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
          * @example Z0n2Vt1xq8Q6sJm4bW3kTw
          */
-        EverestAuthzRevision: string;
+        OpenEverestAuthzRevision: string;
         /**
          * @description The caller's authorization revision as a strong entity tag, `"<revision>"`. Absent when the server computes none.
          * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
@@ -9689,7 +9514,7 @@ export interface operations {
             /** @description The caller's revision */
             200: {
                 headers: {
-                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
                     ETag: components["headers"]["AuthorizationRevisionETag"];
                     "Cache-Control": components["headers"]["PrivateNoCache"];
                     Vary: components["headers"]["VaryAuthorization"];
@@ -9702,7 +9527,7 @@ export interface operations {
             /** @description The revision is the one `If-None-Match` names. No body. */
             304: {
                 headers: {
-                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
                     ETag: components["headers"]["AuthorizationRevisionETag"];
                     "Cache-Control": components["headers"]["PrivateNoCache"];
                     Vary: components["headers"]["VaryAuthorization"];
@@ -12754,7 +12579,7 @@ export interface operations {
     listMonitoringClasses: {
         parameters: {
             query?: {
-                /** @description Return only the monitoring classes compatible with the provider with this name, as published in `status.providers` */
+                /** @description Return only the monitoring classes `Compatible` with the provider with this name, as published in `status.providers` */
                 provider?: string;
             };
             header?: never;

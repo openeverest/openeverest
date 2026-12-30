@@ -123,8 +123,8 @@ func Rendered(t *testing.T) []client.Object {
 	}
 	for _, o := range Installation(t) {
 		switch o := o.(type) {
-		case *corev1.Secret:
-			continue // the release records, written above
+		case *corev1.Secret, *corev1.ConfigMap:
+			continue // the release records, written above, and the platform objects, below
 		case *corev1.Namespace:
 			if o.UID == "" {
 				o.UID = uid("Namespace", "/"+o.Name)

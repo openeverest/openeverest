@@ -31,8 +31,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
@@ -100,7 +100,7 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 		return cr.emitClientDryRun(opts, req)
 	}
 
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: cr.config.Pretty}, cr.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: cr.config.Pretty}, cr.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func newBackupStorage(opts CreateOptions, params map[string]any) (client.BackupS
 		ObjectMeta: metav1.ObjectMeta{Name: opts.Name, Namespace: opts.Namespace},
 	}
 	bs.Spec.BackupStorageClassRef.Name = opts.Class
-	bs.Spec.Location.ObjectStore = &backupv1alpha1.ObjectStoreLocation{Bucket: opts.Bucket, Prefix: opts.Prefix}
+	bs.Spec.Location.ObjectStore = &backupv1.ObjectStoreLocation{Bucket: opts.Bucket, Prefix: opts.Prefix}
 	if len(params) > 0 {
 		raw, err := json.Marshal(params)
 		if err != nil {
@@ -193,7 +193,7 @@ func newBackupStorage(opts CreateOptions, params map[string]any) (client.BackupS
 		credentialsSecret = credentialsSecretName(opts.Name)
 	}
 	bs.Spec.Authentication.Mode = opts.AuthMode
-	bs.Spec.Authentication.CredentialsSecretRef = &commonv1alpha1.SecretRef{Name: credentialsSecret}
+	bs.Spec.Authentication.CredentialsSecretRef = &commonv1.SecretRef{Name: credentialsSecret}
 
 	var caName, caKey string
 	switch {
@@ -209,12 +209,12 @@ func newBackupStorage(opts CreateOptions, params map[string]any) (client.BackupS
 	if caName == "" && !opts.InsecureSkipTLSVerify {
 		return bs, nil
 	}
-	bs.Spec.TLS = &commonv1alpha1.TLSConfig{}
+	bs.Spec.TLS = &commonv1.TLSConfig{}
 	if opts.InsecureSkipTLSVerify {
 		bs.Spec.TLS.InsecureSkipVerify = true
 		return bs, nil
 	}
-	bs.Spec.TLS.CA = &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{Key: caKey, Name: caName}}
+	bs.Spec.TLS.CA = &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{Key: caKey, Name: caName}}
 	return bs, nil
 }
 

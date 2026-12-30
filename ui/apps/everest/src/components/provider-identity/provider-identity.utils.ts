@@ -13,21 +13,34 @@
 // limitations under the License.
 
 import type {
-  GetProviderMeta,
   ProviderDisplay,
   ResolveProviderDisplayInput,
 } from './provider-identity.types';
 
-// Resolves the identifier and human-readable label for a Provider, together
-// with the optional catalog metadata used to render richer visuals when the
-// plugin-hub is installed. Callers use { name, label, meta } directly to
-// compose ProviderIdentity or their own container markup.
+// A readable form of a resource name, for a Provider that sets no display
+// name: "percona-server-mongodb" -> "Percona Server Mongodb".
+export const humanizeName = (name: string): string =>
+  name
+    .split(/[-_.\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
+// Resolves a Provider's identity from the Provider object itself: its display
+// name, description and inline icon, falling back to a readable form of its
+// name. Nothing is fetched, so it works offline and without any plugin.
 export const resolveProviderDisplay = (
-  provider: ResolveProviderDisplayInput,
-  getMeta: GetProviderMeta
+  provider: ResolveProviderDisplayInput
 ): ProviderDisplay => {
   const name = provider?.metadata?.name ?? '';
-  const meta = getMeta(name);
-  const label = meta?.displayName || name;
-  return { name, label, meta };
+  const spec = provider?.spec;
+  return {
+    name,
+    label: spec?.displayName?.trim() || humanizeName(name) || name,
+    description: spec?.description?.trim() || undefined,
+    icon: spec?.iconData || undefined,
+  };
 };
+
+// The letter shown in place of a missing icon.
+export const providerInitial = (label: string) => label.charAt(0).toUpperCase();

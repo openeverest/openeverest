@@ -95,7 +95,7 @@ The provider chart is published as an OCI artifact:
 helm install [[ .ProjectName ]] \
   oci://ghcr.io/openeverest/charts/[[ .ProjectName ]] \
   --version <chart-version> \
-  --namespace everest-system
+  --namespace openeverest-system
 ```
 
 <!-- TODO(provider): keep whichever of the two bullets below is true, delete the other. -->
@@ -106,7 +106,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade [[ .ProjectName ]] oci://ghcr.io/openeverest/charts/[[ .ProjectName ]]
-helm uninstall [[ .ProjectName ]] --namespace everest-system
+helm uninstall [[ .ProjectName ]] --namespace openeverest-system
 ```
 
 Uninstalling the chart does **not** delete running `Instance` resources or their data.
@@ -122,7 +122,7 @@ kubectl get providers.core.openeverest.io [[ .ProviderName ]]
 Create an instance:
 
 ```yaml
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: my-instance
@@ -270,7 +270,7 @@ code generation, and the backup/restore interfaces are documented once for all p
 ## Troubleshooting
 
 ```bash
-kubectl logs -n everest-system deploy/[[ .ProjectName ]] -f
+kubectl logs -n openeverest-system deploy/[[ .ProjectName ]] -f
 ```
 
 | Symptom | Where to look |

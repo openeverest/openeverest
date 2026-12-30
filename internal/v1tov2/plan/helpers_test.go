@@ -30,7 +30,7 @@ import (
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -133,11 +133,20 @@ func percona(t *testing.T, pmm bool) []release {
 // returns it.
 func coreChartDir(t *testing.T, version string) string {
 	t.Helper()
+	return coreChartDirApp(t, version, version)
+}
+
+// coreChartDirApp returns a core chart of version with appVersion
+// appVersion, none when "".
+func coreChartDirApp(t *testing.T, version, appVersion string) string {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "openeverest")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "templates"), 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"),
-		fmt.Appendf(nil, "apiVersion: v2\nname: %s\nversion: %s\n", helmx.CoreChart, version), 0o600,
-	))
+	meta := fmt.Sprintf("apiVersion: v2\nname: %s\nversion: %s\n", helmx.CoreChart, version)
+	if appVersion != "" {
+		meta += fmt.Sprintf("appVersion: %q\n", appVersion)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte(meta), 0o600))
 	return dir
 }
 
@@ -146,7 +155,7 @@ func coreChartDir(t *testing.T, version string) string {
 // admits at least, where the fixtures have 500m.
 func installation(t *testing.T) []client.Object {
 	t.Helper()
-	objs := v1test.Installation(t)
+	objs := append(v1test.Installation(t), v1test.UsersSecrets()...)
 	for _, o := range objs {
 		u, ok := o.(*unstructured.Unstructured)
 		if !ok || u.GetName() != "mig-psmdb" {
@@ -187,11 +196,11 @@ func testInput(t *testing.T, c client.Reader, pmm bool) Input {
 }
 
 // instanceOf returns the Instance of the database d in p.
-func instanceOf(t *testing.T, p *planfile.Plan, d planfile.DatabasePlan) *corev1alpha1.Instance {
+func instanceOf(t *testing.T, p *planfile.Plan, d planfile.DatabasePlan) *oecorev1.Instance {
 	t.Helper()
 	for _, u := range p.Instances {
 		if u.GetNamespace() == d.Namespace && u.GetName() == d.Name {
-			var inst corev1alpha1.Instance
+			var inst oecorev1.Instance
 			require.NoError(t, k8sruntime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &inst))
 			return &inst
 		}

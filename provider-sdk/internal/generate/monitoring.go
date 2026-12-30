@@ -28,8 +28,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 var authModePattern = regexp.MustCompile(`^[A-Z][A-Za-z0-9]{0,62}$`)
@@ -37,13 +37,13 @@ var authModePattern = regexp.MustCompile(`^[A-Z][A-Za-z0-9]{0,62}$`)
 // monitoringFile is definition/monitoring.yaml: Provider.spec.monitoring,
 // whose integrations may also name their contract module.
 type monitoringFile struct {
-	Integrations   map[string]monitoringIntegrationFile            `json:"integrations,omitempty"`
-	ComponentTypes map[string]corev1alpha1.MonitoringComponentType `json:"componentTypes,omitempty"`
+	Integrations   map[string]monitoringIntegrationFile        `json:"integrations,omitempty"`
+	ComponentTypes map[string]oecorev1.MonitoringComponentType `json:"componentTypes,omitempty"`
 }
 
 // monitoringIntegrationFile is an integration of monitoring.yaml.
 type monitoringIntegrationFile struct {
-	corev1alpha1.MonitoringIntegration `json:",inline"`
+	oecorev1.MonitoringIntegration `json:",inline"`
 
 	// ContractModule is the Go module path of the integration's contract,
 	// e.g. github.com/openeverest/monitoring-pmm/api. generate publishes the
@@ -103,10 +103,10 @@ func assembleMonitoring(defDir string, components map[string]any, kinds map[stri
 // each integration that names a contract module carrying that module's
 // destination and instance parameter schemas. The schemas come only from
 // contract modules: monitoring.yaml cannot write them.
-func withContractSchemas(defDir string, file *monitoringFile) (*corev1alpha1.ProviderMonitoring, error) {
-	monitoring := &corev1alpha1.ProviderMonitoring{ComponentTypes: file.ComponentTypes}
+func withContractSchemas(defDir string, file *monitoringFile) (*oecorev1.ProviderMonitoring, error) {
+	monitoring := &oecorev1.ProviderMonitoring{ComponentTypes: file.ComponentTypes}
 	if len(file.Integrations) > 0 {
-		monitoring.Integrations = make(map[string]corev1alpha1.MonitoringIntegration, len(file.Integrations))
+		monitoring.Integrations = make(map[string]oecorev1.MonitoringIntegration, len(file.Integrations))
 	}
 	var errs []error
 	for _, name := range sortedKeys(file.Integrations) {
@@ -149,7 +149,7 @@ func checkMonitoringDeclaresNoKind(data []byte) error {
 
 // validateMonitoring reports every problem in the declaration at once, in a
 // stable order, naming the offending field.
-func validateMonitoring(monitoring *corev1alpha1.ProviderMonitoring, declaredTypes map[string]bool, kinds map[string]string) error {
+func validateMonitoring(monitoring *oecorev1.ProviderMonitoring, declaredTypes map[string]bool, kinds map[string]string) error {
 	var errs []error
 
 	for _, name := range sortedKeys(monitoring.Integrations) {
@@ -198,24 +198,24 @@ func validateMonitoring(monitoring *corev1alpha1.ProviderMonitoring, declaredTyp
 		}
 
 		switch componentType.Metrics {
-		case "", corev1alpha1.MetricsSourceNative, corev1alpha1.MetricsSourceExporter, corev1alpha1.MetricsSourceNone:
+		case "", oecorev1.MetricsSourceNative, oecorev1.MetricsSourceExporter, oecorev1.MetricsSourceNone:
 		default:
 			errs = append(errs, fmt.Errorf("componentTypes[%q].metrics: %q is not one of %s, %s, %s", typeName, componentType.Metrics,
-				corev1alpha1.MetricsSourceNative, corev1alpha1.MetricsSourceExporter, corev1alpha1.MetricsSourceNone))
+				oecorev1.MetricsSourceNative, oecorev1.MetricsSourceExporter, oecorev1.MetricsSourceNone))
 		}
 
 		switch componentType.Connection {
-		case "", corev1alpha1.ConnectionSupported, corev1alpha1.ConnectionNone:
+		case "", oecorev1.ConnectionSupported, oecorev1.ConnectionNone:
 		default:
 			errs = append(errs, fmt.Errorf("componentTypes[%q].connection: %q is not one of %s, %s", typeName, componentType.Connection,
-				corev1alpha1.ConnectionSupported, corev1alpha1.ConnectionNone))
+				oecorev1.ConnectionSupported, oecorev1.ConnectionNone))
 		}
 
 		switch componentType.PodMetadata {
-		case "", corev1alpha1.PodMetadataSupported, corev1alpha1.PodMetadataNone:
+		case "", oecorev1.PodMetadataSupported, oecorev1.PodMetadataNone:
 		default:
 			errs = append(errs, fmt.Errorf("componentTypes[%q].podMetadata: %q is not one of %s, %s", typeName, componentType.PodMetadata,
-				corev1alpha1.PodMetadataSupported, corev1alpha1.PodMetadataNone))
+				oecorev1.PodMetadataSupported, oecorev1.PodMetadataNone))
 		}
 	}
 

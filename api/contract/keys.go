@@ -42,6 +42,12 @@ const (
 	// so it can be selected, and an annotation in the core Chart.yaml.
 	CoreVersionKey = "openeverest.io/version"
 
+	// CoreCRDLabel marks, with the value "true", the CRDs core serves.
+	// make generate-chart writes it on every core CRD; the chart's upgrade
+	// guards, the upgrade check and everestctl uninstall find the core CRDs
+	// by it.
+	CoreCRDLabel = "openeverest.io/crd"
+
 	// AcknowledgeValuePath is the Helm value of an extension chart that lets
 	// a user install it anyway. It names the core release on which the user
 	// acknowledged the incompatibility, and the chart writes it on the
@@ -66,11 +72,35 @@ const (
 	// reader, an extension chart rendering included, see the same live list.
 	AcknowledgedExtensionsAnnotation = "openeverest.io/acknowledged-extensions"
 
+	// SwitchedAnnotation marks the system Namespace of a v1 installation
+	// that openeverest-v1-to-v2 is moving to v2. Its value is the ID of the
+	// migration. The migration's switch sets it before it installs core, and
+	// its rollback removes it: while v1's CRDs still exist, core's render
+	// time and run time guards against running next to v1 accept an
+	// installation whose system Namespace carries it.
+	SwitchedAnnotation = "migration.openeverest.io/switched"
+
 	// IncompatiblePluginsAnnotation carries, on the
 	// plugins.extensions.openeverest.io CRD, the core chart's policy for a
 	// Plugin that is ExtensionTooOld: IncompatiblePluginsBlock or
 	// IncompatiblePluginsContinue.
 	IncompatiblePluginsAnnotation = "openeverest.io/incompatible-plugins"
+)
+
+// The record of the core release an installation runs, which the
+// controller compares with its own release at startup, before it starts
+// anything, and moves to its release once the upgrade is allowed. Only the
+// controller writes it; Helm doesn't render it, so an upgrade doesn't
+// overwrite it.
+const (
+	// ReleaseConfigMap is the name of the ConfigMap, in core's namespace,
+	// that holds the record.
+	ReleaseConfigMap = "openeverest-release"
+
+	// ReleaseKey is the key of ReleaseConfigMap's data that holds the
+	// release, a SemVer version without a "v" prefix, as CoreVersionKey
+	// carries it.
+	ReleaseKey = "release"
 )
 
 // Values of IncompatiblePluginsAnnotation. Only IncompatiblePluginsContinue

@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/openeverest/openeverest/api/v2/contract/summary"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // The fixtures' summary conditions keep the rules provider-runtime writes
@@ -35,7 +35,7 @@ func TestFixtures_SummaryConditions(t *testing.T) {
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 
-			var inst corev1alpha1.Instance
+			var inst oecorev1.Instance
 			require.NoError(t, json.Unmarshal(tc.Instance, &inst))
 
 			assert.NoError(t, summary.CheckConditions(inst.Status.Conditions))

@@ -22,8 +22,8 @@ import (
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 )
@@ -34,7 +34,7 @@ import (
 // already named: pointing a storage at another endpoint while keeping its
 // Secret sends the Secret's contents there. An update of labels or
 // annotations only needs no use.
-func (h *rbacHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+func (h *rbacHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, bs.GetNamespace(), bs.GetName())
 	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionUpdate, object); err != nil {
 		return nil, err
@@ -68,8 +68,10 @@ func (h *rbacHandler) UpdateBackupStorage(ctx context.Context, cluster string, b
 // PatchBackupStorage patches a backup storage, gated by RBAC. A patch is
 // authorised as an update, and the use check of UpdateBackupStorage runs on
 // the storage the patch produces, not on the patch: a patch that changes only
-// parameters.endpointURL sends the stored Secrets elsewhere.
-func (h *rbacHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+// parameters.endpointURL sends the stored Secrets elsewhere. The write is
+// pinned to the version the check ran against and, when the patch names no
+// version, retried on a conflict; see patchPinned.
+func (h *rbacHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1.BackupStorage, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionUpdate, object); err != nil {
 		return nil, err
@@ -79,32 +81,29 @@ func (h *rbacHandler) PatchBackupStorage(ctx context.Context, cluster, namespace
 	if err := json.Unmarshal(patch, &doc); err != nil || doc == nil {
 		return nil, errors.Join(valhandler.ErrInvalidRequest, errors.New("invalid patch: must be a JSON object"))
 	}
-	current, err := h.next.GetBackupStorage(ctx, cluster, namespace, name)
-	if err != nil {
-		return nil, err
-	}
-	patched, err := mergePatchBackupStorage(current, patch)
-	if err != nil {
-		return nil, err
-	}
-	if err := h.enforceUseOnStorageSpecChange(ctx, cluster, current, patched, patchSecretRefs(patch)); err != nil {
-		return nil, err
-	}
-	// Same pin as UpdateBackupStorage. patched carries the caller's version
-	// if the patch named one, and the stored one otherwise.
-	pin, err := json.Marshal(map[string]any{"metadata": map[string]any{"resourceVersion": patched.GetResourceVersion()}})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal resource version: %w", err)
-	}
-	if patch, err = jsonpatch.MergePatch(patch, pin); err != nil {
-		return nil, fmt.Errorf("failed to pin resource version: %w", err)
-	}
-	return h.next.PatchBackupStorage(ctx, cluster, namespace, name, patch)
+	return patchPinned(patch, func(version string) (*backupv1.BackupStorage, error) {
+		current, err := h.next.GetBackupStorage(ctx, cluster, namespace, name)
+		if err != nil {
+			return nil, err
+		}
+		patched, err := mergePatchBackupStorage(current, patch)
+		if err != nil {
+			return nil, err
+		}
+		if err := h.enforceUseOnStorageSpecChange(ctx, cluster, current, patched, patchSecretRefs(patch)); err != nil {
+			return nil, err
+		}
+		pinned, err := pinResourceVersion(patch, version, current.GetResourceVersion())
+		if err != nil {
+			return nil, err
+		}
+		return h.next.PatchBackupStorage(ctx, cluster, namespace, name, pinned)
+	})
 }
 
 // mergePatchBackupStorage returns the storage a JSON merge patch would
 // produce.
-func mergePatchBackupStorage(current *backupv1alpha1.BackupStorage, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+func mergePatchBackupStorage(current *backupv1.BackupStorage, patch []byte) (*backupv1.BackupStorage, error) {
 	original, err := json.Marshal(current)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal backup storage: %w", err)
@@ -113,7 +112,7 @@ func mergePatchBackupStorage(current *backupv1alpha1.BackupStorage, patch []byte
 	if err != nil {
 		return nil, errors.Join(valhandler.ErrInvalidRequest, fmt.Errorf("invalid patch: %w", err))
 	}
-	patched := &backupv1alpha1.BackupStorage{}
+	patched := &backupv1.BackupStorage{}
 	if err := json.Unmarshal(merged, patched); err != nil {
 		return nil, errors.Join(valhandler.ErrInvalidRequest, fmt.Errorf("invalid patch: %w", err))
 	}
@@ -122,7 +121,7 @@ func mergePatchBackupStorage(current *backupv1alpha1.BackupStorage, patch []byte
 
 // storageClassReadable is a hook of createBackupStorage and
 // updateBackupStorage: the caller must read the class bs references.
-func (h *rbacHandler) storageClassReadable(ctx context.Context, cluster, _ string, bs *backupv1alpha1.BackupStorage) error {
+func (h *rbacHandler) storageClassReadable(ctx context.Context, cluster, _ string, bs *backupv1.BackupStorage) error {
 	class := rbac.ClusterObjectName(cluster, bs.Spec.BackupStorageClassRef.Name)
 	return h.requireRef(ctx, "spec.backupStorageClassRef.name", rbac.ResourceBackupStorageClasses, rbac.ActionRead, class)
 }
@@ -133,9 +132,9 @@ func (h *rbacHandler) storageClassReadable(ctx context.Context, cluster, _ strin
 func (h *rbacHandler) credentialsUsable(ctx context.Context, cluster, namespace string, body any) error {
 	var refs []secretRef
 	switch body := body.(type) {
-	case *backupv1alpha1.BackupStorage:
+	case *backupv1.BackupStorage:
 		refs = secretRefs(body.Spec.Authentication, body.Spec.TLS)
-	case *monitoringv1alpha1.MonitoringDestination:
+	case *monitoringv1.MonitoringDestination:
 		refs = secretRefs(body.Spec.Authentication, body.Spec.TLS)
 	default:
 		return fmt.Errorf("credentialsUsable: unexpected body %T", body)
@@ -146,7 +145,7 @@ func (h *rbacHandler) credentialsUsable(ctx context.Context, cluster, namespace 
 // enforceUseOnStorageSpecChange requires use on every Secret updated names
 // when its spec differs from current's. named are the Secrets the request
 // named; a denial names no other.
-func (h *rbacHandler) enforceUseOnStorageSpecChange(ctx context.Context, cluster string, current, updated *backupv1alpha1.BackupStorage, named []secretRef) error {
+func (h *rbacHandler) enforceUseOnStorageSpecChange(ctx context.Context, cluster string, current, updated *backupv1.BackupStorage, named []secretRef) error {
 	if sameSpec(current.Spec, updated.Spec) {
 		return nil
 	}
@@ -156,7 +155,7 @@ func (h *rbacHandler) enforceUseOnStorageSpecChange(ctx context.Context, cluster
 // patchSecretRefs returns the Secrets a merge patch of a storage names
 // itself, rather than keeps from the stored storage.
 func patchSecretRefs(patch []byte) []secretRef {
-	sent := &backupv1alpha1.BackupStorage{}
+	sent := &backupv1.BackupStorage{}
 	if err := json.Unmarshal(patch, sent); err != nil {
 		return nil
 	}

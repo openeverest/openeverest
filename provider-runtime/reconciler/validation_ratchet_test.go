@@ -23,7 +23,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -40,10 +40,10 @@ func TestReconcile_ValidationRatchet(t *testing.T) {
 		}
 	}
 	synced := func(generation int64) metav1.Condition {
-		return condition(v1alpha1.ConditionSynced, metav1.ConditionTrue, v1alpha1.ReasonSynced, generation)
+		return condition(oecorev1.ConditionSynced, metav1.ConditionTrue, oecorev1.ReasonSynced, generation)
 	}
 	outdated := func(generation int64) metav1.Condition {
-		return condition(v1alpha1.ConditionSpecOutdated, metav1.ConditionTrue, v1alpha1.ReasonNoLongerValid, generation)
+		return condition(oecorev1.ConditionSpecOutdated, metav1.ConditionTrue, oecorev1.ReasonNoLongerValid, generation)
 	}
 
 	tests := []struct {
@@ -59,66 +59,66 @@ func TestReconcile_ValidationRatchet(t *testing.T) {
 		{
 			name:         "a generation never synced is rejected",
 			validateErrs: newRule,
-			wantReady:    v1alpha1.ReasonValidationFailed,
+			wantReady:    oecorev1.ReasonValidationFailed,
 		},
 		{
 			name:         "a generation synced before is still applied",
 			stored:       []metav1.Condition{synced(2)},
 			validateErrs: newRule,
 			wantSynced:   true,
-			wantReady:    v1alpha1.ReasonReady,
-			wantOutdated: v1alpha1.ReasonNoLongerValid,
+			wantReady:    oecorev1.ReasonReady,
+			wantOutdated: oecorev1.ReasonNoLongerValid,
 		},
 		{
 			name:         "a new generation is rejected, and the notice gives way to the stall",
 			stored:       []metav1.Condition{synced(1), outdated(1)},
 			validateErrs: newRule,
-			wantReady:    v1alpha1.ReasonValidationFailed,
+			wantReady:    oecorev1.ReasonValidationFailed,
 		},
 		{
 			name: "a generation applied in spite of the rules stays applied while Sync fails",
 			stored: []metav1.Condition{
-				condition(v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonReconcileError, 2),
+				condition(oecorev1.ConditionSynced, metav1.ConditionFalse, oecorev1.ReasonReconcileError, 2),
 				outdated(2),
 			},
 			validateErrs: newRule,
 			wantSynced:   true,
-			wantReady:    v1alpha1.ReasonReady,
-			wantOutdated: v1alpha1.ReasonNoLongerValid,
+			wantReady:    oecorev1.ReasonReady,
+			wantOutdated: oecorev1.ReasonNoLongerValid,
 		},
 		{
 			// Synced False does not prove the generation passed validation:
 			// it also records failures before the provider is called.
 			name:         "a generation whose Sync failed is not known to be accepted",
-			stored:       []metav1.Condition{condition(v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonReconcileError, 2)},
+			stored:       []metav1.Condition{condition(oecorev1.ConditionSynced, metav1.ConditionFalse, oecorev1.ReasonReconcileError, 2)},
 			validateErrs: newRule,
-			wantReady:    v1alpha1.ReasonValidationFailed,
+			wantReady:    oecorev1.ReasonValidationFailed,
 		},
 		{
 			name:         "the notice clears once the spec passes",
 			stored:       []metav1.Condition{synced(2), outdated(2)},
 			wantSynced:   true,
-			wantReady:    v1alpha1.ReasonReady,
-			wantOutdated: v1alpha1.ReasonPassesValidation,
+			wantReady:    oecorev1.ReasonReady,
+			wantOutdated: oecorev1.ReasonPassesValidation,
 		},
 		{
 			name:       "a spec that passes gets no notice",
 			stored:     []metav1.Condition{synced(2)},
 			wantSynced: true,
-			wantReady:  v1alpha1.ReasonReady,
+			wantReady:  oecorev1.ReasonReady,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := &readyTestProvider{status: controller.Ready(), validateErrs: tc.validateErrs}
-			in := readyTestInstance(func(in *v1alpha1.Instance) { in.Status.Conditions = tc.stored })
+			in := readyTestInstance(func(in *oecorev1.Instance) { in.Status.Conditions = tc.stored })
 			r := newReadyTestReconciler(p, readyTestProviderObject(), in)
 
 			got, err := reconcileAndGet(t, r)
 			require.NoError(t, err)
 			ready := metav1.ConditionFalse
-			if tc.wantReady == v1alpha1.ReasonReady {
+			if tc.wantReady == oecorev1.ReasonReady {
 				ready = metav1.ConditionTrue
 			}
 			requireReady(t, got, ready, tc.wantReady)
@@ -128,7 +128,7 @@ func TestReconcile_ValidationRatchet(t *testing.T) {
 				assert.Zero(t, p.syncs)
 			}
 
-			c := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionSpecOutdated)
+			c := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionSpecOutdated)
 			if tc.wantOutdated == "" {
 				assert.Nil(t, c, "SpecOutdated must be absent")
 				return
@@ -136,10 +136,10 @@ func TestReconcile_ValidationRatchet(t *testing.T) {
 			require.NotNil(t, c, "SpecOutdated missing")
 			assert.Equal(t, tc.wantOutdated, c.Reason)
 			assert.Equal(t, got.Generation, c.ObservedGeneration)
-			if tc.wantOutdated == v1alpha1.ReasonNoLongerValid {
+			if tc.wantOutdated == oecorev1.ReasonNoLongerValid {
 				assert.Equal(t, metav1.ConditionTrue, c.Status)
 				assert.Contains(t, c.Message, errMessage)
-				assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionStalled).Status)
+				assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionStalled).Status)
 			} else {
 				assert.Equal(t, metav1.ConditionFalse, c.Status)
 			}
@@ -156,15 +156,15 @@ func TestReconcile_ProviderUpgradeAddsARule(t *testing.T) {
 	p := &readyTestProvider{status: controller.Ready()}
 	st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
 	got, _ := st.pass()
-	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 
 	replicas := field.NewPath("spec", "components").Key("engine").Child("replicas")
 	p.validateErrs = field.ErrorList{field.Invalid(replicas, 2, "must be odd")}
 
 	t.Run("the stored generation keeps being applied", func(t *testing.T) {
 		got, res := st.pass()
-		requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
-		requireCondition(t, got, v1alpha1.ConditionSpecOutdated, metav1.ConditionTrue, v1alpha1.ReasonNoLongerValid)
+		requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
+		requireCondition(t, got, oecorev1.ConditionSpecOutdated, metav1.ConditionTrue, oecorev1.ReasonNoLongerValid)
 		assert.Equal(t, 2, p.syncs)
 		assert.Zero(t, res.RequeueAfter)
 	})
@@ -174,11 +174,11 @@ func TestReconcile_ProviderUpgradeAddsARule(t *testing.T) {
 		got, _ := st.pass()
 		requireStatus(t, got, wantStatus{
 			phase: testProvisioned, available: metav1.ConditionTrue,
-			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonValidationFailed,
+			ready: metav1.ConditionFalse, reason: oecorev1.ReasonValidationFailed,
 			message: "spec.components[engine].replicas: Invalid value: 2: must be odd",
 			stalled: true, attention: true,
 		})
-		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionSpecOutdated))
+		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionSpecOutdated))
 		assert.Equal(t, 2, p.syncs)
 	})
 
@@ -186,7 +186,7 @@ func TestReconcile_ProviderUpgradeAddsARule(t *testing.T) {
 		p.validateErrs = nil
 		st.editSpec()
 		got, _ := st.pass()
-		requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+		requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 		assert.Equal(t, 3, p.syncs)
 	})
 }
@@ -198,24 +198,24 @@ func TestReconcile_StoredWithoutStorageSize(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
 	provider := readyTestProviderObject()
-	provider.Spec.Components = map[string]v1alpha1.Component{"engine": {Type: "db"}}
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Storage: &v1alpha1.Storage{}}}
+	provider.Spec.Components = map[string]oecorev1.Component{"engine": {Type: "db"}}
+	in := readyTestInstance(func(in *oecorev1.Instance) {
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Storage: &oecorev1.Storage{}}}
 		in.Status.Conditions = []metav1.Condition{{
-			Type: v1alpha1.ConditionSynced, Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonSynced,
+			Type: oecorev1.ConditionSynced, Status: metav1.ConditionTrue, Reason: oecorev1.ReasonSynced,
 			ObservedGeneration: in.Generation, LastTransitionTime: metav1.Now(),
 		}}
 	})
 	st := newStatusTest(t, p, provider, in)
 
 	got, _ := st.pass()
-	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
-	c := requireCondition(t, got, v1alpha1.ConditionSpecOutdated, metav1.ConditionTrue, v1alpha1.ReasonNoLongerValid)
+	requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
+	c := requireCondition(t, got, oecorev1.ConditionSpecOutdated, metav1.ConditionTrue, oecorev1.ReasonNoLongerValid)
 	assert.Contains(t, c.Message, `spec.components[engine].storage.size: Invalid value: "0": must be greater than 0`)
 	assert.Equal(t, 1, p.syncs)
 
 	st.editSpec()
 	got, _ = st.pass()
-	requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
+	requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonValidationFailed)
 	assert.Equal(t, 1, p.syncs)
 }

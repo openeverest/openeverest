@@ -1,5 +1,5 @@
 # Minimal Instance CR — smallest viable configuration.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: my-database-simple

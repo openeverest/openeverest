@@ -6,4 +6,4 @@ Rollback to v1: NOT available (adoption started for db-a/orders)
 Failed          adopt/verify: the PVC db-a/datadir-orders-pxc-0 was replaced
 Databases       db-a/orders
 Safe to re-run  NO: a person must look first
-Next:     keep the cluster as it is and look at the failure of db-a/orders first; everest-v1-to-v2 adopt db-a/orders checks it again
+Next:     keep the cluster as it is and look at the failure of db-a/orders first; openeverest-v1-to-v2 adopt db-a/orders checks it again

@@ -64,7 +64,7 @@ const (
 	LabelLifecycleEventValue = "true"
 
 	// ReportingController is the reportingController of every lifecycle event.
-	ReportingController = "openeverest.io/everest"
+	ReportingController = "openeverest.io/server"
 
 	// AnnotationEventActorType records Actor.Type on a lifecycle event.
 	AnnotationEventActorType = "openeverest.io/actor-type"

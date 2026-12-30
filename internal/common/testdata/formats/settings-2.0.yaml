@@ -1,0 +1,8 @@
+oidc.config: |
+  issuerUrl: https://idp.example.com/realms/openeverest
+  clientId: openeverest
+  scopes:
+      - openid
+      - profile
+      - email
+      - groups

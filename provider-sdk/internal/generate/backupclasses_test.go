@@ -28,7 +28,7 @@ import (
 	// builds it with this module's graph.
 	_ "k8s.io/apimachinery/pkg/util/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	_ "github.com/openeverest/openeverest/provider-runtime/v2/controller"
@@ -128,7 +128,7 @@ backupStorageClasses:
 		"s3 narrowed, with tls and PITR": {
 			class: `
 providerManaged:
-  supportsPITR: true
+  pitr: Supported
 backupStorageClasses:
   - name: s3
     authModes: [AccessKey]
@@ -142,7 +142,7 @@ backupStorageClasses:
 			want: `
 executionMode: ProviderManaged
 providerManaged:
-  supportsPITR: true
+  pitr: Supported
   providerRef: {name: percona-server-mongodb}
 backupStorageClasses:
   - name: s3
@@ -247,8 +247,8 @@ func TestBuildBackupClassManifestStamps(t *testing.T) {
 			want: map[string]any{
 				"name": "pbm",
 				"annotations": map[string]any{
-					backupv1alpha1.ProviderVersionAnnotation: "1.2.0",
-					contract.VersionAnnotation:               "2.0.0",
+					backupv1.ProviderVersionAnnotation: "1.2.0",
+					contract.VersionAnnotation:         "2.0.0",
 				},
 			},
 		},
@@ -263,7 +263,7 @@ func TestBuildBackupClassManifestStamps(t *testing.T) {
 			stamp: stamps{release: "1.2.0"},
 			want: map[string]any{
 				"name":        "pbm",
-				"annotations": map[string]any{backupv1alpha1.ProviderVersionAnnotation: "1.2.0"},
+				"annotations": map[string]any{backupv1.ProviderVersionAnnotation: "1.2.0"},
 			},
 		},
 		"no stamps": {
@@ -362,7 +362,7 @@ backupStorageClasses:
 import (
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/generate/`+dir+`/definition/backupclasses"
 )
@@ -372,7 +372,7 @@ func TestShipped(t *testing.T) {
 	if len(classes) != 1 || classes[0].Spec.ExecutorProvider() != "mongo" {
 		t.Fatalf("shipped %+v", classes)
 	}
-	if got := classes[0].Annotations[backupv1alpha1.ProviderVersionAnnotation]; got != "1.2.0" {
+	if got := classes[0].Annotations[backupv1.ProviderVersionAnnotation]; got != "1.2.0" {
 		t.Fatalf("shipped class stamped %q, want 1.2.0", got)
 	}
 	if got := backupclasses.TLSSupport("pbm", "s3"); !got.CustomCA || got.SkipVerify {

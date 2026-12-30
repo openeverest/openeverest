@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 )
 
@@ -49,7 +50,7 @@ type BackupStorage struct {
 	EndpointURL string `json:"endpointUrl,omitempty"`
 	// GitOps is the GitOps controller that applies the BackupStorage, if
 	// its metadata shows one.
-	GitOps *GitOps `json:"gitOps,omitempty"`
+	GitOps *gitops.Controller `json:"gitOps,omitempty"`
 }
 
 // GCSHost is the host of Google Cloud Storage's S3 interoperability API,
@@ -102,7 +103,7 @@ type MonitoringConfig struct {
 	VerifyTLS bool `json:"verifyTls"`
 	// GitOps is the GitOps controller that applies the MonitoringConfig, if
 	// its metadata shows one.
-	GitOps *GitOps `json:"gitOps,omitempty"`
+	GitOps *gitops.Controller `json:"gitOps,omitempty"`
 }
 
 // MonitoringConfigAPIKey is the key of the PMM server's API key in the
@@ -160,7 +161,7 @@ func backupStorages(ctx context.Context, c client.Reader, namespace string) ([]B
 			Type:        v1.Spec.Type,
 			Bucket:      v1.Spec.Bucket,
 			EndpointURL: v1.Spec.EndpointURL,
-			GitOps:      GitOpsOf(u),
+			GitOps:      gitops.Of(u),
 		}
 	})
 }
@@ -175,7 +176,7 @@ func monitoringConfigs(ctx context.Context, c client.Reader, namespace string) (
 			PMMServerVersion:      v1.Status.PMMServerVersion,
 			CredentialsSecretName: v1.Spec.CredentialsSecretName,
 			VerifyTLS:             v1.Spec.VerifyTLS == nil || *v1.Spec.VerifyTLS,
-			GitOps:                GitOpsOf(u),
+			GitOps:                gitops.Of(u),
 		}
 	})
 }

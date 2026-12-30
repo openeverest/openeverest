@@ -11,6 +11,8 @@ metadata:
 spec:
   group: monitoring.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: MonitoringClass
     listKind: MonitoringClassList
     plural: monitoringclasses
@@ -20,13 +22,19 @@ spec:
   scope: Cluster
   versions:
   - additionalPrinterColumns:
+    - jsonPath: .spec.displayName
+      name: Display Name
+      type: string
+    - jsonPath: .spec.controllerName
+      name: Controller
+      type: string
     - jsonPath: .status.conditions[?(@.type=="Accepted")].reason
       name: Accepted
       type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1
     schema:
       openAPIV3Schema:
         description: |-
@@ -94,6 +102,7 @@ spec:
                     name:
                       description: Name identifies the mode, in PascalCase (e.g. AccessKey,
                         BasicAuth).
+                      maxLength: 63
                       pattern: ^[A-Z][A-Za-z0-9]{0,62}$
                       type: string
                   required:
@@ -123,6 +132,7 @@ spec:
                   rule: self == oldSelf
               description:
                 description: Description describes the monitoring technology.
+                maxLength: 1024
                 type: string
               destinationParametersSchema:
                 description: DestinationParametersSchema validates MonitoringDestination.spec.parameters.
@@ -136,6 +146,7 @@ spec:
               displayName:
                 description: DisplayName is a human-readable name for the monitoring
                   technology.
+                maxLength: 63
                 type: string
               extensionManaged:
                 description: |-
@@ -183,13 +194,14 @@ spec:
                         description: |-
                           Connection requires the component to accept native-protocol
                           connections from monitoring agents (connection: Supported).
-                        type: boolean
+                        type: object
                       kinds:
                         description: |-
                           Kinds, when set, makes only the components whose type's kind
                           (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
                           means any kind.
                         items:
+                          maxLength: 253
                           pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                           type: string
                         maxItems: 32
@@ -199,12 +211,12 @@ spec:
                         description: |-
                           Logs requires the component to publish log streams
                           (logs.source: Native or Sidecar).
-                        type: boolean
+                        type: object
                       metrics:
                         description: |-
                           Metrics requires the component to expose OpenMetrics
                           (metrics: Native or Exporter).
-                        type: boolean
+                        type: object
                     type: object
                   signals:
                     description: |-
@@ -245,13 +257,18 @@ spec:
                       AgentImage is the agent image the provider renders into the engine
                       pods. It is admin-controlled: only class writers can change what runs
                       next to the data volumes.
+                    maxLength: 512
                     minLength: 1
+                    pattern: ^[^\s]+$
                     type: string
                   agentVersion:
                     description: |-
-                      AgentVersion is the semantic version of AgentImage, matched against
+                      AgentVersion is the semantic version (SemVer 2.0, without a "v"
+                      prefix, e.g. "3.8.0") of AgentImage, matched against
                       Provider.spec.monitoring.integrations.<integration>.agentVersions.
+                    maxLength: 63
                     minLength: 1
+                    pattern: ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$
                     type: string
                   integration:
                     description: |-
@@ -356,6 +373,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -367,43 +385,66 @@ spec:
                 items:
                   description: |-
                     ProviderCompatibility is the class's compatibility with one Provider,
-                    computed by core from Provider.spec.monitoring and the kinds of
-                    Provider.spec.componentTypes.
+                    computed by core from Provider.spec.monitoring, the kinds of
+                    Provider.spec.componentTypes and the class's Accepted condition. It is
+                    the verdict every class kind publishes, plus how a Compatible class runs
+                    for the Provider's Instances.
                   properties:
                     classGeneration:
                       description: |-
-                        ClassGeneration is the class's metadata.generation the entry was
-                        computed for. An entry computed for another generation is stale.
+                        ClassGeneration is the generation of the class the entry was computed
+                        for. An entry for another generation counts as Pending.
                       format: int64
+                      minimum: 0
                       type: integer
+                    compatibility:
+                      description: Compatibility is whether Instances of the Provider
+                        can use the class.
+                      enum:
+                      - Compatible
+                      - Pending
+                      - Incompatible
+                      type: string
                     disruption:
                       description: |-
                         Disruption is the worst that enabling the class does to the pods of
-                        one of the Provider's Instances. Set when Mode is set.
+                        one of the Provider's Instances. Set when, and only when,
+                        Compatibility is Compatible.
                       enum:
                       - None
                       - RollingRestart
                       type: string
                     message:
-                      description: Message is the human-readable detail for Reason.
+                      description: Message is the human-readable detail of Reason.
+                      maxLength: 32768
                       type: string
                     mode:
                       description: |-
                         Mode is the execution mode a binding of this class gets for the
-                        Provider's Instances. Empty when the Provider is incompatible.
+                        Provider's Instances. Set when, and only when, Compatibility is
+                        Compatible.
                       enum:
                       - ProviderManaged
                       - ExtensionManaged
                       type: string
                     name:
                       description: Name is the Provider name.
+                      maxLength: 253
                       type: string
                     reason:
-                      description: Reason explains an empty Mode.
+                      description: Reason is why the class is not Compatible.
+                      maxLength: 1024
                       type: string
                   required:
+                  - compatibility
                   - name
                   type: object
+                  x-kubernetes-validations:
+                  - message: mode and disruption are set when, and only when, compatibility
+                      is Compatible
+                    rule: 'self.compatibility == ''Compatible'' ? (has(self.mode)
+                      && has(self.disruption)) : (!has(self.mode) && !has(self.disruption))'
+                maxItems: 64
                 type: array
                 x-kubernetes-list-map-keys:
                 - name

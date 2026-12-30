@@ -5,7 +5,7 @@ CONTAINER_TOOL ?= docker
 IMG ?= ghcr.io/openeverest/[[ .ProjectName ]]-dev:latest
 
 # Image URL for OpenEverest controller used in integration tests (must be pre-built).
-OPENEVEREST_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0.0
+CORE_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0.0
 
 # Split IMG into repository and tag for Helm values
 _IMG_REPO = $(firstword $(subst :, ,$(IMG)))
@@ -155,14 +155,14 @@ load-image: ## Import the provider image (IMG) into the k3d cluster.
 
 .PHONY: load-openeverest-controller-image
 load-openeverest-controller-image: ## Import the OpenEverest controller image into the k3d cluster.
-	k3d image import ${OPENEVEREST_CONTROLLER_IMG} -c ${K3D_CLUSTER_NAME}
+	k3d image import ${CORE_CONTROLLER_IMG} -c ${K3D_CLUSTER_NAME}
 
 .PHONY: install-crds
 install-crds: ## Install the OpenEverest CRDs of the core version pinned in go.mod (and your operator's CRDs) into the cluster.
 	go mod download github.com/openeverest/openeverest/api/v2
 	crds="$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/api/v2)/crds" && \
-		kubectl apply --server-side -k "$$crds" && \
-		kubectl wait --for condition=established --timeout=60s -k "$$crds"
+		kubectl apply --server-side -f "$$crds" && \
+		kubectl wait --for condition=established --timeout=60s -f "$$crds"
 	# TODO: install your operator's CRDs, e.g.:
 	# curl -fsSL https://raw.githubusercontent.com/<org>/<operator>/v$(OPERATOR_VERSION)/deploy/crd.yaml | kubectl apply --server-side -f -
 

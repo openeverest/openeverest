@@ -11,6 +11,8 @@ metadata:
 spec:
   group: monitoring.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: MonitoringBinding
     listKind: MonitoringBindingList
     plural: monitoringbindings
@@ -45,7 +47,7 @@ spec:
       name: Mode
       priority: 1
       type: string
-    name: v1alpha1
+    name: v1
     schema:
       openAPIV3Schema:
         description: |-
@@ -224,6 +226,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -247,6 +250,7 @@ spec:
                       type: object
                     component:
                       description: Component is the Instance component name.
+                      maxLength: 63
                       type: string
                   required:
                   - component

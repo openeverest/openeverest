@@ -15,6 +15,7 @@
 package scaffold
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,7 +25,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/modfile"
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/engine"
+	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/provider-sdk/v2/internal/chartrender"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/compat"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/generate"
 )
@@ -280,6 +289,62 @@ func TestScaffoldKeepsDevelopmentToolsOutOfGoMod(t *testing.T) {
 	assert.NotContains(t, string(makefile), "GOBIN=", "the Makefile must not go install the tools")
 }
 
+// A new provider installs core, and itself, into openeverest-system, the
+// namespace of a fresh install, unless OPENEVEREST_NAMESPACE says otherwise.
+func TestScaffoldInstallsIntoOpenEverestSystem(t *testing.T) {
+	t.Parallel()
+
+	dest := filepath.Join(t.TempDir(), "provider-test-db")
+	require.NoError(t, Scaffold(&Config{ProviderName: "test-db", ModulePath: "github.com/example/provider-test-db"}, dest))
+
+	for file, want := range map[string]string{
+		"dev/Tiltfile":                   `os.getenv('OPENEVEREST_NAMESPACE', 'openeverest-system')`,
+		"dev/.env.example":               "OPENEVEREST_NAMESPACE=openeverest-system",
+		".github/workflows/release.yaml": "-n openeverest-system",
+	} {
+		data, err := os.ReadFile(filepath.Clean(filepath.Join(dest, file)))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), want, file)
+	}
+	project := os.DirFS(dest)
+	err := fs.WalkDir(project, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(project, path)
+		if err != nil {
+			return err
+		}
+		assert.NotRegexp(t, `(^|[^-\w])everest-system`, string(data), path)
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+// The provider's pod gets no service-link variables: beside core, those of
+// core's Services would land in the OPENEVEREST_ prefix.
+func TestScaffoldDeploymentTurnsServiceLinksOff(t *testing.T) {
+	t.Parallel()
+
+	dest := filepath.Join(t.TempDir(), "provider-test-db")
+	require.NoError(t, Scaffold(&Config{ProviderName: "test-db", ModulePath: "github.com/example/provider-test-db"}, dest))
+
+	objects, err := chartrender.Render(filepath.Join(dest, "charts", "provider-test-db"), chartrender.Options{})
+	require.NoError(t, err)
+	var deployments int
+	for _, obj := range objects {
+		if !obj.Own() || obj.GroupKind != (schema.GroupKind{Group: "apps", Kind: "Deployment"}) {
+			continue
+		}
+		deployments++
+		var deployment appsv1.Deployment
+		require.NoError(t, yaml.Unmarshal([]byte(obj.Manifest), &deployment))
+		require.NotNil(t, deployment.Spec.Template.Spec.EnableServiceLinks, obj.Name)
+		assert.False(t, *deployment.Spec.Template.Spec.EnableServiceLinks, obj.Name)
+	}
+	assert.Equal(t, 1, deployments)
+}
+
 func TestScaffoldMonitoringExampleIsValid(t *testing.T) {
 	t.Parallel()
 
@@ -309,7 +374,7 @@ func TestScaffoldMonitoringExampleIsValid(t *testing.T) {
 // TestScaffoldContractTemplatesAreGenerated keeps the templates a new
 // project starts with identical to those generate writes for it, so a
 // project renders, and is checked, before its first make generate, which
-// then leaves them unchanged. Run `make gen` to update them.
+// then leaves them unchanged. Run `make generate` to update them.
 func TestScaffoldContractTemplatesAreGenerated(t *testing.T) {
 	t.Parallel()
 
@@ -451,6 +516,68 @@ func TestToPascalCase(t *testing.T) {
 		t.Run(tt.input, func(t *testing.T) {
 			result := toPascalCase(tt.input)
 			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+// The scaffolded chart tells the provider where OpenEverest is through the
+// contract's values, and sets a variable only when its value is: unset, the
+// provider takes its own namespace (api/contract/ENVIRONMENT.md).
+func TestScaffoldChartPassesWhereOpenEverestIs(t *testing.T) {
+	t.Parallel()
+
+	dest := filepath.Join(t.TempDir(), "provider-test-db")
+	require.NoError(t, Scaffold(&Config{ProviderName: "test-db", ModulePath: "github.com/example/provider-test-db"}, dest))
+	chrt, err := loader.Load(filepath.Join(dest, "charts", "provider-test-db"))
+	require.NoError(t, err)
+
+	podNamespace := map[string]any{
+		"name":      contract.PodNamespaceEnv,
+		"valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "metadata.namespace"}},
+	}
+	tests := []struct {
+		name   string
+		values map[string]any
+		want   []any
+	}{
+		{name: "defaults", want: []any{podNamespace}},
+		{
+			name: "both set, and a key the chart does not know",
+			values: map[string]any{"openeverest": map[string]any{
+				"url":       "https://openeverest.example.com",
+				"namespace": "core-ns",
+				"caBundle":  "reserved",
+			}},
+			want: []any{
+				podNamespace,
+				map[string]any{"name": contract.URLEnv, "value": "https://openeverest.example.com"},
+				map[string]any{"name": contract.NamespaceEnv, "value": "core-ns"},
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			values, err := chartutil.ToRenderValues(chrt, tc.values, chartutil.ReleaseOptions{Name: "p", Namespace: "providers"}, nil)
+			require.NoError(t, err)
+			out, err := engine.Render(chrt, values)
+			require.NoError(t, err)
+
+			var dep struct {
+				Spec struct {
+					Template struct {
+						Spec struct {
+							Containers []struct {
+								Env []any `json:"env"`
+							} `json:"containers"`
+						} `json:"spec"`
+					} `json:"template"`
+				} `json:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(out["provider-test-db/templates/deployment.yaml"]), &dep))
+			containers := dep.Spec.Template.Spec.Containers
+			require.Len(t, containers, 1)
+			assert.Equal(t, tc.want, containers[0].Env)
 		})
 	}
 }

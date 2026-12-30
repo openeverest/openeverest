@@ -41,7 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const (
@@ -99,8 +99,8 @@ type UnattendedReconciler struct {
 func (r *UnattendedReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("InstanceUnattended").
-		For(&corev1alpha1.Instance{}, builder.WithPredicates(unattendedEvents())).
-		Watches(&corev1alpha1.Provider{},
+		For(&oecorev1.Instance{}, builder.WithPredicates(unattendedEvents())).
+		Watches(&oecorev1.Provider{},
 			handler.EnqueueRequestsFromMapFunc(r.instancesOfProvider),
 			builder.WithPredicates(createdOrDeleted()),
 		).
@@ -110,7 +110,7 @@ func (r *UnattendedReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // Reconcile brings the Unattended condition of one Instance in line with
 // what is observed now.
 func (r *UnattendedReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	in := &corev1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	if err := r.Get(ctx, req.NamespacedName, in); err != nil {
 		if apierrors.IsNotFound(err) {
 			r.seen.forget(req.NamespacedName)
@@ -119,7 +119,7 @@ func (r *UnattendedReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 
-	stored := meta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionUnattended)
+	stored := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionUnattended)
 	want, recheck, err := r.verdict(ctx, in, stored, r.now())
 	if err != nil {
 		return ctrl.Result{}, err
@@ -154,7 +154,7 @@ func (r *UnattendedReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // is kept: a restart of core, or an edit while nobody attends to the
 // Instance, starts the clock again, which only delays a new verdict.
 func (r *UnattendedReconciler) verdict(
-	ctx context.Context, in *corev1alpha1.Instance, stored *metav1.Condition, now time.Time,
+	ctx context.Context, in *oecorev1.Instance, stored *metav1.Condition, now time.Time,
 ) (*metav1.Condition, time.Duration, error) {
 	if !behind(in) {
 		r.seen.forget(client.ObjectKeyFromObject(in))
@@ -163,18 +163,18 @@ func (r *UnattendedReconciler) verdict(
 	anchor := latest(in.CreationTimestamp.Time, r.seen.firstSeen(in, now))
 	name := in.Spec.ProviderRef.Name
 
-	provider := &corev1alpha1.Provider{}
+	provider := &oecorev1.Provider{}
 	err := r.Get(ctx, client.ObjectKey{Name: name}, provider)
 	switch {
 	case apierrors.IsNotFound(err):
 		if due := anchor.Add(r.providerGrace()); now.Before(due) {
-			return holding(stored, corev1alpha1.ReasonProviderNotFound), due.Sub(now), nil
+			return holding(stored, oecorev1.ReasonProviderNotFound), due.Sub(now), nil
 		}
 		installed, err := r.installedProviders(ctx)
 		if err != nil {
 			return nil, 0, err
 		}
-		return newCondition(in, stored, metav1.ConditionTrue, corev1alpha1.ReasonProviderNotFound,
+		return newCondition(in, stored, metav1.ConditionTrue, oecorev1.ReasonProviderNotFound,
 			providerNotFoundMessage(name, installed), now,
 		), 0, nil
 	case err != nil:
@@ -182,16 +182,16 @@ func (r *UnattendedReconciler) verdict(
 	}
 
 	if due := latest(anchor, provider.CreationTimestamp.Time).Add(r.responseDeadline()); now.Before(due) {
-		return holding(stored, corev1alpha1.ReasonNotResponding), due.Sub(now), nil
+		return holding(stored, oecorev1.ReasonNotResponding), due.Sub(now), nil
 	}
-	return newCondition(in, stored, metav1.ConditionUnknown, corev1alpha1.ReasonNotResponding,
+	return newCondition(in, stored, metav1.ConditionUnknown, oecorev1.ReasonNotResponding,
 		notRespondingMessage(in, r.responseDeadline()), now,
 	), 0, nil
 }
 
 // installedProviders returns the names of the Providers that exist, sorted.
 func (r *UnattendedReconciler) installedProviders(ctx context.Context) ([]string, error) {
-	providers := &corev1alpha1.ProviderList{}
+	providers := &oecorev1.ProviderList{}
 	if err := r.List(ctx, providers); err != nil {
 		return nil, fmt.Errorf("list providers: %w", err)
 	}
@@ -208,7 +208,7 @@ func (r *UnattendedReconciler) installedProviders(ctx context.Context) ([]string
 // one it wrote before. The resourceVersion read is a precondition, so a
 // verdict reached on a stale read is refused. Ownership is never forced: no
 // other writer applies this condition.
-func (r *UnattendedReconciler) apply(ctx context.Context, in *corev1alpha1.Instance, cond *metav1.Condition) error {
+func (r *UnattendedReconciler) apply(ctx context.Context, in *oecorev1.Instance, cond *metav1.Condition) error {
 	conditions := []any{}
 	if cond != nil {
 		raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(cond)
@@ -218,7 +218,7 @@ func (r *UnattendedReconciler) apply(ctx context.Context, in *corev1alpha1.Insta
 		conditions = append(conditions, raw)
 	}
 	u := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": corev1alpha1.GroupVersion.String(),
+		"apiVersion": oecorev1.GroupVersion.String(),
 		"kind":       instanceKind,
 		"metadata": map[string]any{
 			"name":            in.Name,
@@ -229,7 +229,7 @@ func (r *UnattendedReconciler) apply(ctx context.Context, in *corev1alpha1.Insta
 	}}
 	if err := r.Status().Apply(ctx, client.ApplyConfigurationFromUnstructured(u), client.FieldOwner(UnattendedFieldOwner)); err != nil {
 		return fmt.Errorf("apply the %s condition of instance %s/%s: %w",
-			corev1alpha1.ConditionUnattended, in.Namespace, in.Name, err,
+			oecorev1.ConditionUnattended, in.Namespace, in.Name, err,
 		)
 	}
 	return nil
@@ -240,7 +240,7 @@ func (r *UnattendedReconciler) apply(ctx context.Context, in *corev1alpha1.Insta
 // their message lists the installed Providers, so it changes whenever one
 // is installed or removed.
 func (r *UnattendedReconciler) instancesOfProvider(ctx context.Context, obj client.Object) []reconcile.Request {
-	instances := &corev1alpha1.InstanceList{}
+	instances := &oecorev1.InstanceList{}
 	if err := r.List(ctx, instances); err != nil {
 		log.FromContext(ctx).Error(err, "List Instances for Provider", "provider", obj.GetName())
 		return nil
@@ -248,9 +248,9 @@ func (r *UnattendedReconciler) instancesOfProvider(ctx context.Context, obj clie
 	var reqs []reconcile.Request
 	for i := range instances.Items {
 		in := &instances.Items[i]
-		stored := meta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionUnattended)
+		stored := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionUnattended)
 		named := in.Spec.ProviderRef.Name == obj.GetName() && concerns(in)
-		if named || (stored != nil && stored.Reason == corev1alpha1.ReasonProviderNotFound) {
+		if named || (stored != nil && stored.Reason == oecorev1.ReasonProviderNotFound) {
 			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(in)})
 		}
 	}
@@ -293,7 +293,7 @@ type sighting struct {
 
 // firstSeen returns when the Instance's current generation was first seen:
 // now, if it is new to this process.
-func (s *sightings) firstSeen(in *corev1alpha1.Instance, now time.Time) time.Time {
+func (s *sightings) firstSeen(in *oecorev1.Instance, now time.Time) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -316,14 +316,14 @@ func (s *sightings) forget(key types.NamespacedName) {
 
 // behind reports whether no provider has observed the Instance's current
 // spec. A status no provider has written has observedGeneration -1.
-func behind(in *corev1alpha1.Instance) bool {
+func behind(in *oecorev1.Instance) bool {
 	return in.Status.ObservedGeneration < in.Generation
 }
 
 // concerns reports whether the Instance may need the Unattended condition
 // set or removed.
-func concerns(in *corev1alpha1.Instance) bool {
-	return behind(in) || meta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionUnattended) != nil
+func concerns(in *oecorev1.Instance) bool {
+	return behind(in) || meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionUnattended) != nil
 }
 
 // unattendedEvents passes creations, deletions, and the updates where the
@@ -342,7 +342,7 @@ func unattendedEvents() predicate.Predicate { //nolint:ireturn // the builder ta
 }
 
 func concernsObject(obj client.Object) bool {
-	in, ok := obj.(*corev1alpha1.Instance)
+	in, ok := obj.(*oecorev1.Instance)
 	return ok && concerns(in)
 }
 
@@ -369,7 +369,7 @@ func holding(stored *metav1.Condition, reason string) *metav1.Condition {
 // newCondition builds the condition for the Instance's current generation.
 // It keeps the stored transition time while the status stays the same.
 func newCondition(
-	in *corev1alpha1.Instance, stored *metav1.Condition,
+	in *oecorev1.Instance, stored *metav1.Condition,
 	status metav1.ConditionStatus, reason, message string, now time.Time,
 ) *metav1.Condition {
 	since := metav1.NewTime(now)
@@ -377,7 +377,7 @@ func newCondition(
 		since = stored.LastTransitionTime
 	}
 	return &metav1.Condition{
-		Type:               corev1alpha1.ConditionUnattended,
+		Type:               oecorev1.ConditionUnattended,
 		Status:             status,
 		ObservedGeneration: in.Generation,
 		LastTransitionTime: since,
@@ -419,7 +419,7 @@ func providerNotFoundMessage(name string, installed []string) string {
 // notRespondingMessage says where to look when the Provider exists but has
 // not reported on the Instance's current spec. The runtime's finalizer or
 // label shows that the provider picked the Instance up.
-func notRespondingMessage(in *corev1alpha1.Instance, waited time.Duration) string {
+func notRespondingMessage(in *oecorev1.Instance, waited time.Duration) string {
 	name := in.Spec.ProviderRef.Name
 	if controllerutil.ContainsFinalizer(in, contract.ProviderFinalizer) || in.Labels[contract.ProviderLabel] != "" {
 		return fmt.Sprintf("Provider %q picked this Instance up but has not reported on generation %d for %s; check its logs.",

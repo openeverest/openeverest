@@ -41,6 +41,8 @@ type goFile struct {
 	notes   []string
 	// problems are what the migration could not do, which the user must.
 	problems []Problem
+	// apiChanges are the changes of the v1 API the migration could not make.
+	apiChanges []Problem
 	// references are string literals that name an old module, to review.
 	references []Problem
 	// modules are the new modules the migrated file imports.
@@ -76,6 +78,8 @@ func migrateGoFile(rel string, src []byte, modulePath, version string) *goFile {
 	m.imports()
 	m.commonLabels()
 	m.storageHelpers()
+	m.apiVersionNames()
+	m.groupVersionLiterals()
 	m.generateDirectives()
 	m.stringReferences()
 

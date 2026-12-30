@@ -46,7 +46,7 @@ describe('flattenSchedules', () => {
                   name: 'daily',
                   cron: '0 2 * * *',
                   enabled: true,
-                  retention: { type: 'count', count: 2 },
+                  retention: { type: 'Count', count: 2 },
                 },
               ],
             },
@@ -60,7 +60,7 @@ describe('flattenSchedules', () => {
         name: 'daily',
         cron: '0 2 * * *',
         enabled: true,
-        retention: { type: 'count', count: 2 },
+        retention: { type: 'Count', count: 2 },
         storageName: 's3',
       },
     ]);
@@ -80,7 +80,7 @@ describe('applySchedulesToStorages', () => {
                   name: 'daily',
                   cron: '0 2 * * *',
                   enabled: true,
-                  retention: { type: 'time', duration: '30d' },
+                  retention: { type: 'Time', duration: '30d' },
                 },
               ],
             },
@@ -97,7 +97,7 @@ describe('applySchedulesToStorages', () => {
         name: 'daily',
         cron: '0 2 * * *',
         enabled: true,
-        retention: { type: 'time', duration: '30d' },
+        retention: { type: 'Time', duration: '30d' },
       },
     ]);
   });

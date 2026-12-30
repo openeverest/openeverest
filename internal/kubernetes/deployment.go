@@ -22,9 +22,7 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	appsv1 "k8s.io/api/apps/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/wait"
-	deploymentutil "k8s.io/kubectl/pkg/util/deployment"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -43,21 +41,6 @@ func (k *Kubernetes) UpdateDeployment(ctx context.Context, deployment *appsv1.De
 		return nil, err
 	}
 	return deployment, nil
-}
-
-// ListDeployments returns a list of deployments that match the criteria.
-// This method returns a list of full objects (meta and spec).
-func (k *Kubernetes) ListDeployments(ctx context.Context, opts ...ctrlclient.ListOption) (*appsv1.DeploymentList, error) {
-	result := &appsv1.DeploymentList{}
-	if err := k.k8sClient.List(ctx, result, opts...); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-// DeleteDeployment deletes a deployment that matches the criteria.
-func (k *Kubernetes) DeleteDeployment(ctx context.Context, obj *appsv1.Deployment) error {
-	return k.k8sClient.Delete(ctx, obj)
 }
 
 // RestartDeployment restarts deployment that matches the criteria.
@@ -104,42 +87,4 @@ func (k *Kubernetes) RestartDeployment(ctx context.Context, key ctrlclient.Objec
 
 		return ready, nil
 	})
-}
-
-// WaitForRollout waits for rollout of deployment that matches the criteria.
-func (k *Kubernetes) WaitForRollout(ctx context.Context, key ctrlclient.ObjectKey) error {
-	rolloutComplete := func(ctx context.Context) (bool, error) {
-		deployment, err := k.GetDeployment(ctx, key)
-		if err != nil {
-			if apierrors.IsNotFound(err) {
-				// Waiting for Deployment to appear
-				return false, nil
-			}
-			return false, err
-		}
-
-		if deployment.Generation <= deployment.Status.ObservedGeneration {
-			cond := deploymentutil.GetDeploymentCondition(deployment.Status, appsv1.DeploymentProgressing)
-			if cond != nil && cond.Reason == deploymentutil.TimedOutReason {
-				return false, errors.New("progress deadline exceeded")
-			}
-			if deployment.Spec.Replicas != nil && deployment.Status.UpdatedReplicas < *deployment.Spec.Replicas {
-				// Waiting for Deployment to roll out. Not all replicas have been updated
-				return false, nil
-			}
-			if deployment.Status.Replicas > deployment.Status.UpdatedReplicas {
-				// Waiting for Deployment to roll out. Old replicas are pending termination
-				return false, nil
-			}
-			if deployment.Status.AvailableReplicas < deployment.Status.UpdatedReplicas {
-				// Waiting for Deployment to roll out. Not all updated replicas are available
-				return false, nil
-			}
-			// Deployment successfully rolled out
-			return true, nil
-		}
-		// Waiting for Deployment to roll out: waiting for deployment spec update to be observed
-		return false, nil
-	}
-	return wait.PollUntilContextCancel(ctx, time.Second, true, rolloutComplete)
 }

@@ -3,7 +3,7 @@ package provider
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	// TODO: Import your operator's API types package, e.g.:
@@ -25,7 +25,7 @@ var _ controller.BackupMirror = (*Provider)(nil)
 // Mirror() for operator backup events. Return a Backup CR to create it
 // idempotently, or nil to skip (on-demand backups, missing Instance, or backups
 // when Instance has no backup configuration).
-func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1alpha1.Backup, error) {
+func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1.Backup, error) {
 	// TODO: Implement backup mirroring logic (optional).
 	// Only needed if your operator creates backups independently (e.g., scheduled backups)
 	// and you want them reflected in OpenEverest.
@@ -45,15 +45,15 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 	//
 	//   // TODO: check backup is produced by scheduled task
 	//
-	//   inst := &corev1alpha1.Instance{}
+	//   inst := &oecorev1.Instance{}
 	//   err := c.Get(ctx, client.ObjectKey{Namespace: ob.Namespace, Name: ob.Spec.ClusterName}, inst)
 	//   if err != nil || inst.Spec.ProviderRef.Name != p.Name() {
 	//       return nil, nil
 	//   }
 	//
-	//   return &backupv1alpha1.Backup{
+	//   return &backupv1.Backup{
 	//       ObjectMeta: metav1.ObjectMeta{Name: ob.Name, Namespace: ob.Namespace},
-	//       Spec: backupv1alpha1.BackupSpec{
+	//       Spec: backupv1.BackupSpec{
 	//           // TODO: set spec from your backup
 	//       },
 	//   }, nil

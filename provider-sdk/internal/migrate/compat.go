@@ -36,7 +36,7 @@ package openeverestcompat
 import (
 	"fmt"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
@@ -44,7 +44,7 @@ import (
 // BackupStorageS3 decodes a BackupStorage of the s3 class: its connection
 // parameters and the credentials of its authentication mode. It was
 // (*controller.Context).BackupStorageS3.
-func BackupStorageS3(c *controller.Context, bs *backupv1alpha1.BackupStorage) (s3class.Parameters, s3class.Credentials, error) {
+func BackupStorageS3(c *controller.Context, bs *backupv1.BackupStorage) (s3class.Parameters, s3class.Credentials, error) {
 	if err := checkS3Class(bs); err != nil {
 		return s3class.Parameters{}, s3class.Credentials{}, err
 	}
@@ -56,7 +56,7 @@ func BackupStorageS3(c *controller.Context, bs *backupv1alpha1.BackupStorage) (s
 }
 
 // checkS3Class returns an error unless bs is of the s3 BackupStorageClass.
-func checkS3Class(bs *backupv1alpha1.BackupStorage) error {
+func checkS3Class(bs *backupv1.BackupStorage) error {
 	if class := bs.Spec.BackupStorageClassRef.Name; class != s3class.ClassName {
 		return fmt.Errorf("BackupStorage %q is of BackupStorageClass %q, not %q", bs.Name, class, s3class.ClassName)
 	}
@@ -85,7 +85,7 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	s3client "github.com/openeverest/openeverest/backupstorageclasses/v2/s3/client"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
@@ -94,7 +94,7 @@ import (
 // reads the credentials and CA bundle the storage references with c, and
 // verifies TLS unless the storage turns verification off. It was
 // controller.NewS3Client.
-func NewS3Client(ctx context.Context, c client.Client, storage *backupv1alpha1.BackupStorage) (*awss3.Client, error) {
+func NewS3Client(ctx context.Context, c client.Client, storage *backupv1.BackupStorage) (*awss3.Client, error) {
 	if storage == nil {
 		return nil, errors.New("nil BackupStorage")
 	}
@@ -117,8 +117,29 @@ func NewS3Client(ctx context.Context, c client.Client, storage *backupv1alpha1.B
 }
 `
 
+// compatTLS is the compat file the migration writes when the provider sets
+// ConnectionTLS.Required to a value only known at run time.
+const compatTLS = compatHeader + `
+package openeverestcompat
+
+import oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+
+// ConnectionTLSMode returns the mode of a ConnectionTLS that refuses plain
+// connections when required is true, and no mode, which means
+// ConnectionTLSOptional, when it is false, as an unset Required was. It
+// replaces ConnectionTLS.Required, which the v1 API made the enum
+// ConnectionTLS.Mode.
+func ConnectionTLSMode(required bool) oecorev1.ConnectionTLSMode {
+	if required {
+		return oecorev1.ConnectionTLSRequired
+	}
+	return ""
+}
+`
+
 // The files of the compat package, in compatDir.
 const (
 	compatStorageFile  = "storage.go"
 	compatS3ClientFile = "s3client.go"
+	compatTLSFile      = "tls.go"
 )

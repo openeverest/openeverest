@@ -91,7 +91,7 @@ type Authorizer interface {
 	Bindings(ctx context.Context, user User) (UserBindings, error)
 
 	// Revision returns a value that changes when, and only when, user's
-	// effective access changes (the Everest-Authz-Revision header, spec
+	// effective access changes (the OpenEverest-Authz-Revision header, spec
 	// 013 §4.10).
 	//
 	// The value is opaque. It is derived from the vocabulary version, the

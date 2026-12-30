@@ -11,7 +11,7 @@ Project security policy: `SECURITY.md`.
 
 ## Components and where untrusted input enters
 
-- **API server** (`cmd/main.go`, `internal/server/`, Echo framework). This is the main network-facing component.
+- **API server** (`cmd/openeverest-server`, `internal/server/`, Echo framework). This is the main network-facing component.
   It serves the REST API defined in `api/openapi/http-api.yaml` under `/v1`, the embedded UI (`public/`) and
   plugin assets and backend proxies. Treat every HTTP request, path parameter, query, header, body, JWT and
   OIDC response as attacker-controlled. Request handling is a chain (`internal/server/everest.go`
@@ -38,13 +38,13 @@ Project security policy: `SECURITY.md`.
     corresponding create/update permission, or that leaks responses or credentials, is in scope.
 - **Authentication** (`internal/session`, `internal/accounts`, `internal/kubernetes/accounts.go`, `internal/oidc`,
   `internal/server/auth.go`, `internal/server/session_failures_storage.go`). Built-in accounts are stored in
-  the `everest-accounts` Secret with PBKDF2-SHA256 password hashes. Sessions are RS256 JWTs signed with the key
-  in the `everest-jwt` Secret (`/etc/jwt/id_rsa`). Revoked tokens live in the `everest-blocklist` Secret;
+  the `openeverest-accounts` Secret with PBKDF2-SHA256 password hashes. Sessions are RS256 JWTs signed with the key
+  in the `openeverest-jwt` Secret (`/etc/jwt/id_rsa`). Revoked tokens live in the `openeverest-session-blocklist` Secret;
   tokens issued before a password change must be rejected. OIDC validates tokens from an
   administrator-configured issuer. Login brute-force protection is an in-memory, per-process limiter. Token
   forgery, algorithm confusion, accepting expired, revoked or wrong-audience tokens, username/subject confusion
   between built-in, OIDC and `plugin:` subjects, and limiter bypass are all in scope.
-- **Authorization** (`internal/rbac`, `data/rbac/model.conf`). Casbin policies come from the `everest-rbac`
+- **Authorization** (`internal/rbac`, `data/rbac/model.conf`). Casbin policies come from the `openeverest-rbac`
   ConfigMap. Objects are scoped as `cluster/namespace/name`. **The core security boundary is RBAC plus
   namespace scoping**: a user must only see or change the resources, namespaces and secrets their policy
   grants, and only in namespaces OpenEverest manages. The server acts with its own privileged ServiceAccount,
@@ -52,7 +52,7 @@ Project security policy: `SECURITY.md`.
   (`server.rbac.enabled: false`), which makes every authenticated user an administrator. Evaluate
   authorization findings with RBAC enabled; with RBAC disabled, only the authentication boundary applies.
 - **Plugins** (`internal/server/plugins.go`, `internal/server/plugin_api.go`, `internal/plugintoken`,
-  `internal/tokenregistry`, `api/extensions/v1alpha1/plugin_types.go`). Plugins add UI bundles (loaded
+  `internal/tokenregistry`, `api/extensions/v1/plugin_types.go`). Plugins add UI bundles (loaded
   into the UI origin) and backend services that the API server reverse-proxies to (`serviceRef` or
   `externalURL`), with an optional injected bearer token. Plugin service tokens are RS256 JWTs with a
   `plugin:` subject. In scope: one plugin reaching another plugin's backend or token, proxy path traversal
@@ -90,8 +90,8 @@ Project security policy: `SECURITY.md`.
 ## Trusted / out of scope
 
 - OpenEverest administrators (`role:admin` or equivalent policy). So is anyone who can change the
-  `everest-rbac` ConfigMap, the `everest-settings` ConfigMap, the `everest-accounts`, `everest-jwt` or
-  `everest-blocklist` Secrets, or anything in the OpenEverest system namespace.
+  `openeverest-rbac` ConfigMap, the `openeverest-settings` ConfigMap, the `openeverest-accounts`, `openeverest-jwt` or
+  `openeverest-session-blocklist` Secrets, or anything in the OpenEverest system namespace.
 - Anyone with direct Kubernetes API access to create or modify OpenEverest CRDs. Kubernetes RBAC is their
   boundary, not ours. Reports must start from the OpenEverest API or from a lower-privileged position.
 - Installing a plugin or provider is an administrator action, and plugin UI bundles run as trusted code in the

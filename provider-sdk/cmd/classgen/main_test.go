@@ -39,7 +39,7 @@ const (
 
 	unstampedChart = "apiVersion: v2\nname: monitoring-x\nversion: 0.1.0\n"
 
-	monitoringClass = `apiVersion: monitoring.openeverest.io/v1alpha1
+	monitoringClass = `apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: x

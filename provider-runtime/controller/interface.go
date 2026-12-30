@@ -29,8 +29,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ProviderInterface defines the interface for a database provider.
@@ -69,12 +69,12 @@ type ProviderInterface interface {
 type ValidationInput struct {
 	// Instance is the Instance as written by the user, before the runtime
 	// resolves its version bundle.
-	Instance *corev1alpha1.Instance
+	Instance *oecorev1.Instance
 	// Old is the previous Instance on an update at admission, and nil
 	// otherwise, so rules about transitions return nothing when it is nil.
-	Old *corev1alpha1.Instance
+	Old *oecorev1.Instance
 	// Provider is the Provider the Instance names.
-	Provider *corev1alpha1.Provider
+	Provider *oecorev1.Provider
 }
 
 // ValidationResult is what Validate returns. Errors carry Instance field
@@ -308,20 +308,20 @@ type BackupProvider interface {
 	// operator-native backup resource and reports its observed state. The
 	// returned BackupExecutionStatus is reflected onto the Backup CR by the
 	// runtime.
-	SyncBackup(c *Context, backup *backupv1alpha1.Backup) (BackupExecutionStatus, error)
+	SyncBackup(c *Context, backup *backupv1.Backup) (BackupExecutionStatus, error)
 
 	// SyncRestore reconciles a single Restore CR whose BackupClass uses
 	// executionMode "ProviderManaged".
-	SyncRestore(c *Context, restore *backupv1alpha1.Restore) (RestoreExecutionStatus, error)
+	SyncRestore(c *Context, restore *backupv1.Restore) (RestoreExecutionStatus, error)
 
 	// CleanupBackup is invoked when a Backup CR is being deleted. Implementations
 	// must delete any operator-native resources they created and return true once
 	// cleanup is complete (which allows the runtime to remove its finalizer).
-	CleanupBackup(c *Context, backup *backupv1alpha1.Backup) (done bool, err error)
+	CleanupBackup(c *Context, backup *backupv1.Backup) (done bool, err error)
 
 	// CleanupRestore mirrors CleanupBackup for Restore CRs. Most providers can
 	// return (true, nil) since restores are typically run-to-completion.
-	CleanupRestore(c *Context, restore *backupv1alpha1.Restore) (done bool, err error)
+	CleanupRestore(c *Context, restore *backupv1.Restore) (done bool, err error)
 }
 
 // BackupWatcher is an optional interface a BackupProvider may implement to
@@ -363,7 +363,7 @@ type RestoreWatcher interface {
 type InstanceBackupStatusReporter interface {
 	// BackupStorageStatuses returns the per-storage backup status entries to
 	// publish on instance.status.backup.storages.
-	BackupStorageStatuses(c *Context) ([]corev1alpha1.InstanceBackupStorageStatus, error)
+	BackupStorageStatuses(c *Context) ([]oecorev1.InstanceBackupStorageStatus, error)
 }
 
 // BackupMirror is an optional interface that providers implement to mirror
@@ -392,7 +392,7 @@ type BackupMirror interface {
 	// skip. The provider may return errors only for unexpected failures;
 	// "this operator object should not be mirrored" must be expressed by
 	// returning (nil, nil).
-	Mirror(ctx context.Context, c client.Client, operatorBackup client.Object) (*backupv1alpha1.Backup, error)
+	Mirror(ctx context.Context, c client.Client, operatorBackup client.Object) (*backupv1.Backup, error)
 }
 
 // BackupPathStyleProvider is an optional interface a provider implements
@@ -400,7 +400,7 @@ type BackupMirror interface {
 // assigns to each storage entry,
 // <prefix>/backups/<namespace>/<instance>/<instance-uid>/<storage>. The
 // runtime then lays every backup path out in the returned style
-// (backupv1alpha1.BackupPathFlat: one folder at the root of the bucket, the
+// (backupv1.BackupPathFlat: one folder at the root of the bucket, the
 // nested path with every "/" replaced by "_", for engines such as Medusa
 // that refuse a prefix containing "/"): ResolvedBackupStorage.Path, the
 // location it records in Instance.status.backup.storages, the
@@ -408,21 +408,21 @@ type BackupMirror interface {
 // Context.BackupLocation. A location the runtime recorded in the nested
 // layout before the provider declared the flat one is read as its flat
 // form, so declaring it is not a location change. An import lists the keys
-// under backupv1alpha1.BackupKeyPrefix of the same style. Providers that do
-// not implement it, or return "", get backupv1alpha1.BackupPathNested.
+// under backupv1.BackupKeyPrefix of the same style. Providers that do
+// not implement it, or return "", get backupv1.BackupPathNested.
 type BackupPathStyleProvider interface {
-	BackupPathStyle() backupv1alpha1.BackupPathStyle
+	BackupPathStyle() backupv1.BackupPathStyle
 }
 
 // BackupPathStyleOf returns the BackupPathStyle of provider: the one it
 // declares through BackupPathStyleProvider, or BackupPathNested.
-func BackupPathStyleOf(provider any) backupv1alpha1.BackupPathStyle {
+func BackupPathStyleOf(provider any) backupv1.BackupPathStyle {
 	if p, ok := provider.(BackupPathStyleProvider); ok {
 		if style := p.BackupPathStyle(); style != "" {
 			return style
 		}
 	}
-	return backupv1alpha1.BackupPathNested
+	return backupv1.BackupPathNested
 }
 
 // =============================================================================
@@ -439,7 +439,7 @@ type BackupImporter interface {
 	// storage path so concurrent imports are de-duplicated.
 	// A returned error is treated as transient (the runtime retries);
 	// a Failed State in the result is treated as terminal.
-	ImportBackups(ctx context.Context, imp *backupv1alpha1.BackupImport, storage *backupv1alpha1.BackupStorage) (BackupImportExecutionStatus, error)
+	ImportBackups(ctx context.Context, imp *backupv1.BackupImport, storage *backupv1.BackupStorage) (BackupImportExecutionStatus, error)
 }
 
 // =============================================================================
@@ -456,7 +456,7 @@ type BackupImporter interface {
 // reconciliation: the HookContext carries the Kubernetes client and context
 // but no Instance. Issues with severity UpgradeError abort the upgrade.
 type UpgradeProvider interface {
-	CheckUpgrade(h *HookContext, target *corev1alpha1.ProviderSpec, instances []corev1alpha1.Instance) []UpgradeIssue
+	CheckUpgrade(h *HookContext, target *oecorev1.ProviderSpec, instances []oecorev1.Instance) []UpgradeIssue
 }
 
 // =============================================================================
@@ -522,7 +522,7 @@ type MonitoringSourcesProvider interface {
 	// kind is set to the declared one. The runtime overwrites identity.
 	// Returning nil clears the published sources; an error keeps the
 	// previous ones.
-	MonitoringSources(c *Context) (*corev1alpha1.MonitoringSources, error)
+	MonitoringSources(c *Context) (*oecorev1.MonitoringSources, error)
 }
 
 // MonitoringIntegrationsProvider is an optional interface a provider
@@ -561,7 +561,7 @@ type BaseProvider struct {
 	SchemeFuncs  []func(*runtime.Scheme) error
 	WatchConfigs []WatchConfig
 
-	shippedBackupClasses []backupv1alpha1.BackupClass
+	shippedBackupClasses []backupv1.BackupClass
 }
 
 // ShippedBackupClassesProvider is implemented by every provider that embeds
@@ -577,7 +577,7 @@ type BaseProvider struct {
 //   - False (UnknownClass) when it ships none of that name;
 //   - False (SpecDrift) when the capabilities differ, naming the fields;
 //   - Unknown (NewerDefinition or OlderDefinition) when the class is stamped
-//     with another provider release (backupv1alpha1.ProviderVersionAnnotation)
+//     with another provider release (backupv1.ProviderVersionAnnotation)
 //     than the shipped class, as during an upgrade. An unstamped class is
 //     compared by capabilities.
 //
@@ -593,7 +593,7 @@ type BaseProvider struct {
 //	// +kubebuilder:rbac:groups=backup.openeverest.io,resources=backupclasses;backupstorageclasses,verbs=get;list;watch
 //	// +kubebuilder:rbac:groups=backup.openeverest.io,resources=backupclasses/status,verbs=patch
 type ShippedBackupClassesProvider interface {
-	ShippedBackupClasses() []backupv1alpha1.BackupClass
+	ShippedBackupClasses() []backupv1.BackupClass
 }
 
 // SetShippedBackupClasses records the BackupClasses the provider ships, the
@@ -601,8 +601,8 @@ type ShippedBackupClassesProvider interface {
 // the binary. They are what the provider claims: a ProviderManaged class
 // naming the provider is Accepted when it matches one of them (see
 // ShippedBackupClassesProvider).
-func (b *BaseProvider) SetShippedBackupClasses(classes []backupv1alpha1.BackupClass) {
-	b.shippedBackupClasses = make([]backupv1alpha1.BackupClass, len(classes))
+func (b *BaseProvider) SetShippedBackupClasses(classes []backupv1.BackupClass) {
+	b.shippedBackupClasses = make([]backupv1.BackupClass, len(classes))
 	for i := range classes {
 		classes[i].DeepCopyInto(&b.shippedBackupClasses[i])
 	}
@@ -610,7 +610,7 @@ func (b *BaseProvider) SetShippedBackupClasses(classes []backupv1alpha1.BackupCl
 
 // ShippedBackupClasses returns the classes recorded by
 // SetShippedBackupClasses.
-func (b *BaseProvider) ShippedBackupClasses() []backupv1alpha1.BackupClass {
+func (b *BaseProvider) ShippedBackupClasses() []backupv1.BackupClass {
 	return b.shippedBackupClasses
 }
 

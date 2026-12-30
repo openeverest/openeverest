@@ -29,7 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/cli/confirm"
 	"github.com/openeverest/openeverest/v2/internal/cli/wait"
 )
@@ -77,7 +77,7 @@ func newDeleteServer(t *testing.T, deleteHandler, getHandler http.HandlerFunc) *
 
 // getHandlerWithState replies 200 with a restore fixture in the given state.
 // An empty state omits the status block entirely (unknown/never-observed).
-func getHandlerWithState(t *testing.T, state backupv1alpha1.RestoreState) http.HandlerFunc {
+func getHandlerWithState(t *testing.T, state backupv1.RestoreState) http.HandlerFunc {
 	t.Helper()
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -101,7 +101,7 @@ func TestDelete_HappyPath_NoWait(t *testing.T) {
 
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded),
+		getHandlerWithState(t, backupv1.RestoreStateSucceeded),
 	)
 	defer srv.Close()
 
@@ -208,7 +208,7 @@ func TestDelete_IgnoreNotFound_AlreadyGone_SkipsConfirmationAndWait(t *testing.T
 func TestDelete_IgnoreNotFound_DeleteRaces404_ReportsNotDeleted(t *testing.T) {
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
-		getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded),
+		getHandlerWithState(t, backupv1.RestoreStateSucceeded),
 	)
 	defer srv.Close()
 
@@ -231,7 +231,7 @@ func TestDelete_ServerError_ReturnsMessage(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]any{"message": "boom"})
-	}, getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded))
+	}, getHandlerWithState(t, backupv1.RestoreStateSucceeded))
 	defer srv.Close()
 
 	rd := NewDeleter(Config{}, zap.NewNop().Sugar())
@@ -247,7 +247,7 @@ func TestDelete_NonInteractiveWithoutYes_FailsFast(t *testing.T) {
 	srv := newDeleteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusNoContent)
-	}, getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded))
+	}, getHandlerWithState(t, backupv1.RestoreStateSucceeded))
 	defer srv.Close()
 
 	opts := DeleteOptions{
@@ -269,7 +269,7 @@ func TestDelete_JSONMode_NonInteractiveWithoutYes_FailsFast(t *testing.T) {
 
 	srv := newDeleteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	}, getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded))
+	}, getHandlerWithState(t, backupv1.RestoreStateSucceeded))
 	defer srv.Close()
 
 	opts := DeleteOptions{
@@ -295,7 +295,7 @@ func TestDelete_VerboseAloneDoesNotForceNonInteractive(t *testing.T) {
 
 	srv := newDeleteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	}, getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded))
+	}, getHandlerWithState(t, backupv1.RestoreStateSucceeded))
 	defer srv.Close()
 
 	opts := DeleteOptions{
@@ -322,7 +322,7 @@ func TestDelete_WaitUntilGone_Succeeds(t *testing.T) {
 			getCalls++
 			if getCalls == 1 {
 				// The pre-delete guard fetch: present and Succeeded, not in-flight.
-				getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded)(w, r)
+				getHandlerWithState(t, backupv1.RestoreStateSucceeded)(w, r)
 				return
 			}
 			// Every fetch after the delete: gone.
@@ -347,7 +347,7 @@ func TestDelete_WaitTimesOut(t *testing.T) {
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
 		// Restore stays present (still finalizing), so --wait times out.
-		getHandlerWithState(t, backupv1alpha1.RestoreStateSucceeded),
+		getHandlerWithState(t, backupv1.RestoreStateSucceeded),
 	)
 	defer srv.Close()
 
@@ -435,7 +435,7 @@ func TestDelete_InFlight_ForceWithoutYes_StillRequiresConfirmation(t *testing.T)
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		},
-		getHandlerWithState(t, backupv1alpha1.RestoreStateRunning),
+		getHandlerWithState(t, backupv1.RestoreStateRunning),
 	)
 	defer srv.Close()
 
@@ -462,7 +462,7 @@ func TestDelete_InFlight_Pending_RefusesWithoutForce(t *testing.T) {
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		},
-		getHandlerWithState(t, backupv1alpha1.RestoreStatePending),
+		getHandlerWithState(t, backupv1.RestoreStatePending),
 	)
 	defer srv.Close()
 
@@ -504,7 +504,7 @@ func TestDelete_InFlight_Running_RefusesWithoutForce(t *testing.T) {
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		},
-		getHandlerWithState(t, backupv1alpha1.RestoreStateRunning),
+		getHandlerWithState(t, backupv1.RestoreStateRunning),
 	)
 	defer srv.Close()
 
@@ -520,7 +520,7 @@ func TestDelete_InFlight_WithForce_Succeeds(t *testing.T) {
 
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		getHandlerWithState(t, backupv1alpha1.RestoreStateRunning),
+		getHandlerWithState(t, backupv1.RestoreStateRunning),
 	)
 	defer srv.Close()
 
@@ -556,7 +556,7 @@ func TestDelete_ErrorState_NotGuarded(t *testing.T) {
 
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		getHandlerWithState(t, backupv1alpha1.RestoreStateError),
+		getHandlerWithState(t, backupv1.RestoreStateError),
 	)
 	defer srv.Close()
 
@@ -588,19 +588,19 @@ func TestDeleteConfirmMessage(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		state           backupv1alpha1.RestoreState
+		state           backupv1.RestoreState
 		forcingInFlight bool
 		want            string
 	}{
 		{
 			name:            "normal delete",
-			state:           backupv1alpha1.RestoreStateSucceeded,
+			state:           backupv1.RestoreStateSucceeded,
 			forcingInFlight: false,
 			want:            `Delete restore "my-mongo-restore-x7k2q" in namespace "everest"?`,
 		},
 		{
 			name:            "forcing a Running restore",
-			state:           backupv1alpha1.RestoreStateRunning,
+			state:           backupv1.RestoreStateRunning,
 			forcingInFlight: true,
 			want:            `Restore "my-mongo-restore-x7k2q" in namespace "everest" may still be in progress (state: Running). Interrupting it triggers the provider's cleanup of the engine restore and can leave the target instance in an inconsistent state. Delete anyway?`,
 		},
@@ -623,12 +623,12 @@ func TestDeleteConfirmMessage(t *testing.T) {
 func TestInFlight(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, inFlight(backupv1alpha1.RestoreStatePending, true))
-	assert.True(t, inFlight(backupv1alpha1.RestoreStateRunning, true))
+	assert.True(t, inFlight(backupv1.RestoreStatePending, true))
+	assert.True(t, inFlight(backupv1.RestoreStateRunning, true))
 	assert.True(t, inFlight("", true), "read successfully but no status yet is the riskiest window, right after create")
-	assert.False(t, inFlight(backupv1alpha1.RestoreStateSucceeded, true))
-	assert.False(t, inFlight(backupv1alpha1.RestoreStateFailed, true))
-	assert.False(t, inFlight(backupv1alpha1.RestoreStateError, true))
+	assert.False(t, inFlight(backupv1.RestoreStateSucceeded, true))
+	assert.False(t, inFlight(backupv1.RestoreStateFailed, true))
+	assert.False(t, inFlight(backupv1.RestoreStateError, true))
 	assert.False(t, inFlight("", false), "a failed/ambiguous fetch must never block — best-effort guard, not an invariant")
 }
 
@@ -643,7 +643,7 @@ func TestRestoreStateForGuard(t *testing.T) {
 	assert.Empty(t, state)
 	assert.True(t, ok, "fetched successfully, just no status yet")
 
-	state, ok = restoreStateForGuard(restoreWithState(t, "my-mongo-restore-x7k2q", backupv1alpha1.RestoreStateRunning))
-	assert.Equal(t, backupv1alpha1.RestoreStateRunning, state)
+	state, ok = restoreStateForGuard(restoreWithState(t, "my-mongo-restore-x7k2q", backupv1.RestoreStateRunning))
+	assert.Equal(t, backupv1.RestoreStateRunning, state)
 	assert.True(t, ok)
 }

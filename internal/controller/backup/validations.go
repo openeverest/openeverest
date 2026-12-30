@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/v2/internal/classvalidation"
 )
@@ -34,7 +34,7 @@ const backupStorageCRD = "backup.openeverest.io_backupstorages.yaml"
 // storageSpecSchema returns the schema self has in the validations of class:
 // BackupStorage.spec as the CRD declares it, with parameters typed by the
 // class's parametersSchema.
-func storageSpecSchema(class *backupv1alpha1.BackupStorageClass) (*apiextensionsv1.JSONSchemaProps, error) {
+func storageSpecSchema(class *backupv1.BackupStorageClass) (*apiextensionsv1.JSONSchemaProps, error) {
 	data, err := crds.CRDs.ReadFile(backupStorageCRD)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func storageSpecSchema(class *backupv1alpha1.BackupStorageClass) (*apiextensions
 }
 
 // compileValidations compiles the validations of class.
-func compileValidations(class *backupv1alpha1.BackupStorageClass) (*classvalidation.Rules, error) {
+func compileValidations(class *backupv1.BackupStorageClass) (*classvalidation.Rules, error) {
 	if len(class.Spec.Validations) == 0 {
 		return &classvalidation.Rules{}, nil
 	}
@@ -91,7 +91,7 @@ var errNoUID = errors.New("no UID")
 
 // rules returns the compiled validations of class, compiling them when the
 // class is new or changed.
-func (c *validationCache) rules(class *backupv1alpha1.BackupStorageClass) (*classvalidation.Rules, error) {
+func (c *validationCache) rules(class *backupv1.BackupStorageClass) (*classvalidation.Rules, error) {
 	if class.UID == "" {
 		return nil, errNoUID
 	}

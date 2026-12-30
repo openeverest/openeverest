@@ -30,6 +30,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -136,8 +137,8 @@ func runSwitch(ctx context.Context, env *Env, f *switchFlags) (any, error) {
 	if err := checkBeforeSwitch(ctx, env, p, lock, plan); err != nil {
 		return nil, err
 	}
-	if err := env.Confirm("switch removes the v1 control plane and installs v2; the databases keep running," +
-		" and rollback stays available until the first adoption"); err != nil {
+	if err := env.Confirm("switch removes the v1 control plane and installs v2, where every user logs in once more;" +
+		" the databases keep running, and rollback stays available until the first adoption"); err != nil {
 		return nil, err
 	}
 	accepted, err := startSwitch(ctx, env, lockSHA, accept)
@@ -168,6 +169,10 @@ func runSwitch(ctx context.Context, env *Env, f *switchFlags) (any, error) {
 	}
 	env.Printer.Printf("Switched to OpenEverest v2. The databases run under the v2 operators, not yet adopted:")
 	env.Printer.Printf("rollback to v1 stays available until the first database is adopted.")
+	env.Printer.Printf("v2 signs sessions with a key of its own: every user, admin included, logs in once more, with their v1 password.")
+	env.Printer.Printf("v2 keeps its accounts in the Secret %s/%s: v1's everestctl accounts still writes to %s until finalize, which v2 doesn't read.",
+		env.Options.Namespace, names.V2(names.Accounts), names.V1(names.Accounts),
+	)
 	env.Printer.Printf("Next: %s adopt --all", steps.Tool)
 	return res, nil
 }

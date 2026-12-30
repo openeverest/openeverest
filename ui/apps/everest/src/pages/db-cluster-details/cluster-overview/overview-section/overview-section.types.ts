@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { LoadableChildrenProps } from '@percona/ui-lib';
+import { LoadableChildrenProps } from '@openeverest/ui-lib';
 import { ButtonProps } from '@mui/material';
 import { ReactNode } from 'react';
 

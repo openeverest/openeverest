@@ -26,7 +26,7 @@ import (
 
 	"go.uber.org/zap"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/client/v2"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
 	"github.com/openeverest/openeverest/v2/internal/cli/clienterr"
@@ -77,7 +77,7 @@ func NewDeleter(cfg Config, l *zap.SugaredLogger) *Deleter {
 // Run guards against an in-flight backup, confirms (tier by policy),
 // deletes, then waits. ctx stays plain so Ctrl-C during confirm declines.
 func (bd *Deleter) Run(ctx context.Context, opts DeleteOptions, cfgPath string) error {
-	c, err := authcli.NewAPIClient(authcli.Config{Pretty: bd.config.Pretty}, bd.l.Desugar().Sugar(), cfgPath, opts.Context)
+	c, err := authcli.NewAPIClient(ctx, authcli.Config{Pretty: bd.config.Pretty}, bd.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (bd *Deleter) Run(ctx context.Context, opts DeleteOptions, cfgPath string) 
 		switch state {
 		case "":
 			return fmt.Errorf("backup %q hasn't reported its status yet; wait a moment and try again, or re-run with --force", opts.Name)
-		case backupv1alpha1.BackupStateError:
+		case backupv1.BackupStateError:
 			return fmt.Errorf("backup %q is in the Error state and may still be retried by the controller; wait for it to settle or re-run with --force", opts.Name)
 		default:
 			return fmt.Errorf("backup %q is still running; wait for it to finish or re-run with --force", opts.Name)
@@ -156,7 +156,7 @@ func (bd *Deleter) checkBackupExists(ctx context.Context, c *client.ClientWithRe
 
 // backupStateForGuard reads state for the guard: ok is false only when the
 // fetch found nothing or failed; ok true + state "" means read but no status yet.
-func backupStateForGuard(b *client.Backup) (backupv1alpha1.BackupState, bool) {
+func backupStateForGuard(b *client.Backup) (backupv1.BackupState, bool) {
 	if b == nil {
 		return "", false
 	}
@@ -170,11 +170,11 @@ func backupStateForGuard(b *client.Backup) (backupv1alpha1.BackupState, bool) {
 // Error (the controller may still retry it, per BackupStateError's own doc
 // comment), or read successfully with no status yet; a failed/ambiguous
 // fetch never is. Failed is excluded, that one really is terminal.
-func inFlight(state backupv1alpha1.BackupState, ok bool) bool {
+func inFlight(state backupv1.BackupState, ok bool) bool {
 	if !ok {
 		return false
 	}
-	return state == "" || state == backupv1alpha1.BackupStatePending || state == backupv1alpha1.BackupStateRunning || state == backupv1alpha1.BackupStateError
+	return state == "" || state == backupv1.BackupStatePending || state == backupv1.BackupStateRunning || state == backupv1.BackupStateError
 }
 
 // isRetainTier is the only case that gets the y/N tier; Delete, or

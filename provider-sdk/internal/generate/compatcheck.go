@@ -23,7 +23,7 @@ import (
 	"strings"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/chartrender"
 )
 
@@ -33,7 +33,7 @@ const CompatCheckFile = "openeverest-compat-check.yaml"
 
 // providersCRD is the CRD of the Provider, the root object of every
 // provider chart.
-var providersCRD = "providers." + corev1alpha1.GroupVersion.Group
+var providersCRD = "providers." + oecorev1.GroupVersion.Group
 
 // CompatCheck returns the content of CompatCheckFile for a chart that
 // applies objects of the core CRDs crds.
@@ -53,7 +53,7 @@ of the objects OpenEverest interprets that the chart applies.
   "root" .
   "stamp" (index .Chart.Annotations ` + strconv.Quote(contract.VersionAnnotation) + `)
   "crds" (list ` + strings.Join(quoted, " ") + `)
-  "object" (dict "apiVersion" ` + strconv.Quote(corev1alpha1.GroupVersion.String()) + ` "kind" "Provider" "crd" ` + strconv.Quote(providersCRD) + ` "name" (.Values.provider | default dict).name)
+  "object" (dict "apiVersion" ` + strconv.Quote(oecorev1.GroupVersion.String()) + ` "kind" "Provider" "crd" ` + strconv.Quote(providersCRD) + ` "name" (.Values.provider | default dict).name)
 ) -}}
 `
 }

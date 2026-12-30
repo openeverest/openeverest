@@ -34,21 +34,21 @@ var (
 		Aliases: []string{"ls"},
 		Args:    cobra.NoArgs,
 		Short:   "List backup classes",
-		Long: `List BackupClass resources via the Everest API.
+		Long: `List BackupClass resources via the OpenEverest API.
 
 Displays a table with NAME, PROVIDER, EXECUTION MODE, and AGE. Details such
 as job specs, config schemas, and UI hints remain available via -o json / --verbose.`,
 		Example: `  # List all backup classes
-  everestctl backup-class list
+  openeverest backup-class list
 
   # Using aliases
-  everestctl bc ls
+  openeverest bc ls
 
   # JSON output for scripting
-  everestctl backup-class list -o json | jq '.[].metadata.name'
+  openeverest backup-class list -o json | jq '.[].metadata.name'
 
   # Specific cluster and context
-  everestctl backup-class list --cluster staging --context staging-ctx`,
+  openeverest backup-class list --cluster staging --context staging-ctx`,
 		PreRun: listPreRun,
 		Run:    listRun,
 	}
@@ -58,7 +58,7 @@ as job specs, config schemas, and UI hints remain available via -o json / --verb
 
 func init() {
 	listCmd.Flags().StringVar(&listOpts.Cluster, cli.FlagBackupClassCluster, "main", "Cluster name")
-	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupClassContext, "", "Context to use (default: current context)")
+	listCmd.Flags().StringVar(&listOpts.Context, cli.FlagBackupClassContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 }
 
 func listPreRun(cmd *cobra.Command, _ []string) {
@@ -67,7 +67,7 @@ func listPreRun(cmd *cobra.Command, _ []string) {
 }
 
 func listRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), listCfg.Pretty)
 		os.Exit(1)

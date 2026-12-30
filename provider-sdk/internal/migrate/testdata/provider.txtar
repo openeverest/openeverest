@@ -134,6 +134,10 @@ import _ "github.com/openeverest/openeverest/v2/pkg/common"
 version: v2.1.0
 migrations:
   - openeverest-modules
+  - openeverest-v1-apis
+-- want/Makefile --
+install-crds:
+	kubectl apply -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/api/v2)/crds"
 -- want/gen.go --
 // Package provider generates the chart.
 package provider
@@ -176,7 +180,7 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	s3client "github.com/openeverest/openeverest/backupstorageclasses/v2/s3/client"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
@@ -185,7 +189,7 @@ import (
 // reads the credentials and CA bundle the storage references with c, and
 // verifies TLS unless the storage turns verification off. It was
 // controller.NewS3Client.
-func NewS3Client(ctx context.Context, c client.Client, storage *backupv1alpha1.BackupStorage) (*awss3.Client, error) {
+func NewS3Client(ctx context.Context, c client.Client, storage *backupv1.BackupStorage) (*awss3.Client, error) {
 	if storage == nil {
 		return nil, errors.New("nil BackupStorage")
 	}
@@ -220,7 +224,7 @@ package openeverestcompat
 import (
 	"fmt"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
@@ -228,7 +232,7 @@ import (
 // BackupStorageS3 decodes a BackupStorage of the s3 class: its connection
 // parameters and the credentials of its authentication mode. It was
 // (*controller.Context).BackupStorageS3.
-func BackupStorageS3(c *controller.Context, bs *backupv1alpha1.BackupStorage) (s3class.Parameters, s3class.Credentials, error) {
+func BackupStorageS3(c *controller.Context, bs *backupv1.BackupStorage) (s3class.Parameters, s3class.Credentials, error) {
 	if err := checkS3Class(bs); err != nil {
 		return s3class.Parameters{}, s3class.Credentials{}, err
 	}
@@ -240,7 +244,7 @@ func BackupStorageS3(c *controller.Context, bs *backupv1alpha1.BackupStorage) (s
 }
 
 // checkS3Class returns an error unless bs is of the s3 BackupStorageClass.
-func checkS3Class(bs *backupv1alpha1.BackupStorage) error {
+func checkS3Class(bs *backupv1.BackupStorage) error {
 	if class := bs.Spec.BackupStorageClassRef.Name; class != s3class.ClassName {
 		return fmt.Errorf("BackupStorage %q is of BackupStorageClass %q, not %q", bs.Name, class, s3class.ClassName)
 	}
@@ -262,7 +266,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	oebackup "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	oebackup "github.com/openeverest/openeverest/api/v2/backup/v1"
 
 	"example.com/provider-old/internal/openeverestcompat"
 )
@@ -300,7 +304,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	bases "github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
@@ -317,7 +321,7 @@ var labels = map[string]string{
 }
 
 // Sync calls the helpers OpenEverest removed after v2.0.0-alpha.2.
-func Sync(ctx context.Context, c *controller.Context, cl client.Client, bs *backupv1alpha1.BackupStorage) error {
+func Sync(ctx context.Context, c *controller.Context, cl client.Client, bs *backupv1.BackupStorage) error {
 	params, _, err := openeverestcompat.BackupStorageS3(c, bs)
 	if err != nil {
 		return err

@@ -15,24 +15,3 @@
 // limitations under the License.
 
 package kubernetes
-
-import (
-	"context"
-
-	olmv1alpha1 "github.com/operator-framework/api/pkg/operators/v1alpha1"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-)
-
-// GetCatalogSource returns catalog source that matches the criteria.
-func (k *Kubernetes) GetCatalogSource(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.CatalogSource, error) {
-	result := &olmv1alpha1.CatalogSource{}
-	if err := k.k8sClient.Get(ctx, key, result); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-// DeleteCatalogSource deletes catalog source that matches the criteria.
-func (k *Kubernetes) DeleteCatalogSource(ctx context.Context, obj *olmv1alpha1.CatalogSource) error {
-	return k.k8sClient.Delete(ctx, obj)
-}

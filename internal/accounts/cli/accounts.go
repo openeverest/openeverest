@@ -39,8 +39,14 @@ type (
 	Config struct {
 		// KubeconfigPath is a path to a kubeconfig
 		KubeconfigPath string
+		// OpenEverestNamespace is the value of --openeverest-namespace.
+		OpenEverestNamespace string
 		// If set, we will print the pretty output.
 		Pretty bool
+		// Writes is set for a command that writes accounts or keys, which
+		// runs only against a server this CLI supports
+		// (cliutils.CheckServer).
+		Writes bool
 	}
 
 	// Accounts provides functionality for managing user accounts via the Accounts.
@@ -53,7 +59,7 @@ type (
 )
 
 // NewAccounts creates a new Accounts for running accounts commands.
-func NewAccounts(c Config, l *zap.SugaredLogger) (*Accounts, error) {
+func NewAccounts(ctx context.Context, c Config, l *zap.SugaredLogger) (*Accounts, error) {
 	cli := &Accounts{
 		l:      l.With("component", "accounts"),
 		config: c,
@@ -62,8 +68,15 @@ func NewAccounts(c Config, l *zap.SugaredLogger) (*Accounts, error) {
 		cli.l = zap.NewNop().Sugar()
 	}
 
-	k, err := cliutils.NewKubeConnector(cli.l, c.KubeconfigPath)
+	k, err := cliutils.NewKubeConnector(ctx, cli.l, c.KubeconfigPath, c.OpenEverestNamespace)
 	if err != nil {
+		return nil, err
+	}
+	access := cliutils.ReadOnly
+	if c.Writes {
+		access = cliutils.Writes
+	}
+	if err := cliutils.CheckServer(ctx, cli.l, k, access, os.Stderr); err != nil {
 		return nil, err
 	}
 	cli.kubeClient = k
@@ -233,7 +246,7 @@ func (c *Accounts) GetInitAdminPassword(ctx context.Context) (string, error) {
 
 // CreateRSAKeyPair creates a new RSA key pair for user authentication. New RSA key pair is stored in the Kubernetes secret.
 func (c *Accounts) CreateRSAKeyPair(ctx context.Context) {
-	c.l.Info("Creating/Updating JWT keys and restarting Everest.")
+	c.l.Info("Creating/Updating JWT keys and restarting OpenEverest.")
 	if err := c.kubeClient.CreateRSAKeyPair(ctx); err != nil {
 		c.l.Error(err)
 		os.Exit(1)

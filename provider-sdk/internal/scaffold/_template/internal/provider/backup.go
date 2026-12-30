@@ -1,7 +1,7 @@
 package provider
 
 import (
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	// TODO: Import your operator's API types package, e.g.:
@@ -33,7 +33,7 @@ var (
 // SyncBackup creates or updates the operator's backup resource, sets a controller
 // reference from the Backup CR to enable owner-based watches, and maps operator
 // status to OpenEverest states.
-func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Syncing backup", "name", backup.Name)
 
@@ -48,7 +48,7 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 	//   ob := &operatorv1.MyDatabaseBackup{}
 	//   if err := c.Get(ob, c.Name()); err != nil {
 	//       return controller.BackupExecutionStatus{
-	//           State:   backupv1alpha1.BackupStatePending,
+	//           State:   backupv1.BackupStatePending,
 	//           Message: "Waiting for backup to exist",
 	//       }, nil
 	//   }
@@ -66,30 +66,30 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
 	//           Kind:  "MyDatabaseBackup",
 	//           Name:  ob.Name,
 	//       },
-	//       State: backupv1alpha1.BackupStatePending,
+	//       State: backupv1.BackupStatePending,
 	//   }
 	//
 	//   switch ob.Status.State {
 	//   case "ready":
-	//       exec.State = backupv1alpha1.BackupStateSucceeded
+	//       exec.State = backupv1.BackupStateSucceeded
 	//       exec.CompletedAt = pointer.To(metav1.Now())
 	//   case "error":
-	//       exec.State = backupv1alpha1.BackupStateFailed
+	//       exec.State = backupv1.BackupStateFailed
 	//       exec.Message = ob.Status.Error
 	//   case "running":
-	//       exec.State = backupv1alpha1.BackupStateRunning
+	//       exec.State = backupv1.BackupStateRunning
 	//   }
 	//   return exec, nil
 
 	return controller.BackupExecutionStatus{
-		State: backupv1alpha1.BackupStatePending,
+		State: backupv1.BackupStatePending,
 	}, nil
 }
 
 // SyncRestore resolves the source Backup CR, creates or updates the operator's
 // restore resource with a controller reference, and maps operator status to
 // OpenEverest states.
-func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Syncing restore", "name", restore.Name)
 
@@ -102,10 +102,10 @@ func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Re
 	//   5. Map operator restore status to RestoreExecutionStatus
 	//
 	// Example:
-	//   backup := &backupv1alpha1.Backup{}
+	//   backup := &backupv1.Backup{}
 	//   if err := c.Get(backup, restore.Spec.DataSource.Backup.BackupRef.Name); err != nil {
 	//       return controller.RestoreExecutionStatus{
-	//           State:   backupv1alpha1.RestoreStateFailed,
+	//           State:   backupv1.RestoreStateFailed,
 	//           Message: fmt.Sprintf("source Backup %q not found", restore.Spec.DataSource.Backup.BackupRef.Name),
 	//       }, nil
 	//   }
@@ -126,30 +126,30 @@ func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Re
 	//           Kind:  "MyDatabaseRestore",
 	//           Name:  or.Name,
 	//       },
-	//       State: backupv1alpha1.RestoreStatePending,
+	//       State: backupv1.RestoreStatePending,
 	//   }
 	//
 	//   switch or.Status.State {
 	//   case "ready":
-	//       exec.State = backupv1alpha1.RestoreStateSucceeded
+	//       exec.State = backupv1.RestoreStateSucceeded
 	//       exec.CompletedAt = pointer.To(metav1.Now())
 	//   case "error":
-	//       exec.State = backupv1alpha1.RestoreStateFailed
+	//       exec.State = backupv1.RestoreStateFailed
 	//       exec.Message = or.Status.Error
 	//   case "running":
-	//       exec.State = backupv1alpha1.RestoreStateRunning
+	//       exec.State = backupv1.RestoreStateRunning
 	//   }
 	//   return exec, nil
 
 	return controller.RestoreExecutionStatus{
-		State: backupv1alpha1.RestoreStatePending,
+		State: backupv1.RestoreStatePending,
 	}, nil
 }
 
 // CleanupBackup deletes the operator backup resource. For DeletionPolicy: Retain,
 // remove storage-protection finalizers before deletion to preserve backup data.
 // Return true only when fully deleted, false to requeue.
-func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.Backup) (bool, error) {
+func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1.Backup) (bool, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up backup", "name", backup.Name)
 
@@ -170,7 +170,7 @@ func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.B
 	//       return false, err
 	//   }
 	//
-	//   if backup.Spec.DeletionPolicy == backupv1alpha1.BackupDeletionPolicyRetain {
+	//   if backup.Spec.DeletionPolicy == backupv1.BackupDeletionPolicyRetain {
 	//       // TODO: remove storage protection finalizer
 	//   }
 	//
@@ -184,7 +184,7 @@ func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.B
 
 // CleanupRestore deletes the operator restore resource. Return true when fully
 // deleted, false to requeue.
-func (p *Provider) CleanupRestore(c *controller.Context, restore *backupv1alpha1.Restore) (bool, error) {
+func (p *Provider) CleanupRestore(c *controller.Context, restore *backupv1.Restore) (bool, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up restore", "name", restore.Name)
 

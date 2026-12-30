@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
@@ -43,12 +44,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/gitops"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
 // fakeBuilder returns a fake client builder with a scheme of its own: the
@@ -673,42 +677,40 @@ func TestHandedOverService(t *testing.T) {
 	live := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "everest-system", Name: "everest", UID: "u",
-			Labels:      map[string]string{"app.kubernetes.io/name": "everest", managedByLabel: helmManagedBy, "user": "kept"},
-			Annotations: map[string]string{helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: "everest-system"},
+			Labels: map[string]string{
+				"app.kubernetes.io/name": "everest", managedByLabel: helmManagedBy, "user": "kept",
+				"app.kubernetes.io/instance": "everest", "kustomize.toolkit.fluxcd.io/name": "everest",
+			},
+			Annotations: map[string]string{
+				helmReleaseNameAnnotation: "everest", helmReleaseNamespaceAnnotation: "everest-system",
+				"argocd.argoproj.io/tracking-id":                    "everest:/Service:everest-system/everest",
+				"service.beta.kubernetes.io/aws-load-balancer-type": "nlb",
+			},
 		},
 		Spec: corev1.ServiceSpec{
 			Type: corev1.ServiceTypeLoadBalancer, ClusterIP: "10.0.0.10", ClusterIPs: []string{"10.0.0.10"},
 			IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol}, IPFamilyPolicy: &policy,
 			LoadBalancerIP: "203.0.113.7", ExternalTrafficPolicy: corev1.ServiceExternalTrafficPolicyLocal, HealthCheckNodePort: 31000,
-			Ports:    []corev1.ServicePort{{Name: "http", Port: 8080, NodePort: 30080}},
+			Ports:    []corev1.ServicePort{{Name: "https", Port: 443, NodePort: 30443, TargetPort: intstr.FromString("https")}},
 			Selector: map[string]string{"app.kubernetes.io/name": "everest-server"},
 		},
 	}
-	rendered := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app.kubernetes.io/name": "openeverest"}},
-		Spec: corev1.ServiceSpec{
-			Type: corev1.ServiceTypeLoadBalancer, ExternalTrafficPolicy: corev1.ServiceExternalTrafficPolicyLocal,
-			Ports:    []corev1.ServicePort{{Name: "http", Port: 8080}},
-			Selector: map[string]string{"app.kubernetes.io/name": "openeverest-server"},
-		},
-	}
-	got := handedOverService(live, rendered, "openeverest", "everest-system")
+	got := handedOverService(live)
+	assert.Equal(t, types.UID("u"), got.UID, "the same Service")
+	assert.Equal(t, corev1.ServiceTypeLoadBalancer, got.Spec.Type)
 	assert.Equal(t, "10.0.0.10", got.Spec.ClusterIP)
-	assert.Equal(t, int32(30080), got.Spec.Ports[0].NodePort)
+	assert.Equal(t, int32(443), got.Spec.Ports[0].Port)
+	assert.Equal(t, int32(30443), got.Spec.Ports[0].NodePort)
 	assert.Equal(t, "203.0.113.7", got.Spec.LoadBalancerIP)
 	assert.Equal(t, int32(31000), got.Spec.HealthCheckNodePort)
-	assert.Equal(t, rendered.Spec.Selector, got.Spec.Selector, "v2's server")
-	assert.Equal(t, "openeverest", got.Annotations[helmReleaseNameAnnotation])
-	assert.Equal(t, "openeverest", got.Labels["app.kubernetes.io/name"])
-	assert.Equal(t, "kept", got.Labels["user"])
-	assert.Equal(t, types.UID("u"), got.UID, "the same Service")
-
-	// v2 renders it as ClusterIP: no node ports to keep.
-	rendered.Spec.Type = corev1.ServiceTypeClusterIP
-	got = handedOverService(live, rendered, "openeverest", "everest-system")
-	assert.Zero(t, got.Spec.Ports[0].NodePort)
-	assert.Zero(t, got.Spec.HealthCheckNodePort)
-	assert.Equal(t, "10.0.0.10", got.Spec.ClusterIP)
+	assert.Equal(t, common.ServerSelectorLabels(), got.Spec.Selector, "v2's server")
+	assert.Equal(t, intstr.FromInt32(common.ServerPort), got.Spec.Ports[0].TargetPort)
+	assert.Equal(t, map[string]string{
+		"app.kubernetes.io/name": "everest", "user": "kept", common.ServerServiceLabel: common.ServerServiceValue,
+	}, got.Labels, "no Helm or GitOps marks, and v2's controller's")
+	assert.Equal(t, map[string]string{"service.beta.kubernetes.io/aws-load-balancer-type": "nlb"}, got.Annotations)
+	assert.Nil(t, gitops.Of(got), "no GitOps controller applies it any more")
+	assert.Equal(t, "everest", live.Labels["app.kubernetes.io/instance"], "live is left as it is")
 }
 
 func TestProvidersTimeout(t *testing.T) {
@@ -716,6 +718,18 @@ func TestProvidersTimeout(t *testing.T) {
 	o := Options{InstallTimeout: 5 * time.Minute}
 	// Every extension may take its whole install timeout, after the gate.
 	assert.Greater(t, providersTimeout(o), operatorGate+maxExtensions*(o.InstallTimeout+providerWait))
+}
+
+// TestNoV2FinalizerIsV1s fails when detach would strip a finalizer of v2:
+// v1's group, everest.percona.com, means v1 only.
+func TestNoV2FinalizerIsV1s(t *testing.T) {
+	t.Parallel()
+	for _, f := range v1test.V2Finalizers(t) {
+		for _, kind := range []string{"DatabaseCluster", "BackupStorage", "MonitoringConfig", "Instance", "Backup"} {
+			assert.False(t, v1Finalizer(kind, f), "detach would strip v2's finalizer %s from a %s", f, kind)
+		}
+		assert.False(t, backupFinalizer("", f), "detach would strip v2's finalizer %s from a backup", f)
+	}
 }
 
 // TestOwnerChangeFollowsPlan checks that owner-audit removes from a backup

@@ -162,7 +162,7 @@ while it is running a bad spec is rejected before it is stored, whoever writes i
 
 ```
 definition/                          # ← YOU EDIT THESE
-  provider.yaml                      # Provider name, component→type mapping, type kinds, lifecycle support
+  provider.yaml                      # Provider name and identity, component→type mapping, type kinds, lifecycle support
   versions.yaml                      # Component type version/image catalog
   monitoring.yaml                    # Monitoring contract (optional)
   types.go                           # Shared Go types (e.g. TopologyType)
@@ -287,6 +287,32 @@ The provider name appears in three files, which must always agree:
 The runtime looks its own `Provider` CR up by `common.ProviderName`, so if they
 disagree the provider silently reconciles nothing.
 
+### Display name, description, vendor and icon
+
+`definition/provider.yaml` also says how OpenEverest shows the provider. The
+fields are published on the `Provider` CR, so the UI can show the provider's
+name and icon without plugin-hub or internet access:
+
+```yaml
+name: my-database
+displayName: My Database               # spec.displayName, at most 63 characters
+description: Deploys and manages My Database clusters.  # spec.description, at most 1024
+vendor: My Company                     # spec.vendor, at most 63 characters
+icon: icon.png                         # inlined as spec.iconData
+```
+
+All four are optional, and a field you leave out stays out of the `Provider`;
+clients fall back to `name`.
+
+`icon` is a path to an image file in the provider repository, relative to the
+definition directory: `icon.png` is `definition/icon.png`, and
+`../assets/icon.png` is `assets/icon.png` at the repository root. The image
+must be a **square PNG or WebP of at most 16 KiB** (16384 bytes); SVG is not
+accepted, as an SVG can carry script. `provider-sdk generate` inlines it as a
+`data:image/png;base64,…` or `data:image/webp;base64,…` URL, the format of
+the hub catalog's `iconData`. It never resizes or converts an icon: one that
+does not fit fails `generate` with an error naming the file and the problem.
+
 ---
 
 ## Define components
@@ -315,7 +341,8 @@ Edit `definition/provider.yaml`:
 # The name of the Provider CR. See Step 1.
 name: my-database
 
-# Optional: the topology an Instance gets when it sets none.
+# The topology the provider runs for an Instance that names none.
+# See "Define topologies".
 defaultTopology: replicaSet
 
 components:
@@ -490,6 +517,19 @@ and how they're configured.
 provider-sdk add topology --name replicaSet
 provider-sdk add topology --name sharded
 ```
+
+### Default topology
+
+A provider with topologies must set `defaultTopology` in `definition/provider.yaml` to the one it
+runs for an Instance that sets no `spec.topology.type`, and your `Sync` must fall back to the same
+one. `provider-sdk add topology` sets it to the first topology you add.
+
+The UI pre-selects it when a user creates an Instance, whose topology can't be changed later, and
+edits an Instance that names no topology with its form. So `provider-sdk generate` fails when:
+
+- `defaultTopology` is not set, also with a single topology;
+- it names a topology that does not exist;
+- it has no form (`ui.sections` in its `topology.yaml`), unless none of the topologies has one.
 
 ### Topology YAML Structure
 
@@ -1444,7 +1484,7 @@ Secret data, already checked against the keys the class requires for that mode),
 image from `Class.Spec.ProviderManaged.AgentImage` and per-Instance settings from
 `Binding.Spec.Parameters`. Honour `Destination.Spec.TLS` if your agent can; if it cannot
 verify the server certificate at all, stage
-`c.SetMonitoringBindingResult(bindingName, monitoringv1alpha1.ReasonAgentTLSNotVerified, message)`
+`c.SetMonitoringBindingResult(bindingName, monitoringv1.ReasonAgentTLSNotVerified, message)`
 so users see that the connection is not verified, whatever `spec.tls` says.
 `c.RequiredSources()` turns the bindings into one `Requirement` per integration, so the gate is
 one line, `req.Integrations["pmm"].Else(livePMMEnabled)`: `Required` renders from the `Apply`
@@ -1454,13 +1494,13 @@ as the engine CR carries it.
 
 A binding you cannot render, such as one with a missing token or an invalid parameter, is
 staged with
-`c.SetMonitoringBindingResult(bindingName, monitoringv1alpha1.ReasonRenderFailed, message)`
+`c.SetMonitoringBindingResult(bindingName, monitoringv1.ReasonRenderFailed, message)`
 and left out of the CR. Never return it as a `Sync` error, which would fail the whole Instance
 over one destination. The runtime reports the staged result on the binding, and `Configured` on
 the others once `Sync` succeeds.
 
 **Sources** (`controller.MonitoringSourcesProvider`). `MonitoringSources(c)` returns the
-`corev1alpha1.MonitoringSources` that ExtensionManaged classes scrape, one `metrics` entry per
+`oecorev1.MonitoringSources` that ExtensionManaged classes scrape, one `metrics` entry per
 component that serves an endpoint:
 
 - `Exporter` means your provider *can* run an exporter on demand, not that it always does. Run
@@ -1473,7 +1513,7 @@ component that serves an endpoint:
 - An endpoint that needs authentication names a profile in `auth.credentialProfile`, listed in
   `credentials`. Credential Secrets live in the Instance's namespace, are controlled by the
   Instance (`c.Apply` sets that) and hold the keys `username` and `password`
-  (`corev1alpha1.CredentialSecretKeyUsername` and `CredentialSecretKeyPassword`).
+  (`oecorev1.CredentialSecretKeyUsername` and `CredentialSecretKeyPassword`).
 
 The runtime validates the result before publishing it. It drops endpoints of component types
 `componentTypes` does not declare, selectors without the Instance label, and credentials the
@@ -1506,7 +1546,7 @@ annotations, then:
 
 - Publish one `connections` entry per serving component, reached on each pod directly: `podSelector`
   with `controller.InstanceLabel`, `container`, `port`, and `auth.credentialProfile: monitor`.
-- Publish the `monitor` credential (`corev1alpha1.CredentialProfileMonitor`): an Instance-owned
+- Publish the `monitor` credential (`oecorev1.CredentialProfileMonitor`): an Instance-owned
   Secret with `username`/`password` of a read-only monitoring user (MongoDB `clusterMonitor`
   plus `read` on `local`, PostgreSQL `pg_monitor`). Never point at your operator's system-users
   Secret, which holds admin credentials. Create it while `req.Connections` is `Required`.
@@ -1684,7 +1724,7 @@ func TestValidate(t *testing.T) {
 Every field in `InstanceSpec` must be either realized or rejected. A field
 the provider silently drops is worse than one it does not support: the API
 accepts the object, the user believes the setting took effect, and nothing
-tells them otherwise. `serviceType: LoadBalancer` quietly downgraded to
+tells them otherwise. `service.type: LoadBalancer` quietly downgraded to
 ClusterIP and `schedulingPolicy.tolerations` quietly ignored are the same bug,
 and both are usually discovered during the outage they were meant to prevent.
 
@@ -1736,6 +1776,21 @@ func (p *Provider) Sync(c *controller.Context) error {
 }
 ```
 
+`c.ObjectMeta(name)` labels the object with the Instance's name under
+`core.openeverest.io/instance` (`controller.InstanceLabel`). Select the
+objects you created for an Instance by that label.
+
+**Don't set `app.kubernetes.io/instance` on objects you create**, nor in the
+pod templates and selectors of workloads you create. Helm sets that label to
+the release name, and Argo CD tracks which objects belong to an Application by
+it by default: an object created at runtime that carries it with a database's
+name looks, to Argo CD, like part of an Application named after the database,
+and Argo CD can show it as out of sync or prune it. Use
+`controller.InstanceLabel` or a key under your own
+`<name>.providers.openeverest.io/` prefix instead. Reading the label from pods
+an operator creates, and selecting on it there, is fine: the operator owns
+those labels.
+
 ### Status
 
 Read what the engine looks like and report it as facts: whether it runs what
@@ -1747,7 +1802,7 @@ provider chooses no phase, no words and no severities.
 The runtime writes `Instance.status` for you, with server-side apply under the field manager `openeverest-provider/<provider name>`: it applies only the fields it owns, so a status field another writer, such as core, applies on the Instance survives your reconciles, even those of an older provider build whose types do not know it. Never write `Instance.status` yourself.
 
 ```go
-import "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+import oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
     db := &operatorv1.MyDatabase{}
@@ -1772,7 +1827,7 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
     }
 
     if db.Status.Version != "" && db.Status.Version != db.Spec.Version {
-        status = status.WithOperation(v1alpha1.ConditionUpgrading, "RollingOutVersion",
+        status = status.WithOperation(oecorev1.ConditionUpgrading, "RollingOutVersion",
             "Upgrading to "+db.Spec.Version)
     }
     if db.Status.State == "error" {
@@ -1905,9 +1960,9 @@ reports it:
 
 | Condition type | Report it while |
 |---|---|
-| `v1alpha1.ConditionRestoring` | a `Restore` of this Instance runs. `Restoring(message)` is the shorthand. |
-| `v1alpha1.ConditionUpgrading` | a new engine version rolls out |
-| `v1alpha1.ConditionStorageResizing` | volumes are being expanded |
+| `oecorev1.ConditionRestoring` | a `Restore` of this Instance runs. `Restoring(message)` is the shorthand. |
+| `oecorev1.ConditionUpgrading` | a new engine version rolls out |
+| `oecorev1.ConditionStorageResizing` | volumes are being expanded |
 
 A named operation has no deadline, so name everything that can take long. An
 operation that carries out what someone asked for, such as a version change
@@ -1985,8 +2040,8 @@ running. Replace every call:
 |---|---|
 | `Pending(msg)`, `Provisioning(msg)`, `Initializing(msg)` | `Progressing(msg)`, with `WithUnavailable(reason, msg)` when the operator says nothing serves yet |
 | `Updating(msg)` for a rolling change | `Progressing(msg)`, with `WithAvailable(controller.Available)` when the operator says clients can still connect |
-| `Updating(msg)` for a version upgrade | `Progressing(msg).WithOperation(v1alpha1.ConditionUpgrading, "RollingOutImage", msg)` |
-| `Updating(msg)` for a PVC resize | `Progressing(msg).WithOperation(v1alpha1.ConditionStorageResizing, "ResizingVolumes", msg)` |
+| `Updating(msg)` for a version upgrade | `Progressing(msg).WithOperation(oecorev1.ConditionUpgrading, "RollingOutImage", msg)` |
+| `Updating(msg)` for a PVC resize | `Progressing(msg).WithOperation(oecorev1.ConditionStorageResizing, "ResizingVolumes", msg)` |
 | `Updating(msg)` or `Restoring(msg)` during a restore | `Restoring(msg).WithUnavailable("Restoring", msg)` while a `Restore` of the Instance runs; nothing while it is seeded from `spec.dataSource` |
 | `Suspending(msg)`, `Resuming(msg)` | `Progressing(msg)` |
 | `Suspended()` | `WithUnavailable("Paused", …)`, plus `WithTerminalProblem("PausedOutsideOpenEverest", …)` when it was stopped outside OpenEverest |
@@ -2151,7 +2206,7 @@ Backups, restores and imports run only for classes that name your provider; the 
 
 **`class.yaml`** example:
 
-Update `class.yaml` to set `displayName`, `description`, `supportsPITR`, `limits`, and `backupStorageClasses`.
+Update `class.yaml` to set `displayName`, `description`, `providerManaged.pitr`, `limits`, and `backupStorageClasses`.
 
 `backupStorageClasses` is required: it lists the `BackupStorageClass`es (object storage technologies) your engine can write to, each with the authentication modes it supports. Core publishes on every `BackupStorage` which `BackupClass`es can use it, and the UI only offers those storages. `provider-sdk generate` refuses a class without it. Each entry also declares what the engine supports of that storage class:
 
@@ -2172,7 +2227,7 @@ backupStorageClasses:
       customCA: Supported
       insecureSkipVerify: Supported
 providerManaged:
-  supportsPITR: true
+  pitr: Supported
   limits:
     maxPITREnabledStorages: 1
     maxStorages: 1
@@ -2254,7 +2309,7 @@ Render the Instance's backup storages into the engine CR during `Sync`. `c.Backu
 
 - `Storage` is the `BackupStorage`, nil when it does not exist.
 - `Path` is where the engine writes this Instance's backups inside `Storage.Spec.Location.ObjectStore.Bucket`: `<prefix>/backups/<namespace>/<instance>/<instance-uid>/<storage>`. Write every backup under it (for example a bucket plus a prefix, or `repoN-path: /<path>`), so two Instances, or two storages of one Instance, never share a directory. Never build the path yourself.
-- If your engine cannot write under a nested path (Medusa refuses an S3 prefix containing `/`), implement the optional `controller.BackupPathStyleProvider` and return `backupv1alpha1.BackupPathFlat`. The runtime then lays every path out as one folder at the root of the bucket, the nested path with each `/` replaced by `_` (`prod_backups_team-a_orders_<uid>_s3-prod` for the prefix `prod`), and uses that same form for `Path`, the location it records in `status.backup.storages[]`, `Backup.status.path` and `c.BackupLocation(backup, bs)`, so render `Path` as it is. A location recorded in the nested form before you declared the style is read as its flat form, so switching is not a location change. An import lists the keys under `backupv1alpha1.BackupKeyPrefix(style, bs.Spec.Location)` and records each backup's `external.path` relative to it. Read the data of a backup with `c.BackupLocation`, which honours the style; the free `controller.BackupLocation` is deprecated.
+- If your engine cannot write under a nested path (Medusa refuses an S3 prefix containing `/`), implement the optional `controller.BackupPathStyleProvider` and return `backupv1.BackupPathFlat`. The runtime then lays every path out as one folder at the root of the bucket, the nested path with each `/` replaced by `_` (`prod_backups_team-a_orders_<uid>_s3-prod` for the prefix `prod`), and uses that same form for `Path`, the location it records in `status.backup.storages[]`, `Backup.status.path` and `c.BackupLocation(backup, bs)`, so render `Path` as it is. A location recorded in the nested form before you declared the style is read as its flat form, so switching is not a location change. An import lists the keys under `backupv1.BackupKeyPrefix(style, bs.Spec.Location)` and records each backup's `external.path` relative to it. Read the data of a backup with `c.BackupLocation`, which honours the style; the free `controller.BackupLocation` is deprecated.
 - `Apply()` is true when the entry must be rendered. When it is false, keep whatever the live engine CR already has for the entry, so schedules and PITR keep running against the last configuration that worked (**hold rule**), and don't add an entry the engine does not have yet. The runtime reports the reason in `BackupConfigured` and `status.backup.storages[]`.
 - Whether your class can write to the storage is the verdict core publishes in `BackupStorage.status.backupClasses[]`, which the runtime reads only while it is current (the storage, the class and the storage's `BackupStorageClass` unchanged since): `BackupStorageIncompatible` carries an `Incompatible` verdict's reason, such as `ParameterUnsupported`, and `BackupStorageVerdictPending` holds the entry until core publishes a current one.
 
@@ -2313,11 +2368,11 @@ Create or update the operator's backup resource, set a controller reference
 from the Backup CR to enable owner-based watches, and map operator status to OpenEverest states.
 
 ```go
-func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (controller.BackupExecutionStatus, error) {
     ob := &operatorv1.MyDatabaseBackup{}
     if err := c.Get(ob, c.Name()); err != nil {
         return controller.BackupExecutionStatus{
-            State:   backupv1alpha1.BackupStatePending,
+            State:   backupv1.BackupStatePending,
             Message: "Waiting for backup to exist",
         }, nil
     }
@@ -2335,18 +2390,18 @@ func (p *Provider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Back
             Kind:  "MyDatabaseBackup",
             Name:  ob.Name,
         },
-        State: backupv1alpha1.BackupStatePending,
+        State: backupv1.BackupStatePending,
     }
 
     switch ob.Status.State {
     case "ready":
-        exec.State = backupv1alpha1.BackupStateSucceeded
+        exec.State = backupv1.BackupStateSucceeded
         exec.CompletedAt = pointer.To(metav1.Now())
     case "error":
-        exec.State = backupv1alpha1.BackupStateFailed
+        exec.State = backupv1.BackupStateFailed
         exec.Message = ob.Status.Error
     case "running":
-        exec.State = backupv1alpha1.BackupStateRunning
+        exec.State = backupv1.BackupStateRunning
     }
     return exec, nil
 }
@@ -2358,11 +2413,11 @@ Resolve the source Backup CR, create or update the operator's restore resource
 with a controller reference, and map operator status to OpenEverest states.
 
 ```go
-func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
-    backup := &backupv1alpha1.Backup{}
+func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
+    backup := &backupv1.Backup{}
     if err := c.Get(backup, restore.Spec.DataSource.BackupName); err != nil {
         return controller.RestoreExecutionStatus{
-            State: backupv1alpha1.RestoreStateFailed,
+            State: backupv1.RestoreStateFailed,
             Message: fmt.Sprintf("source Backup %q not found", restore.Spec.DataSource.BackupName),
         }, nil
     }
@@ -2381,18 +2436,18 @@ func (p *Provider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Re
             Kind:  "MyDatabaseRestore",
             Name:  or.Name,
         },
-        State: backupv1alpha1.RestoreStatePending,
+        State: backupv1.RestoreStatePending,
     }
 
     switch or.Status.State {
     case "ready":
-        exec.State = backupv1alpha1.RestoreStateSucceeded
+        exec.State = backupv1.RestoreStateSucceeded
         exec.CompletedAt = pointer.To(metav1.Now())
     case "error":
-        exec.State = backupv1alpha1.RestoreStateFailed
+        exec.State = backupv1.RestoreStateFailed
         exec.Message = or.Status.Error
     case "running":
-        exec.State = backupv1alpha1.RestoreStateRunning
+        exec.State = backupv1.RestoreStateRunning
     }
     return exec, nil
 }
@@ -2405,7 +2460,7 @@ storage-protection finalizers before deletion to preserve backup data. Return
 `true` only when fully deleted, `false` to requeue.
 
 ```go
-func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.Backup) (bool, error) {
+func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1.Backup) (bool, error) {
     ob := &operatorv1.MyDatabaseBackup{}
     err := c.Get(ob, backup.Name)
     if apierrors.IsNotFound(err) {
@@ -2415,7 +2470,7 @@ func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.B
         return false, err
     }
 
-    if backup.Spec.DeletionPolicy == backupv1alpha1.BackupDeletionPolicyRetain {
+    if backup.Spec.DeletionPolicy == backupv1.BackupDeletionPolicyRetain {
         // TODO: remove storage protection finalizer
     }
 
@@ -2431,7 +2486,7 @@ func (p *Provider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.B
 Delete the operator restore resource. Return `true` when fully deleted, `false` to requeue.
 
 ```go
-func (p *Provider) CleanupRestore(c *controller.Context, restore *backupv1alpha1.Restore) (bool, error) {
+func (p *Provider) CleanupRestore(c *controller.Context, restore *backupv1.Restore) (bool, error) {
     or := &operatorv1.MyDatabaseRestore{}
     err := c.Get(or, restore.Name)
     if apierrors.IsNotFound(err) {
@@ -2454,7 +2509,7 @@ to create it idempotently, or `nil` to skip (on-demand backups, missing Instance
 or backups when Instance has no backup configuration).
 
 ```go
-func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1alpha1.Backup, error) {
+func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1.Backup, error) {
     ob, ok := obj.(*operatorv1.MyDatabaseBackup)
     if !ok {
         return nil, nil
@@ -2462,15 +2517,15 @@ func (p *Provider) Mirror(ctx context.Context, c client.Client, obj client.Objec
 
     // TODO: check backup is produced by scheduled task
 
-    inst := &corev1alpha1.Instance{}
+    inst := &oecorev1.Instance{}
     err := c.Get(ctx, client.ObjectKey{Namespace: ob.Namespace, Name: ob.Spec.ClusterName}, inst)
     if err != nil || inst.Spec.ProviderRef.Name != p.Name() {
         return nil, nil
     }
 
-    return &backupv1alpha1.Backup{
+    return &backupv1.Backup{
         ObjectMeta: metav1.ObjectMeta{Name: ob.Name, Namespace: ob.Namespace},
-        Spec: backupv1alpha1.BackupSpec{
+        Spec: backupv1.BackupSpec{
             // TODO: set spec from from your backup
         },
     }, nil
@@ -2509,7 +2564,7 @@ func New() *Provider {
             ProviderName: common.ProviderName,
             SchemeFuncs: []func(*runtime.Scheme) error{
                 operatorv1.SchemeBuilder.AddToScheme,
-                backupv1alpha1.SchemeBuilder.AddToScheme,
+                backupv1.SchemeBuilder.AddToScheme,
             },
             WatchConfigs: []controller.WatchConfig{
                 controller.WatchOwned(&operatorv1.MyDatabase{}),
@@ -2744,6 +2799,7 @@ options:
 |----------|---------|-------------|
 | `INSTALL_OPENEVEREST` | `true` | Install the released OpenEverest core. |
 | `OPENEVEREST_VERSION` | `2.0.0-alpha.2` | Core chart version to install. |
+| `OPENEVEREST_NAMESPACE` | `openeverest-system` | Namespace the OpenEverest core is installed into. |
 | `PROVIDER_NAMESPACE` | `default` | Namespace for the provider + DB operator. |
 | `ENABLE_SEAWEEDFS` | `false` | Deploy SeaweedFS + a `BackupStorage` CR for backups. |
 
@@ -3016,6 +3072,17 @@ openeverest:
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 ```
+
+The same `openeverest:` block holds where OpenEverest is: `openeverest.url`,
+the API server's in-cluster URL, and `openeverest.namespace`, the namespace
+OpenEverest runs in. The scaffolded `templates/deployment.yaml` passes them to
+the provider as `OPENEVEREST_URL` and `OPENEVEREST_NAMESPACE` when they are
+set, and always sets `POD_NAMESPACE`. Left empty, OpenEverest is taken to run
+in the release's namespace, behind its default Service; `contract.LocateCore`
+applies that precedence for code that needs it ([ENVIRONMENT.md](../api/contract/ENVIRONMENT.md#extensions-finding-core)).
+Keep the block open to keys the chart doesn't know: no
+`additionalProperties: false` under `openeverest` if you add a
+`values.schema.json`, because installers may set more keys there later.
 
 Ordering is a convenience, not what keeps an incompatible build from running:
 `provider-runtime` does that. A build for an OpenEverest the cluster does not
@@ -3516,7 +3583,9 @@ renders the chart; `--api-versions` adds API versions the cluster serves then
 The generator also validates version bundles at build time — it ensures every
 component name and version referenced in a bundle exists in `provider.yaml` and
 the `componentTypes` catalog. An invalid bundle produces a fatal error rather
-than silently emitting a broken Provider CR. It validates
+than silently emitting a broken Provider CR. It checks the provider's icon
+the same way, failing on one that is not a square PNG or WebP of at most
+16 KiB (see [Display name, description, vendor and icon](#display-name-description-vendor-and-icon)). It validates
 `definition/monitoring.yaml` the same way, when present (see
 [Declare monitoring support](#declare-monitoring-support)).
 
@@ -3551,11 +3620,12 @@ rendered, as `generate`'s does (see
 ### `provider-sdk migrate`
 
 Move a provider or integration built against OpenEverest up to v2.0.0-alpha.2 and
-provider-sdk v0 onto the OpenEverest modules (see
+provider-sdk v0 onto the OpenEverest modules and the v1 API versions (see
 [Migrating](#migrating-from-provider-sdk-v0--openeverest-v200-alphax)).
 
 ```bash
-go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version> migrate [--version <version>] [--tidy] [--dir .]
+go get -tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version>
+go tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk migrate [--version <version>] [--module-version <module>@<version>]... [--tidy] [--dir .]
 ```
 
 ---
@@ -3569,7 +3639,7 @@ modules, released together at the same version:
 
 | Was (`github.com/openeverest/openeverest/v2/...`) | Is now |
 |---|---|
-| `api/<group>/v1alpha1` | `github.com/openeverest/openeverest/api/v2/<group>/v1alpha1` |
+| `api/<group>/v1alpha1` | `github.com/openeverest/openeverest/api/v2/<group>/v1` (package `v1`; the groups serve `v1` only) |
 | `contract/...` | `github.com/openeverest/openeverest/api/v2/contract/...` |
 | `config/crd/bases` (package `bases`) | `github.com/openeverest/openeverest/api/v2/crds` (package `crds`) |
 | `provider-runtime/...` | `github.com/openeverest/openeverest/provider-runtime/v2/...` |
@@ -3587,13 +3657,27 @@ provider-runtime also dropped two helpers: `(*controller.Context).BackupStorageS
 `backupstorageclasses/v2/s3/client` and `controller.BackupStorageTLSConfig`.
 
 `provider-sdk migrate` does all of this. Run it at the root of the module, with the
-provider-sdk of the release to move to:
+provider-sdk of the release to move to, as a tool of the module. Name it by its full
+path: the provider-sdk v0 tool of the module is called `provider-sdk` too, until the
+migration rewrites it.
 
 ```bash
-go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version> migrate
-go mod tidy
+go get -tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version>
+go tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk migrate --tidy
 go build ./... && go test ./...
 make generate   # restamps the chart with the contract version of the new core
+```
+
+A release of OpenEverest tags `provider-sdk/v2` with `provider-runtime/v2`, and
+`backupstorageclasses/v2`, at its version only when one of them changed; otherwise
+they keep their previous tag. For such a release, install the provider-sdk of that
+tag, and pass the release as `--version` and each kept module as `--module-version`:
+
+```bash
+go tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk migrate --tidy \
+  --version v2.1.0 \
+  --module-version github.com/openeverest/openeverest/provider-sdk/v2@v2.1.0-rc.2 \
+  --module-version github.com/openeverest/openeverest/provider-runtime/v2@v2.1.0-rc.2
 ```
 
 It:
@@ -3611,7 +3695,54 @@ It:
   `--version` (by default, the version the provider-sdk binary is released with; a local build
   needs the flag), never lowering one, rewrites the `tool` directives, and turns a `replace`
   of core by a checkout into a `replace` of each new module by its directory;
-- records the migration in `.provider-sdk.yaml`, so a second run reports nothing to do.
+- moves the module onto the `v1` API versions, which replaced `v1alpha1` in place (the
+  migration `openeverest-v1-apis`):
+  - an import of an API package named after `v1alpha1` (`corev1alpha1`, `backupv1alpha1`,
+    or `v1alpha1` itself) takes the name core uses: `oecorev1`, `backupv1`, `monitoringv1`,
+    `commonv1`, `extensionsv1`, or a variant when the file already uses that name, never
+    `corev1`;
+  - `<group>.openeverest.io/v1alpha1`, for the four OpenEverest groups only, becomes
+    `<group>.openeverest.io/v1` in Go strings and comments and in manifests, charts,
+    chainsaw tests, scripts and docs. A group of your own below `openeverest.io` stays;
+  - with the types of the module, which it loads after `go mod tidy` (so pass `--tidy`, or
+    run it again after tidying), it rewrites the fields the API review renamed:
+    `Service.ServiceType` is `Type`, `LoadBalancerService.SourceRanges` is
+    `Service.LoadBalancerSourceRanges`, the operations' `LastObservedGeneration` is
+    `ObservedGeneration`, the bools that became enums (`ConnectionTLS.Required`,
+    `BackupClassSpec.SupportsImport`, `ProviderManagedSpec.SupportsPITR`,
+    `PluginSpec.Enabled`) and presence structs (`SourceRequirements.Metrics`,
+    `Connection`, `Logs`), and the verdict types that moved to `common`. A
+    `ConnectionTLS.Required` set at run time becomes
+    `openeverestcompat.ConnectionTLSMode(...)`, which it writes into
+    `internal/openeverestcompat/tls.go`. What it can't convert, such as a read of
+    `ComponentVersion.Deprecated` or `BackupStatus.Size`, now a `resource.Quantity`, it
+    reports with the replacement. It writes a string literal of the retention and recovery
+    target enums in PascalCase (`"latest"` becomes `"Latest"`), and once it has rewritten
+    the files it loads them again and reports what still fails to build, so that it never
+    reports nothing to fix when the build fails;
+  - in the YAML of OpenEverest objects, in the Instance specs of chart values and in
+    `definition/versions.yaml`, it renames the same fields (`serviceType`,
+    `loadBalancerService.sourceRanges`, `lastObservedGeneration`, `supportsImport`,
+    `supportsPITR`, a Plugin's `enabled`, `tls.required`, a version's `deprecated`, which is
+    `stage: Deprecated`), writes a MonitoringClass's `requires` as objects (`metrics: {}`),
+    and writes the retention and recovery target enums in PascalCase (`Count`, `Latest`). It
+    also renames them in the field paths of UI schemas and conformance tests. What it can't
+    rewrite, and the API server would reject, it reports to fix by hand: a value it can't
+    read (a Helm template), a value the v1 enum doesn't have, a Backup's `status.size` that
+    isn't a quantity, a field the v1 API removed (a Plugin's `cli` and
+    `backend.credentialsSecretRef`, a BackupClass's `instanceConstraints`) and a kind the
+    v1 group doesn't serve, such as `InstalledExtension`. It leaves the properties of JSON
+    schemas alone;
+- rewrites the lines every scaffolded repository shares: the CRD lookups in Makefiles,
+  scripts and workflows read `crds` of `github.com/openeverest/openeverest/api/v2`, a version
+  read from `go.mod` reads the api module's, and gci's prefix in `.golangci.yml` becomes
+  `github.com/openeverest/openeverest`;
+- records the migrations in `.provider-sdk.yaml`, so a second run reports nothing to do.
+
+One change is yours to make before `make generate`: a provider with topologies must set
+`defaultTopology` in `definition/provider.yaml`, also when it has a single one, or `generate`
+fails. Set it to the topology your `Sync` falls back to when an Instance names none; `migrate`
+can't tell which one that is. See [Default topology](#default-topology).
 
 It does not run `go mod tidy` unless you pass `--tidy`, and then only when nothing is left to
 fix by hand: with an import of a core package left, tidy would require
@@ -3619,16 +3750,27 @@ fix by hand: with an import of a core package left, tidy would require
 file and line and the error the build gives, for example
 `no required module provides package github.com/openeverest/openeverest/v2/pkg/kubernetes`.
 It also lists the strings of Go files, and the lines of Makefiles, scripts and workflows,
-that still name the old modules, such as a `go list -m` of core to read the CRDs from
-`config/crd/bases`: read them from `crds` of the api module, or embed `crds.CRDs`.
+that still name the old modules, such as a test that runs `go list -m` on core to read the
+CRDs from `config/crd/bases`: read `crds.CRDs` of the api module's `crds` package instead. It
+lists the `//go:generate` and `go run` lines of a nested module that run an old command,
+such as an `api` module that runs classgen with `go run`: run `migrate` there too. And it
+lists the legacy names `api/v2/contract` publishes (the finalizers and labels of releases
+before OpenEverest 2) where the module still writes one; it never rewrites them, since
+recognising what an older release left behind is their one use.
+
+Changes in behaviour that no rename covers are yours: the provider runtime no longer takes
+over an object an Instance doesn't control (`Context.ApplyShared`), and enum values that
+reach an error message, such as a retention type, are PascalCase. The entries of
+`api/contract/CHANGES` list every change for extensions. `migrate` works on one Go module:
+the charts of a plugin whose Go backend is a module of its own, in a subdirectory, are yours
+to move.
 
 A dependency that still requires `github.com/openeverest/openeverest/v2` blocks the
 migration: the build links its API types beside those of the api module. Where the two meet,
-the compiler reports `cannot use x (variable of type *".../api/v2/core/v1alpha1".Instance) as
-*".../v2/api/core/v1alpha1".Instance value`; where both register in one scheme, the provider
-panics at startup with `Double registration of different types for
-core.openeverest.io/v1alpha1, Kind=Instance`. `migrate` lists such dependencies from
-`go mod graph`. Bump each to a release built on the new modules, or migrate it first.
+the compiler reports `cannot use x (variable of type *".../api/v2/core/v1".Instance) as
+*".../v2/api/core/v1alpha1".Instance value`, and what the dependency reads and writes is
+`core.openeverest.io/v1alpha1`, which OpenEverest no longer serves. `migrate` lists such
+dependencies from `go mod graph`. Bump each to a release built on the new modules, or migrate it first.
 
 A scaffold now also keeps its development tools in `tools/go.mod`
 (see [Code Generation](#code-generation)). `migrate` leaves the tools of an existing

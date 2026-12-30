@@ -31,7 +31,7 @@ flowchart LR
   SR -->|"answers + revision"| Q
 
   SR -->|revision| RS[Revision source]
-  HDR["Everest-Authz-Revision<br/>on every response"] --> RS
+  HDR["OpenEverest-Authz-Revision<br/>on every response"] --> RS
   SN["GET /authorization/revision"] --> RS
   RS --> RV
   ST[Session token] -->|session change| RV
