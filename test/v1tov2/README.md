@@ -130,7 +130,7 @@ Each phase gets a test file, `<phase>_test.go`, with the `e2e` build tag. A scen
 The lanes:
 
 - `default`: the scenarios that leave v1 as they found it (`assess_test.go`).
-- `plan-prepare`: `plan_prepare_test.go`. Plan must block on exactly the engines no provider release takes over yet (`wantChosen`), which the scenario then deletes. It plans and prepares the rest with writers running, interrupts prepare and resumes it, and checks that nothing but the migration's own objects changed.
+- `plan-prepare`: `plan_prepare_test.go`. Plan must block on exactly the engines no provider release takes over yet (`wantChosen`), or stop on an engine whose provider releases install a Provider under a pre-GA name, and the scenario then deletes those engines' databases. It plans and prepares the rest with writers running, interrupts prepare and resumes it, and checks that nothing but the migration's own objects changed.
 - `switch`: `switch_test.go`, switch-smoke and op-minor-plus-one/psmdb. It plans and prepares, then switches with writers running, and checks that no write failed or was lost, no database pod was replaced or restarted, nothing changed but what switch is to change (`switchChanges`), v1's platform Secrets and ConfigMaps stayed as they were, byte for byte, v2 and its providers run, each provider's operator runs at the locked version on its own CRDs (PSMDB's a minor ahead of v1's), and v1's accounts log in to v2 with their v1 passwords, after which v2 stores their hashes at 600,000 iterations.
 - `switch-interrupted`: `switch_test.go`, interrupt-resume. As `switch`, but switch crashes after each of its steps in turn and is resumed each time.
 - `full-smoke`: `migrate_test.go`, `schedules_test.go`, `platform_test.go`. `run --yes`, then `run --finalize` (with `--remove-olm-crds` when v1 installed OLM), with writers running: every database adopted with an outage budget by topology, the pin gone, v1's backups converted and restorable, and nothing but v1 removed at finalize. Then each converted schedule, moved to a few minutes ahead, takes a backup that succeeds and that its provider mirrors into a `Backup`; and each account, admin's included, reaches through v2's API what it did through v1's: the namespaces and databases it lists, and by database whether it may read it, its backups and its credentials.
@@ -138,7 +138,7 @@ The lanes:
 - `adopt-faults`: `migrate_test.go`. `adopt --all` crashed at create-instance and in the handover, checked between the crashes, and resumed.
 - `adopt-partial`: `adopt_partial_test.go`. adopt's refusals (a foreign Instance, a Secret copy with other data), `--continue-on-error`, and `finalize --drop-unadopted`, after which the dropped database keeps running with its data, Secrets and backups.
 
-Every lane that adopts PostgreSQL pins its provider with `--provider` and runs the schema check of openeverest/provider-percona-postgresql#152 as an expected failure: it passes while the bug is there, and fails once it is fixed, so that the expectation is removed.
+Every lane that plans pins the PostgreSQL provider with `--provider`, at `E2E_PG_PROVIDER` (by default the release `pgProviderVersion` names), and every lane that adopts PostgreSQL checks the postgres user's tables stay in `public` (openeverest/provider-percona-postgresql#152).
 
 ```go
 func TestSwitch(t *testing.T) {

@@ -204,10 +204,9 @@ func checkServerServiceKept(ctx context.Context, t *testing.T, workdir string, l
 func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
-	// PostgreSQL migrates on a release pinned below the adoption floor
-	// (wantPinned), as a user may, until provider-percona-postgresql#152.
-	pins, pinned := planPins(ctx, t, tool)
-	if engines := unplannable(pins); len(engines) > 0 {
+	// PostgreSQL migrates on the release of wantPinned.
+	pins, pinned, refused := planPins(ctx, t, tool)
+	if engines := unplannable(pins, refused); len(engines) > 0 {
 		removeDatabases(ctx, t, engines)
 	}
 	require.NotEmpty(t, installation.Databases)

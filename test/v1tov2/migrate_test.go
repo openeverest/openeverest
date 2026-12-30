@@ -98,13 +98,12 @@ func migrationTool(t *testing.T) *framework.Tool {
 // and a single-node PXC can take most of that to recover from the roll.
 const adoptToolTimeout = 40 * time.Minute
 
-// pgProviderVersion is the PostgreSQL provider release the migration
-// lanes pin with --provider: E2E_PG_PROVIDER, by default 0.8.0. Provider
-// selection refuses every PostgreSQL release until one fixes
-// provider-percona-postgresql#152 (see pgSchemaIssue); bump this with the
-// floor that fix raises.
+// pgProviderVersion is the PostgreSQL provider release the lanes pin with
+// --provider: E2E_PG_PROVIDER, by default 0.9.0. The pin keeps every lane
+// on the same release whichever the Plugin Hub index offers, and lets
+// E2E_PG_PROVIDER test a build of the provider.
 func pgProviderVersion() string {
-	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.8.0")
+	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.9.0")
 }
 
 // providerPins returns the --provider flags of the plan: the PostgreSQL
@@ -395,7 +394,7 @@ func TestMigrate(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
-	verifyWrites(ctx, t, installation.Databases, stats)
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, installation.Databases, readAdoptReport(t, tool), replaced)
 
 	t.Run("finalize", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
@@ -508,7 +507,7 @@ func TestMigrateEngines(t *testing.T) {
 			stats := writers.Stop()
 			replaced := watcher.Stop()
 			checkAdoptOutages(ctx, t, tool, dbs, stats)
-			verifyWrites(ctx, t, dbs, stats)
+			require.NoError(t, framework.VerifyWrites(ctx, cluster, dbs, stats))
 			report := readAdoptReport(t, tool)
 			maps.Copy(reports, report)
 			checkAdopted(ctx, t, dbs, report, replaced)
@@ -526,7 +525,7 @@ func TestMigrateEngines(t *testing.T) {
 	})
 	// Then the restores of v1's backups, each into a database of its own,
 	// deleted once checked: before point-in-time recovery, whose PXC
-	// restore leaves the database down while #97 is open.
+	// restore the provider refuses (#97).
 	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
 		for _, d := range installation.Databases {
 			if d.BackupStorage != "" {
@@ -603,7 +602,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
-	verifyWrites(ctx, t, installation.Databases, stats)
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 
 	instancesReady(ctx, t, installation.Databases)
@@ -821,7 +820,7 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		checkNoV2Imports(ctx, t, []*framework.Database{d})
 		checkConnectionDetails(ctx, t, d, in)
 		if d.Engine == framework.PostgreSQL {
-			expectFailure(t, pgSchemaIssue, errSchema, func() error { return checkPGSchema(ctx, d) })
+			require.NoError(t, checkPGSchema(ctx, d), d.Key())
 		}
 		if r, ok := reports[d.Key()]; ok {
 			assert.Equal(t, "adopted", string(r.State), d.Key())
@@ -892,8 +891,9 @@ func checkConnectionDetails(ctx context.Context, t *testing.T, d *framework.Data
 
 // checkV1Restore restores the v1 backup of d that adopt converted into a
 // new database, as the plan tells users to (P1 d): PG can't restore into
-// the database itself (provider-percona-postgresql#153), and PXC's prepare
-// job runs out of memory at v1's 1G (provider-percona-xtradb-cluster#97).
+// the database itself (provider-percona-postgresql#153), and PXC refuses a
+// restore at v1's 1G, as its prepare job would run out of memory
+// (provider-percona-xtradb-cluster#97).
 // The restored database must hold the row written before the backup and
 // not one written after it.
 // It runs as a subtest, so that the new database is deleted once checked.
@@ -904,8 +904,9 @@ func checkV1Restore(ctx context.Context, t *testing.T, d *framework.Database) {
 	})
 }
 
-// pxcRestoreIssue is the provider bug that fails a PXC restore at v1's
-// memory: its prepare job is OOMKilled.
+// pxcRestoreIssue is the provider bug that had a PXC restore at v1's memory
+// OOMKilled, and the database left paused: the provider now refuses such a
+// restore up front.
 const pxcRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/97"
 
 // proxyRestoreIssue is the provider bug that leaves the ProxySQL of a PXC

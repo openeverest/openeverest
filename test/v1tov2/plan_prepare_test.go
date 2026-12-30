@@ -120,15 +120,18 @@ func coreChartArgs(ctx context.Context, t *testing.T) ([]string, coreChartFile) 
 	return []string{"--core-chart", c.Path}, c
 }
 
-// unplannable returns the engines of the installation that no provider
-// release takes over yet: those wantChosen and pins leave out, sorted.
-func unplannable(pins map[inventory.Engine]string) []framework.Engine {
+// unplannable returns the engines of the installation that plan can't
+// take over yet, sorted: those no provider release takes over, which
+// wantChosen and pins leave out, and those of refused, whose releases plan
+// refuses for the Provider they install.
+func unplannable(pins, refused map[inventory.Engine]string) []framework.Engine {
 	var out []framework.Engine
 	for _, d := range installation.Databases {
 		e := inventory.Engine(d.Engine)
 		_, chosen := wantChosen[e]
 		_, pinned := pins[e]
-		if !chosen && !pinned && !slices.Contains(out, d.Engine) {
+		_, refuses := refused[e]
+		if (refuses || !chosen && !pinned) && !slices.Contains(out, d.Engine) {
 			out = append(out, d.Engine)
 		}
 	}
@@ -136,16 +139,24 @@ func unplannable(pins map[inventory.Engine]string) []framework.Engine {
 	return out
 }
 
-// planPins returns the releases of wantPinned that plan may pin, and the
-// --provider arguments that pin them. On the live Plugin Hub index, which
-// the nightly reads, a release the index marks isn't pinned: no pin
-// overrides the mark, and the engine is then one plan blocks on.
-func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inventory.Engine]string, []string) {
+// planPins returns the releases of wantPinned that plan may pin, the
+// --provider arguments that pin them, and, by engine of the installation,
+// the Provider its provider installs when plan refuses it for its name
+// (preGAProviders): such an engine isn't pinned, and plan stops on it. On
+// the live Plugin Hub index, which the nightly reads, a release the index
+// marks isn't pinned: no pin overrides the mark, and the engine is then
+// one plan blocks on.
+func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inventory.Engine]string, []string, map[inventory.Engine]string) {
 	t.Helper()
 	pins := maps.Clone(wantPinned)
-	for e, provider := range preGAProviders(ctx, t, pins) {
+	engines := make(map[inventory.Engine]string)
+	for _, d := range installation.Databases {
+		engines[inventory.Engine(d.Engine)] = ""
+	}
+	refused := preGAProviders(ctx, t, engines)
+	for e, provider := range refused {
 		t.Logf("the Plugin Hub index's %s installs the Provider %s, not %s, OpenEverest 2's name: plan refuses its releases, "+
-			"so it isn't pinned, and plan blocks on its engine", e, provider, mustProviderName(t, e),
+			"so it isn't pinned, and plan stops on its engine", e, provider, mustProviderName(t, e),
 		)
 		delete(pins, e)
 	}
@@ -163,20 +174,20 @@ func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inve
 			}
 		}
 	}
-	return pins, pinArgs(pins)
+	return pins, pinArgs(pins), refused
 }
 
-// preGAProviders returns, by engine of pins, the Provider each engine's
+// preGAProviders returns, by engine of engines, the Provider each engine's
 // provider installs, as the Plugin Hub index the tool reads says, when it
 // isn't OpenEverest 2's name for it (names.ProviderName): a release
 // before the provider's rename, which plan refuses, since every Instance
 // names its Provider.
-func preGAProviders(ctx context.Context, t *testing.T, pins map[inventory.Engine]string) map[inventory.Engine]string {
+func preGAProviders(ctx context.Context, t *testing.T, engines map[inventory.Engine]string) map[inventory.Engine]string {
 	t.Helper()
 	idx, err := providers.LoadIndex(ctx, cfg.Index, http.DefaultClient)
 	require.NoError(t, err)
 	out := make(map[inventory.Engine]string)
-	for e := range pins {
+	for e := range engines {
 		want := mustProviderName(t, e)
 		for _, ext := range idx.Extensions {
 			if ext.Name == want && ext.Provider != nil && ext.Provider.ProviderName != want {
@@ -299,11 +310,11 @@ func migrationObjects() []framework.Allow {
 // TestPlanPrepare plans the upgrade of the installation and prepares it,
 // in a lane of its own: it leaves a prepared migration behind.
 //
-// Plan pins the releases of wantPinned below the adoption floor
-// (PostgreSQL 0.8.0, until provider-percona-postgresql#152), and must
-// first block on exactly the engines no provider release takes over yet
-// if any, which the scenario then
-// deletes. Then plan, which must warn of each pin, with every database's writer running;
+// Plan pins the releases of wantPinned, and must first block on exactly
+// the engines no provider release takes over yet if any, or stop on a
+// release whose Provider name it refuses, and the scenario then deletes
+// those engines' databases. Then plan, which must warn of each pin below the
+// adoption floor, and of no other, with every database's writer running;
 // prepare, interrupted after its export, resumed, and run once more, which
 // must redo nothing. It checks that the plan validates, that the
 // lockfile's charts are in the work directory, that actions.json acts on
@@ -320,14 +331,22 @@ func TestPlanPrepare(t *testing.T) {
 	coreArgs, core := coreChartArgs(ctx, t)
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
-	pins, pinned := planPins(ctx, t, tool)
+	pins, pinned, refused := planPins(ctx, t, tool)
 	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned)
 
-	if engines := unplannable(pins); len(engines) > 0 {
+	if engines := unplannable(pins, refused); len(engines) > 0 {
 		t.Run("plan blocked", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
 			res, err := tool.Run(ctx, planArgs...)
 			require.NoError(t, err)
 			writeArtifact(t, "plan.json", res.Stdout)
+			if len(refused) > 0 {
+				// Plan stops on a Provider name before it reports blockers.
+				require.Equal(t, 1, res.ExitCode, res.String())
+				assert.True(t, slices.ContainsFunc(slices.Collect(maps.Keys(refused)), func(e inventory.Engine) bool {
+					return strings.Contains(res.Stderr, fmt.Sprintf("installs the Provider %s, not %s", refused[e], mustProviderName(t, e)))
+				}), "plan refuses a release for the Provider it installs: %s", res.String())
+				return
+			}
 			require.Equal(t, 2, res.ExitCode, res.String())
 			want := make(map[string][]assess.Code)
 			for _, e := range engines {
@@ -355,9 +374,12 @@ func TestPlanPrepare(t *testing.T) {
 		require.NoError(t, res.DecodeJSON(&s))
 		assert.Equal(t, len(installation.Databases), s.Databases)
 		for _, e := range slices.Sorted(maps.Keys(pins)) {
-			assert.Contains(t, res.Stderr, fmt.Sprintf("Warning, engine %s (%s): ", e, assess.ProviderPinBelowFloor),
-				"plan warns of the pin of %s %s below the floor", e, pins[e],
-			)
+			warning := fmt.Sprintf("Warning, engine %s (%s): ", e, assess.ProviderPinBelowFloor)
+			if belowFloor(t, e, pins[e]) {
+				assert.Contains(t, res.Stderr, warning, "plan warns of the pin of %s %s below the floor", e, pins[e])
+			} else {
+				assert.NotContains(t, res.Stderr, warning, "%s %s isn't below the floor", e, pins[e])
+			}
 		}
 		for _, d := range installation.Databases {
 			if inventory.Engine(d.Engine) == inventory.EnginePXC {
