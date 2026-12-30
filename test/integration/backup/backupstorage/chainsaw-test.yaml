@@ -148,12 +148,18 @@ spec:
                     reason: CredentialsNotFound
                     (contains(message, 'not found')): true
         # A Secret without a key the AccessKey mode requires is still not enough.
+        # It is labelled as OpenEverest defines credentials Secrets: the
+        # controller watches only those, and reads an unlabelled one again
+        # only after a minute (secretcache.Resync).
         - apply:
             resource:
               apiVersion: v1
               kind: Secret
               metadata:
                 name: bs-test-late-secret-credentials
+                labels:
+                  openeverest.io/backup-storage-class: s3
+                  openeverest.io/definition: AccessKey
               type: Opaque
               stringData:
                 AWS_ACCESS_KEY_ID: test-access-key
@@ -174,6 +180,9 @@ spec:
               kind: Secret
               metadata:
                 name: bs-test-late-secret-credentials
+                labels:
+                  openeverest.io/backup-storage-class: s3
+                  openeverest.io/definition: AccessKey
               type: Opaque
               stringData:
                 AWS_ACCESS_KEY_ID: test-access-key

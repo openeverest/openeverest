@@ -37,6 +37,7 @@ import (
 	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -70,7 +71,9 @@ const (
 // every Accepted BackupClass on the storage.
 type BackupStorageReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	// APIReader reads the Secrets the cache does not hold (secretcache).
+	APIReader client.Reader
+	Scheme    *runtime.Scheme
 
 	validations validationCache
 }
@@ -105,7 +108,8 @@ func (r *BackupStorageReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		}
 	}
 
-	accepted, storageClass, err := r.acceptedCondition(ctx, bs)
+	secrets := &secretcache.Reader{Cache: r.Client, APIReader: r.APIReader}
+	accepted, storageClass, err := r.acceptedCondition(ctx, bs, secrets)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -133,7 +137,10 @@ func (r *BackupStorageReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 			backupv1.ReasonWaitingForReferrers, "still referenced by "+strings.Join(referrers, ", "),
 		))
 	}
-	return ctrl.Result{}, r.applyStatus(ctx, bs, conditions, verdicts)
+	if err := r.applyStatus(ctx, bs, conditions, verdicts); err != nil {
+		return ctrl.Result{}, err
+	}
+	return secrets.Result(), nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -163,9 +170,9 @@ func (r *BackupStorageReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 // acceptedCondition judges the storage against its class, which it returns,
-// nil when the class does not exist.
+// nil when the class does not exist. It reads the Secrets with secrets.
 func (r *BackupStorageReconciler) acceptedCondition(
-	ctx context.Context, bs *backupv1.BackupStorage,
+	ctx context.Context, bs *backupv1.BackupStorage, secrets *secretcache.Reader,
 ) (metav1.Condition, *backupv1.BackupStorageClass, error) {
 	class := &backupv1.BackupStorageClass{}
 	if err := r.Get(ctx, types.NamespacedName{Name: bs.Spec.BackupStorageClassRef.Name}, class); err != nil {
@@ -184,12 +191,12 @@ func (r *BackupStorageReconciler) acceptedCondition(
 	}
 	var err error
 	if ref := bs.Spec.Authentication.CredentialsSecretRef; ref != nil {
-		if in.Credentials, err = r.secretContent(ctx, bs.Namespace, ref.Name); err != nil {
+		if in.Credentials, err = secretContent(ctx, secrets, bs.Namespace, ref.Name); err != nil {
 			return metav1.Condition{}, nil, err
 		}
 	}
 	if t := bs.Spec.TLS; t != nil && t.CA != nil && t.CA.SecretKeyRef != nil {
-		if in.CA, err = r.secretContent(ctx, bs.Namespace, t.CA.SecretKeyRef.Name); err != nil {
+		if in.CA, err = secretContent(ctx, secrets, bs.Namespace, t.CA.SecretKeyRef.Name); err != nil {
 			return metav1.Condition{}, nil, err
 		}
 	}
@@ -206,9 +213,9 @@ func (r *BackupStorageReconciler) acceptedCondition(
 	return ssa.NewCondition(bs, backupv1.BackupStorageConditionAccepted, status, v.Reason, v.Message), class, nil
 }
 
-func (r *BackupStorageReconciler) secretContent(ctx context.Context, namespace, name string) (SecretContent, error) {
+func secretContent(ctx context.Context, secrets *secretcache.Reader, namespace, name string) (SecretContent, error) {
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, secret); err != nil {
+	if err := secrets.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
 			return SecretContent{}, nil
 		}

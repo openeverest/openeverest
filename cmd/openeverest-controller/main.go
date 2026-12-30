@@ -51,6 +51,7 @@ import (
 	instancecontroller "github.com/openeverest/openeverest/v2/internal/controller/instance"
 	"github.com/openeverest/openeverest/v2/internal/controller/lifecycleevents"
 	monitoringcontroller "github.com/openeverest/openeverest/v2/internal/controller/monitoring"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 	"github.com/openeverest/openeverest/v2/internal/controller/secretusage"
 	"github.com/openeverest/openeverest/v2/internal/controller/serverservice"
 	"github.com/openeverest/openeverest/v2/internal/events"
@@ -251,8 +252,9 @@ func main() {
 	}
 
 	if err := (&backupcontroller.BackupStorageReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
+		Scheme:    mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "BackupStorage")
 		os.Exit(1)
@@ -422,17 +424,20 @@ func setupLifecycleEvents(mgr ctrl.Manager) error {
 	))
 }
 
-// cacheOptions returns the options of the manager's cache: of the Services,
-// it holds only those of namespace, core's, that the server-service
-// controller keeps, and none without a namespace.
+// cacheOptions returns the options of the manager's cache. Of the Secrets,
+// it holds only those secretcache selects, the ones OpenEverest defines;
+// the controllers read any other from the API server. Of the Services, it
+// holds only those of namespace, core's, that the server-service controller
+// keeps, and none without a namespace.
 func cacheOptions(namespace string) cache.Options {
-	if namespace == "" {
-		return cache.Options{}
+	byObject := map[client.Object]cache.ByObject{
+		&corev1.Secret{}: {Label: secretcache.Selector()},
 	}
-	return cache.Options{ByObject: map[client.Object]cache.ByObject{
-		&corev1.Service{}: {
+	if namespace != "" {
+		byObject[&corev1.Service{}] = cache.ByObject{
 			Namespaces: map[string]cache.Config{namespace: {}},
 			Label:      labels.SelectorFromSet(labels.Set{common.ServerServiceLabel: common.ServerServiceValue}),
-		},
-	}}
+		}
+	}
+	return cache.Options{ByObject: byObject}
 }

@@ -90,7 +90,7 @@ func TestBackupStorageReconcile_LegacyFinalizer(t *testing.T) {
 				storage.DeletionTimestamp = deleted
 			}
 			c := newFinalizerTestClient(t, append([]client.Object{storage}, tc.referrers...)...)
-			r := &BackupStorageReconciler{Client: c}
+			r := &BackupStorageReconciler{Client: c, APIReader: c}
 
 			_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(storage)})
 			require.NoError(t, err)
