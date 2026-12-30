@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -66,11 +67,20 @@ func crd(group, plural, kind string, created time.Time) *unstructured.Unstructur
 	u.Object["spec"] = map[string]any{
 		"group": group, "names": map[string]any{"kind": kind, "plural": plural},
 		"versions": []any{map[string]any{
-			"name": "v1alpha1", "served": true, "storage": true,
+			"name": crdVersion(group), "served": true, "storage": true,
 			"schema": map[string]any{"openAPIV3Schema": map[string]any{"type": "object", "x-kubernetes-preserve-unknown-fields": true}},
 		}},
 	}
 	return u
+}
+
+// crdVersion is the version a CRD of group serves: v1 for OpenEverest v2,
+// v1alpha1 for Everest v1.
+func crdVersion(group string) string {
+	if strings.HasSuffix(group, ".openeverest.io") {
+		return "v1"
+	}
+	return "v1alpha1"
 }
 
 // setVersion sets key of the version of u, a CRD that crd returned.
@@ -111,7 +121,7 @@ func TestDeleteV2CRDs(t *testing.T) {
 
 	assert.Equal(t, []string{"patch /" + instances.GetName(), "delete /" + instances.GetName()}, f.writes.list(), "frozen, then deleted")
 
-	f = newFixture(t, nil, providers, obj("core.openeverest.io/v1alpha1", "Provider", "", "psmdb", "p-1"))
+	f = newFixture(t, nil, providers, obj("core.openeverest.io/v1", "Provider", "", "psmdb", "p-1"))
 	err := run(t.Context(), f)
 	require.ErrorContains(t, err, "providers.core.openeverest.io (1)")
 	_, err = kube.Get(t.Context(), f.c, providers.GroupVersionKind(), "", providers.GetName())
@@ -159,7 +169,7 @@ func TestDeleteV2CRDsFailsClosed(t *testing.T) {
 		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
 			// A Provider is created while the freeze is on its way.
 			once.Do(func() {
-				require.NoError(t, c.Create(ctx, obj("core.openeverest.io/v1alpha1", "Provider", "", "late", "p-late")))
+				require.NoError(t, c.Create(ctx, obj("core.openeverest.io/v1", "Provider", "", "late", "p-late")))
 			})
 			return c.Patch(ctx, o, p, opts...)
 		},
@@ -173,7 +183,7 @@ func TestDeleteV2CRDsFailsClosed(t *testing.T) {
 	assert.Contains(t, f.out.String(), "unfreeze the CRD providers.core.openeverest.io")
 
 	leftFrozen := crd("core.openeverest.io", "providers", "Provider", switchStarted.Add(time.Minute))
-	f = newFixture(t, nil, leftFrozen, obj("core.openeverest.io/v1alpha1", "Provider", "", "psmdb", "p-1"))
+	f = newFixture(t, nil, leftFrozen, obj("core.openeverest.io/v1", "Provider", "", "psmdb", "p-1"))
 	require.NoError(t, freezeCRD(t.Context(), f.sc, leftFrozen))
 	require.ErrorContains(t, run(t.Context(), f), "providers.core.openeverest.io (1)")
 	assert.False(t, isFrozen(f, leftFrozen), "a crashed run's freeze is removed")
@@ -219,7 +229,7 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	l := &state.Ledger{V2Releases: []state.ReleaseRecord{{Name: "percona-xtradb-cluster", Namespace: sysNS, Chart: "percona-xtradb-cluster"}}}
 	certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "pxc-webhook-ssl", UID: "certs", CreationTimestamp: metav1.NewTime(after)}}
 	v1Certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "pxc-webhook-ssl", UID: "v1-certs", CreationTimestamp: metav1.NewTime(after)}}
-	tokens := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-auth-tokens", UID: "tokens", CreationTimestamp: metav1.NewTime(after)}}
+	tokens := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: common.EverestAuthTokensSecretName, UID: "tokens", CreationTimestamp: metav1.NewTime(after)}}
 	lease := func(name, holder string, created time.Time) *coordinationv1.Lease {
 		return &coordinationv1.Lease{
 			ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: name, UID: types.UID(name), CreationTimestamp: metav1.NewTime(created)},
@@ -234,7 +244,7 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	renewedLease := lease("08db2feb.percona.com", "gone-too", after)
 	renewedLease.Spec.RenewTime = &metav1.MicroTime{Time: time.Now()}
 	renewedLease.Spec.LeaseDurationSeconds = new(int32(60))
-	otherLease := lease("everest-v1-to-v2", "host", after)
+	otherLease := lease("openeverest-v1-to-v2", "host", after)
 	holderPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "psmdb-operator-0"}}
 	f := newFixture(t, l, orphaned, recreated, ofOldOwner, svc, running, alive, ofV1, v1Operator, chart, broken, older, certs, v1Certs, tokens,
 		staleLease, heldLease, olderLease, otherLease, renewedLease, holderPod,

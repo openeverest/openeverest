@@ -22,8 +22,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 )
@@ -49,16 +49,16 @@ func v1CR(schedules string) *unstructured.Unstructured {
 
 // backupOn returns an Instance backed up to storage, with a schedule and
 // point-in-time recovery when asked.
-func backupOn(storage string, schedule, pitr bool) *corev1alpha1.Instance {
-	s := corev1alpha1.InstanceBackupStorage{StorageRef: common.ObjectRef{Name: storage}}
+func backupOn(storage string, schedule, pitr bool) *oecorev1.Instance {
+	s := oecorev1.InstanceBackupStorage{StorageRef: common.ObjectRef{Name: storage}}
 	if schedule {
-		s.Schedules = []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Cron: "0 0 * * *", Enabled: true}}
+		s.Schedules = []oecorev1.InstanceBackupSchedule{{Name: "daily", Cron: "0 0 * * *", Enabled: true}}
 	}
 	if pitr {
-		s.PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}
+		s.PITR = &oecorev1.InstanceBackupStoragePITR{Enabled: true}
 	}
-	return &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{
-		Enabled: true, Storages: []corev1alpha1.InstanceBackupStorage{s},
+	return &oecorev1.Instance{Spec: oecorev1.InstanceSpec{Backup: &oecorev1.InstanceBackupSpec{
+		Enabled: true, Storages: []oecorev1.InstanceBackupStorage{s},
 	}}}
 }
 
@@ -74,11 +74,11 @@ func TestStripPaths(t *testing.T) {
 	tests := []struct {
 		name   string
 		engine inventory.Engine
-		inst   *corev1alpha1.Instance
+		inst   *oecorev1.Instance
 		want   []string
 	}{
 		{
-			name: "pxc without backups", engine: inventory.EnginePXC, inst: &corev1alpha1.Instance{},
+			name: "pxc without backups", engine: inventory.EnginePXC, inst: &oecorev1.Instance{},
 			want: []string{"/spec/backup/storages", "/spec/backup/schedule", "/spec/backup/pitr"},
 		},
 		{
@@ -94,7 +94,7 @@ func TestStripPaths(t *testing.T) {
 			want: []string{"/spec/backup/storages/s3-b", "/spec/backup/schedule"},
 		},
 		{
-			name: "psmdb without backups", engine: inventory.EnginePSMDB, inst: &corev1alpha1.Instance{},
+			name: "psmdb without backups", engine: inventory.EnginePSMDB, inst: &oecorev1.Instance{},
 			want: []string{"/spec/backup/storages", "/spec/backup/tasks", "/spec/backup/pitr/enabled"},
 		},
 		{
@@ -114,7 +114,7 @@ func TestStripPaths(t *testing.T) {
 			want: []string{"/spec/backup/storages/s3-b"},
 		},
 		{
-			name: "postgresql keeps its repositories", engine: inventory.EnginePostgreSQL, inst: &corev1alpha1.Instance{},
+			name: "postgresql keeps its repositories", engine: inventory.EnginePostgreSQL, inst: &oecorev1.Instance{},
 			want: nil,
 		},
 	}
@@ -139,7 +139,7 @@ func TestStripPathsOnlyWhatIsSet(t *testing.T) {
 	cr := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
 		"backup": map[string]any{"image": "percona/backup"},
 	}}}
-	assert.Empty(t, stripPaths(inventory.EnginePXC, cr, &corev1alpha1.Instance{}))
+	assert.Empty(t, stripPaths(inventory.EnginePXC, cr, &oecorev1.Instance{}))
 }
 
 func TestPointer(t *testing.T) {

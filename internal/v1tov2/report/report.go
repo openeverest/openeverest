@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package report writes the JSON report every phase of everest-v1-to-v2
+// Package report writes the JSON report every phase of openeverest-v1-to-v2
 // leaves in the work directory, as <workdir>/<phase>.json.
 //
 // A report is an envelope, the same for every phase, around the payload of
@@ -29,7 +29,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 // Result is the outcome of a phase.
@@ -97,7 +97,7 @@ type Report struct {
 	// SchemaVersion is the version of the report's format, SchemaVersion
 	// when this build wrote it.
 	SchemaVersion int `json:"schemaVersion"`
-	// Tool is the build of everest-v1-to-v2 that ran the phase.
+	// Tool is the build of openeverest-v1-to-v2 that ran the phase.
 	Tool version.Info `json:"tool"`
 	// Phase is the name of the phase, e.g. assess.
 	Phase string `json:"phase"`

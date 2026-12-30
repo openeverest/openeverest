@@ -14,6 +14,12 @@
 
 import type { Section } from 'components/ui-generator/ui-generator.types';
 import type { Instance, Provider } from 'shared-types/api.types';
+import type { ProvisionedSize } from 'utils/provisioned-storage';
+
+// Volumes that are smaller than the instance asks for.
+export interface PendingResize extends ProvisionedSize {
+  requested: string;
+}
 
 export interface SectionEditModalProps {
   sectionKey: string;

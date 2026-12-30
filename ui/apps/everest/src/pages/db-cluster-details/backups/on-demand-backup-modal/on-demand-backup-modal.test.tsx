@@ -110,7 +110,7 @@ const queryClient = new QueryClient({
 });
 
 const mockInstance: Instance = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: { name: 'my-instance' } as never,
   spec: {

@@ -39,9 +39,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 const podPermissionRetry = 10 * time.Second
@@ -139,7 +139,7 @@ func podChanged(e event.TypedUpdateEvent[*corev1.Pod]) bool {
 // may have ended. Until the pod watch runs it leaves the counts and the
 // conditions untouched.
 func (r *ProviderReconciler) setPodStatus(
-	ctx context.Context, in *v1alpha1.Instance, labelled []string, desired map[string]int32,
+	ctx context.Context, in *oecorev1.Instance, labelled []string, desired map[string]int32,
 	storage map[string]resource.Quantity, records map[string]storageRecord, now time.Time,
 ) time.Duration {
 	reader, ok := r.pods.Load().(client.Reader)
@@ -157,7 +157,7 @@ func (r *ProviderReconciler) setPodStatus(
 	}
 	components := sets.List(names)
 	pods := make(map[string][]corev1.Pod, len(components))
-	statuses := make([]v1alpha1.ComponentStatus, 0, len(components))
+	statuses := make([]oecorev1.ComponentStatus, 0, len(components))
 	for _, name := range components {
 		status, counted, err := componentPods(ctx, reader, in, name)
 		if err != nil {
@@ -171,14 +171,14 @@ func (r *ProviderReconciler) setPodStatus(
 	in.Status.Components = setReported(statuses, desired, storage, records)
 
 	if len(labelled) == 0 {
-		meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionPodsScheduled)
-		meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionPodsReady)
+		meta.RemoveStatusCondition(&in.Status.Conditions, oecorev1.ConditionPodsScheduled)
+		meta.RemoveStatusCondition(&in.Status.Conditions, oecorev1.ConditionPodsReady)
 		return 0
 	}
 	scheduled, recheck := podsScheduled(labelled, pods, now)
-	setCondition(in, v1alpha1.ConditionPodsScheduled, scheduled.Status, scheduled.Reason, scheduled.Message, metav1.NewTime(now))
+	setCondition(in, oecorev1.ConditionPodsScheduled, scheduled.Status, scheduled.Reason, scheduled.Message, metav1.NewTime(now))
 	readiness, readyRecheck := podsReady(labelled, pods, now)
-	setCondition(in, v1alpha1.ConditionPodsReady, readiness.Status, readiness.Reason, readiness.Message, metav1.NewTime(now))
+	setCondition(in, oecorev1.ConditionPodsReady, readiness.Status, readiness.Reason, readiness.Message, metav1.NewTime(now))
 
 	return soonest(recheck, readyRecheck)
 }
@@ -207,11 +207,11 @@ func (r *ProviderReconciler) countPodsWhileDeleting(ctx context.Context, p *pass
 // componentPods returns the status of a component with the counts of its
 // pods, and the pods it counted: those that are neither terminating nor
 // terminated.
-func componentPods(ctx context.Context, reader client.Reader, in *v1alpha1.Instance, name string) (v1alpha1.ComponentStatus, []corev1.Pod, error) {
+func componentPods(ctx context.Context, reader client.Reader, in *oecorev1.Instance, name string) (oecorev1.ComponentStatus, []corev1.Pod, error) {
 	selector := labels.SelectorFromSet(labels.Set{controller.InstanceLabel: in.Name, controller.ComponentLabel: name})
 	list := &corev1.PodList{}
 	if err := reader.List(ctx, list, client.InNamespace(in.Namespace), client.MatchingLabelsSelector{Selector: selector}); err != nil {
-		return v1alpha1.ComponentStatus{}, nil, fmt.Errorf("list the pods of component %s: %w", name, err)
+		return oecorev1.ComponentStatus{}, nil, fmt.Errorf("list the pods of component %s: %w", name, err)
 	}
 
 	var counted []corev1.Pod
@@ -227,7 +227,7 @@ func componentPods(ctx context.Context, reader client.Reader, in *v1alpha1.Insta
 		}
 	}
 
-	return v1alpha1.ComponentStatus{
+	return oecorev1.ComponentStatus{
 		Name:          name,
 		Selector:      selector.String(),
 		Replicas:      &replicas,
@@ -241,9 +241,9 @@ func componentPods(ctx context.Context, reader client.Reader, in *v1alpha1.Insta
 // entry added for each record it did not list. A provider's report holds no
 // storage type, so a report never changes a recorded one.
 func setReported(
-	components []v1alpha1.ComponentStatus, desired map[string]int32, storage map[string]resource.Quantity,
+	components []oecorev1.ComponentStatus, desired map[string]int32, storage map[string]resource.Quantity,
 	records map[string]storageRecord,
-) []v1alpha1.ComponentStatus {
+) []oecorev1.ComponentStatus {
 	components = withComponents(components, slices.Collect(maps.Keys(records)))
 	for i := range components {
 		name := components[i].Name
@@ -256,7 +256,7 @@ func setReported(
 		components[i].Type = record.componentType
 		components[i].Storage = nil
 		if recorded || sized {
-			components[i].Storage = &v1alpha1.ComponentStorageStatus{Type: record.storageType}
+			components[i].Storage = &oecorev1.ComponentStorageStatus{Type: record.storageType}
 		}
 		if sized {
 			components[i].Storage.Size = &size

@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // checkComponentFields checks a component's core fields against the
@@ -41,7 +41,7 @@ import (
 func checkComponentFields(
 	ctx context.Context,
 	path *field.Path,
-	component v1alpha1.ComponentSpec,
+	component oecorev1.ComponentSpec,
 	declared *common.ParametersSchema,
 	topology string,
 ) field.ErrorList {
@@ -51,7 +51,7 @@ func checkComponentFields(
 	component.Type = ""
 	component.Parameters = nil
 	if s := component.Storage; s != nil {
-		if t := effectiveStorageType(s); t == v1alpha1.StorageTypePersistent || !DeclaresStorageType(declared, t) {
+		if t := effectiveStorageType(s); t == oecorev1.StorageTypePersistent || !DeclaresStorageType(declared, t) {
 			storage := *s
 			storage.Type = ""
 			component.Storage = &storage
@@ -63,7 +63,7 @@ func checkComponentFields(
 	}
 
 	schema := declared.OpenAPIV3Schema.DeepCopy()
-	withTypes(schema, reflect.TypeFor[v1alpha1.ComponentSpec]())
+	withTypes(schema, reflect.TypeFor[oecorev1.ComponentSpec]())
 	s, err := compile(schema)
 	if err != nil {
 		return field.ErrorList{field.InternalError(path, err)}

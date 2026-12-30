@@ -124,6 +124,29 @@ test.describe('Instance PATCH', () => {
     expect((await after.json()).spec.components.engine.replicas).toBe(5);
   });
 
+  test('concurrent patches without a resourceVersion all succeed', async ({request}) => {
+    // Each patch is pinned to the version its RBAC check read; a patch that
+    // names no version is unconditional, so losing that pin to another
+    // writer must be retried rather than answered with 409. Four writers
+    // cause each other at most three conflicts, which leaves one of the
+    // server's five attempts for a status write landing in between.
+    const writers = [0, 1, 2, 3];
+    const responses = await Promise.all(writers.map((i) => request.patch(instanceURL, {
+      headers: {'Content-Type': MERGE_PATCH},
+      data: {metadata: {annotations: {[`api-tests.example.com/writer-${i}`]: 'set'}}},
+    })));
+    for (const response of responses) {
+      expect(response.status(), await response.text()).toBe(200);
+    }
+
+    const after = await request.get(instanceURL);
+    await checkError(after);
+    const annotations = (await after.json()).metadata.annotations;
+    for (const i of writers) {
+      expect(annotations[`api-tests.example.com/writer-${i}`]).toBe('set');
+    }
+  });
+
   test('a member the caller may not set is rejected', async ({request}) => {
     for (const patch of [
       {status: {}},

@@ -32,7 +32,7 @@ export const createDbInstanceFn = async (
   config?: AxiosRequestConfig
 ) => {
   const payload: CreateDbInstancePayload = {
-    apiVersion: 'core.openeverest.io/v1alpha1',
+    apiVersion: 'core.openeverest.io/v1',
     kind: 'Instance',
     metadata: {
       name: instanceName,

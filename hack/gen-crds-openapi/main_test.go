@@ -36,9 +36,9 @@ func TestExtractSchemas(t *testing.T) {
 	crdContent := `apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  name: testresources.test.percona.com
+  name: testresources.test.openeverest.io
 spec:
-  group: test.percona.com
+  group: test.openeverest.io
   names:
     kind: TestResource
     listKind: TestResourceList
@@ -100,9 +100,9 @@ func TestRun(t *testing.T) {
 	crdContent := `apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  name: samples.test.percona.com
+  name: samples.test.openeverest.io
 spec:
-  group: test.percona.com
+  group: test.openeverest.io
   names:
     kind: Sample
     listKind: SampleList

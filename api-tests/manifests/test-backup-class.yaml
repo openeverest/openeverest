@@ -1,4 +1,4 @@
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: test-backup-class
@@ -8,7 +8,7 @@ spec:
   providerManaged:
     providerRef:
       name: test-provider
-  supportsImport: true
+  backupImport: Supported
   backupStorageClasses:
     - name: s3
       authModes: [AccessKey]

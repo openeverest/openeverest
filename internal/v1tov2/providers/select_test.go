@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chart"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
@@ -509,7 +509,7 @@ func TestSelectRules(t *testing.T) {
 				providers.RuleContract: "needs OpenEverest 2.0.0-alpha.2 or later",
 			},
 			advice: []string{
-				"Use the everest-v1-to-v2 of OpenEverest 2.0.0-alpha.2 or later, which provider-percona-server-mongodb 0.7.0 needs, " +
+				"Use the openeverest-v1-to-v2 of OpenEverest 2.0.0-alpha.2 or later, which provider-percona-server-mongodb 0.7.0 needs, " +
 					"or wait for a release of provider-percona-server-mongodb built for OpenEverest 2.0.0-alpha.1.",
 				"Or pin another release of provider-percona-server-mongodb, or drop --provider psmdb to let the tool choose.",
 			},

@@ -27,7 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -136,7 +136,7 @@ func (a *adoption) convertBackups(ctx context.Context, sc *steps.Context) error 
 
 // convertIn converts the v1 backups of the database in storage, of all.
 func (a *adoption) convertIn(ctx context.Context, sc *steps.Context, storage, class string, all []v1Backup,
-	natives map[string]*unstructured.Unstructured, meta backupv1alpha1.BackupSourceMetadata,
+	natives map[string]*unstructured.Unstructured, meta backupv1.BackupSourceMetadata,
 ) error {
 	loc, err := storageLocation(ctx, sc, a.db.Plan.Namespace, storage)
 	if err != nil {
@@ -207,8 +207,8 @@ func (a *adoption) operatorBackups(ctx context.Context, sc *steps.Context) (map[
 // its Instance, which the converter took from the DatabaseCluster. Both
 // are the database's at the migration, which a backup taken before an
 // upgrade predates.
-func (a *adoption) sourceMetadata(ctx context.Context, sc *steps.Context) (backupv1alpha1.BackupSourceMetadata, error) {
-	var meta backupv1alpha1.BackupSourceMetadata
+func (a *adoption) sourceMetadata(ctx context.Context, sc *steps.Context) (backupv1.BackupSourceMetadata, error) {
+	var meta backupv1.BackupSourceMetadata
 	meta.Topology, _, _ = unstructured.NestedString(a.db.Instance.Object, "spec", "topology", "type")
 	dc, err := kube.Get(ctx, sc.Client, inventory.DatabaseClusterGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
 	switch {
@@ -223,12 +223,12 @@ func (a *adoption) sourceMetadata(ctx context.Context, sc *steps.Context) (backu
 
 // storageLocation returns the bucket and prefix of the v2 BackupStorage
 // name, which switch created from v1's.
-func storageLocation(ctx context.Context, sc *steps.Context, ns, name string) (backupv1alpha1.ObjectStoreLocation, error) {
+func storageLocation(ctx context.Context, sc *steps.Context, ns, name string) (backupv1.ObjectStoreLocation, error) {
 	bs, err := kube.Get(ctx, sc.Client, backupStorageGVK, ns, name)
 	if err != nil {
-		return backupv1alpha1.ObjectStoreLocation{}, fmt.Errorf("read the BackupStorage %s/%s: %w", ns, name, err)
+		return backupv1.ObjectStoreLocation{}, fmt.Errorf("read the BackupStorage %s/%s: %w", ns, name, err)
 	}
-	var loc backupv1alpha1.ObjectStoreLocation
+	var loc backupv1.ObjectStoreLocation
 	loc.Bucket, _, _ = unstructured.NestedString(bs.Object, "spec", "location", "objectStore", "bucket")
 	loc.Prefix, _, _ = unstructured.NestedString(bs.Object, "spec", "location", "objectStore", "prefix")
 	if loc.Bucket == "" {
@@ -240,8 +240,8 @@ func storageLocation(ctx context.Context, sc *steps.Context, ns, name string) (b
 // v2Backup returns the Backup the v1 backup b converts to, in the storage
 // at loc, with what native, the operator's backup of the same name, says
 // of it; nil native when there is none.
-func (a *adoption) v2Backup(b v1Backup, loc backupv1alpha1.ObjectStoreLocation, class string,
-	meta backupv1alpha1.BackupSourceMetadata, native *unstructured.Unstructured,
+func (a *adoption) v2Backup(b v1Backup, loc backupv1.ObjectStoreLocation, class string,
+	meta backupv1.BackupSourceMetadata, native *unstructured.Unstructured,
 ) (*unstructured.Unstructured, error) {
 	if b.created.IsZero() || b.completed.IsZero() {
 		return nil, errors.New("v1 doesn't say when it started and completed")
@@ -271,10 +271,10 @@ func (a *adoption) v2Backup(b v1Backup, loc backupv1alpha1.ObjectStoreLocation, 
 	}
 	u := &unstructured.Unstructured{Object: map[string]any{
 		"spec": map[string]any{
-			"origin":         map[string]any{"type": string(backupv1alpha1.BackupOriginTypeExternal), "external": external},
+			"origin":         map[string]any{"type": string(backupv1.BackupOriginTypeExternal), "external": external},
 			"classRef":       map[string]any{"name": class},
 			"storageRef":     map[string]any{"name": b.storage},
-			"deletionPolicy": string(backupv1alpha1.BackupDeletionPolicyRetain),
+			"deletionPolicy": string(backupv1.BackupDeletionPolicyRetain),
 		},
 	}}
 	u.SetGroupVersionKind(backupGVK)
@@ -288,7 +288,7 @@ func (a *adoption) v2Backup(b v1Backup, loc backupv1alpha1.ObjectStoreLocation, 
 }
 
 // metadataMap returns the fields of meta that are set.
-func metadataMap(meta backupv1alpha1.BackupSourceMetadata) map[string]any {
+func metadataMap(meta backupv1.BackupSourceMetadata) map[string]any {
 	m := make(map[string]any)
 	for k, v := range map[string]string{"engineVersion": meta.EngineVersion, "backupType": meta.BackupType, "topology": meta.Topology} {
 		if v != "" {
@@ -355,7 +355,7 @@ const pgBackRestStanzaDir = "backup/db"
 //     backup/db/backup.info. destination is
 //     s3://<bucket>/<repository>/backup/db/<label>; label, the
 //     PerconaPGBackup's status.backupName, takes precedence.
-func v1BackupPath(engine inventory.Engine, loc backupv1alpha1.ObjectStoreLocation, destination, label string) (string, error) {
+func v1BackupPath(engine inventory.Engine, loc backupv1.ObjectStoreLocation, destination, label string) (string, error) {
 	rest, ok := strings.CutPrefix(destination, "s3://")
 	if !ok {
 		return "", fmt.Errorf("its destination %q isn't in an S3 bucket", destination)

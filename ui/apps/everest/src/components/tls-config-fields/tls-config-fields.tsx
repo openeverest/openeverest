@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Stack, Typography } from '@mui/material';
-import { SwitchInput, TextInput } from '@percona/ui-lib';
+import { SwitchInput, TextInput } from '@openeverest/ui-lib';
 import { useFormContext, useWatch } from 'react-hook-form';
 import TlsAlert from 'components/tls-alert';
 import { TlsConfigFormFields } from './tls-config-fields.constants';

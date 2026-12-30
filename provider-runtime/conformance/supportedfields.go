@@ -21,7 +21,7 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // maxDeclarationDepth bounds the walk into a declared field. Nothing in
@@ -68,8 +68,8 @@ func supportedFieldsSource() source {
 
 // declaredPaths returns the scalar Instance fields the topology's components
 // declare they honour.
-func declaredPaths(spec *corev1alpha1.ProviderSpec, topology string) []string {
-	componentSpec := reflect.TypeFor[corev1alpha1.ComponentSpec]()
+func declaredPaths(spec *oecorev1.ProviderSpec, topology string) []string {
+	componentSpec := reflect.TypeFor[oecorev1.ComponentSpec]()
 
 	var paths []string
 	for _, name := range sortedKeys(spec.Topologies[topology].Components) {
@@ -123,7 +123,7 @@ func scalarLeaves(t reflect.Type, prefix string, out *[]string, depth int) {
 	// no token can surface from it, and declaring storage as a whole does
 	// not promise one: validation refuses a type the declaration does not
 	// list.
-	if t == reflect.TypeFor[corev1alpha1.StorageType]() {
+	if t == reflect.TypeFor[oecorev1.StorageType]() {
 		return
 	}
 	if _, err := goLeaf(t); err == nil {

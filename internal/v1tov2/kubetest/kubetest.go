@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package kubetest runs the tests of everest-v1-to-v2 that need a real API
+// Package kubetest runs the tests of openeverest-v1-to-v2 that need a real API
 // server, an envtest one, and the tests that must crash a process: fault
 // injection exits, so those tests run it in a subprocess.
 //

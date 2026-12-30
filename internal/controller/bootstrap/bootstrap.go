@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // FieldOwner is the field manager the controller applies the built-in
@@ -41,15 +41,6 @@ const (
 	helmReleaseNameAnnotation = "meta.helm.sh/release-name"
 	secretProtectionBinding   = "secret-in-use.openeverest.io"
 )
-
-// defaultRBAC is the everest-rbac ConfigMap a fresh install starts with:
-// RBAC off, and the admin user given the admin role for when it is turned on.
-func defaultRBAC() map[string]string {
-	return map[string]string{
-		"enabled":    "false",
-		"policy.csv": fmt.Sprintf("g, %s, %s\n", common.EverestAdminUser, common.EverestAdminRole),
-	}
-}
 
 // Retry is how long Bootstrap waits after a failed attempt: First after the
 // first, doubling up to Most.
@@ -78,7 +69,11 @@ type Bootstrap struct {
 	ApplyBuiltinManifests bool
 	// SecretProtection controls the secret-in-use admission policy binding.
 	SecretProtection bool
-	Retry            Retry
+	// HelmRelease, when set, is the Helm release the defaults it creates get
+	// the ownership metadata of, so that the release can adopt them once its
+	// values render them (common.SetHelmRelease).
+	HelmRelease string
+	Retry       Retry
 	// ResyncPeriod is how often the built-in manifests are applied again
 	// after the first success, so one deleted or changed by hand comes back.
 	// Zero applies them once.
@@ -143,7 +138,7 @@ func (b *Bootstrap) createMissingDefaults(ctx context.Context) error {
 		{
 			existing: named(&corev1.ConfigMap{}, b.Namespace, common.EverestRBACConfigMapName),
 			build: func() (client.Object, error) {
-				return b.configMap(common.EverestRBACConfigMapName, defaultRBAC()), nil
+				return b.configMap(common.EverestRBACConfigMapName, common.DefaultRBACData()), nil
 			},
 		},
 		{
@@ -194,10 +189,12 @@ func (b *Bootstrap) createIfMissing(ctx context.Context, existing client.Object,
 }
 
 func (b *Bootstrap) configMap(name string, data map[string]string) *corev1.ConfigMap {
-	return &corev1.ConfigMap{
+	cm := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: b.Namespace},
 		Data:       data,
 	}
+	common.SetHelmRelease(cm, b.HelmRelease)
+	return cm
 }
 
 func (b *Bootstrap) applyBuiltinManifests(ctx context.Context) error {

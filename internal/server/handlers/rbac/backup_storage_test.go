@@ -28,12 +28,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_BackupStorageV2(t *testing.T) {
@@ -42,8 +42,8 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 	mockBackupStorages := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListBackupStorages", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupStorageList{
-				Items: []backupv1alpha1.BackupStorage{
+			&backupv1.BackupStorageList{
+				Items: []backupv1.BackupStorage{
 					{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "gcs-backup", Namespace: "ns1"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "azure-archive", Namespace: "ns1"}},
@@ -51,19 +51,19 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			}, nil,
 		)
 		h.On("GetBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
+			&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
 			nil,
 		)
 		h.On("CreateBackupStorage", mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
+			&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
 			nil,
 		)
 		h.On("UpdateBackupStorage", mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
+			&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
 			nil,
 		)
 		h.On("PatchBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
+			&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
 			nil,
 		)
 		h.On("DeleteBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
@@ -78,7 +78,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			cluster string
 			ns      string
 			policy  string
-			assert  func(list *backupv1alpha1.BackupStorageList) bool
+			assert  func(list *backupv1.BackupStorageList) bool
 		}{
 			{
 				desc:    "admin",
@@ -87,7 +87,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:admin",
 				),
-				assert: func(list *backupv1alpha1.BackupStorageList) bool {
+				assert: func(list *backupv1.BackupStorageList) bool {
 					return len(list.Items) == 3
 				},
 			},
@@ -99,7 +99,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 					"p, role:test, backup-storages, read, prod/ns1/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupStorageList) bool {
+				assert: func(list *backupv1.BackupStorageList) bool {
 					return len(list.Items) == 3
 				},
 			},
@@ -111,7 +111,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 					"p, role:test, backup-storages, read, prod/ns1/s3-primary",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupStorageList) bool {
+				assert: func(list *backupv1.BackupStorageList) bool {
 					return len(list.Items) == 1 && list.Items[0].Name == "s3-primary"
 				},
 			},
@@ -124,10 +124,10 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 					"p, role:test, backup-storages, read, prod/ns1/gcs-backup",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupStorageList) bool {
+				assert: func(list *backupv1.BackupStorageList) bool {
 					return len(list.Items) == 2 &&
-						slices.ContainsFunc(list.Items, func(bs backupv1alpha1.BackupStorage) bool { return bs.Name == "s3-primary" }) &&
-						slices.ContainsFunc(list.Items, func(bs backupv1alpha1.BackupStorage) bool { return bs.Name == "gcs-backup" })
+						slices.ContainsFunc(list.Items, func(bs backupv1.BackupStorage) bool { return bs.Name == "s3-primary" }) &&
+						slices.ContainsFunc(list.Items, func(bs backupv1.BackupStorage) bool { return bs.Name == "gcs-backup" })
 				},
 			},
 			{
@@ -138,7 +138,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 					"p, role:test, backup-storages, read, staging/ns1/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupStorageList) bool {
+				assert: func(list *backupv1.BackupStorageList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -150,7 +150,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 					"p, role:test, backup-storages, read, prod/ns2/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupStorageList) bool {
+				assert: func(list *backupv1.BackupStorageList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -161,7 +161,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:test",
 				),
-				assert: func(list *backupv1alpha1.BackupStorageList) bool {
+				assert: func(list *backupv1.BackupStorageList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -363,7 +363,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 		testCases := []struct {
 			desc    string
 			policy  string
-			update  func(bs *backupv1alpha1.BackupStorage)
+			update  func(bs *backupv1.BackupStorage)
 			wantErr error
 			// wantVersion is the resourceVersion the update reaches the next
 			// handler with.
@@ -372,7 +372,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:   "admin",
 				policy: newPolicy("g, bob, role:admin"),
-				update: func(bs *backupv1alpha1.BackupStorage) {
+				update: func(bs *backupv1.BackupStorage) {
 					bs.Spec.Parameters = endpointParameters("https://elsewhere.example.com")
 				},
 				wantVersion: storedBackupStorageVersion,
@@ -380,7 +380,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:   "labels only needs no use",
 				policy: newPolicy(updatePolicy...),
-				update: func(bs *backupv1alpha1.BackupStorage) {
+				update: func(bs *backupv1.BackupStorage) {
 					bs.Labels = map[string]string{"team": "a"}
 				},
 				wantVersion: storedBackupStorageVersion,
@@ -388,7 +388,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:   "unchanged parameters written in another key order need no use",
 				policy: newPolicy(updatePolicy...),
-				update: func(bs *backupv1alpha1.BackupStorage) {
+				update: func(bs *backupv1.BackupStorage) {
 					bs.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{ "region": "us-east-1", "endpointURL": "https://s3.example.com" }`)}
 				},
 				wantVersion: storedBackupStorageVersion,
@@ -396,7 +396,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:   "a parameters change with the same Secrets needs use",
 				policy: newPolicy(append(updatePolicy, "p, role:test, secrets, use, prod/ns1/*")...),
-				update: func(bs *backupv1alpha1.BackupStorage) {
+				update: func(bs *backupv1.BackupStorage) {
 					bs.Spec.Parameters = endpointParameters("https://elsewhere.example.com")
 				},
 				wantVersion: storedBackupStorageVersion,
@@ -404,7 +404,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:   "a parameters change without use is refused",
 				policy: newPolicy(append(updatePolicy, "p, role:test, secrets, read, prod/ns1/*")...),
-				update: func(bs *backupv1alpha1.BackupStorage) {
+				update: func(bs *backupv1.BackupStorage) {
 					bs.Spec.Parameters = endpointParameters("https://elsewhere.example.com")
 				},
 				wantErr: ErrInsufficientPermissions,
@@ -412,7 +412,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:   "a new credentials Secret without use on the CA is refused",
 				policy: newPolicy(append(updatePolicy, "p, role:test, secrets, use, prod/ns1/rotated")...),
-				update: func(bs *backupv1alpha1.BackupStorage) {
+				update: func(bs *backupv1.BackupStorage) {
 					bs.Spec.Authentication.CredentialsSecretRef.Name = "rotated"
 				},
 				wantErr: ErrInsufficientPermissions,
@@ -420,7 +420,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:   "a caller-supplied version is kept",
 				policy: newPolicy(updatePolicy...),
-				update: func(bs *backupv1alpha1.BackupStorage) {
+				update: func(bs *backupv1.BackupStorage) {
 					bs.Annotations = map[string]string{"note": "x"}
 					bs.SetResourceVersion("41")
 				},
@@ -429,7 +429,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			{
 				desc:    "no permissions",
 				policy:  newPolicy("g, bob, role:test"),
-				update:  func(*backupv1alpha1.BackupStorage) {},
+				update:  func(*backupv1.BackupStorage) {},
 				wantErr: ErrInsufficientPermissions,
 			},
 		}
@@ -461,7 +461,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 				}
 				require.NoError(t, err)
 				assert.Equal(t, "s3-primary", result.Name)
-				sent, ok := next.Calls[len(next.Calls)-1].Arguments.Get(2).(*backupv1alpha1.BackupStorage)
+				sent, ok := next.Calls[len(next.Calls)-1].Arguments.Get(2).(*backupv1.BackupStorage)
 				require.True(t, ok)
 				assert.Equal(t, tc.wantVersion, sent.GetResourceVersion())
 			})
@@ -625,7 +625,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 		ctx := testUserContext(rbac.User{Subject: "bob"})
 		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		notFound := k8serrors.NewNotFound(backupv1alpha1.GroupVersion.WithResource("backupstorages").GroupResource(), "s3-primary")
+		notFound := k8serrors.NewNotFound(backupv1.GroupVersion.WithResource("backupstorages").GroupResource(), "s3-primary")
 		next := &handlers.MockHandler{}
 		next.On("GetBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, notFound)
 
@@ -702,7 +702,7 @@ const storedBackupStorageVersion = "7"
 
 // storedBackupStorage is referencingBackupStorage as stored, with parameters
 // and a resourceVersion.
-func storedBackupStorage() *backupv1alpha1.BackupStorage {
+func storedBackupStorage() *backupv1.BackupStorage {
 	bs := referencingBackupStorage()
 	bs.SetResourceVersion(storedBackupStorageVersion)
 	bs.Spec.Parameters = endpointParameters("https://s3.example.com")
@@ -718,27 +718,27 @@ func mockStoredBackupStorage() *handlers.MockHandler {
 	h := &handlers.MockHandler{}
 	h.On("GetBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(storedBackupStorage(), nil)
 	h.On("UpdateBackupStorage", mock.Anything, mock.Anything, mock.Anything).Return(
-		&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
+		&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
 		nil,
 	)
 	h.On("PatchBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
+		&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"}},
 		nil,
 	)
 	return h
 }
 
-func referencingBackupStorage() *backupv1alpha1.BackupStorage {
-	return &backupv1alpha1.BackupStorage{
+func referencingBackupStorage() *backupv1.BackupStorage {
+	return &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: "s3-primary", Namespace: "ns1"},
-		Spec: backupv1alpha1.BackupStorageSpec{
-			BackupStorageClassRef: corev1alpha1.ObjectRef{Name: "s3"},
-			Authentication: corev1alpha1.Authentication{
+		Spec: backupv1.BackupStorageSpec{
+			BackupStorageClassRef: oecorev1.ObjectRef{Name: "s3"},
+			Authentication: oecorev1.Authentication{
 				Mode:                 "AccessKey",
-				CredentialsSecretRef: &corev1alpha1.SecretRef{Name: "s3-keys"},
+				CredentialsSecretRef: &oecorev1.SecretRef{Name: "s3-keys"},
 			},
-			TLS: &corev1alpha1.TLSConfig{
-				CA: &corev1alpha1.CABundleSource{SecretKeyRef: &corev1alpha1.SecretKeyRef{Name: "s3-ca", Key: "ca.crt"}},
+			TLS: &oecorev1.TLSConfig{
+				CA: &oecorev1.CABundleSource{SecretKeyRef: &oecorev1.SecretKeyRef{Name: "s3-ca", Key: "ca.crt"}},
 			},
 		},
 	}

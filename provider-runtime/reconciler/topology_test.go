@@ -27,32 +27,32 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // topologyProviderObject declares two topologies, replicaSet the default.
-func topologyProviderObject(defaultTopology string) *v1alpha1.Provider {
+func topologyProviderObject(defaultTopology string) *oecorev1.Provider {
 	provider := readyTestProviderObject()
-	provider.Spec.Topologies = map[string]v1alpha1.Topology{"replicaSet": {}, "sharded": {}}
+	provider.Spec.Topologies = map[string]oecorev1.Topology{"replicaSet": {}, "sharded": {}}
 	provider.Spec.DefaultTopology = defaultTopology
 	return provider
 }
 
-func withSpecTopology(topology string) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) { in.Spec.Topology = &v1alpha1.TopologySpec{Type: topology} }
+func withSpecTopology(topology string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) { in.Spec.Topology = &oecorev1.TopologySpec{Type: topology} }
 }
 
-func withRecordedTopology(topology string) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) { in.Status.Topology = &v1alpha1.TopologyStatus{Type: topology} }
+func withRecordedTopology(topology string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) { in.Status.Topology = &oecorev1.TopologyStatus{Type: topology} }
 }
 
-func reconcileOnce(t *testing.T, r *ProviderReconciler) (*v1alpha1.Instance, reconcile.Result) {
+func reconcileOnce(t *testing.T, r *ProviderReconciler) (*oecorev1.Instance, reconcile.Result) {
 	t.Helper()
 	key := client.ObjectKey{Namespace: "team-a", Name: "orders"}
 	res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 	require.NoError(t, err)
-	got := &v1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(t, r.Get(t.Context(), key, got))
 	return got, res
 }
@@ -66,7 +66,7 @@ func TestReconcile_RecordsTheTopologyBeforeTheFirstSync(t *testing.T) {
 	tests := []struct {
 		name            string
 		defaultTopology string
-		mutate          func(*v1alpha1.Instance)
+		mutate          func(*oecorev1.Instance)
 		want            string
 	}{
 		{name: "the default topology", defaultTopology: "replicaSet", want: "replicaSet"},
@@ -125,9 +125,9 @@ func TestReconcile_TopologyNotRecorded(t *testing.T) {
 	got, res := reconcileOnce(t, r)
 	assert.Zero(t, p.syncs, "Sync must not run while the topology cannot be recorded")
 	assert.Nil(t, got.Status.Topology)
-	ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonTopologyNotRecorded)
+	ready := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonTopologyNotRecorded)
 	assert.Contains(t, ready.Message, "upgrade OpenEverest")
-	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled))
 	assert.Equal(t, recordRecheck, res.RequeueAfter)
 
 	_, res = reconcileOnce(t, r)
@@ -146,11 +146,11 @@ func TestReconcile_TopologyNotRecorded(t *testing.T) {
 func TestReconcile_TopologyChangeIsRejected(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		withSpecTopology("replicaSet")(in)
 		withRecordedTopology("sharded")(in)
 		in.Status.Conditions = []metav1.Condition{{
-			Type: v1alpha1.ConditionSynced, Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonSynced,
+			Type: oecorev1.ConditionSynced, Status: metav1.ConditionTrue, Reason: oecorev1.ReasonSynced,
 			ObservedGeneration: in.Generation, LastTransitionTime: metav1.Now(),
 		}}
 	})
@@ -161,12 +161,12 @@ func TestReconcile_TopologyChangeIsRejected(t *testing.T) {
 	assert.Zero(t, p.syncs, "Sync must not run")
 	assert.Zero(t, p.statuses, "Status must not run")
 	assert.Zero(t, p.calls, "Validate must not run")
-	ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
+	ready := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonValidationFailed)
 	const refused = `spec.topology.type: Forbidden: cannot be changed from "sharded" to "replicaSet": ` +
 		`the instance's topology is "sharded", and the provider does not support changing the topology of an instance; ` +
 		`set it back to "sharded", or leave it unset`
 	assert.Equal(t, refused, ready.Message)
-	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled))
 	assert.Equal(t, "sharded", got.Status.Topology.Type, "the recorded topology stays")
 }
 
@@ -186,5 +186,5 @@ func TestReconcile_RemovedTopologyKeepsTheRecordedOne(t *testing.T) {
 	assert.Equal(t, 1, p.syncs)
 	assert.Equal(t, "sharded", handed)
 	assert.Equal(t, "sharded", got.Status.Topology.Type)
-	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 }

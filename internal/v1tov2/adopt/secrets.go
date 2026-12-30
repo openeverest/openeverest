@@ -39,7 +39,7 @@ import (
 )
 
 // CopiedFromAnnotation names the Secret a copy was made from.
-const CopiedFromAnnotation = "everest-v1-to-v2.openeverest.io/copied-from"
+const CopiedFromAnnotation = "openeverest-v1-to-v2.openeverest.io/copied-from"
 
 // errDifferentData is the error of a copy whose target exists with other
 // data.

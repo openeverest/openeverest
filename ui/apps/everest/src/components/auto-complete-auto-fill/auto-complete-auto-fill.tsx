@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { AutoCompleteInput } from '@percona/ui-lib';
+import { AutoCompleteInput } from '@openeverest/ui-lib';
 import { useEffect } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { AutoCompleteAutoFillProps } from './auto-complete-auto-fill.types';

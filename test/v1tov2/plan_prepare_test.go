@@ -18,8 +18,11 @@ package v1tov2_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,6 +32,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -40,43 +45,79 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
 
-// coreChartVersion is the OpenEverest chart plan pins, which a build of
-// the tool from a checkout can't name: E2E_CORE_CHART_VERSION, by default
-// the latest v2 release.
-func coreChartVersion() string {
-	if v := os.Getenv("E2E_CORE_CHART_VERSION"); v != "" {
-		return v
+// coreChartFile is the OpenEverest chart plan installs.
+type coreChartFile struct {
+	// Path is the chart's archive.
+	Path string
+	// Version is the chart's version, which the lockfile pins.
+	Version string
+	// Digest is the digest of its OCI manifest, which a published tool's
+	// lockfile must pin, and SHA256 the archive's sha256; none for a chart
+	// built from the checkout.
+	Digest, SHA256 string
+}
+
+// theCoreChart is the chart coreChart returned first.
+//
+//nolint:gochecknoglobals // a cache of the run.
+var theCoreChart *coreChartFile
+
+// coreChart returns the OpenEverest chart plan installs, which a build of
+// the tool from a checkout can't name: E2E_CORE_CHART, the checkout's
+// (make v1-to-v2-e2e-core), so that the tool is tested against the core
+// it ships with; or else the release E2E_CORE_CHART_VERSION names,
+// pulled from its OCI repository to the artifacts.
+func coreChart(ctx context.Context, t *testing.T) coreChartFile {
+	t.Helper()
+	if theCoreChart != nil {
+		return *theCoreChart
 	}
-	return "2.0.0-alpha.2"
+	c := &coreChartFile{}
+	if cfg.CoreChart != "" {
+		ch, err := loader.Load(cfg.CoreChart)
+		require.NoError(t, err, "E2E_CORE_CHART")
+		c.Version, c.Path = ch.Metadata.Version, cfg.CoreChart
+		if info, err := os.Stat(cfg.CoreChart); err == nil && info.IsDir() {
+			c.Path, err = chartutil.Save(ch, cfg.Artifacts)
+			require.NoError(t, err)
+		}
+		t.Logf("the core chart is %s %s, of E2E_CORE_CHART", ch.Name(), c.Version)
+	} else {
+		oci, err := providers.NewOCICharts()
+		require.NoError(t, err)
+		data, digest, err := oci.Pull(ctx, plan.DefaultCoreChart, cfg.CoreChartVersion, "")
+		require.NoError(t, err)
+		require.NotEmpty(t, digest)
+		sum := sha256.Sum256(data)
+		c.Version, c.Digest, c.SHA256 = cfg.CoreChartVersion, digest, hex.EncodeToString(sum[:])
+		c.Path = filepath.Join(cfg.Artifacts, "openeverest-"+c.Version+".tgz")
+		require.NoError(t, os.WriteFile(c.Path, data, 0o600))
+		t.Logf("the core chart is the published %s %s, %s", plan.DefaultCoreChart, c.Version, digest)
+	}
+	theCoreChart = c
+	return *c
 }
 
 // coreChartArgs returns the arguments that give plan the OpenEverest
-// chart, and the digest the chart repository's index lists for it, which
-// the lockfile must pin. A tool built from the checkout has no published
-// chart of its own: it gets the published one with --core-chart,
-// downloaded and checked against the index here, or E2E_CORE_CHART, a
-// development chart that has no digest. A published tool (E2E_TOOL) pulls
-// and checks it itself.
-func coreChartArgs(ctx context.Context, t *testing.T, dir string) ([]string, string) {
+// chart, and the chart, whose digests the lockfile must pin (none for
+// E2E_CORE_CHART). A tool built from the checkout has no published chart
+// of its own: it gets coreChart's with --core-chart. A published tool
+// (E2E_TOOL) pulls its own from OCI, unless E2E_CORE_CHART names one.
+func coreChartArgs(ctx context.Context, t *testing.T) ([]string, coreChartFile) {
 	t.Helper()
-	if p := os.Getenv("E2E_CORE_CHART"); p != "" {
-		return []string{"--core-chart", p}, ""
+	c := coreChart(ctx, t)
+	if cfg.Tool != "" && cfg.CoreChart == "" {
+		return nil, c
 	}
-	data, digest, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
-	require.NoError(t, err)
-	require.NotEmpty(t, digest)
-	if cfg.Tool != "" {
-		return nil, digest
-	}
-	p := filepath.Join(dir, "openeverest-"+coreChartVersion()+".tgz")
-	require.NoError(t, os.WriteFile(p, data, 0o600))
-	return []string{"--core-chart", p}, digest
+	return []string{"--core-chart", c.Path}, c
 }
 
 // unplannable returns the engines of the installation that no provider
@@ -102,7 +143,13 @@ func unplannable(pins map[inventory.Engine]string) []framework.Engine {
 func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inventory.Engine]string, []string) {
 	t.Helper()
 	pins := maps.Clone(wantPinned)
-	if cfg.Index == "" {
+	for e, provider := range preGAProviders(ctx, t, pins) {
+		t.Logf("the Plugin Hub index's %s installs the Provider %s, not %s, OpenEverest 2's name: plan refuses its releases, "+
+			"so it isn't pinned, and plan blocks on its engine", e, provider, mustProviderName(t, e),
+		)
+		delete(pins, e)
+	}
+	if cfg.LiveIndex() {
 		res, err := tool.Run(ctx, append([]string{"assess", "--json"}, pinArgs(pins)...)...)
 		require.NoError(t, err)
 		a := &assess.Assessment{}
@@ -117,6 +164,37 @@ func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inve
 		}
 	}
 	return pins, pinArgs(pins)
+}
+
+// preGAProviders returns, by engine of pins, the Provider each engine's
+// provider installs, as the Plugin Hub index the tool reads says, when it
+// isn't OpenEverest 2's name for it (names.ProviderName): a release
+// before the provider's rename, which plan refuses, since every Instance
+// names its Provider.
+func preGAProviders(ctx context.Context, t *testing.T, pins map[inventory.Engine]string) map[inventory.Engine]string {
+	t.Helper()
+	idx, err := providers.LoadIndex(ctx, cfg.Index, http.DefaultClient)
+	require.NoError(t, err)
+	out := make(map[inventory.Engine]string)
+	for e := range pins {
+		want := mustProviderName(t, e)
+		for _, ext := range idx.Extensions {
+			if ext.Name == want && ext.Provider != nil && ext.Provider.ProviderName != want {
+				out[e] = ext.Provider.ProviderName
+			}
+		}
+	}
+	return out
+}
+
+// mustProviderName returns OpenEverest 2's name of the Provider of engine
+// e, which is also the name of its provider's entry in the Plugin Hub
+// index.
+func mustProviderName(t *testing.T, e inventory.Engine) string {
+	t.Helper()
+	name, ok := names.ProviderName(string(e))
+	require.True(t, ok, "no Provider name for %s", e)
+	return name
 }
 
 // pinArgs returns the --provider arguments that pin the releases of pins.
@@ -239,7 +317,7 @@ func TestPlanPrepare(t *testing.T) {
 	ctx := context.Background()
 	tool := newTool(t)
 	ns := framework.SystemNamespace
-	coreArgs, coreDigest := coreChartArgs(ctx, t, t.TempDir())
+	coreArgs, core := coreChartArgs(ctx, t)
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
 	pins, pinned := planPins(ctx, t, tool)
@@ -298,12 +376,13 @@ func TestPlanPrepare(t *testing.T) {
 		require.NoError(t, err, "plan wrote a plan that doesn't validate")
 		assert.Equal(t, lock.PlanSHA256, sum)
 		assert.Len(t, p.Instances, len(installation.Databases))
-		assert.Equal(t, coreChartVersion(), lock.Core.Version)
-		if coreDigest != "" {
-			assert.Equal(t, coreDigest, lock.Core.ArchiveSHA256, "the core chart pinned is the one the repository's index lists")
+		assert.Equal(t, coreChart(ctx, t).Version, lock.Core.Version)
+		if core.SHA256 != "" {
+			assert.Equal(t, core.SHA256, lock.Core.ArchiveSHA256, "the core chart pinned is the one published")
 		}
-		if cfg.Tool != "" {
-			assert.Equal(t, coreDigest, lock.Core.IndexDigest, "a published tool checks the core chart against the index")
+		if coreArgs == nil {
+			assert.Equal(t, plan.DefaultCoreChart, lock.Core.Chart, "a published tool pulls its core chart from OCI")
+			assert.Equal(t, core.Digest, lock.Core.IndexDigest, "and pins the digest of its manifest")
 		}
 		for _, c := range lock.Charts() {
 			require.NoError(t, planfile.VerifyChart(tool.Workdir, c), "chart %s", c.Chart)

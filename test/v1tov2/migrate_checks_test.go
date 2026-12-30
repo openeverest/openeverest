@@ -48,7 +48,7 @@ var inUseParts = []string{framework.PartAnnotations, framework.PartFinalizers}
 // progress record, the export of v1, the ledger and adopt's snapshots.
 func toolState() framework.Allow {
 	return framework.Allow{
-		Namespace: framework.SystemNamespace, Name: "everest-v1-to-v2*",
+		Namespace: framework.SystemNamespace, Name: "openeverest-v1-to-v2*",
 		Why: "the tool's own state: its progress record, the export of v1, the ledger and adopt's snapshots",
 	}
 }

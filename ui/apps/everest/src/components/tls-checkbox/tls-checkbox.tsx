@@ -14,7 +14,7 @@
 
 import { Box, FormControlLabel, Tooltip } from '@mui/material';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import { CheckboxInput } from '@percona/ui-lib';
+import { CheckboxInput } from '@openeverest/ui-lib';
 import { TlsCheckboxProps } from './tls-checkbox.types';
 import { Messages } from './tls-checkbox.messages';
 

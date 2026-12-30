@@ -1,0 +1,223 @@
+# templates/check-crd.yaml compares the contract version of each CRD in the
+# cluster with the chart's own copy.
+suite: CRD check
+templates:
+  - templates/check-crd.yaml
+release:
+  namespace: oe-system
+kubernetesProvider:
+  scheme:
+    apiextensions.k8s.io/v1/CustomResourceDefinition:
+      gvr:
+        group: apiextensions.k8s.io
+        version: v1
+        resource: customresourcedefinitions
+      namespaced: false
+tests:
+  - it: passes on install without looking
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: refuses an upgrade when the CRDs are missing
+    release:
+      upgrade: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "OpenEverest needs its CRDs at contract version .* \\(missing: backupclasses.backup.openeverest.io; .*Upgrade the CRDs first: helm upgrade --install openeverest-crds oci://ghcr.io/openeverest/charts/openeverest-crds --version .* --namespace oe-system --take-ownership"
+
+  - it: is off with upgrade.crdChecks=false
+    release:
+      upgrade: true
+    set:
+      upgrade.crdChecks: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+
+  - it: passes when every CRD carries the chart's contract version or a newer one
+    release:
+      upgrade: true
+    kubernetesProvider:
+      objects:
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupclasses.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupimports.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backups.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupstorageclasses.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupstorages.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: clusterinstancepresets.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: instancepresets.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: instances.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: monitoringbindings.monitoring.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: monitoringclasses.monitoring.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: monitoringdestinations.monitoring.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: plugins.extensions.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: providers.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: restores.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: refuses an upgrade when a CRD carries an older contract version
+    release:
+      upgrade: true
+    kubernetesProvider:
+      objects:
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupclasses.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupimports.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backups.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupstorageclasses.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: backupstorages.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: clusterinstancepresets.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: instancepresets.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: instances.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 0.0.1
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: monitoringbindings.monitoring.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: monitoringclasses.monitoring.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: monitoringdestinations.monitoring.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: plugins.extensions.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: providers.core.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+        - apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: restores.backup.openeverest.io
+            annotations:
+              openeverest.io/contract-version: 99.0.0
+    asserts:
+      - failedTemplate:
+          errorPattern: "\\(instances.core.openeverest.io carries 0.0.1\\)"

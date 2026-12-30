@@ -17,7 +17,6 @@ jobs:
     if: contains(github.event.pull_request.labels.*.name, 'feature-build')
     uses: ./.github/workflows/feature-build.yaml
     with:
-      helm_branch: ${{ github.event.pull_request.head.ref }}
       everest_branch: ${{ github.event.pull_request.head.ref }}
       artifacts_retention_days: 30
     secrets: inherit

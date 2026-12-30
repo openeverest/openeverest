@@ -15,7 +15,7 @@
 import { Box, IconButton } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { useFormContext, useFormState, useWatch } from 'react-hook-form';
-import { SegmentedField } from '@percona/ui-lib';
+import { SegmentedField } from '@openeverest/ui-lib';
 import {
   AffinityType,
   NUMERIC_AFFINITY_OPERATORS,

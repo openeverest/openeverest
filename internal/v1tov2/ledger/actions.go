@@ -17,18 +17,18 @@ package ledger
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"slices"
-	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // The steps of switch, in order. switchover consumes them as its step
@@ -58,6 +58,7 @@ const (
 	StepDeleteV1Leftovers = "delete-v1-leftovers"
 	StepDeleteV1CRDs      = "delete-v1-crds"
 	StepRemoveOLMCRDs     = "remove-olm-crds"
+	StepRemoveV1Platform  = "remove-v1-platform"
 	StepCleanup           = "cleanup"
 )
 
@@ -79,7 +80,9 @@ func SwitchSteps() []string {
 // FinalizeSteps returns the steps of finalize that change something, in
 // order.
 func FinalizeSteps() []string {
-	return []string{StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1Leftovers, StepDeleteV1CRDs, StepRemoveOLMCRDs, StepCleanup}
+	return []string{
+		StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1Leftovers, StepDeleteV1CRDs, StepRemoveOLMCRDs, StepRemoveV1Platform, StepCleanup,
+	}
 }
 
 // pmmExtension is the extension of monitoring-pmm, installed after the
@@ -171,10 +174,11 @@ func Actions(in ActionsInput) []planfile.Action {
 	a.pins()
 	a.removeOLM()
 	a.applyCRDs()
-	platform := a.removeRelease()
-	for _, p := range platform {
+	handedOver := a.removeRelease()
+	for _, p := range handedOver {
 		a.sw(StepCreatePlatform, planfile.VerbPatch, p.obj, p.why)
 	}
+	a.createPlatform()
 	a.installs()
 	a.storages()
 	a.finalize()
@@ -291,12 +295,13 @@ type deferred struct {
 }
 
 // removeRelease lists the actions on the objects of the v1 releases, and
-// returns the platform objects, which create-platform hands over to v2.
-// CRDs are kept, and v1's objects are left to finalize.
+// returns the server's TLS Secret, which create-platform hands over to v2
+// in place. CRDs are kept, and v1's objects are left to finalize, v1's
+// platform objects among them, which v2 has under names of its own.
 func (a *actions) removeRelease() []deferred {
 	kept := a.keptNamespaces()
 	platform := a.platformObjects()
-	handover := "replaced with what v2 reads, before v2 is installed"
+	handover := "handed over to v2 in place, without Helm's ownership metadata, before v2 is installed"
 	var later []deferred
 	for _, r := range a.l.V1Releases {
 		release := fmt.Sprintf("the v1 release %s/%s", r.Namespace, r.Name)
@@ -309,9 +314,13 @@ func (a *actions) removeRelease() []deferred {
 				// finalize deletes it, orphaning what it owns.
 			case obj.Kind == kindNamespace && kept[obj.Name]:
 				a.sw(StepRemoveV1Release, planfile.VerbPatch, obj, "rendered by "+release+": kept, without Helm's ownership metadata")
-			case platform[key]:
+			case platform[key] && obj.Kind == kindSecret && obj.Name == a.in.ServerTLSSecret:
 				delete(platform, key)
 				later = append(later, deferred{obj, "rendered by " + release + ": " + handover})
+			case platform[key]:
+				delete(platform, key)
+				a.sw(StepRemoveV1Release, planfile.VerbKeep, obj, "rendered by "+release+
+					": left as it is, for rollback, as v2 has its own under another name; finalize deletes it")
 			case obj.Kind == kindNamespace:
 				a.sw(StepRemoveV1Release, planfile.VerbDelete, obj, "rendered by "+release+": deleted only if it holds nothing else")
 			default:
@@ -329,13 +338,38 @@ func (a *actions) removeRelease() []deferred {
 			)
 		}
 	}
-	// The platform objects the releases don't render.
-	for _, key := range slices.Sorted(maps.Keys(platform)) {
-		kind, rest, _ := strings.Cut(key, "/")
-		ns, name, _ := strings.Cut(rest, "/")
-		later = append(later, deferred{kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: ns, Name: name}, handover + ", if it exists"})
+	// The server's TLS Secret, when the releases don't render it.
+	if key := kindSecret + "/" + a.in.SystemNamespace + "/" + a.in.ServerTLSSecret; a.in.ServerTLSSecret != "" && platform[key] {
+		later = append(later, deferred{
+			kube.ObjRef{APIVersion: "v1", Kind: kindSecret, Namespace: a.in.SystemNamespace, Name: a.in.ServerTLSSecret}, handover + ", if it exists",
+		})
 	}
 	return later
+}
+
+// createPlatform lists the objects create-platform creates under v2's
+// names, from v1's, and its mark on the system namespace.
+func (a *actions) createPlatform() {
+	for _, r := range names.Platform() {
+		if r.Fate != names.Copied {
+			continue
+		}
+		why := fmt.Sprintf("from v1's %s %s: %s", r.Kind, r.V1, r.Reason)
+		if r.When != "" {
+			why += "; " + r.When
+		}
+		a.sw(StepCreatePlatform, planfile.VerbCreate, kube.ObjRef{APIVersion: "v1", Kind: r.Kind, Namespace: a.in.SystemNamespace, Name: r.V2}, why)
+	}
+	a.sw(StepCreatePlatform, planfile.VerbPatch, kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: a.in.SystemNamespace},
+		"annotated "+contract.SwitchedAnnotation+" with the migration's ID before v2 is installed in it, which v2's guards against running next to v1 accept, "+
+			"and labelled "+common.OriginLabel+"="+common.OriginV1+", which v2's telemetry reports as install_origin",
+	)
+	for _, ns := range a.in.DBNamespaces {
+		a.sw(StepCreatePlatform, planfile.VerbPatch, kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: ns},
+			"labelled "+names.V2(names.DBNamespaceMarker)+", by which v2 finds the namespaces it manages; v1's "+
+				names.V1(names.DBNamespaceMarker)+" stays until finalize",
+		)
+	}
 }
 
 // keptNamespaces returns the names of the namespaces switch keeps: the
@@ -456,6 +490,7 @@ func (a *actions) finalize() {
 			)
 		}
 	}
+	a.removeV1Platform()
 	secret := func(name string) kube.ObjRef {
 		return kube.ObjRef{APIVersion: "v1", Kind: kindSecret, Namespace: a.in.SystemNamespace, Name: name}
 	}
@@ -469,12 +504,12 @@ func (a *actions) finalize() {
 }
 
 func owners(r state.OwnerRefRecord) string {
-	names := make([]string, len(r.OwnerRefs))
+	out := make([]string, len(r.OwnerRefs))
 	for i, o := range r.OwnerRefs {
-		names[i] = o.Kind + " " + o.Name
+		out[i] = o.Kind + " " + o.Name
 	}
-	slices.Sort(names)
-	return fmt.Sprint(names)
+	slices.Sort(out)
+	return fmt.Sprint(out)
 }
 
 // platformObjects returns the platform objects of v1 that create-platform
@@ -483,12 +518,12 @@ func owners(r state.OwnerRefRecord) string {
 // certificate when it serves HTTPS.
 func (a *actions) platformObjects() map[string]bool {
 	m := make(map[string]bool)
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName, a.in.ServerTLSSecret} {
+	for _, name := range append(names.V1Platform(kindSecret), a.in.ServerTLSSecret) {
 		if name != "" {
 			m[kindSecret+"/"+a.in.SystemNamespace+"/"+name] = true
 		}
 	}
-	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
+	for _, name := range names.V1Platform("ConfigMap") {
 		m["ConfigMap/"+a.in.SystemNamespace+"/"+name] = true
 	}
 	return m
@@ -515,4 +550,28 @@ func (a *actions) add(phase, step string, verb planfile.Verb, obj kube.ObjRef, w
 	}
 	a.seen[key] = true
 	a.list = append(a.list, planfile.Action{Phase: phase, Step: step, Verb: verb, Object: obj, Why: why})
+}
+
+// removeV1Platform lists what finalize removes of v1 once its CRDs are
+// gone: its platform Secrets and ConfigMaps, which v2 has under its own
+// names, v1's marker on the DB namespaces, and the switched annotation of
+// the system namespace. The origin label stays.
+func (a *actions) removeV1Platform() {
+	for _, r := range names.Platform() {
+		if r.ID == names.InitialAdminPassword {
+			continue // v1 keeps it in the accounts Secret
+		}
+		a.add(state.PhaseFinalize, StepRemoveV1Platform, planfile.VerbDelete,
+			kube.ObjRef{APIVersion: "v1", Kind: r.Kind, Namespace: a.in.SystemNamespace, Name: r.V1},
+			"v1's, which v2 has as "+r.V2+", if it exists",
+		)
+	}
+	for _, ns := range a.in.DBNamespaces {
+		a.add(state.PhaseFinalize, StepRemoveV1Platform, planfile.VerbPatch, kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: ns},
+			"v1's marker "+names.V1(names.DBNamespaceMarker)+" removed, where v2's "+names.V2(names.DBNamespaceMarker)+" is",
+		)
+	}
+	a.add(state.PhaseFinalize, StepRemoveV1Platform, planfile.VerbPatch, kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: a.in.SystemNamespace},
+		contract.SwitchedAnnotation+" removed, which only matters while v1's CRDs exist; "+common.OriginLabel+" stays",
+	)
 }

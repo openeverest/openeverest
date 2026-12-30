@@ -31,8 +31,8 @@ export enum BackupTypeValues {
 }
 
 export enum RecoveryTargetValues {
-  latest = 'latest',
-  date = 'date',
+  latest = 'Latest',
+  date = 'Date',
 }
 
 export const schema = (pitrStorages: RestorePitrStorageOption[] = []) =>

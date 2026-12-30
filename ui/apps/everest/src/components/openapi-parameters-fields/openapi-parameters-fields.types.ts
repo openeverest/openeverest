@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { KeyValuePair } from '@percona/ui-lib';
+import { KeyValuePair } from '@openeverest/ui-lib';
 import { OpenApiConstraints } from 'components/ui-generator/utils/openapi-constraints';
 
 export enum OpenApiParameterKind {

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Button, Tooltip } from '@mui/material';
-import { GenericErrorIcon } from '@percona/ui-lib';
+import { GenericErrorIcon } from '@openeverest/ui-lib';
 import { NoMatch } from 'pages/404/NoMatch';
 import { useContext, useState } from 'react';
 import { ErrorContext } from 'utils/ErrorBoundaryProvider';

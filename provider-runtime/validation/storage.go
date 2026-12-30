@@ -22,8 +22,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // checkStorage refuses a Persistent storage whose size is not greater than
@@ -35,7 +35,7 @@ import (
 // size is checked here too. An Instance stored without a size before it was
 // required fails this check: the admission ratchet and SpecOutdated keep it
 // running while its storage is unchanged.
-func checkStorage(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.ErrorList {
+func checkStorage(in *oecorev1.Instance, spec *oecorev1.ProviderSpec) field.ErrorList {
 	// The topology the provider runs: an Instance without a topology type
 	// runs the default one.
 	topologyName := in.GetTopologyType()
@@ -53,7 +53,7 @@ func checkStorage(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.Erro
 		}
 		path := componentsPath.Key(name).Child("storage")
 		storageType := effectiveStorageType(storage)
-		if storageType == v1alpha1.StorageTypePersistent {
+		if storageType == oecorev1.StorageTypePersistent {
 			if storage.Size.Sign() <= 0 {
 				errs = append(errs, field.Invalid(path.Child("size"), storage.Size.String(), "must be greater than 0"))
 			}
@@ -75,7 +75,7 @@ func checkStorage(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.Erro
 func unsupportedStorageType(
 	path *field.Path,
 	provider, component, topology string,
-	storageType v1alpha1.StorageType,
+	storageType oecorev1.StorageType,
 ) *field.Error {
 	detail := fmt.Sprintf("provider %s does not support %s storage for component %s", provider, storageType, component)
 	if topology != "" {
@@ -91,8 +91,8 @@ func unsupportedStorageType(
 // or a declaration of storage as a whole, does not accept it, so a type
 // added to the API later is refused until a provider lists it. Run applies
 // it to every component.
-func DeclaresStorageType(supported *common.ParametersSchema, storageType v1alpha1.StorageType) bool {
-	if storageType == v1alpha1.StorageTypePersistent {
+func DeclaresStorageType(supported *common.ParametersSchema, storageType oecorev1.StorageType) bool {
+	if storageType == oecorev1.StorageTypePersistent {
 		return true
 	}
 	if supported == nil || supported.OpenAPIV3Schema == nil {
@@ -121,7 +121,7 @@ func DeclaresStorageType(supported *common.ParametersSchema, storageType v1alpha
 // At admission, Run builds previous from the stored Instance: the types its
 // status records, then its spec. The reconciler builds it with
 // RecordedStorageTypes from the types the Instance's status records.
-func CheckStorageTypes(path *field.Path, in *v1alpha1.Instance, previous map[string]v1alpha1.StorageType) field.ErrorList {
+func CheckStorageTypes(path *field.Path, in *oecorev1.Instance, previous map[string]oecorev1.StorageType) field.ErrorList {
 	var errs field.ErrorList
 	for _, name := range slices.Sorted(maps.Keys(in.Spec.Components)) {
 		was, ok := previous[name]
@@ -130,7 +130,7 @@ func CheckStorageTypes(path *field.Path, in *v1alpha1.Instance, previous map[str
 			continue
 		}
 		if was == "" {
-			was = v1alpha1.StorageTypePersistent
+			was = oecorev1.StorageTypePersistent
 		}
 		if now := effectiveStorageType(storage); now != was {
 			errs = append(errs, field.Forbidden(path.Key(name).Child("storage", "type"), fmt.Sprintf(
@@ -151,8 +151,8 @@ func CheckStorageTypes(path *field.Path, in *v1alpha1.Instance, previous map[str
 //
 // The reconciler passes the result to CheckStorageTypes. Admission uses it
 // too, before it falls back to the stored spec.
-func RecordedStorageTypes(in *v1alpha1.Instance, recorded []v1alpha1.ComponentStatus) map[string]v1alpha1.StorageType {
-	previous := make(map[string]v1alpha1.StorageType, len(recorded))
+func RecordedStorageTypes(in *oecorev1.Instance, recorded []oecorev1.ComponentStatus) map[string]oecorev1.StorageType {
+	previous := make(map[string]oecorev1.StorageType, len(recorded))
 	for _, record := range recorded {
 		now, ok := in.Spec.Components[record.Name]
 		switch {
@@ -175,7 +175,7 @@ func RecordedStorageTypes(in *v1alpha1.Instance, recorded []v1alpha1.ComponentSt
 // drop its storage, and when its storage was Persistent without a size.
 // Only an Instance stored before the size was required has one, and alpha.2
 // had no storage.type, so its storage: {} may be what Ephemeral now says.
-func storageTypesBefore(in, old *v1alpha1.Instance) map[string]v1alpha1.StorageType {
+func storageTypesBefore(in, old *oecorev1.Instance) map[string]oecorev1.StorageType {
 	previous := RecordedStorageTypes(in, old.Status.Components)
 	recorded := make(map[string]bool, len(old.Status.Components))
 	for _, c := range old.Status.Components {
@@ -202,9 +202,9 @@ func componentTypeChanged(was, now string) bool {
 }
 
 // effectiveStorageType is the type of storage, Persistent when it is unset.
-func effectiveStorageType(storage *v1alpha1.Storage) v1alpha1.StorageType {
+func effectiveStorageType(storage *oecorev1.Storage) oecorev1.StorageType {
 	if storage.Type == "" {
-		return v1alpha1.StorageTypePersistent
+		return oecorev1.StorageTypePersistent
 	}
 	return storage.Type
 }

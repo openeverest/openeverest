@@ -15,6 +15,7 @@
 package plan
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"strings"
@@ -87,7 +88,7 @@ func TestBuild(t *testing.T) {
 		assert.NotEmpty(t, e.ArchiveSHA256)
 		require.NoError(t, planfile.VerifyChart(in.Workdir, e), "the chart is kept in the work directory")
 	}
-	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=provider-percona-postgresql"}
+	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=percona-postgresql"}
 	assert.Equal(t, want, names, "in install order, with the names of the Providers they install")
 	require.NoError(t, planfile.VerifyChart(in.Workdir, l.Core))
 	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
@@ -377,6 +378,24 @@ func TestBuildNoBackupClass(t *testing.T) {
 	require.ErrorContains(t, err, "installs no BackupClass")
 }
 
+// TestBuildRefusesPreGAProviderName checks that plan refuses a provider
+// release whose Provider isn't named as in OpenEverest 2: adopt would
+// write that name on every Instance of its engine.
+func TestBuildRefusesPreGAProviderName(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+	in := testInput(t, c, false)
+	releases := percona(t, false)
+	pxc := releases[0].chart
+	for _, f := range pxc.Templates {
+		f.Data = bytes.ReplaceAll(f.Data, []byte("name: percona-xtradb-cluster\n"), []byte("name: provider-percona-xtradb-cluster\n"))
+	}
+	in.Selection, in.Charts = testSelection(releases...)
+
+	_, err := Build(t.Context(), c, in)
+	require.ErrorContains(t, err, "installs the Provider provider-percona-xtradb-cluster, not percona-xtradb-cluster")
+}
+
 func TestBuildCoreChart(t *testing.T) {
 	t.Parallel()
 	c := v1test.NewClient(t, nil, installation(t)...)
@@ -386,7 +405,7 @@ func TestBuildCoreChart(t *testing.T) {
 		in := testInput(t, c, false)
 		in.Core.Path = coreChartDir(t, "1.17.1")
 		_, err := Build(t.Context(), c, in)
-		require.ErrorContains(t, err, "not openeverest 2.x")
+		require.ErrorContains(t, err, "not openeverest with appVersion 2.x")
 	})
 	t.Run("development build", func(t *testing.T) {
 		t.Parallel()

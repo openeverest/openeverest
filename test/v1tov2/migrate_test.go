@@ -43,10 +43,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -75,10 +78,10 @@ func init() {
 //
 //nolint:gochecknoglobals // constants.
 var (
-	instanceGVK     = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Instance"}
-	backupGVK       = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Backup"}
-	backupImportGVK = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "BackupImport"}
-	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Restore"}
+	instanceGVK     = schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Instance"}
+	backupGVK       = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Backup"}
+	backupImportGVK = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "BackupImport"}
+	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Restore"}
 )
 
 // migrationTool returns the tool with the work directory the whole
@@ -94,29 +97,6 @@ func migrationTool(t *testing.T) *framework.Tool {
 // one after the other, each may wait for its takeover up to 20 minutes,
 // and a single-node PXC can take most of that to recover from the roll.
 const adoptToolTimeout = 40 * time.Minute
-
-// migrationCoreChart returns the OpenEverest chart plan installs, which a
-// build of the tool from a checkout can't name: E2E_CORE_CHART, or else
-// the release E2E_CORE_CHART_VERSION names, by default the latest v2
-// release, downloaded to the artifacts.
-func migrationCoreChart(ctx context.Context, t *testing.T) string {
-	t.Helper()
-	if p := os.Getenv("E2E_CORE_CHART"); p != "" {
-		return p
-	}
-	version := os.Getenv("E2E_CORE_CHART_VERSION")
-	if version == "" {
-		version = "2.0.0-alpha.2"
-	}
-	p := filepath.Join(cfg.Artifacts, "openeverest-"+version+".tgz")
-	if _, err := os.Stat(p); err == nil { //nolint:gosec // a file in the artifacts directory.
-		return p
-	}
-	data, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, version)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(p, data, 0o600)) //nolint:gosec // a file in the artifacts directory.
-	return p
-}
 
 // pgProviderVersion is the PostgreSQL provider release the migration
 // lanes pin with --provider: E2E_PG_PROVIDER, by default 0.8.0. Provider
@@ -354,11 +334,12 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
-	args := append([]string{"run", "--yes", "--until", "switch", "--core-chart", migrationCoreChart(ctx, t)}, providerPins()...)
+	args := append([]string{"run", "--yes", "--until", "switch", "--core-chart", coreChart(ctx, t).Path}, providerPins()...)
 	res, err := tool.Run(ctx, args...)
 	require.NoError(t, err)
 	writeArtifact(t, "run-until-switch.txt", res.String())
 	require.Equal(t, 0, res.ExitCode, res.String())
+	checkCoreImages(ctx, t)
 	checkMonitoringSwitched(ctx, t, tool)
 
 	stats := writers.Stop()
@@ -1144,7 +1125,7 @@ func restoredInstance(ctx context.Context, d *framework.Database, backup string)
 			continue
 		}
 		if _, ok := m["service"]; ok {
-			m["service"] = map[string]any{"serviceType": "ClusterIP"}
+			m["service"] = map[string]any{"type": "ClusterIP"}
 		}
 		if d.Engine == framework.PXC && name == "engine" {
 			for _, kind := range []string{"requests", "limits"} {
@@ -1233,6 +1214,23 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 	ns := &corev1.Namespace{}
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: framework.SystemNamespace}, ns))
 	assert.Equal(t, baselineSystemNamespaceUID, ns.UID, "the system namespace was re-created")
+	assert.NotContains(t, ns.Annotations, contract.SwitchedAnnotation, "v1's CRDs are gone, and the switched annotation with them")
+	assert.Equal(t, common.OriginV1, ns.Labels[common.OriginLabel], "telemetry reports a migrated install")
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, name := range names.V1Platform(kind) {
+			_, err := framework.Get(ctx, cluster.Client, schema.GroupVersionKind{Version: "v1", Kind: kind}, framework.SystemNamespace, name)
+			assert.True(t, apierrors.IsNotFound(err), "v1's %s %s remains", kind, name)
+		}
+	}
+	namespaces := &corev1.NamespaceList{}
+	require.NoError(t, cluster.Client.List(ctx, namespaces, client.MatchingLabels{inventory.DBNamespaceLabel: inventory.DBNamespaceLabelValue}))
+	for _, n := range namespaces.Items {
+		assert.Fail(t, "v1's marker remains", "the namespace %s still has %s=%s", n.Name, inventory.DBNamespaceLabel, inventory.DBNamespaceLabelValue)
+	}
+	for _, name := range installation.V1.DBNamespaces() {
+		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: name}, ns))
+		assert.Equal(t, common.ManagedNamespaceValue, ns.Labels[common.ManagedNamespaceLabel], "v2 manages the DB namespace %s", name)
+	}
 }
 
 // v1ChartPrefixes are the charts of v1 releases, with their version as

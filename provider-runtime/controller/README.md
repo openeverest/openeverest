@@ -21,7 +21,7 @@ The `Context` struct is the main interface for provider code:
 type Context struct {
     ctx          context.Context
     client       client.Client
-    in           *v1alpha1.Instance
+    in           *oecorev1.Instance
     providerName string
 }
 
@@ -60,7 +60,7 @@ controller, and from then on it is deleted with the Instance:
 ```yaml
 metadata:
   ownerReferences:
-  - apiVersion: core.openeverest.io/v1alpha1
+  - apiVersion: core.openeverest.io/v1
     kind: Instance
     name: orders
     uid: <the Instance's metadata.uid>
@@ -167,7 +167,7 @@ func (p *MyProvider) Status(c *controller.Context) (controller.Status, error) {
     case db.Status.Upgrading:
         return controller.Progressing("Rolling out the new version").
             WithAvailable(controller.Available).
-            WithOperation(v1alpha1.ConditionUpgrading, "RollingUpdate", db.Status.Message), nil
+            WithOperation(oecorev1.ConditionUpgrading, "RollingUpdate", db.Status.Message), nil
     case db.Status.Error != "":
         return controller.Progressing("Waiting for the cluster").
             WithProblem("ReplicationBroken", db.Status.Error), nil

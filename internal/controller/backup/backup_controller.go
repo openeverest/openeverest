@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // BackupReconciler reconciles Backup resources. The provider that executes a
@@ -43,9 +43,9 @@ type BackupReconciler struct {
 func (r *BackupReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("Backup").
-		For(&backupv1alpha1.Backup{}).
-		Watches(&backupv1alpha1.BackupClass{},
-			operationsFor[backupv1alpha1.BackupList](mgr.GetClient(), false, backupNamesClass),
+		For(&backupv1.Backup{}).
+		Watches(&backupv1.BackupClass{},
+			operationsFor[backupv1.BackupList](mgr.GetClient(), false, backupNamesClass),
 			builder.WithPredicates(referentAppearedOrGone()),
 		).
 		Complete(r)
@@ -71,16 +71,16 @@ func (r *BackupReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		logger.Info("Reconciled")
 	}()
 
-	backup := &backupv1alpha1.Backup{}
+	backup := &backupv1.Backup{}
 	if err := r.Client.Get(ctx, req.NamespacedName, backup); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
 	if !backup.GetDeletionTimestamp().IsZero() {
-		if backup.Status.State == backupv1alpha1.BackupStateDeleting {
+		if backup.Status.State == backupv1.BackupStateDeleting {
 			return ctrl.Result{}, nil
 		}
-		backup.Status.State = backupv1alpha1.BackupStateDeleting
+		backup.Status.State = backupv1.BackupStateDeleting
 		if err := r.Client.Status().Update(ctx, backup); err != nil {
 			logger.Error(err, "Failed to update backup status to Deleting")
 			return ctrl.Result{}, err
@@ -93,21 +93,21 @@ func (r *BackupReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, err
 	}
 
-	if backup.Status.State == backupv1alpha1.BackupStateSucceeded ||
-		backup.Status.State == backupv1alpha1.BackupStateFailed {
+	if backup.Status.State == backupv1.BackupStateSucceeded ||
+		backup.Status.State == backupv1.BackupStateFailed {
 		// Already complete, no need to reconcile again.
 		return ctrl.Result{}, nil
 	}
 
 	if err := r.Client.Get(ctx, client.ObjectKey{
 		Name: backup.Spec.ClassRef.Name,
-	}, &backupv1alpha1.BackupClass{}); err != nil {
+	}, &backupv1.BackupClass{}); err != nil {
 		// Nobody else knows which controller owns the Backup until its class
 		// exists, so it waits here.
 		if apierrors.IsNotFound(err) {
-			backup.Status.State = backupv1alpha1.BackupStatePending
+			backup.Status.State = backupv1.BackupStatePending
 			backup.Status.Message = fmt.Sprintf("backup class %s not found", backup.Spec.ClassRef.Name)
-			backup.Status.LastObservedGeneration = backup.GetGeneration()
+			backup.Status.ObservedGeneration = backup.GetGeneration()
 			return ctrl.Result{}, r.Client.Status().Update(ctx, backup)
 		}
 		return ctrl.Result{}, fmt.Errorf("failed to get backup class: %w", err)
@@ -120,9 +120,9 @@ func (r *BackupReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 // ensureInstanceNameLabel ensures that the Backup resource has the instance name
 // label, used for filtering backups by instance using label selectors.
-func (r *BackupReconciler) ensureInstanceNameLabel(ctx context.Context, backup *backupv1alpha1.Backup) error {
+func (r *BackupReconciler) ensureInstanceNameLabel(ctx context.Context, backup *backupv1.Backup) error {
 	// External backups have no Instance to label.
-	if backup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+	if backup.Spec.Origin.Type == backupv1.BackupOriginTypeExternal {
 		return nil
 	}
 

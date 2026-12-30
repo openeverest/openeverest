@@ -37,10 +37,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // admissionTestProvider rejects an even engine replica count, and a version
@@ -64,14 +64,14 @@ func (p *admissionTestProvider) Validate(in controller.ValidationInput) controll
 	return controller.ValidationResult{Errors: errs, Warnings: p.warnings}
 }
 
-func admissionInstance(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
-	in := &v1alpha1.Instance{
-		TypeMeta:   metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance"},
+func admissionInstance(mutate func(*oecorev1.Instance)) *oecorev1.Instance {
+	in := &oecorev1.Instance{
+		TypeMeta:   metav1.TypeMeta{APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance"},
 		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "team-a"},
-		Spec: v1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: "test-provider"},
 			Version:     "7.0",
-			Components:  map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}},
+			Components:  map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}},
 		},
 	}
 	if mutate != nil {
@@ -80,15 +80,15 @@ func admissionInstance(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
 	return in
 }
 
-func withReplicas(n int32) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) {
-		in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Replicas: &n}
+func withReplicas(n int32) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Spec.Components["engine"] = oecorev1.ComponentSpec{Replicas: &n}
 	}
 }
 
-func admissionRequest(t *testing.T, in, old *v1alpha1.Instance) admission.Request {
+func admissionRequest(t *testing.T, in, old *oecorev1.Instance) admission.Request {
 	t.Helper()
-	raw := func(o *v1alpha1.Instance) runtime.RawExtension {
+	raw := func(o *oecorev1.Instance) runtime.RawExtension {
 		if o == nil {
 			return runtime.RawExtension{}
 		}
@@ -117,19 +117,19 @@ func newInstanceAdmission(p providerAdapter, objs ...client.Object) *instanceAdm
 	}
 }
 
-func testProviderCR() *v1alpha1.Provider {
-	return &v1alpha1.Provider{
+func testProviderCR() *oecorev1.Provider {
+	return &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
-		Spec: v1alpha1.ProviderSpec{
-			Components: map[string]v1alpha1.Component{"engine": {Type: "db"}},
-			Versions:   []v1alpha1.VersionBundle{{Name: "7.0"}, {Name: "8.0"}},
-			Lifecycle:  &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}},
+		Spec: oecorev1.ProviderSpec{
+			Components: map[string]oecorev1.Component{"engine": {Type: "db"}},
+			Versions:   []oecorev1.VersionBundle{{Name: "7.0"}, {Name: "8.0"}},
+			Lifecycle:  &oecorev1.ProviderLifecycle{Stop: &oecorev1.ProviderLifecycleStop{}},
 		},
 	}
 }
 
-func withStopped(in *v1alpha1.Instance) {
-	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+func withStopped(in *oecorev1.Instance) {
+	in.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{RunPolicy: oecorev1.InstanceLifecycleRunPolicyStopped}
 }
 
 func causeFields(resp admission.Response) []string {
@@ -148,8 +148,8 @@ func TestInstanceAdmission(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		in          *v1alpha1.Instance
-		old         *v1alpha1.Instance
+		in          *oecorev1.Instance
+		old         *oecorev1.Instance
 		noProvider  bool
 		wantAllowed bool
 		wantCauses  []string
@@ -174,20 +174,20 @@ func TestInstanceAdmission(t *testing.T) {
 		},
 		{
 			name:       "catalog error, before Validate",
-			in:         admissionInstance(func(in *v1alpha1.Instance) { in.Spec.Version = "9.0" }),
+			in:         admissionInstance(func(in *oecorev1.Instance) { in.Spec.Version = "9.0" }),
 			wantCauses: []string{"spec.version"},
 		},
 		{
 			name:        "another provider's Instance",
-			in:          admissionInstance(func(in *v1alpha1.Instance) { in.Spec.ProviderRef.Name = "other" }),
+			in:          admissionInstance(func(in *oecorev1.Instance) { in.Spec.ProviderRef.Name = "other" }),
 			wantAllowed: true,
 		},
 		{
 			name: "Instance being deleted",
-			in: admissionInstance(func(in *v1alpha1.Instance) {
+			in: admissionInstance(func(in *oecorev1.Instance) {
 				now := metav1.Now()
 				in.DeletionTimestamp = &now
-				in.Finalizers = []string{finalizerName}
+				in.Finalizers = []string{instanceFinalizer.name()}
 				in.Spec.Version = "9.0"
 			}),
 			wantAllowed: true,
@@ -214,7 +214,7 @@ func TestInstanceAdmission(t *testing.T) {
 		},
 		{
 			name:       "update sees the previous Instance",
-			in:         admissionInstance(func(in *v1alpha1.Instance) { in.Spec.Version = "8.0" }),
+			in:         admissionInstance(func(in *oecorev1.Instance) { in.Spec.Version = "8.0" }),
 			old:        admissionInstance(nil),
 			wantCauses: []string{"spec.version"},
 			wantCalls:  2,
@@ -228,7 +228,7 @@ func TestInstanceAdmission(t *testing.T) {
 		},
 		{
 			name:       "update changes a stopped Instance",
-			in:         admissionInstance(func(in *v1alpha1.Instance) { withStopped(in); withReplicas(5)(in) }),
+			in:         admissionInstance(func(in *oecorev1.Instance) { withStopped(in); withReplicas(5)(in) }),
 			old:        admissionInstance(withStopped),
 			wantCauses: []string{"spec.components"},
 			wantCalls:  1,
@@ -266,24 +266,24 @@ func TestInstanceAdmission(t *testing.T) {
 // of storage type is refused.
 func TestInstanceAdmissionStorage(t *testing.T) {
 	t.Parallel()
-	withStorage := func(storage *v1alpha1.Storage, replicas int32) func(*v1alpha1.Instance) {
-		return func(in *v1alpha1.Instance) {
-			in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Replicas: &replicas, Storage: storage}
+	withStorage := func(storage *oecorev1.Storage, replicas int32) func(*oecorev1.Instance) {
+		return func(in *oecorev1.Instance) {
+			in.Spec.Components["engine"] = oecorev1.ComponentSpec{Replicas: &replicas, Storage: storage}
 		}
 	}
-	unsized := &v1alpha1.Storage{}
-	sized := &v1alpha1.Storage{Size: resource.MustParse("10Gi")}
-	recordedPersistent := func(in *v1alpha1.Instance) {
-		in.Status.Components = []v1alpha1.ComponentStatus{{
-			Name: "engine", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent},
+	unsized := &oecorev1.Storage{}
+	sized := &oecorev1.Storage{Size: resource.MustParse("10Gi")}
+	recordedPersistent := func(in *oecorev1.Instance) {
+		in.Status.Components = []oecorev1.ComponentStatus{{
+			Name: "engine", Storage: &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypePersistent},
 		}}
 	}
-	ephemeral := &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral}
+	ephemeral := &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}
 
 	tests := []struct {
 		name        string
-		in          *v1alpha1.Instance
-		old         *v1alpha1.Instance
+		in          *oecorev1.Instance
+		old         *oecorev1.Instance
 		wantAllowed bool
 		wantCauses  []string
 	}{
@@ -343,7 +343,7 @@ func TestInstanceAdmissionStorage(t *testing.T) {
 	}
 	provider := testProviderCR()
 	provider.Spec.DefaultTopology = "standalone"
-	provider.Spec.Topologies = map[string]v1alpha1.Topology{"standalone": {Components: map[string]v1alpha1.TopologyComponent{
+	provider.Spec.Topologies = map[string]oecorev1.Topology{"standalone": {Components: map[string]oecorev1.TopologyComponent{
 		"engine": {SupportedFields: &common.ParametersSchema{OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 			Properties: map[string]apiextensionsv1.JSONSchemaProps{
 				"replicas": {},
@@ -372,16 +372,16 @@ func TestInstanceAdmissionStorage(t *testing.T) {
 // no longer declares it, while the change away from it is still refused.
 func TestInstanceAdmissionRatchetsUndeclaredEphemeral(t *testing.T) {
 	t.Parallel()
-	ephemeral := func(replicas int32) func(*v1alpha1.Instance) {
-		return func(in *v1alpha1.Instance) {
-			in.Spec.Components["engine"] = v1alpha1.ComponentSpec{
-				Replicas: &replicas, Storage: &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral},
+	ephemeral := func(replicas int32) func(*oecorev1.Instance) {
+		return func(in *oecorev1.Instance) {
+			in.Spec.Components["engine"] = oecorev1.ComponentSpec{
+				Replicas: &replicas, Storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral},
 			}
 		}
 	}
-	sized := func(in *v1alpha1.Instance) {
-		in.Spec.Components["engine"] = v1alpha1.ComponentSpec{
-			Replicas: new(int32(3)), Storage: &v1alpha1.Storage{Size: resource.MustParse("10Gi")},
+	sized := func(in *oecorev1.Instance) {
+		in.Spec.Components["engine"] = oecorev1.ComponentSpec{
+			Replicas: new(int32(3)), Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 		}
 	}
 	a := newInstanceAdmission(&admissionTestProvider{}, testProviderCR())
@@ -409,25 +409,25 @@ func TestInstanceAdmissionTopology(t *testing.T) {
 	t.Parallel()
 
 	provider := testProviderCR()
-	topology := v1alpha1.Topology{Components: map[string]v1alpha1.TopologyComponent{"engine": {}}}
-	provider.Spec.Topologies = map[string]v1alpha1.Topology{"replicaSet": topology, "sharded": topology}
+	topology := oecorev1.Topology{Components: map[string]oecorev1.TopologyComponent{"engine": {}}}
+	provider.Spec.Topologies = map[string]oecorev1.Topology{"replicaSet": topology, "sharded": topology}
 	provider.Spec.DefaultTopology = "replicaSet"
 	// instance returns an Instance whose spec sets specType and whose status
 	// records recorded; empty means unset.
-	instance := func(specType, recorded string) *v1alpha1.Instance {
-		return admissionInstance(func(in *v1alpha1.Instance) {
+	instance := func(specType, recorded string) *oecorev1.Instance {
+		return admissionInstance(func(in *oecorev1.Instance) {
 			if specType != "" {
-				in.Spec.Topology = &v1alpha1.TopologySpec{Type: specType}
+				in.Spec.Topology = &oecorev1.TopologySpec{Type: specType}
 			}
 			if recorded != "" {
-				in.Status.Topology = &v1alpha1.TopologyStatus{Type: recorded}
+				in.Status.Topology = &oecorev1.TopologyStatus{Type: recorded}
 			}
 		})
 	}
 
 	tests := []struct {
 		name        string
-		in, old     *v1alpha1.Instance
+		in, old     *oecorev1.Instance
 		wantAllowed bool
 	}{
 		{
@@ -460,8 +460,8 @@ func TestInstanceAdmissionTopology(t *testing.T) {
 		},
 		{
 			name: "never reconciled: an update that keeps a type other than the default",
-			in: admissionInstance(func(in *v1alpha1.Instance) {
-				in.Spec.Topology = &v1alpha1.TopologySpec{Type: "sharded"}
+			in: admissionInstance(func(in *oecorev1.Instance) {
+				in.Spec.Topology = &oecorev1.TopologySpec{Type: "sharded"}
 				withReplicas(5)(in)
 			}),
 			old:         instance("sharded", ""),
@@ -512,29 +512,29 @@ func TestInstanceAdmissionWarnsOnRemovedResourcesOrSchedulingPolicy(t *testing.T
 	t.Parallel()
 	limits := &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}}
 	policy := &common.SchedulingPolicy{NodeSelector: map[string]string{"disk": "ssd"}}
-	components := func(specs map[string]v1alpha1.ComponentSpec) func(*v1alpha1.Instance) {
-		return func(in *v1alpha1.Instance) { in.Spec.Components = specs }
+	components := func(specs map[string]oecorev1.ComponentSpec) func(*oecorev1.Instance) {
+		return func(in *oecorev1.Instance) { in.Spec.Components = specs }
 	}
-	set := v1alpha1.ComponentSpec{Replicas: new(int32(3)), Resources: limits, SchedulingPolicy: policy}
-	bare := v1alpha1.ComponentSpec{Replicas: new(int32(3))}
-	empty := v1alpha1.ComponentSpec{
+	set := oecorev1.ComponentSpec{Replicas: new(int32(3)), Resources: limits, SchedulingPolicy: policy}
+	bare := oecorev1.ComponentSpec{Replicas: new(int32(3))}
+	empty := oecorev1.ComponentSpec{
 		Replicas: new(int32(3)), Resources: &corev1.ResourceRequirements{}, SchedulingPolicy: &common.SchedulingPolicy{},
 	}
 
 	tests := []struct {
 		name         string
-		old          *v1alpha1.Instance
-		in           *v1alpha1.Instance
+		old          *oecorev1.Instance
+		in           *oecorev1.Instance
 		wantWarnings []string
 	}{
 		{
 			name: "create",
-			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare})),
+			in:   admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": bare})),
 		},
 		{
 			name: "both removed",
-			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set, "proxy": set})),
-			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare, "proxy": set})),
+			old:  admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": set, "proxy": set})),
+			in:   admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": bare, "proxy": set})),
 			wantWarnings: []string{
 				"spec.components[engine].resources was removed, so the component runs with no requests or limits",
 				"spec.components[engine].schedulingPolicy was removed, so the provider's default placement applies",
@@ -542,8 +542,8 @@ func TestInstanceAdmissionWarnsOnRemovedResourcesOrSchedulingPolicy(t *testing.T
 		},
 		{
 			name: "components in name order",
-			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"proxy": {Resources: limits}, "engine": {SchedulingPolicy: policy}})),
-			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"proxy": {}, "engine": {}})),
+			old:  admissionInstance(components(map[string]oecorev1.ComponentSpec{"proxy": {Resources: limits}, "engine": {SchedulingPolicy: policy}})),
+			in:   admissionInstance(components(map[string]oecorev1.ComponentSpec{"proxy": {}, "engine": {}})),
 			wantWarnings: []string{
 				"spec.components[engine].schedulingPolicy was removed, so the provider's default placement applies",
 				"spec.components[proxy].resources was removed, so the component runs with no requests or limits",
@@ -551,18 +551,18 @@ func TestInstanceAdmissionWarnsOnRemovedResourcesOrSchedulingPolicy(t *testing.T
 		},
 		{
 			name: "set to empty, which means none",
-			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set})),
-			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": empty})),
+			old:  admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": set})),
+			in:   admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": empty})),
 		},
 		{
 			name: "changed",
-			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare})),
-			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set})),
+			old:  admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": bare})),
+			in:   admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": set})),
 		},
 		{
 			name: "the whole component removed",
-			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare, "proxy": set})),
-			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare})),
+			old:  admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": bare, "proxy": set})),
+			in:   admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": bare})),
 		},
 	}
 	for _, tc := range tests {
@@ -579,8 +579,8 @@ func TestInstanceAdmissionWarnsOnRemovedResourcesOrSchedulingPolicy(t *testing.T
 	t.Run("a denial carries the warning too", func(t *testing.T) {
 		t.Parallel()
 		a := newInstanceAdmission(&admissionTestProvider{}, testProviderCR())
-		old := admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set}))
-		in := admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(2))}}))
+		old := admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": set}))
+		in := admissionInstance(components(map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(2))}}))
 
 		resp := a.Handle(t.Context(), admissionRequest(t, in, old))
 		assert.False(t, resp.Allowed)
@@ -593,36 +593,36 @@ type admissionBackupProvider struct {
 	admissionTestProvider
 }
 
-func (p *admissionBackupProvider) SyncBackup(*controller.Context, *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *admissionBackupProvider) SyncBackup(*controller.Context, *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	return controller.BackupExecutionStatus{}, nil
 }
 
-func (p *admissionBackupProvider) SyncRestore(*controller.Context, *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+func (p *admissionBackupProvider) SyncRestore(*controller.Context, *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
 	return controller.RestoreExecutionStatus{}, nil
 }
 
-func (p *admissionBackupProvider) CleanupBackup(*controller.Context, *backupv1alpha1.Backup) (bool, error) {
+func (p *admissionBackupProvider) CleanupBackup(*controller.Context, *backupv1.Backup) (bool, error) {
 	return true, nil
 }
 
-func (p *admissionBackupProvider) CleanupRestore(*controller.Context, *backupv1alpha1.Restore) (bool, error) {
+func (p *admissionBackupProvider) CleanupRestore(*controller.Context, *backupv1.Restore) (bool, error) {
 	return true, nil
 }
 
 func TestInstanceAdmissionBackupClass(t *testing.T) {
 	t.Parallel()
-	limited := func() *backupv1alpha1.BackupClass {
+	limited := func() *backupv1.BackupClass {
 		bc := compatibleBackupClass()
-		bc.Spec.ProviderManaged.Limits = &backupv1alpha1.BackupClassLimits{MaxStorages: new(int32(1))}
+		bc.Spec.ProviderManaged.Limits = &backupv1.BackupClassLimits{MaxStorages: new(int32(1))}
 		return bc
 	}
-	ours := func(c backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
-		return judged(testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), "test-provider", c, reason)
+	ours := func(c common.Compatibility, reason string) *backupv1.BackupClass {
+		return judged(testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"), "test-provider", c, reason)
 	}
-	otherProvider := func() *backupv1alpha1.BackupClass {
-		return judged(testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "other"), "other", backupv1alpha1.CompatibilityCompatible, "")
+	otherProvider := func() *backupv1.BackupClass {
+		return judged(testBackupClass(backupv1.BackupExecutionModeProviderManaged, "other"), "other", common.CompatibilityCompatible, "")
 	}
-	stale := func() *backupv1alpha1.BackupClass {
+	stale := func() *backupv1.BackupClass {
 		bc := compatibleBackupClass()
 		bc.Generation = 2
 		return bc
@@ -635,9 +635,9 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		in           *v1alpha1.Instance
-		old          *v1alpha1.Instance
-		class        *backupv1alpha1.BackupClass
+		in           *oecorev1.Instance
+		old          *oecorev1.Instance
+		class        *backupv1.BackupClass
 		wantAllowed  bool
 		wantCauses   []string
 		wantWarnings []string
@@ -653,13 +653,13 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 			// not know is no reason to reject.
 			name:        "compatible class of an execution mode the runtime does not know",
 			in:          admissionInstance(withBackup(true, "s3-a")),
-			class:       judged(testBackupClass(otherMode), "test-provider", backupv1alpha1.CompatibilityCompatible, ""),
+			class:       judged(testBackupClass(otherMode), "test-provider", common.CompatibilityCompatible, ""),
 			wantAllowed: true,
 		},
 		{
 			name:        "pending class",
 			in:          admissionInstance(withBackup(true, "s3-a")),
-			class:       ours(backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted),
+			class:       ours(common.CompatibilityPending, backupv1.ReasonClassNotAccepted),
 			wantAllowed: true,
 			wantWarnings: []string{
 				"backup class pbm is pending for provider test-provider, which holds the instance until it is compatible: ClassNotAccepted",
@@ -668,7 +668,7 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 		{
 			name:        "class not judged yet",
 			in:          admissionInstance(withBackup(true, "s3-a")),
-			class:       testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
+			class:       testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"),
 			wantAllowed: true,
 			wantWarnings: []string{
 				"backup class pbm is pending for provider test-provider, which holds the instance until it is compatible: " +
@@ -688,7 +688,7 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 		{
 			name:       "incompatible class",
 			in:         admissionInstance(withBackup(true, "s3-a")),
-			class:      ours(backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift),
+			class:      ours(common.CompatibilityIncompatible, backupv1.ReasonSpecDrift),
 			wantCauses: []string{"spec.backup.classRef.name"},
 		},
 		{
@@ -717,7 +717,7 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 		},
 		{
 			name:        "update keeps an incompatibility the stored Instance had",
-			in:          admissionInstance(func(in *v1alpha1.Instance) { withBackup(true, "s3-a")(in); withReplicas(5)(in) }),
+			in:          admissionInstance(func(in *oecorev1.Instance) { withBackup(true, "s3-a")(in); withReplicas(5)(in) }),
 			old:         admissionInstance(withBackup(true, "s3-a")),
 			class:       otherProvider(),
 			wantAllowed: true,
@@ -744,10 +744,10 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 
 func TestInstanceAdmissionIncompatibleClassMessage(t *testing.T) {
 	t.Parallel()
-	bc := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
-	bc.Status.Providers = []backupv1alpha1.BackupClassProviderCompatibility{{
-		Name: "test-provider", Compatibility: backupv1alpha1.CompatibilityIncompatible, ClassGeneration: 1,
-		Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.supportsImport differs",
+	bc := testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider")
+	bc.Status.Providers = []common.ProviderVerdict{{
+		Name: "test-provider", Compatibility: common.CompatibilityIncompatible, ClassGeneration: 1,
+		Reason: backupv1.ReasonSpecDrift, Message: "spec.backupImport differs",
 	}}
 	a := newInstanceAdmission(&admissionBackupProvider{}, testProviderCR(), bc)
 
@@ -758,7 +758,7 @@ func TestInstanceAdmissionIncompatibleClassMessage(t *testing.T) {
 	require.NotNil(t, resp.Result.Details)
 	require.Len(t, resp.Result.Details.Causes, 1)
 	assert.Equal(t,
-		`Invalid value: "pbm": is incompatible with provider test-provider: SpecDrift: spec.supportsImport differs`,
+		`Invalid value: "pbm": is incompatible with provider test-provider: SpecDrift: spec.backupImport differs`,
 		resp.Result.Details.Causes[0].Message,
 	)
 }
@@ -778,7 +778,7 @@ func (p *admissionReferenceProvider) ValidateReferences(*controller.Context) (fi
 func TestInstanceAdmissionReferenceWarnings(t *testing.T) {
 	t.Parallel()
 	userSecret := field.NewPath("spec", "userSecretRef", "name")
-	withUserSecret := func(in *v1alpha1.Instance) { in.Spec.UserSecretRef = &common.SecretRef{Name: "orders-users"} }
+	withUserSecret := func(in *oecorev1.Instance) { in.Spec.UserSecretRef = &common.SecretRef{Name: "orders-users"} }
 
 	tests := []struct {
 		name         string

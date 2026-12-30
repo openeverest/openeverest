@@ -23,7 +23,7 @@ import (
 )
 
 // Tool is the name of the tool's binary, in the commands a Failure names.
-const Tool = "everest-v1-to-v2"
+const Tool = "openeverest-v1-to-v2"
 
 // IssuesURL is where to report what the tool can't fix.
 const IssuesURL = "https://github.com/openeverest/openeverest/issues"

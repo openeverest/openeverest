@@ -15,7 +15,9 @@
 import {expect, test} from '@fixtures'
 import type {CliHelper} from '@helpers/cliHelper';
 import {
+  ABSENT_MONITORING_CLASS,
   EVEREST_CI_NAMESPACE,
+  OPENEVEREST_NAMESPACE,
   TEST_PASSWORD,
   TEST_USER,
   TIMEOUTS,
@@ -42,7 +44,7 @@ const url = `/v1/clusters/main/namespaces/${EVEREST_CI_NAMESPACE}/monitoring-des
 
     return ((await response.json()) as {spec: Record<string, unknown>}).spec
   },
-  rbacConfigMap = 'configmap/everest-rbac --namespace everest-system',
+  rbacConfigMap = `configmap/openeverest-rbac --namespace ${OPENEVEREST_NAMESPACE}`,
   getRBAC = async (cli: CliHelper) => {
     const output = await cli.exec(`kubectl get ${rbacConfigMap} -o json`)
 
@@ -71,7 +73,7 @@ test.describe('Monitoring destination dryRun', () => {
   test('writes answer as they would and store nothing', async ({request}) => {
     const name = th.limitedSuffixedName('md-dry-run'),
       // The class need not exist: a destination is checked against it at reconcile time.
-      payload = {metadata: {name}, spec: {classRef: {name: 'pmm'}}}
+      payload = {metadata: {name}, spec: {classRef: {name: ABSENT_MONITORING_CLASS}}}
 
     try {
       await test.step('create stores nothing', async () => {
@@ -120,7 +122,7 @@ test.describe('Monitoring destination in use', () => {
 
     try {
       // The class need not exist: a destination is in use as soon as an Instance lists it.
-      await th.checkError(await request.post(url, {data: {metadata: {name}, spec: {classRef: {name: 'pmm'}}}}))
+      await th.checkError(await request.post(url, {data: {metadata: {name}, spec: {classRef: {name: ABSENT_MONITORING_CLASS}}}}))
       await th.checkError(await request.post(instancesURL, {
         data: {
           metadata: {name: instanceName},
@@ -166,7 +168,7 @@ test.describe('Monitoring destination in use', () => {
       presetSpec = await getPresetSpec(request)
 
     try {
-      await th.checkError(await request.post(url, {data: {metadata: {name}, spec: {classRef: {name: 'pmm'}}}}))
+      await th.checkError(await request.post(url, {data: {metadata: {name}, spec: {classRef: {name: ABSENT_MONITORING_CLASS}}}}))
       await th.checkError(await request.post(instancesURL, {
         data: {
           metadata: {name: instanceName},
@@ -230,7 +232,7 @@ test.describe('Monitoring destination Secret use', () => {
       payload = {
         metadata: {name},
         spec: {
-          classRef: {name: 'pmm'},
+          classRef: {name: ABSENT_MONITORING_CLASS},
           authentication: {mode: 'ServiceAccountToken', credentialsSecretRef: {name: secret}},
           parameters: {url: 'https://pmm.example.com'},
         },
@@ -241,15 +243,15 @@ test.describe('Monitoring destination Secret use', () => {
     try {
       await th.checkError(await request.post(url, {data: payload}))
 
-      // RBAC is off in the api-tests environment: turn it on, keeping the CI user's admin role, with a role that may
-      // update the destination and read its Secret, but not use it.
+      // RBAC is off on a fresh api-tests install, and may be on on one migrated from v1: turn it on, keeping the
+      // CI user's admin role, with a role that may update the destination and read its Secret, but not use it.
       await patchRBAC(cli, {
         enabled: 'true',
         'policy.csv': [
           rbac['policy.csv'] ?? '',
           `p, ${role}, monitoring-destinations, read, main/${EVEREST_CI_NAMESPACE}/${name}`,
           `p, ${role}, monitoring-destinations, update, main/${EVEREST_CI_NAMESPACE}/${name}`,
-          `p, ${role}, monitoring-classes, read, main/pmm`,
+          `p, ${role}, monitoring-classes, read, main/${ABSENT_MONITORING_CLASS}`,
           `p, ${role}, secrets, read, main/${EVEREST_CI_NAMESPACE}/${secret}`,
           `g, ${TEST_USER}, ${role}`,
         ].join('\n'),

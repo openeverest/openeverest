@@ -287,7 +287,7 @@ func (c *runChain) confirmSwitch(ctx context.Context, env *Env) error {
 		}
 	}
 	env.Printer.Printf("switch removes the v1 control plane and installs v2. The databases keep running; " +
-		"rollback to v1 stays available until the first database is adopted.")
+		"rollback to v1 stays available until the first database is adopted. Every user logs in to v2 once more, with their v1 password.")
 	return env.Confirm("Switch to v2")
 }
 

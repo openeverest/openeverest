@@ -17,9 +17,9 @@ package validation
 import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/topologyrule"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/topologyrule"
 )
 
 // checkTopology refuses an update that changes the topology an Instance
@@ -30,7 +30,7 @@ import (
 // type that got in while the webhook was down. in must carry old's status,
 // which the API server keeps on an update. A type the Provider does not
 // declare is left to the catalog check.
-func checkTopology(in, old *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.ErrorList {
+func checkTopology(in, old *oecorev1.Instance, spec *oecorev1.ProviderSpec) field.ErrorList {
 	if old == nil {
 		return nil
 	}
@@ -49,7 +49,7 @@ func checkTopology(in, old *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) fiel
 // withStoredTopology returns in with old's status.topology when in has none
 // of its own. On an update the API server hands admission the new object
 // with the stored status already in place; this only makes sure of it.
-func withStoredTopology(in, old *v1alpha1.Instance) *v1alpha1.Instance {
+func withStoredTopology(in, old *oecorev1.Instance) *oecorev1.Instance {
 	if old == nil || old.Status.Topology == nil || in.Status.Topology != nil {
 		return in
 	}

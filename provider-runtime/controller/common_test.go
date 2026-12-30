@@ -25,10 +25,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 func TestStatusHelpers(t *testing.T) {
@@ -56,21 +56,21 @@ func TestStatusHelpers(t *testing.T) {
 			got:  Failed("replica set has no primary"),
 			want: Status{
 				Message:  "replica set has no primary",
-				Problems: []Problem{{Reason: v1alpha1.ReasonEngineError, Message: "replica set has no primary"}},
+				Problems: []Problem{{Reason: oecorev1.ReasonEngineError, Message: "replica set has no primary"}},
 			},
 		},
 		{
 			name: "the With methods add facts",
 			got: Progressing("rolling out").
 				WithAvailable(Available).
-				WithOperation(v1alpha1.ConditionUpgrading, "MinorVersionRolling", "1 of 3 pods updated").
+				WithOperation(oecorev1.ConditionUpgrading, "MinorVersionRolling", "1 of 3 pods updated").
 				WithProblem("ReplicaLagging", "rs0-2 is 40s behind").
 				WithTerminalProblem("TopologyChangeUnsupported", "a replica set cannot become sharded"),
 			want: Status{
 				Message:   "rolling out",
 				Available: Available,
 				Operations: []Operation{{
-					Type: v1alpha1.ConditionUpgrading, Reason: "MinorVersionRolling", Message: "1 of 3 pods updated",
+					Type: oecorev1.ConditionUpgrading, Reason: "MinorVersionRolling", Message: "1 of 3 pods updated",
 				}},
 				Problems: []Problem{
 					{Reason: "ReplicaLagging", Message: "rs0-2 is 40s behind"},
@@ -107,11 +107,11 @@ func TestStatusWithMethods_DoNotShareEntries(t *testing.T) {
 	base.DesiredReplicas = make([]ComponentReplicas, 0, 4)
 	base.StorageSizes = make([]ComponentStorageSize, 0, 4)
 
-	a := base.WithOperation(v1alpha1.ConditionUpgrading, "RollingOutImage", "a").
+	a := base.WithOperation(oecorev1.ConditionUpgrading, "RollingOutImage", "a").
 		WithProblem("EngineError", "a").
 		WithDesiredReplicas("engine", 3).
 		WithStorageSize("engine", resource.MustParse("10Gi"))
-	b := base.WithOperation(v1alpha1.ConditionRestoring, "Restoring", "b").
+	b := base.WithOperation(oecorev1.ConditionRestoring, "Restoring", "b").
 		WithTerminalProblem("Paused", "b").
 		WithDesiredReplicas("engine", 5).
 		WithStorageSize("engine", resource.MustParse("25Gi"))
@@ -168,7 +168,7 @@ func TestRestoring(t *testing.T) {
 	assert.False(t, status.Converged)
 	assert.Equal(t, "restoring from nightly", status.Message)
 	want := []Operation{{
-		Type: v1alpha1.ConditionRestoring, Reason: v1alpha1.ConditionRestoring, Message: "restoring from nightly",
+		Type: oecorev1.ConditionRestoring, Reason: oecorev1.ConditionRestoring, Message: "restoring from nightly",
 	}}
 	assert.Equal(t, want, status.Operations, "a restore is a named operation, so it may take as long as it needs")
 	assert.Empty(t, status.Problems)
@@ -213,7 +213,7 @@ func TestStopStatusHelpers(t *testing.T) {
 func TestContext_PodLabels(t *testing.T) {
 	t.Parallel()
 
-	in := &v1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
 	c := NewContext(t.Context(), nil, in, "psmdb")
 
 	assert.Empty(t, c.LabelledComponents())
@@ -230,6 +230,25 @@ func TestContext_PodLabels(t *testing.T) {
 	assert.Equal(t, []string{"engine", "proxy"}, c.LabelledComponents())
 }
 
+// ObjectMeta labels objects with the runtime's own Instance label, never with
+// app.kubernetes.io/instance, which Helm and Argo CD own.
+func TestContext_ObjectMeta(t *testing.T) {
+	t.Parallel()
+
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	got := NewContext(t.Context(), nil, in, "psmdb").ObjectMeta("db-cfg")
+
+	assert.Equal(t, "db-cfg", got.Name)
+	assert.Equal(t, "ns", got.Namespace)
+	want := map[string]string{
+		"app.kubernetes.io/managed-by": "openeverest",
+		InstanceLabel:                  "db",
+		contract.ProviderLabel:         "psmdb",
+	}
+	assert.Equal(t, want, got.Labels)
+	assert.NotContains(t, got.Labels, "app.kubernetes.io/instance")
+}
+
 func TestReconcileExternalBackupStatus(t *testing.T) {
 	t.Parallel()
 
@@ -238,40 +257,40 @@ func TestReconcileExternalBackupStatus(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		external      *backupv1alpha1.BackupOriginExternal
-		expectedState backupv1alpha1.BackupState
+		external      *backupv1.BackupOriginExternal
+		expectedState backupv1.BackupState
 	}{
 		{
 			name: "success",
-			external: &backupv1alpha1.BackupOriginExternal{
+			external: &backupv1.BackupOriginExternal{
 				Path:        "backups/a",
 				StartedAt:   now,
 				CompletedAt: metav1.NewTime(time.Now().Add(time.Minute)),
-				SourceMetadata: &backupv1alpha1.BackupSourceMetadata{
+				SourceMetadata: &backupv1.BackupSourceMetadata{
 					EngineVersion: "8.0.12-4",
 					BackupType:    "logical",
 					Topology:      "replicaSet",
 				},
 			},
-			expectedState: backupv1alpha1.BackupStateSucceeded,
+			expectedState: backupv1.BackupStateSucceeded,
 		},
 		{
 			name: "missing startedAt",
-			external: &backupv1alpha1.BackupOriginExternal{
+			external: &backupv1.BackupOriginExternal{
 				Path:        "backups/a",
 				StartedAt:   zero,
 				CompletedAt: now,
 			},
-			expectedState: backupv1alpha1.BackupStateFailed,
+			expectedState: backupv1.BackupStateFailed,
 		},
 		{
 			name: "missing completedAt",
-			external: &backupv1alpha1.BackupOriginExternal{
+			external: &backupv1.BackupOriginExternal{
 				Path:        "backups/a",
 				StartedAt:   now,
 				CompletedAt: zero,
 			},
-			expectedState: backupv1alpha1.BackupStateFailed,
+			expectedState: backupv1.BackupStateFailed,
 		},
 	}
 
@@ -280,14 +299,14 @@ func TestReconcileExternalBackupStatus(t *testing.T) {
 			t.Parallel()
 
 			s := runtime.NewScheme()
-			require.NoError(t, backupv1alpha1.AddToScheme(s))
+			require.NoError(t, backupv1.AddToScheme(s))
 			require.NoError(t, corev1.AddToScheme(s))
 
-			backup := &backupv1alpha1.Backup{
+			backup := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "imported", Namespace: "ns"},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type:     backupv1alpha1.BackupOriginTypeExternal,
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type:     backupv1.BackupOriginTypeExternal,
 						External: tc.external,
 					},
 					StorageRef: common.ObjectRef{Name: "storage"},
@@ -297,7 +316,7 @@ func TestReconcileExternalBackupStatus(t *testing.T) {
 			ReconcileExternalBackupStatus(backup)
 			assert.Equal(t, tc.expectedState, backup.Status.State)
 
-			if tc.expectedState == backupv1alpha1.BackupStateSucceeded {
+			if tc.expectedState == backupv1.BackupStateSucceeded {
 				require.NotNil(t, backup.Status.StartedAt)
 				require.NotNil(t, backup.Status.CompletedAt)
 				assert.Equal(t, tc.external.StartedAt, *backup.Status.StartedAt)

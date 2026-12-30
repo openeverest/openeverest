@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package v1test provides the tests of everest-v1-to-v2 with the OpenEverest
-// v1 1.17.1 installation of the fixtures in internal/v1tov2/testdata, and a
+// Package v1test provides the tests of openeverest-v1-to-v2 with the
+// OpenEverest v1 1.17.1 installation of the fixtures in internal/v1tov2/testdata, and a
 // fake cluster to read it from.
 package v1test
 
@@ -165,7 +165,42 @@ func Installation(t *testing.T) []client.Object {
 	for _, f := range []string{"backupstorage-s3.yaml", "monitoringconfig-pmm3.yaml", "dbb-pxc.yaml", "dbr-pxc.yaml", "dij-pg.yaml"} {
 		objs = append(objs, Fixture(t, f))
 	}
-	return objs
+	return append(objs, Platform()...)
+}
+
+// InitialAdminPassword is admin's generated password in the fixtures'
+// accounts Secret, where v1 keeps it in plain text.
+const InitialAdminPassword = "not-a-real-password"
+
+// Platform returns the platform Secrets and ConfigMaps v1 1.17.1 keeps in
+// its system namespace, with placeholder values: the accounts, with
+// admin's generated password still in plain text, the JWT key, the
+// revoked sessions, the RBAC policy and the settings. The server creates
+// the revoked sessions' Secret, so Helm owns all but that one.
+func Platform() []client.Object {
+	helm := func(name string) metav1.ObjectMeta {
+		return metav1.ObjectMeta{
+			Namespace: SystemNamespace, Name: name,
+			Labels: map[string]string{"app.kubernetes.io/managed-by": "Helm"},
+			Annotations: map[string]string{
+				"meta.helm.sh/release-name": ReleaseName, "meta.helm.sh/release-namespace": SystemNamespace,
+				"helm.sh/resource-policy": "keep",
+			},
+		}
+	}
+	accounts := &corev1.Secret{ObjectMeta: helm("everest-accounts"), Data: map[string][]byte{
+		"users.yaml": []byte("admin:\n  passwordHash: " + InitialAdminPassword + "\n  enabled: true\n  capabilities:\n  - login\n"),
+	}}
+	accounts.Annotations["insecure-password/admin"] = "true"
+	return []client.Object{
+		accounts,
+		&corev1.Secret{ObjectMeta: helm("everest-jwt"), Data: map[string][]byte{"id_rsa": []byte("placeholder")}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: SystemNamespace, Name: "everest-blocklist"}},
+		&corev1.ConfigMap{ObjectMeta: helm("everest-rbac"), Data: map[string]string{
+			"enabled": "false", "policy.csv": "p, role:admin, *, *, *\ng, admin, role:admin\n",
+		}},
+		&corev1.ConfigMap{ObjectMeta: helm("everest-settings"), Data: map[string]string{}},
+	}
 }
 
 // NewClient returns a fake client of a cluster that has objs and serves the

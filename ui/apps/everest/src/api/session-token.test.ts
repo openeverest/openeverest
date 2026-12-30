@@ -73,14 +73,14 @@ describe('session-token', () => {
       const listener = vi.fn();
       const unsubscribe = subscribeAuthorizationSession(listener);
       setAccessToken(
-        jwt({ iss: 'everest', sub: 'alice:login', exp: 100, jti: 'a' }),
+        jwt({ iss: 'openeverest', sub: 'alice:login', exp: 100, jti: 'a' }),
         900
       );
       const first = getAuthorizationSessionGeneration();
       listener.mockClear();
 
       setAccessToken(
-        jwt({ iss: 'everest', sub: 'alice:login', exp: 200, jti: 'b' }),
+        jwt({ iss: 'openeverest', sub: 'alice:login', exp: 200, jti: 'b' }),
         900
       );
       expect(listener).not.toHaveBeenCalled();
@@ -95,13 +95,13 @@ describe('session-token', () => {
       const credentialListener = vi.fn();
       const unsubscribe = subscribeAuthorizationCredential(credentialListener);
       setAccessToken(
-        jwt({ iss: 'everest', sub: 'alice:login', exp: 100, jti: 'a' }),
+        jwt({ iss: 'openeverest', sub: 'alice:login', exp: 100, jti: 'a' }),
         900
       );
       const first = getAuthorizationSessionGeneration();
 
       setAccessToken(
-        jwt({ iss: 'everest', sub: 'alice:login', exp: 200, jti: 'b' }),
+        jwt({ iss: 'openeverest', sub: 'alice:login', exp: 200, jti: 'b' }),
         900
       );
 
@@ -113,7 +113,7 @@ describe('session-token', () => {
     it('normalizes SSO groups while detecting effective identity changes', () => {
       setAccessToken(
         jwt({
-          iss: 'everest',
+          iss: 'openeverest',
           oidc_issuer: 'https://idp.example.com',
           sub: 'alice',
           groups: ['operators', 'auditors', 'operators'],
@@ -124,7 +124,7 @@ describe('session-token', () => {
 
       setAccessToken(
         jwt({
-          iss: 'everest',
+          iss: 'openeverest',
           oidc_issuer: 'https://idp.example.com',
           sub: 'alice',
           groups: ['auditors', 'operators'],
@@ -135,7 +135,7 @@ describe('session-token', () => {
 
       setAccessToken(
         jwt({
-          iss: 'everest',
+          iss: 'openeverest',
           oidc_issuer: 'https://idp.example.com',
           sub: 'alice',
           groups: ['operators', 'admins'],
@@ -146,7 +146,7 @@ describe('session-token', () => {
     });
 
     it('changes generation for an explicit same-subject logout and login', () => {
-      const token = jwt({ iss: 'everest', sub: 'alice:login' });
+      const token = jwt({ iss: 'openeverest', sub: 'alice:login' });
       setAccessToken(token, 900);
       const first = getAuthorizationSessionGeneration();
 
@@ -159,7 +159,7 @@ describe('session-token', () => {
     it('keeps generation stable when an SSO credential rotates', () => {
       setSsoAccessToken(
         jwt({
-          iss: 'everest',
+          iss: 'openeverest',
           oidc_issuer: 'https://idp.example.com',
           sub: 'alice',
           groups: ['operators'],
@@ -171,7 +171,7 @@ describe('session-token', () => {
 
       setSsoAccessToken(
         jwt({
-          iss: 'everest',
+          iss: 'openeverest',
           oidc_issuer: 'https://idp.example.com',
           sub: 'alice',
           groups: ['operators'],
@@ -185,7 +185,7 @@ describe('session-token', () => {
 
     it('changes generation after an explicit SSO logout and login', () => {
       const token = jwt({
-        iss: 'everest',
+        iss: 'openeverest',
         oidc_issuer: 'https://idp.example.com',
         sub: 'alice',
         groups: ['operators'],
@@ -202,7 +202,7 @@ describe('session-token', () => {
     it('detects an SSO identity change written through the session boundary', () => {
       setSsoAccessToken(
         jwt({
-          iss: 'everest',
+          iss: 'openeverest',
           oidc_issuer: 'https://idp.example.com',
           sub: 'alice',
           groups: ['operators'],
@@ -212,7 +212,7 @@ describe('session-token', () => {
 
       setSsoAccessToken(
         jwt({
-          iss: 'everest',
+          iss: 'openeverest',
           oidc_issuer: 'https://idp.example.com',
           sub: 'alice',
           groups: ['operators', 'admins'],
@@ -383,7 +383,7 @@ describe('session-token', () => {
     });
 
     it('renews SSO sessions through the IdP, once for concurrent callers', async () => {
-      localStorage.setItem('everestToken', 'expired-sso-token');
+      localStorage.setItem('openeverestToken', 'expired-sso-token');
       const ssoRefresher = vi.fn().mockResolvedValue('renewed-sso-token');
       setSsoTokenRefresher(ssoRefresher);
 
@@ -399,19 +399,19 @@ describe('session-token', () => {
 
     it('reuses an SSO token that already replaced the rejected one', async () => {
       const oldToken = jwt({
-        iss: 'everest',
+        iss: 'openeverest',
         oidc_issuer: 'https://idp.example.com',
         sub: 'alice',
         groups: ['operators'],
       });
       const newToken = jwt({
-        iss: 'everest',
+        iss: 'openeverest',
         oidc_issuer: 'https://idp.example.com',
         sub: 'alice',
         groups: ['operators'],
         jti: 'rotated',
       });
-      localStorage.setItem('everestToken', newToken);
+      localStorage.setItem('openeverestToken', newToken);
       const ssoRefresher = vi.fn();
       setSsoTokenRefresher(ssoRefresher);
 
@@ -421,18 +421,18 @@ describe('session-token', () => {
 
     it('does not reuse a token from a different authorization identity', async () => {
       const oldToken = jwt({
-        iss: 'everest',
+        iss: 'openeverest',
         oidc_issuer: 'https://idp.example.com',
         sub: 'alice',
         groups: ['operators'],
       });
       const newToken = jwt({
-        iss: 'everest',
+        iss: 'openeverest',
         oidc_issuer: 'https://idp.example.com',
         sub: 'bob',
         groups: ['operators'],
       });
-      localStorage.setItem('everestToken', newToken);
+      localStorage.setItem('openeverestToken', newToken);
       const ssoRefresher = vi.fn();
       setSsoTokenRefresher(ssoRefresher);
 
@@ -446,7 +446,7 @@ describe('session-token', () => {
       void clearAuthorizationSession();
 
       expect(commitSsoAccessToken('late-token', lifecycleVersion)).toBe(false);
-      expect(localStorage.getItem('everestToken')).toBeNull();
+      expect(localStorage.getItem('openeverestToken')).toBeNull();
     });
   });
 });

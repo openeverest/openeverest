@@ -23,10 +23,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/topologyrule"
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/topologyrule"
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
 
 // recordRecheck is how often an Instance whose CRD drops status.topology
@@ -43,15 +43,15 @@ const recordRecheck = 5 * time.Minute
 // so this is the check that holds.
 func (r *ProviderReconciler) checkTopology(ctx context.Context, p *pass) (bool, error) {
 	in := p.in
-	provider := &v1alpha1.Provider{}
+	provider := &oecorev1.Provider{}
 	if err := r.Get(ctx, client.ObjectKey{Name: in.Spec.ProviderRef.Name}, provider); err != nil {
 		return false, fmt.Errorf("fetching provider for the topology check: %w", err)
 	}
 	if errs := topologyrule.Check(&provider.Spec, in, controller.RecordedTopologyType(in)); len(errs) > 0 {
 		message := validation.Summary(errs)
 		log.FromContext(ctx).Info("Topology change refused", "errors", message)
-		p.reject(v1alpha1.ReasonValidationFailed, message)
-		meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionSpecOutdated)
+		p.reject(oecorev1.ReasonValidationFailed, message)
+		meta.RemoveStatusCondition(&in.Status.Conditions, oecorev1.ConditionSpecOutdated)
 
 		return false, nil
 	}
@@ -92,7 +92,7 @@ func (r *ProviderReconciler) recordShape(ctx context.Context, p *pass) (bool, er
 	record := in.DeepCopy()
 	record.Status = *p.stored.DeepCopy()
 	if topology {
-		record.Status.Topology = &v1alpha1.TopologyStatus{Type: p.topology}
+		record.Status.Topology = &oecorev1.TopologyStatus{Type: p.topology}
 	}
 	record.Status.Components = withStorageRecords(record.Status.Components, storage)
 	probe := record.DeepCopy()
@@ -107,14 +107,14 @@ func (r *ProviderReconciler) recordShape(ctx context.Context, p *pass) (bool, er
 			p.topology,
 		)
 		log.FromContext(ctx).Info("The Instance CRD dropped status.topology", "topology", p.topology)
-		p.reject(v1alpha1.ReasonTopologyNotRecorded, message)
+		p.reject(oecorev1.ReasonTopologyNotRecorded, message)
 		p.lookAgainIn(recordRecheck)
 
 		return false, nil
 	}
 	if missing := unrecorded(probe.Status.Components, storage); len(missing) > 0 {
 		log.FromContext(ctx).Info("The Instance CRD dropped status.components[].storage.type", "components", missing)
-		p.reject(v1alpha1.ReasonStorageTypeNotRecorded, storageNotRecordedMessage(missing))
+		p.reject(oecorev1.ReasonStorageTypeNotRecorded, storageNotRecordedMessage(missing))
 		p.lookAgainIn(recordRecheck)
 
 		return false, nil

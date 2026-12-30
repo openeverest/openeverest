@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/release"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -35,9 +36,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -94,7 +99,7 @@ func newDC(name string) *unstructured.Unstructured {
 // controlled by the Instance, with ready.
 func adopted(name string, ready bool) []client.Object {
 	in := &unstructured.Unstructured{Object: make(map[string]any)}
-	in.SetGroupVersionKind(schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1alpha1", Kind: "Instance"})
+	in.SetGroupVersionKind(schema.GroupVersionKind{Group: "core.openeverest.io", Version: "v1", Kind: "Instance"})
 	in.SetNamespace(testNS)
 	in.SetName(name)
 	in.SetUID(types.UID("instance-" + name))
@@ -107,7 +112,7 @@ func adopted(name string, ready bool) []client.Object {
 	}}}
 	cr := newObject(pxcGVK, name)
 	cr.SetOwnerReferences([]metav1.OwnerReference{{
-		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: name, UID: in.GetUID(), Controller: new(true),
+		APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: name, UID: in.GetUID(), Controller: new(true),
 	}})
 	return []client.Object{in, cr}
 }
@@ -349,7 +354,7 @@ func TestFinalizeKeepsTheDataOfConvertedBackups(t *testing.T) {
 		APIVersion: dbbGVK.GroupVersion().String(), Kind: dbbGVK.Kind, Name: "a-b1", UID: dbb.GetUID(),
 		Controller: new(true), BlockOwnerDeletion: new(true),
 	}})
-	converted := newObject(schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Backup"}, "a-b1")
+	converted := newObject(schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1", Kind: "Backup"}, "a-b1")
 	converted.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: "a-b1"})
 	converted.Object["spec"] = map[string]any{
 		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": "a/dc/a-2026-12-21-13:56:00-full"}},
@@ -686,4 +691,138 @@ func uidPreconditions() interceptor.Funcs {
 			return c.Delete(ctx, obj, opts...)
 		},
 	}
+}
+
+// TestRemoveV1Platform checks that finalize deletes v1's platform Secrets
+// and ConfigMaps, and nothing of v2's, removes v1's marker from the DB
+// namespaces v2 marked and the switched annotation from the system
+// namespace, keeps the origin label, records all of it in the ledger
+// first, and finds nothing left of it at verify.
+func TestRemoveV1Platform(t *testing.T) {
+	t.Parallel()
+	system := v1test.NewNamespace(systemNS, map[string]string{common.OriginLabel: common.OriginV1})
+	system.UID = "system-uid"
+	system.Annotations = map[string]string{contract.SwitchedAnnotation: "mig-1"}
+	marked := v1test.NewDBNamespace(testNS)
+	marked.UID = "db-uid"
+	marked.Labels[common.ManagedNamespaceLabel] = common.ManagedNamespaceValue
+	// Not v2's: switch didn't mark it, so v1's marker is all it has.
+	unmarked := v1test.NewDBNamespace("other")
+	unmarked.UID = "other-uid"
+	objs := []client.Object{system, marked, unmarked}
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, name := range names.V1Platform(kind) {
+			objs = append(objs, platformObject(kind, name))
+		}
+		for _, name := range names.V2Platform(kind) {
+			objs = append(objs, platformObject(kind, name))
+		}
+	}
+	tls := platformObject("Secret", names.DefaultServerTLSSecret)
+	objs = append(objs, tls)
+	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), uidPreconditions())
+	sc, out := newContext(t, c)
+
+	res := &Result{}
+	o := Options{SystemNamespace: systemNS}
+	f := &finalizer{opts: o.withDefaults(), res: res}
+	require.NoError(t, f.removeV1Platform(t.Context(), sc))
+
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, name := range names.V1Platform(kind) {
+			_, err := kube.Get(t.Context(), c, schema.GroupVersionKind{Version: "v1", Kind: kind}, systemNS, name)
+			assert.True(t, apierrors.IsNotFound(err), "v1's %s %s is deleted", kind, name)
+			assert.Contains(t, res.Deleted, kind+" "+systemNS+"/"+name)
+		}
+		for _, name := range names.V2Platform(kind) {
+			_, err := kube.Get(t.Context(), c, schema.GroupVersionKind{Version: "v1", Kind: kind}, systemNS, name)
+			require.NoError(t, err, "v2's %s %s is kept", kind, name)
+		}
+	}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(tls), &corev1.Secret{}), "the server's TLS Secret is v2's")
+
+	got := &corev1.Namespace{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: testNS}, got))
+	assert.NotContains(t, got.Labels, inventory.DBNamespaceLabel, "v1's marker is gone")
+	assert.Equal(t, common.ManagedNamespaceValue, got.Labels[common.ManagedNamespaceLabel], "v2's stays")
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: "other"}, got))
+	assert.Equal(t, inventory.DBNamespaceLabelValue, got.Labels[inventory.DBNamespaceLabel], "a namespace v2 doesn't manage is left alone")
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: systemNS}, got))
+	assert.NotContains(t, got.Annotations, contract.SwitchedAnnotation)
+	assert.Equal(t, common.OriginV1, got.Labels[common.OriginLabel], "telemetry still reports a migrated install")
+	assert.ElementsMatch(t, []string{"Namespace " + testNS, "Namespace " + systemNS}, res.Unmarked)
+	assert.Contains(t, out.String(), "remove the label "+inventory.DBNamespaceLabel+" from Namespace "+testNS)
+
+	l, err := sc.Ledger.Load(t.Context())
+	require.NoError(t, err)
+	removed := make(map[string]state.V1Removal)
+	for _, r := range l.V1Removals {
+		removed[r.Object.Kind+" "+r.Object.Name] = r
+	}
+	assert.True(t, removed["Secret "+names.V1(names.Accounts)].Deleted)
+	assert.Equal(t, map[string]string{inventory.DBNamespaceLabel: inventory.DBNamespaceLabelValue}, removed["Namespace "+testNS].Labels)
+	assert.Equal(t, map[string]string{contract.SwitchedAnnotation: "mig-1"}, removed["Namespace "+systemNS].Annotations)
+
+	left, err := f.v1PlatformRemains(t.Context(), sc)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+	n := len(res.Deleted)
+	require.NoError(t, f.removeV1Platform(t.Context(), sc), "running again")
+	assert.Len(t, res.Deleted, n, "running again removes nothing")
+}
+
+// TestVerifyChecksEmptyDBNamespaces checks that verify looks for v1's
+// Helm releases in every DB namespace the ledger recorded, also one with
+// no database once remove-v1-platform has taken v1's label off it.
+// Reported by shreyashsri79.
+func TestVerifyChecksEmptyDBNamespaces(t *testing.T) {
+	t.Parallel()
+	const empty = "db-empty"
+	system := v1test.NewNamespace(systemNS, nil)
+	system.UID = "system-uid"
+	dbNames := []string{testNS, empty}
+	dbNamespaces := make([]client.Object, 0, len(dbNames))
+	refs := make([]kube.ObjRef, 0, len(dbNames))
+	for _, name := range dbNames {
+		ns := v1test.NewDBNamespace(name)
+		ns.UID = types.UID(name + "-uid")
+		ns.Labels[common.ManagedNamespaceLabel] = common.ManagedNamespaceValue
+		dbNamespaces = append(dbNamespaces, ns)
+		refs = append(refs, kube.ObjRef{Kind: "Namespace", Name: name, UID: ns.UID})
+	}
+	rel := v1test.NewHelmRelease("dbns", 1, release.StatusDeployed, "1.17.1")
+	rel.Namespace = empty
+	rel.Chart.Metadata.Name = helmx.DBNamespaceChart
+	objs := append([]client.Object{system}, dbNamespaces...)
+	for _, o := range v1test.ReleaseSecrets(t, rel) {
+		o.SetNamespace(empty)
+		objs = append(objs, o)
+	}
+	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), uidPreconditions())
+	sc, _ := newContext(t, c)
+	require.NoError(t, sc.Ledger.Save(t.Context(), &state.Ledger{SystemNamespaceUID: "system-uid", DBNamespaces: refs}))
+
+	o := Options{SystemNamespace: systemNS}
+	f := &finalizer{opts: o.withDefaults(), res: &Result{}}
+	want := "the v1 Helm release " + empty + "/dbns remains"
+	left, err := f.v1Remains(t.Context(), sc)
+	require.NoError(t, err)
+	assert.Contains(t, left, want, "before remove-v1-platform")
+
+	require.NoError(t, f.removeV1Platform(t.Context(), sc))
+	got := &corev1.Namespace{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: empty}, got))
+	require.NotContains(t, got.Labels, inventory.DBNamespaceLabel, "remove-v1-platform took v1's label off")
+	left, err = f.v1Remains(t.Context(), sc)
+	require.NoError(t, err)
+	assert.Contains(t, left, want, "after remove-v1-platform")
+}
+
+// platformObject returns a Secret or ConfigMap of the system namespace.
+func platformObject(kind, name string) client.Object { //nolint:ireturn // a Secret or a ConfigMap.
+	meta := metav1.ObjectMeta{Namespace: systemNS, Name: name, UID: types.UID(kind + "-" + name)}
+	if kind == "Secret" {
+		return &corev1.Secret{ObjectMeta: meta}
+	}
+	return &corev1.ConfigMap{ObjectMeta: meta}
 }

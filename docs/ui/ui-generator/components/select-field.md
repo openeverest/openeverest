@@ -45,7 +45,7 @@ Automatically validates that the selected value is one of the allowed options de
 
 ## Examples:
 
-[OpenEverest Select “Select uiType" Story](https://openeverest.io/openeverest/?path=/story/select--basic)
+OpenEverest Select “Select uiType" Story: run Storybook locally with `pnpm --dir ui/packages/ui-lib storybook` and open `http://localhost:6006/?path=/story/select--basic`.
 
 ### Basic Select Field
 

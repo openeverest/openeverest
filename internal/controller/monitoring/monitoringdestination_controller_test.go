@@ -38,9 +38,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // newDestinationReconciler reads Instances through c both cached and live.
@@ -49,24 +49,24 @@ func newDestinationReconciler(c client.Client) (*DestinationReconciler, *events.
 	return &DestinationReconciler{Client: c, APIReader: c, Recorder: rec}, rec
 }
 
-func reconcileDestination(t *testing.T, c client.Client, name string) *monitoringv1alpha1.MonitoringDestination {
+func reconcileDestination(t *testing.T, c client.Client, name string) *monitoringv1.MonitoringDestination {
 	t.Helper()
 	r, _ := newDestinationReconciler(c)
 	return runDestinationReconcile(t, r, name)
 }
 
-func runDestinationReconcile(t *testing.T, r *DestinationReconciler, name string) *monitoringv1alpha1.MonitoringDestination {
+func runDestinationReconcile(t *testing.T, r *DestinationReconciler, name string) *monitoringv1.MonitoringDestination {
 	t.Helper()
 	key := types.NamespacedName{Namespace: testNamespace, Name: name}
 	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
-	dst := &monitoringv1alpha1.MonitoringDestination{}
+	dst := &monitoringv1.MonitoringDestination{}
 	require.NoError(t, r.Get(t.Context(), key, dst))
 	return dst
 }
 
 // namedInstance is newInstance under another name and namespace.
-func namedInstance(name, namespace string, entries ...corev1alpha1.InstanceMonitoringDestination) *corev1alpha1.Instance {
+func namedInstance(name, namespace string, entries ...oecorev1.InstanceMonitoringDestination) *oecorev1.Instance {
 	in := newInstance(pxcProvider(), entries...)
 	in.Name, in.Namespace, in.UID = name, namespace, types.UID(name+"-uid")
 	return in
@@ -98,7 +98,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{pmmDestination("pmm-prod"), token},
 			destination: "pmm-prod",
 			wantStatus:  metav1.ConditionTrue,
-			wantReason:  monitoringv1alpha1.ReasonAccepted,
+			wantReason:  monitoringv1.ReasonAccepted,
 			wantMessage: `valid for MonitoringClass "pmm"`,
 		},
 		{
@@ -106,7 +106,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{newDestination("prom", "prometheus")},
 			destination: "prom",
 			wantStatus:  metav1.ConditionTrue,
-			wantReason:  monitoringv1alpha1.ReasonAccepted,
+			wantReason:  monitoringv1.ReasonAccepted,
 			wantMessage: `valid for MonitoringClass "prometheus"`,
 		},
 		{
@@ -114,7 +114,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{newDestination("datadog", "datadog")},
 			destination: "datadog",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonClassNotFound,
+			wantReason:  monitoringv1.ReasonClassNotFound,
 			wantMessage: `MonitoringClass "datadog" not found`,
 		},
 		{
@@ -122,7 +122,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{noURL, token},
 			destination: "pmm-prod",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonInvalidParameters,
+			wantReason:  monitoringv1.ReasonInvalidParameters,
 			wantMessage: "(root): url is required",
 		},
 		{
@@ -130,7 +130,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{unknownParameter},
 			destination: "prom",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonInvalidParameters,
+			wantReason:  monitoringv1.ReasonInvalidParameters,
 			wantMessage: `parameters rejected by the destinationParametersSchema of MonitoringClass "prometheus": `,
 		},
 		{
@@ -138,7 +138,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{basicAuth, newSecret("prom-basic-auth", map[string]string{"username": "u", "password": "p"})},
 			destination: "prom",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonAuthModeUnsupported,
+			wantReason:  monitoringv1.ReasonAuthModeUnsupported,
 			wantMessage: `MonitoringClass "prometheus" has no authentication mode "BasicAuth"; it supports Anonymous`,
 		},
 		{
@@ -146,7 +146,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{pmmDestination("pmm-prod")},
 			destination: "pmm-prod",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonCredentialsNotFound,
+			wantReason:  monitoringv1.ReasonCredentialsNotFound,
 			wantMessage: `credentials Secret "pmm-prod-credentials" not found`,
 		},
 		{
@@ -154,7 +154,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{pmmDestination("pmm-prod"), newSecret("pmm-prod-credentials", map[string]string{"apiKey": "glsa_token"})},
 			destination: "pmm-prod",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonCredentialsNotFound,
+			wantReason:  monitoringv1.ReasonCredentialsNotFound,
 			wantMessage: `credentials Secret "pmm-prod-credentials": missing key "token" required by authentication mode "ServiceAccountToken"`,
 		},
 		{
@@ -162,7 +162,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{withCA, token, newSecret("corp-ca", map[string]string{"ca.crt": testCAPEM(t)})},
 			destination: "pmm-prod",
 			wantStatus:  metav1.ConditionTrue,
-			wantReason:  monitoringv1alpha1.ReasonAccepted,
+			wantReason:  monitoringv1.ReasonAccepted,
 			wantMessage: `valid for MonitoringClass "pmm"`,
 		},
 		{
@@ -170,7 +170,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{withCA, token},
 			destination: "pmm-prod",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonInvalidCABundle,
+			wantReason:  monitoringv1.ReasonInvalidCABundle,
 			wantMessage: `CA Secret "corp-ca" not found`,
 		},
 		{
@@ -178,7 +178,7 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			objects:     []client.Object{withCA, token, newSecret("corp-ca", map[string]string{"ca.crt": "not a certificate"})},
 			destination: "pmm-prod",
 			wantStatus:  metav1.ConditionFalse,
-			wantReason:  monitoringv1alpha1.ReasonInvalidCABundle,
+			wantReason:  monitoringv1.ReasonInvalidCABundle,
 			wantMessage: `CA Secret "corp-ca" key "ca.crt": no PEM certificate found`,
 		},
 	}
@@ -194,14 +194,14 @@ func TestDestinationReconcilerAccepted(t *testing.T) {
 			assert.Equal(t, tt.wantReason, accepted.Reason)
 			assert.Contains(t, accepted.Message, tt.wantMessage)
 			assert.Equal(t, int64(2), accepted.ObservedGeneration)
-			assert.Equal(t, []string{monitoringv1alpha1.InUseProtectionFinalizer}, dst.Finalizers)
+			assert.Equal(t, []string{monitoringv1.InUseProtectionFinalizer}, dst.Finalizers)
 		})
 	}
 }
 
 // instanceBeingDeleted is an Instance listing the destination prom whose
 // deletion a test finalizer holds.
-func instanceBeingDeleted(name string) *corev1alpha1.Instance {
+func instanceBeingDeleted(name string) *oecorev1.Instance {
 	in := namedInstance(name, testNamespace, entry("metrics", "prom"))
 	in.Finalizers = []string{"test.openeverest.io/hold"}
 	in.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
@@ -247,7 +247,7 @@ func TestDestinationReconcilerCountsAttachedInstances(t *testing.T) {
 			dst := reconcileDestination(t, c, "prom")
 
 			assert.Equal(t, tt.want, dst.Status.AttachedInstances)
-			assert.Equal(t, monitoringv1alpha1.ReasonAccepted, findAccepted(t, dst.Status.Conditions).Reason)
+			assert.Equal(t, monitoringv1.ReasonAccepted, findAccepted(t, dst.Status.Conditions).Reason)
 		})
 	}
 }
@@ -258,12 +258,12 @@ func TestDestinationReconcilerCountFollowsInstances(t *testing.T) {
 
 	require.Equal(t, int32(1), reconcileDestination(t, c, "prom").Status.AttachedInstances)
 
-	updateInstance(t, c, func(in *corev1alpha1.Instance) { in.Spec.Monitoring = nil })
+	updateInstance(t, c, func(in *oecorev1.Instance) { in.Spec.Monitoring = nil })
 	dst := reconcileDestination(t, c, "prom")
 
 	assert.Equal(t, int32(0), dst.Status.AttachedInstances)
 	// The count and Accepted go in one apply, so neither prunes the other.
-	assert.Equal(t, monitoringv1alpha1.ReasonAccepted, findAccepted(t, dst.Status.Conditions).Reason)
+	assert.Equal(t, monitoringv1.ReasonAccepted, findAccepted(t, dst.Status.Conditions).Reason)
 }
 
 func TestDestinationDeletionWaitsForInstances(t *testing.T) {
@@ -279,7 +279,7 @@ func TestDestinationDeletionWaitsForInstances(t *testing.T) {
 
 	dst = runDestinationReconcile(t, r, "prom")
 	assert.False(t, dst.DeletionTimestamp.IsZero())
-	assert.Equal(t, []string{monitoringv1alpha1.InUseProtectionFinalizer}, dst.Finalizers)
+	assert.Equal(t, []string{monitoringv1.InUseProtectionFinalizer}, dst.Finalizers)
 	assert.Equal(t, int32(1), dst.Status.AttachedInstances)
 	require.Len(t, rec.Events, 1)
 	assert.Equal(t, "Warning DeletionBlocked deletion waits for 1 Instance(s) to stop using it: orders", <-rec.Events)
@@ -287,14 +287,14 @@ func TestDestinationDeletionWaitsForInstances(t *testing.T) {
 	reconcileInstance(t, c)
 	accepted := findAccepted(t, getBinding(t, c, "metrics").Status.Conditions)
 	assert.Equal(t, metav1.ConditionFalse, accepted.Status)
-	assert.Equal(t, monitoringv1alpha1.ReasonDestinationTerminating, accepted.Reason)
+	assert.Equal(t, monitoringv1.ReasonDestinationTerminating, accepted.Reason)
 	assert.Equal(t, `MonitoringDestination "prom" is being deleted; remove this entry to let the deletion finish`, accepted.Message)
 
-	updateInstance(t, c, func(in *corev1alpha1.Instance) { in.Spec.Monitoring = nil })
+	updateInstance(t, c, func(in *oecorev1.Instance) { in.Spec.Monitoring = nil })
 	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	err = c.Get(t.Context(), key, &monitoringv1alpha1.MonitoringDestination{})
+	err = c.Get(t.Context(), key, &monitoringv1.MonitoringDestination{})
 	require.True(t, apierrors.IsNotFound(err), "destination still present: %v", err)
 	assert.Empty(t, rec.Events)
 }
@@ -310,26 +310,26 @@ func TestDestinationDeletionCountsInstancesBeingDeleted(t *testing.T) {
 	dst := runDestinationReconcile(t, r, "prom")
 	require.Equal(t, int32(1), dst.Status.AttachedInstances, "an Instance being deleted counted while the destination is not")
 
-	updateInstance(t, c, func(in *corev1alpha1.Instance) { in.Spec.Monitoring = nil })
+	updateInstance(t, c, func(in *oecorev1.Instance) { in.Spec.Monitoring = nil })
 	dst = runDestinationReconcile(t, r, "prom")
 	require.Equal(t, int32(0), dst.Status.AttachedInstances)
 	// Admitted by the in-use policy now; the Instance being deleted holds it.
 	require.NoError(t, c.Delete(t.Context(), dst))
 
 	dst = runDestinationReconcile(t, r, "prom")
-	assert.Equal(t, []string{monitoringv1alpha1.InUseProtectionFinalizer}, dst.Finalizers)
+	assert.Equal(t, []string{monitoringv1.InUseProtectionFinalizer}, dst.Finalizers)
 	assert.Equal(t, int32(1), dst.Status.AttachedInstances, "the count states what the deletion waits for")
 	require.Len(t, rec.Events, 1)
 	assert.Equal(t, "Warning DeletionBlocked deletion waits for 1 Instance(s) to stop using it: payments", <-rec.Events)
 
-	payments := &corev1alpha1.Instance{}
+	payments := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: "payments"}, payments))
 	payments.Finalizers = nil
 	require.NoError(t, c.Update(t.Context(), payments))
 	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	err = c.Get(t.Context(), key, &monitoringv1alpha1.MonitoringDestination{})
+	err = c.Get(t.Context(), key, &monitoringv1.MonitoringDestination{})
 	require.True(t, apierrors.IsNotFound(err), "destination still present: %v", err)
 	assert.Empty(t, rec.Events)
 }
@@ -348,7 +348,7 @@ func TestDestinationDeletionReadsInstancesFromTheAPIServer(t *testing.T) {
 
 	dst = runDestinationReconcile(t, r, "prom")
 
-	assert.Equal(t, []string{monitoringv1alpha1.InUseProtectionFinalizer}, dst.Finalizers)
+	assert.Equal(t, []string{monitoringv1.InUseProtectionFinalizer}, dst.Finalizers)
 	assert.Equal(t, int32(1), dst.Status.AttachedInstances)
 	assert.Len(t, rec.Events, 1)
 }
@@ -437,7 +437,7 @@ func TestEnqueueDestinationsOfInstance(t *testing.T) {
 
 func TestDestinationReconcilerEnqueuesDestinationsUsingSecret(t *testing.T) {
 	t.Parallel()
-	withSecret := func(dst *monitoringv1alpha1.MonitoringDestination, namespace, secret string) *monitoringv1alpha1.MonitoringDestination {
+	withSecret := func(dst *monitoringv1.MonitoringDestination, namespace, secret string) *monitoringv1.MonitoringDestination {
 		dst.Namespace = namespace
 		dst.Spec.Authentication.CredentialsSecretRef = &common.SecretRef{Name: secret}
 		return dst
@@ -473,13 +473,13 @@ func TestSecretReferrer(t *testing.T) {
 	assert.Equal(t, "monitoring.openeverest.io/attached-destinations", ref.CountKey)
 	assert.Equal(t, []string{"pmm-token", "corp-ca"}, ref.Names(dst))
 	assert.Empty(t, ref.Names(newSecret("pmm-token", nil)))
-	assert.IsType(t, &monitoringv1alpha1.MonitoringDestinationList{}, ref.NewList())
+	assert.IsType(t, &monitoringv1.MonitoringDestinationList{}, ref.NewList())
 
 	// The entry lists destinations by the index SetupIndexes registers.
 	c := newFakeClient(t, dst)
 	list := ref.NewList()
 	require.NoError(t, c.List(t.Context(), list, client.InNamespace(testNamespace), client.MatchingFields{ref.IndexField: "corp-ca"}))
-	assert.Len(t, list.(*monitoringv1alpha1.MonitoringDestinationList).Items, 1) //nolint:forcetypeassert
+	assert.Len(t, list.(*monitoringv1.MonitoringDestinationList).Items, 1) //nolint:forcetypeassert
 }
 
 func TestDestinationReconcilerEnqueuesDestinationsOfClass(t *testing.T) {

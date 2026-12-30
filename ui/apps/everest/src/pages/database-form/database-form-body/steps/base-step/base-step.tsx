@@ -16,7 +16,7 @@
 
 import { FormGroup, MenuItem } from '@mui/material';
 import { useEffect } from 'react';
-import { AutoCompleteInput, SelectInput, TextInput } from '@percona/ui-lib';
+import { AutoCompleteInput, SelectInput, TextInput } from '@openeverest/ui-lib';
 import { useFormContext } from 'react-hook-form';
 import { StepProps } from '../../../database-form.types.js';
 import { DbWizardFormFields } from 'consts.ts';

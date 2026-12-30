@@ -25,8 +25,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // parameterConfiguration is the parameter the providers take a component's
@@ -38,7 +38,7 @@ const parameterConfiguration = "configuration"
 type component struct {
 	c      *converter
 	name   string
-	spec   corev1alpha1.ComponentSpec
+	spec   oecorev1.ComponentSpec
 	params map[string]any
 	err    error
 }
@@ -136,7 +136,7 @@ func (b *component) storage(pvc map[string]any, path string) *component {
 		b.err = fmt.Errorf("%s.resources.requests.storage is not set", path)
 		return b
 	}
-	b.spec.Storage = &corev1alpha1.Storage{Size: size, StorageClass: claim.StorageClassName}
+	b.spec.Storage = &oecorev1.Storage{Size: size, StorageClass: claim.StorageClassName}
 	b.c.source(b.name, "storage", path)
 	return b
 }
@@ -174,7 +174,7 @@ func (b *component) affinity(affinity *corev1.Affinity, path string) *component 
 		return b
 	}
 	if b.spec.SchedulingPolicy == nil {
-		b.spec.SchedulingPolicy = &commonv1alpha1.SchedulingPolicy{}
+		b.spec.SchedulingPolicy = &commonv1.SchedulingPolicy{}
 	}
 	b.spec.SchedulingPolicy.Affinity = affinity
 	b.c.source(b.name, "schedulingPolicy", path)
@@ -224,12 +224,12 @@ func (b *component) image(image, path string) *component {
 
 // serviceOf reads a Percona expose spec. The Percona Operator for MongoDB
 // also reads the deprecated exposeType and serviceAnnotations.
-func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
+func serviceOf(expose map[string]any) (*oecorev1.Service, error) {
 	t := firstString(expose, "type", "exposeType")
 	if t == "" {
 		return nil, nil //nolint:nilnil // no Service type: the provider's default
 	}
-	svc := &corev1alpha1.Service{ServiceType: corev1.ServiceType(t)}
+	svc := &oecorev1.Service{Type: corev1.ServiceType(t)}
 	for _, key := range []string{"annotations", "serviceAnnotations"} {
 		annotations, err := stringMap(expose, key)
 		if err != nil {
@@ -245,7 +245,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 		return nil, err
 	}
 	if len(ranges) > 0 {
-		svc.LoadBalancerService = &corev1alpha1.LoadBalancerService{SourceRanges: ranges}
+		svc.LoadBalancerSourceRanges = ranges
 	}
 	return svc, nil
 }

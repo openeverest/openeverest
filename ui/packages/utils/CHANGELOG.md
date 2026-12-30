@@ -1,4 +1,4 @@
-# @percona/utils
+# @openeverest/utils
 
 ## 1.1.0
 

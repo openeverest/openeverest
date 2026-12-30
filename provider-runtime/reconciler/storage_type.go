@@ -26,8 +26,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
 
 // storageRecord is what the runtime records about a component's storage
@@ -35,7 +35,7 @@ import (
 // type it holds for.
 type storageRecord struct {
 	componentType string
-	storageType   v1alpha1.StorageType
+	storageType   oecorev1.StorageType
 }
 
 // checkStorageTypes reports whether the spec keeps the storage type of each
@@ -54,8 +54,8 @@ func checkStorageTypes(ctx context.Context, p *pass) bool {
 	}
 	message := validation.Summary(errs)
 	log.FromContext(ctx).Info("Storage type change refused", "errors", message)
-	p.reject(v1alpha1.ReasonValidationFailed, message)
-	meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionSpecOutdated)
+	p.reject(oecorev1.ReasonValidationFailed, message)
+	meta.RemoveStatusCondition(&in.Status.Conditions, oecorev1.ConditionSpecOutdated)
 
 	return false
 }
@@ -66,15 +66,15 @@ func checkStorageTypes(ctx context.Context, p *pass) bool {
 // through that may take a new type. A Persistent storage without a size is
 // not recorded: only an Instance stored before the size was required has
 // one, and it may still take any type.
-func storageTypesToRecord(in *v1alpha1.Instance, stored []v1alpha1.ComponentStatus) map[string]storageRecord {
+func storageTypesToRecord(in *oecorev1.Instance, stored []oecorev1.ComponentStatus) map[string]storageRecord {
 	recorded := storageRecords(stored)
 	var records map[string]storageRecord
 	for name, c := range in.Spec.Components {
 		if c.Storage == nil {
 			continue
 		}
-		storageType := cmp.Or(c.Storage.Type, v1alpha1.StorageTypePersistent)
-		if storageType == v1alpha1.StorageTypePersistent && c.Storage.Size.IsZero() {
+		storageType := cmp.Or(c.Storage.Type, oecorev1.StorageTypePersistent)
+		if storageType == oecorev1.StorageTypePersistent && c.Storage.Size.IsZero() {
 			continue
 		}
 		want := storageRecord{componentType: c.Type, storageType: storageType}
@@ -91,7 +91,7 @@ func storageTypesToRecord(in *v1alpha1.Instance, stored []v1alpha1.ComponentStat
 }
 
 // storageRecords returns the storage records components hold, by component.
-func storageRecords(components []v1alpha1.ComponentStatus) map[string]storageRecord {
+func storageRecords(components []oecorev1.ComponentStatus) map[string]storageRecord {
 	records := make(map[string]storageRecord, len(components))
 	for _, c := range components {
 		if c.Storage != nil && c.Storage.Type != "" {
@@ -104,7 +104,7 @@ func storageRecords(components []v1alpha1.ComponentStatus) map[string]storageRec
 
 // withStorageRecords returns components with records written into them,
 // adding an entry for a component components does not list yet.
-func withStorageRecords(components []v1alpha1.ComponentStatus, records map[string]storageRecord) []v1alpha1.ComponentStatus {
+func withStorageRecords(components []oecorev1.ComponentStatus, records map[string]storageRecord) []oecorev1.ComponentStatus {
 	components = withComponents(components, slices.Collect(maps.Keys(records)))
 	for i := range components {
 		record, ok := records[components[i].Name]
@@ -113,7 +113,7 @@ func withStorageRecords(components []v1alpha1.ComponentStatus, records map[strin
 		}
 		components[i].Type = record.componentType
 		if components[i].Storage == nil {
-			components[i].Storage = &v1alpha1.ComponentStorageStatus{}
+			components[i].Storage = &oecorev1.ComponentStorageStatus{}
 		}
 		components[i].Storage.Type = record.storageType
 	}
@@ -123,16 +123,16 @@ func withStorageRecords(components []v1alpha1.ComponentStatus, records map[strin
 
 // withComponents returns components with an entry for each of names, in the
 // order of their names when one had to be added.
-func withComponents(components []v1alpha1.ComponentStatus, names []string) []v1alpha1.ComponentStatus {
+func withComponents(components []oecorev1.ComponentStatus, names []string) []oecorev1.ComponentStatus {
 	added := false
 	for _, name := range names {
-		if !slices.ContainsFunc(components, func(c v1alpha1.ComponentStatus) bool { return c.Name == name }) {
-			components = append(components, v1alpha1.ComponentStatus{Name: name})
+		if !slices.ContainsFunc(components, func(c oecorev1.ComponentStatus) bool { return c.Name == name }) {
+			components = append(components, oecorev1.ComponentStatus{Name: name})
 			added = true
 		}
 	}
 	if added {
-		slices.SortStableFunc(components, func(a, b v1alpha1.ComponentStatus) int { return cmp.Compare(a.Name, b.Name) })
+		slices.SortStableFunc(components, func(a, b oecorev1.ComponentStatus) int { return cmp.Compare(a.Name, b.Name) })
 	}
 
 	return components
@@ -140,7 +140,7 @@ func withComponents(components []v1alpha1.ComponentStatus, names []string) []v1a
 
 // unrecorded returns the names, in order, of the components whose record
 // components does not hold.
-func unrecorded(components []v1alpha1.ComponentStatus, records map[string]storageRecord) []string {
+func unrecorded(components []oecorev1.ComponentStatus, records map[string]storageRecord) []string {
 	held := storageRecords(components)
 	var missing []string
 	for _, name := range slices.Sorted(maps.Keys(records)) {
@@ -169,7 +169,7 @@ func (p *pass) recordedStorage() map[string]storageRecord {
 // dropUnkeptStorageRecords clears the storage records of in's components
 // that u, the object the API server wrote, does not have: an Instance CRD
 // older than the fields drops them.
-func dropUnkeptStorageRecords(in *v1alpha1.Instance, u *unstructured.Unstructured) {
+func dropUnkeptStorageRecords(in *oecorev1.Instance, u *unstructured.Unstructured) {
 	type kept struct{ storageType, componentType bool }
 	written := make(map[string]kept)
 	list, _, _ := unstructured.NestedFieldNoCopy(u.Object, "status", "components")

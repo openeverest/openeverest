@@ -17,7 +17,7 @@ import { Instance } from 'shared-types/api.types';
 export const DB_INSTANCE_QUERY_KEY = 'instance';
 
 export const mockDbInstance: Instance = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: {
     name: 'pg-primary',

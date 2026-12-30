@@ -1,0 +1,60 @@
+# kube-api-linter checks the CRD types against the Kubernetes API
+# conventions. It runs only on this module, separately from .golangci.yml:
+#
+#   make check-api
+#
+# The linters are the ones the v1 API review (#4158) found to carry signal.
+# An accepted exception carries //nolint:kubeapilinter with its reason.
+version: "2"
+linters:
+  default: none
+  enable:
+    - kubeapilinter
+  settings:
+    custom:
+      kubeapilinter:
+        type: module
+        settings:
+          linters:
+            disable:
+              - "*"
+            enable:
+              - arrayofstruct
+              - conditions
+              - defaultorrequired
+              - duplicatemarkers
+              - integers
+              - jsontags
+              - maxlength
+              - nobools
+              - nodurations
+              - nofloats
+              - nomaps
+              - nophase
+              - noreferences
+              - notimestamp
+              - ssatags
+              - statussubresource
+              - uniquemarkers
+          lintersConfig:
+            # CRDs ignore the protobuf and strategic-merge tags, and the
+            # project orders fields by meaning.
+            conditions:
+              isFirstField: Ignore
+              useProtobuf: Ignore
+              usePatchStrategy: Ignore
+  exclusions:
+    generated: strict
+    rules:
+      - linters:
+          - kubeapilinter
+        path: _test\.go
+      # The contract packages are a Go library, not CRD types.
+      - linters:
+          - kubeapilinter
+        path: ^contract/
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Several linters report on the same field; show them all.
+  uniq-by-line: false

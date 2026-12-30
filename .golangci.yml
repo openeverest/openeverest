@@ -45,9 +45,9 @@ linters:
             # this checkout's provider-runtime to test it against core.
             - '!**/test/compat/provider/**'
           deny:
-            - pkg: github.com/openeverest/openeverest/v2/provider-runtime
-              desc: core must not import provider-runtime; move what both sides run to github.com/openeverest/openeverest/v2/contract/...
-        # pkg/rbac evaluates policies with its own evaluator (spec 013
+            - pkg: github.com/openeverest/openeverest/provider-runtime/v2
+              desc: core must not import provider-runtime; move what both sides run to github.com/openeverest/openeverest/api/v2/contract/...
+        # internal/rbac evaluates policies with its own evaluator (spec 013
         # §4.11, openeverest#3806); everything else checks access through
         # rbac.Authorizer. Casbin is kept only in tests, as the oracle the
         # evaluator is checked against.
@@ -83,10 +83,10 @@ linters:
         - stdlib
         - generic
         - github.com/charmbracelet/bubbletea.Model
-        - github.com/openeverest/openeverest/v2/pkg/kubernetes.KubernetesConnector
-        - github.com/openeverest/openeverest/v2/pkg/accounts.Interface
-        - github.com/openeverest/openeverest/v2/pkg/session.Blocklist
-        - github.com/openeverest/openeverest/v2/pkg/session.TokenStore
+        - github.com/openeverest/openeverest/v2/internal/kubernetes.KubernetesConnector
+        - github.com/openeverest/openeverest/v2/internal/accounts.Interface
+        - github.com/openeverest/openeverest/v2/internal/session.Blocklist
+        - github.com/openeverest/openeverest/v2/internal/session.TokenStore
         - k8s.io/client-go/rest.Interface
     modernize:
       disable:
@@ -112,7 +112,7 @@ linters:
       - linters:
           - gochecknoglobals
           - gochecknoinits
-        path: ^commands/
+        path: ^internal/cli/commands/
     paths:
       # Vendored JS dependencies may contain Go files that must not be linted.
       - node_modules
@@ -130,10 +130,10 @@ formatters:
       sections:
         - standard
         - default
-        - prefix(github.com/openeverest/openeverest/v2)
+        - prefix(github.com/openeverest/openeverest)
     goimports:
       local-prefixes:
-        - github.com/openeverest/openeverest/v2
+        - github.com/openeverest/openeverest
   exclusions:
     generated: lax
     paths:

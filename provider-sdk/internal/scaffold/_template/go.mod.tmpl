@@ -1,0 +1,19 @@
+module [[ .ModulePath ]]
+
+go 1.27.1
+
+require (
+	github.com/openeverest/openeverest/api/v2 v2.0.0-alpha.2.next
+	github.com/openeverest/openeverest/provider-runtime/v2 v2.0.0-alpha.2.next
+	github.com/openeverest/openeverest/provider-sdk/v2 v2.0.0-alpha.2.next
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
+	sigs.k8s.io/controller-runtime v0.25.3
+)
+
+tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk
+
+// TODO: Add your operator dependency, e.g.:
+// require github.com/example/my-operator v1.0.0
+//
+// Then run: go mod tidy
