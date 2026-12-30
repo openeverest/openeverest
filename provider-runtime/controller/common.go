@@ -232,18 +232,21 @@ func (c *Context) ProviderSpec() (*oecorev1.ProviderSpec, error) {
 
 // Apply server-side applies obj as an object the Instance controls: it makes
 // the Instance obj's controller owner, so the object is deleted with the
-// Instance.
+// Instance. With WithoutOwner, it applies obj as an object the Instance
+// manages without owning it instead.
 //
-// Apply never takes over an object the Instance does not control. When obj
-// exists already and the Instance is not its controller owner, Apply changes
-// nothing and returns a *ResourceNotControlledError, which the runtime
-// reports on the Instance's Synced condition with reason
-// ResourceNotControlled. An Instance named like an object created outside it,
-// such as a cluster of the same name, would otherwise take that object over
-// and delete it with the Instance. To hand such an object over, add an owner
-// reference to the Instance with controller set to true; the next Apply
-// applies over it. To write fields into an object that someone else created
-// and keeps, use ApplyShared.
+// Apply never takes over an object the Instance does not manage. When obj
+// exists already, Apply writes it only if the Instance is its controller
+// owner, or if the object has no controller and its InstanceUIDAnnotation
+// holds the Instance's UID, as Apply with WithoutOwner leaves it. Otherwise
+// Apply changes nothing and returns a *ResourceNotControlledError, which the
+// runtime reports on the Instance's Synced condition with reason
+// ResourceNotControlled. An Instance named like an object created outside
+// it, such as a cluster of the same name, would otherwise take that object
+// over and delete it with the Instance. To hand such an object over, add an
+// owner reference to the Instance with controller set to true; the next
+// Apply applies over it. To write fields into an object that someone else
+// created and keeps, use ApplyShared.
 //
 // Before it writes, Apply reads the object's metadata from the API server,
 // which needs get permission on its kind.
@@ -262,7 +265,20 @@ func (c *Context) ProviderSpec() (*oecorev1.ProviderSpec, error) {
 // cannot be told apart from a deliberate one.
 //
 // obj is not updated with the server response; use Get to read it back.
-func (c *Context) Apply(obj client.Object) error {
+func (c *Context) Apply(obj client.Object, opts ...ApplyOption) error {
+	var o applyOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.withoutOwner {
+		switch {
+		case c.in.UID == "":
+			return errors.New("apply without an owner: the Instance has no UID to mark the object with")
+		case hasOwner(obj, c.in.UID):
+			return errors.New("apply without an owner: the object sets an owner reference to the Instance")
+		}
+	}
+
 	gvk, err := freshObjectKind("Apply", obj, c.client.Scheme())
 	if err != nil {
 		return err
@@ -273,21 +289,151 @@ func (c *Context) Apply(obj client.Object) error {
 	case apierrors.IsNotFound(err):
 	case err != nil:
 		return err
-	case !metav1.IsControlledBy(live, c.in):
+	case !manages(c.in, live):
 		return &ResourceNotControlledError{
 			GroupVersionKind: gvk,
 			Namespace:        obj.GetNamespace(),
 			Name:             obj.GetName(),
 			Controller:       metav1.GetControllerOf(live),
 			instanceName:     c.in.Name,
+			unownedFor:       unownedFor(live),
 		}
 	}
 
-	if err := controllerutil.SetControllerReference(c.in, obj, c.client.Scheme()); err != nil {
-		return fmt.Errorf("failed to set owner: %w", err)
+	if !o.withoutOwner {
+		if err := controllerutil.SetControllerReference(c.in, obj, c.client.Scheme()); err != nil {
+			return fmt.Errorf("failed to set owner: %w", err)
+		}
+		return serverSideApply(c.ctx, c.client, "provider-"+c.providerName, obj)
 	}
 
-	return serverSideApply(c.ctx, c.client, "provider-"+c.providerName, obj)
+	markUnowned(obj, c.in.UID)
+	if err := serverSideApply(c.ctx, c.client, "provider-"+c.providerName, obj); err != nil {
+		return err
+	}
+	// Leaving out the owner reference removes it only if Apply's field
+	// manager added it. The mark is applied first, so that the Instance
+	// still manages the object if removing the reference fails.
+	if live == nil || !hasOwner(live, c.in.UID) {
+		return nil
+	}
+	return releaseOwner(c.ctx, c.client, c.apiReader, gvk, obj, c.in.UID)
+}
+
+// ApplyOption changes how Context.Apply writes an object.
+type ApplyOption func(*applyOptions)
+
+type applyOptions struct {
+	withoutOwner bool
+}
+
+// WithoutOwner makes Apply write obj as an object the Instance manages but
+// does not own: Apply adds no owner reference, so the object is not deleted
+// with the Instance, and the provider deletes or keeps it in Cleanup. Use it
+// for an object the garbage collector must not delete with the Instance,
+// such as an engine cluster whose volumes a foreground deletion would
+// otherwise take with it before Cleanup can keep them.
+//
+// Instead of the owner reference, Apply sets the InstanceUIDAnnotation of
+// obj to the Instance's UID, and accepts an existing object only when it is
+// controlled by the Instance, or has no controller and carries that
+// annotation with the Instance's UID. So, as without the option, Apply never
+// takes over an object created outside the Instance, nor one left by an
+// earlier Instance of the same name, whose UID differs.
+//
+// Apply with and without WithoutOwner write the same object in turn: an
+// Apply with the option removes every owner reference to the Instance the
+// object has, the one an Apply without it added included, and an Apply
+// without it makes the Instance the controller owner of an object an Apply
+// with it created, and removes the annotation. obj must not set an owner
+// reference to the Instance itself.
+//
+// WatchOwned does not see an object without an owner reference: map events
+// of its kind to the Instance with WatchExternal, by InstanceLabel for
+// example.
+func WithoutOwner() ApplyOption {
+	return func(o *applyOptions) {
+		o.withoutOwner = true
+	}
+}
+
+// InstanceUIDAnnotation holds the UID of the Instance that Apply with
+// WithoutOwner manages an object for. Apply and Apply with WithoutOwner
+// accept an existing object without a controller only when it holds the
+// UID of the Instance applying it. To hand an object over to an Instance
+// without making the Instance its owner, set it to the Instance's
+// metadata.uid.
+const InstanceUIDAnnotation = "core.openeverest.io/instance-uid"
+
+// manages reports whether in manages live: in is live's controller owner, or
+// live has no controller and is marked for in.
+func manages(in *oecorev1.Instance, live metav1.Object) bool {
+	if metav1.IsControlledBy(live, in) {
+		return true
+	}
+	uid, marked := live.GetAnnotations()[InstanceUIDAnnotation]
+	return marked && in.UID != "" && types.UID(uid) == in.UID && metav1.GetControllerOf(live) == nil
+}
+
+// hasOwner reports whether obj has an owner reference to uid.
+func hasOwner(obj metav1.Object, uid types.UID) bool {
+	return slices.ContainsFunc(obj.GetOwnerReferences(), func(ref metav1.OwnerReference) bool {
+		return ref.UID == uid
+	})
+}
+
+// releaseOwner removes the owner references to uid that the object obj names
+// has, such as one someone else added, which an apply that leaves them out
+// does not remove. The patch carries the resourceVersion it read, so it fails
+// rather than overwrite owner references that changed since.
+func releaseOwner(ctx context.Context, cl client.Client, r client.Reader, gvk schema.GroupVersionKind, obj client.Object, uid types.UID) error {
+	live, err := readMetadata(ctx, r, gvk, obj)
+	if err != nil {
+		return err
+	}
+	refs := live.GetOwnerReferences()
+	kept := slices.DeleteFunc(slices.Clone(refs), func(ref metav1.OwnerReference) bool { return ref.UID == uid })
+	if len(kept) == len(refs) {
+		return nil
+	}
+
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{
+		"resourceVersion": live.GetResourceVersion(),
+		"ownerReferences": kept,
+	}})
+	if err != nil {
+		return fmt.Errorf("failed to build the patch removing the owner reference: %w", err)
+	}
+	// Unstructured, as in readMetadata, for a kind the fake client's scheme
+	// lacks.
+	target := &unstructured.Unstructured{}
+	target.SetGroupVersionKind(gvk)
+	target.SetNamespace(obj.GetNamespace())
+	target.SetName(obj.GetName())
+	if err := cl.Patch(ctx, target, client.RawPatch(types.MergePatchType, patch)); err != nil {
+		return fmt.Errorf("failed to remove the owner reference to the Instance from %s %s/%s: %w", gvk.Kind, obj.GetNamespace(), obj.GetName(), err)
+	}
+
+	return nil
+}
+
+// markUnowned marks obj as managed by the Instance with the given UID.
+func markUnowned(obj client.Object, uid types.UID) {
+	annotations := maps.Clone(obj.GetAnnotations())
+	if annotations == nil {
+		annotations = make(map[string]string, 1)
+	}
+	annotations[InstanceUIDAnnotation] = string(uid)
+	obj.SetAnnotations(annotations)
+}
+
+// unownedFor returns the UID live is marked as managed for when it has no
+// controller.
+func unownedFor(live metav1.Object) types.UID {
+	if metav1.GetControllerOf(live) != nil {
+		return ""
+	}
+	return types.UID(live.GetAnnotations()[InstanceUIDAnnotation])
 }
 
 // ApplyShared server-side applies the fields obj sets to an object that
@@ -297,10 +443,11 @@ func (c *Context) Apply(obj client.Object) error {
 //
 // ApplyShared neither requires nor adds an owner reference, so the object is
 // not deleted with the Instance unless the Instance already owned it: an
-// owner reference to the Instance the object has is kept. ApplyShared never
-// creates the object. When obj does not exist it returns an error for which
-// apierrors.IsNotFound is true, so the provider can wait for the object, for
-// example with WaitFor.
+// owner reference to the Instance the object has is kept, and so is the
+// InstanceUIDAnnotation of an object Apply with WithoutOwner manages for the
+// Instance. ApplyShared never creates the object. When obj does not exist it
+// returns an error for which apierrors.IsNotFound is true, so the provider
+// can wait for the object, for example with WaitFor.
 //
 // It applies with Apply's field manager and forces ownership of the fields
 // obj sets, and Apply's rules hold: fields you stop setting are removed, and
@@ -317,17 +464,20 @@ func (c *Context) ApplyShared(obj client.Object) error {
 	if err != nil {
 		return err
 	}
-	// The field manager owns an owner reference it applied before, which
-	// leaving it out would remove.
+	// The field manager owns an owner reference, or the mark of WithoutOwner,
+	// it applied before, which leaving it out would remove.
 	keepOwnerReference(obj, live, c.in.UID)
+	keepMark(obj, live, c.in.UID)
 
 	return serverSideApply(c.ctx, c.client, "provider-"+c.providerName, obj)
 }
 
 // ResourceNotControlledError is returned by Apply when the object exists and
-// the Instance is not its controller owner. Apply changes nothing then. The
-// runtime reports the error on the Instance's Synced condition with reason
-// ResourceNotControlled; see Apply for how to hand the object over.
+// the Instance does not manage it: the Instance is not its controller owner,
+// and the object is not one Apply with WithoutOwner manages for it. Apply
+// changes nothing then. The runtime reports the error on the Instance's
+// Synced condition with reason ResourceNotControlled; see Apply for how to
+// hand the object over.
 type ResourceNotControlledError struct {
 	// GroupVersionKind, Namespace and Name identify the object.
 	GroupVersionKind schema.GroupVersionKind
@@ -339,11 +489,17 @@ type ResourceNotControlledError struct {
 
 	// instanceName is the name of the Instance that called Apply.
 	instanceName string
+	// unownedFor is the UID of the other Instance an object without a
+	// controller is marked for, if any (see WithoutOwner).
+	unownedFor types.UID
 }
 
 func (e *ResourceNotControlledError) Error() string {
 	object := fmt.Sprintf("%s %s/%s", e.GroupVersionKind.Kind, e.Namespace, e.Name)
 	if e.Controller == nil {
+		if e.unownedFor != "" {
+			return fmt.Sprintf("%s exists and is managed without an owner for another Instance (uid %s), not for this Instance", object, e.unownedFor)
+		}
 		return object + " exists and this Instance does not control it; to hand it over, make the Instance its controller owner"
 	}
 
@@ -378,10 +534,31 @@ func freshObjectKind(method string, obj client.Object, scheme *runtime.Scheme) (
 
 // readMetadata reads the metadata of the object obj names.
 func readMetadata(ctx context.Context, r client.Reader, gvk schema.GroupVersionKind, obj client.Object) (*metav1.PartialObjectMetadata, error) {
+	key := client.ObjectKeyFromObject(obj)
+	failed := func(err error) error {
+		return fmt.Errorf("failed to read %s %s/%s: %w", gvk.Kind, obj.GetNamespace(), obj.GetName(), err)
+	}
+
+	// An unstructured object is read whole. Given a PartialObjectMetadata
+	// of a kind its scheme lacks, the controller-runtime fake client
+	// registers the kind as PartialObjectMetadata, and from then on keeps
+	// only the metadata of the objects of that kind it stores, so provider
+	// unit tests lost the spec Apply wrote.
+	if _, ok := obj.(runtime.Unstructured); ok {
+		whole := &unstructured.Unstructured{}
+		whole.SetGroupVersionKind(gvk)
+		if err := r.Get(ctx, key, whole); err != nil {
+			return nil, failed(err)
+		}
+		live := meta.AsPartialObjectMetadata(whole)
+		live.SetGroupVersionKind(gvk)
+		return live, nil
+	}
+
 	live := &metav1.PartialObjectMetadata{}
 	live.SetGroupVersionKind(gvk)
-	if err := r.Get(ctx, client.ObjectKeyFromObject(obj), live); err != nil {
-		return nil, fmt.Errorf("failed to read %s %s/%s: %w", gvk.Kind, obj.GetNamespace(), obj.GetName(), err)
+	if err := r.Get(ctx, key, live); err != nil {
+		return nil, failed(err)
 	}
 
 	return live, nil
@@ -391,7 +568,7 @@ func readMetadata(ctx context.Context, r client.Reader, gvk schema.GroupVersionK
 // unless obj sets one itself.
 func keepOwnerReference(obj client.Object, live metav1.Object, uid types.UID) {
 	refs := obj.GetOwnerReferences()
-	if slices.ContainsFunc(refs, func(ref metav1.OwnerReference) bool { return ref.UID == uid }) {
+	if hasOwner(obj, uid) {
 		return
 	}
 	for _, ref := range live.GetOwnerReferences() {
@@ -399,6 +576,17 @@ func keepOwnerReference(obj client.Object, live metav1.Object, uid types.UID) {
 			obj.SetOwnerReferences(append(refs, ref))
 			return
 		}
+	}
+}
+
+// keepMark adds to obj the InstanceUIDAnnotation live holds when it holds uid,
+// unless obj sets the annotation itself.
+func keepMark(obj client.Object, live metav1.Object, uid types.UID) {
+	if _, set := obj.GetAnnotations()[InstanceUIDAnnotation]; set || uid == "" {
+		return
+	}
+	if live.GetAnnotations()[InstanceUIDAnnotation] == string(uid) {
+		markUnowned(obj, uid)
 	}
 }
 
