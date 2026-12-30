@@ -15,7 +15,11 @@
 import { Backup, BackupStateFromAPI } from 'shared-types/backups.types';
 import { buildBackupInstance } from './__mocks__/backups-mocks';
 import { InstanceBackupStorage } from './backups.types';
-import { isLastPitrBaseBackup, removeUnusedStorages } from './backups.utils';
+import {
+  isLastPitrBaseBackup,
+  removeUnusedStorages,
+  withBackupStorages,
+} from './backups.utils';
 
 const backup = (
   name: string,
@@ -88,6 +92,29 @@ describe('removeUnusedStorages', () => {
     ];
 
     expect(removeUnusedStorages(storages, [])).toEqual([]);
+  });
+});
+
+describe('withBackupStorages', () => {
+  const storages: InstanceBackupStorage[] = [
+    {
+      storageRef: { name: 's3-main' },
+      schedules: [{ name: 'daily', cron: '0 2 * * *', enabled: true }],
+    },
+  ];
+
+  // PostgreSQL leaves backups turned off when it prunes its last storage.
+  it('turns backups back on when the provider left them off', () => {
+    const instance = buildBackupInstance([]);
+    instance.spec!.backup!.enabled = false;
+
+    const backup = withBackupStorages(instance, 'pg', storages).spec?.backup;
+
+    expect(backup).toEqual({
+      enabled: true,
+      classRef: { name: 'pg' },
+      storages,
+    });
   });
 });
 
