@@ -33,10 +33,6 @@ scaffold-e2e: ## Scaffold a provider and generate, build and test it against thi
 migrate-consumers: ## Run migrate on the providers and integrations hack/migrate-consumers/consumers.yaml lists, against this checkout's modules, and build and vet them.
 	GOWORK=off go run ./hack/migrate-consumers $(if $(ONLY),-only $(ONLY))
 
-.PHONY: check-release
-check-release: ## Check go.mod and the scaffold require a released OpenEverest, as a release must (run by the release workflow).
-	go run ./hack/check-release-core
-
 .PHONY: test-helm
 test-helm: helm-unittest ## Run the helm-unittest suites of the chart templates generate writes.
 	HELM_PLUGINS=$(HELM_PLUGINS_DIR) $(HELM) unittest test/helm/openeverest-compat
