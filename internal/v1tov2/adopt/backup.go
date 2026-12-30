@@ -206,13 +206,17 @@ func firstStorage(in *unstructured.Unstructured) string {
 // error. A backup that failed ends the same way.
 func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storage string, handover time.Time) (time.Time, error) {
 	var earliest time.Time
-	readFailed := false
+	// read is whether a read of the Instance succeeded. The wait's last
+	// read may fail for its deadline, which says nothing about the
+	// Instance, so only a wait in which no read succeeded is an error.
+	read := false
 	what := "point-in-time recovery of " + a.db.Key() + " from " + storage
 	err := steps.WaitFor(ctx, sc, what, a.opts.IdleGrace, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
 		in, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
-		if readFailed = err != nil; readFailed {
+		if err != nil {
 			return false, err.Error(), nil //nolint:nilerr // a read that fails is tried again.
 		}
+		read = true
 		pitr := storagePITRStatus(in, storage)
 		st, _, _ := unstructured.NestedString(pitr, "state")
 		at := timeField(&unstructured.Unstructured{Object: pitr}, "earliestRestorableTime")
@@ -230,7 +234,7 @@ func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storag
 	if err == nil {
 		return earliest, nil
 	}
-	if ctx.Err() != nil || readFailed {
+	if ctx.Err() != nil || !read {
 		return time.Time{}, err
 	}
 	a.res.notef("point-in-time recovery of %s from %s hasn't opened yet: it opens once a transaction commits after v2's first full backup; "+
