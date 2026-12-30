@@ -780,15 +780,8 @@ dev-destroy: k3d-cluster-down-dev ## Destroy the k3d cluster.
 
 ##@ GitHub PR
 
-EVEREST_OPERATOR_BRANCH ?= main
-.PHONY: update-dev-everest-operator
-update-dev-everest-operator: ## Update dependency to Everest operator to the latest version from the specified branch (default main).
-	go get -u github.com/percona/everest-operator@${EVEREST_OPERATOR_BRANCH}
-	go mod tidy
-
 .PHONY: prepare-pr
-prepare-pr: generate ## Prepare code for pushing to GitHub PR (includes the 'update-dev-everest-operator' target).
-	EVEREST_OPERATOR_BRANCH=${EVEREST_OPERATOR_BRANCH} $(MAKE) update-dev-everest-operator
+prepare-pr: generate ## Prepare code for pushing to GitHub PR.
 
 .PHONY: generate-crds-deepcopy
 generate-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
