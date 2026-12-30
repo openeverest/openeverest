@@ -30,7 +30,7 @@ scaffold-e2e: ## Scaffold a provider and generate, build and test it against thi
 	hack/scaffold-e2e.sh
 
 .PHONY: migrate-consumers
-migrate-consumers: ## Run migrate on the providers and integrations hack/migrate-consumers/consumers.yaml lists, against this checkout's modules, and build and vet them.
+migrate-consumers: ## Run migrate on the providers and integrations hack/migrate-consumers/consumers.yaml lists, against this checkout's modules, and build them, compile their tests and vet them.
 	GOWORK=off go run ./hack/migrate-consumers $(if $(ONLY),-only $(ONLY))
 
 .PHONY: test-helm

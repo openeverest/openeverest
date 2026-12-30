@@ -72,6 +72,23 @@ note: module requires Go 1.28
 		"internal/a.go:3",
 	}, ErrorPositions(out, "/mod"))
 	assert.Empty(t, ErrorPositions([]byte("go: updates to go.mod needed\n"), "/mod"))
+
+	// go test, compiling the tests: every error of the package, under the
+	// name of its test variant, among the packages that compile.
+	out = []byte(`?   	github.com/example/p/cmd	[no test files]
+# github.com/example/p/internal/provider [github.com/example/p/internal/provider.test]
+internal/provider/monitoring_test.go:184:56: cannot use requiresMetrics (variable of type bool)
+internal/provider/reclaim_test.go:74:26: undefined: controller.IsWaitError
+internal/provider/tls_test.go:461:31: undefined: controller.IsWaitError
+ok  	github.com/example/p/internal/common	0.003s
+FAIL	github.com/example/p/internal/provider [build failed]
+FAIL
+`)
+	assert.Equal(t, []string{
+		"internal/provider/monitoring_test.go:184",
+		"internal/provider/reclaim_test.go:74",
+		"internal/provider/tls_test.go:461",
+	}, ErrorPositions(out, "/mod"))
 }
 
 // TestList checks that consumers.yaml reads, and names each consumer once.
