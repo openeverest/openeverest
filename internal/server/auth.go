@@ -237,7 +237,8 @@ func (e *EverestServer) handleIDTokenExchange(ctx echo.Context, params api.AuthT
 	}
 
 	e.ssoAttemptsStore.CleanupVisitor(ctx.RealIP())
-	e.recordAuthEvent(ctx, events.ReasonLoginSucceeded, identity.Subject, "")
+	// The UI renews SSO sessions through this same exchange, so the note must not claim a new login.
+	e.recordUserEvent(ctx, events.ReasonLoginSucceeded, identity.Subject, "User "+identity.Subject+" exchanged an SSO token")
 
 	return ctx.JSON(http.StatusOK, api.AuthTokenResponse{
 		AccessToken: accessToken,
@@ -434,9 +435,6 @@ const maxConcurrentAuthEventWrites = 64
 // user. detail explains a failed login. subject is empty when a failed login has no
 // trustworthy one.
 func (e *EverestServer) recordAuthEvent(ctx echo.Context, reason events.Reason, subject, detail string) {
-	if e.kubeConnector == nil {
-		return
-	}
 	note := map[events.Reason]string{
 		events.ReasonLoginSucceeded: "User " + subject + " logged in",
 		events.ReasonLoginFailed:    "Login failed for user " + subject,
@@ -447,6 +445,14 @@ func (e *EverestServer) recordAuthEvent(ctx echo.Context, reason events.Reason, 
 	}
 	if detail != "" {
 		note += ": " + detail
+	}
+	e.recordUserEvent(ctx, reason, subject, note)
+}
+
+// recordUserEvent records a lifecycle event with the given note about the user subject.
+func (e *EverestServer) recordUserEvent(ctx echo.Context, reason events.Reason, subject, note string) {
+	if e.kubeConnector == nil {
+		return
 	}
 	record := events.Record{
 		// Accounts live in the namespace OpenEverest runs in, so its users do too.

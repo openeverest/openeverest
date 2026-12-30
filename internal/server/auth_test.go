@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/config"
 	"github.com/openeverest/openeverest/v2/internal/events"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/oidc"
@@ -175,10 +176,60 @@ func newTestSSOVerifier(t *testing.T) *oidc.IDTokenVerifier {
 	return verifier
 }
 
-// The happy path (200) is covered by session.TestCreateSSO, oidc.TestIDTokenVerifier and the e2e
-// flow, because minting the Everest JWT needs a signing key that is only loaded from a fixed
-// on-disk path. These cases pin the request-validation guards, which are the security-relevant
-// branches of the handler.
+// Silent renewals repeat the exchange, so its event must not read as a new login.
+func TestTokenExchangeRecordsSSOEvent(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	verifier, err := oidc.NewIDTokenVerifier(
+		func(*jwt.Token) (any, error) { return key.Public(), nil },
+		"everest", "https://idp.example.com",
+	)
+	require.NoError(t, err)
+	mgr, err := session.New(t.Context(), zap.NewNop().Sugar(), "everest-system",
+		session.WithSigningKey(key),
+		session.WithBlocklist(nopBlocklist{}),
+	)
+	require.NoError(t, err)
+	now := time.Now()
+	idToken, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
+		Issuer:    "https://idp.example.com",
+		Subject:   "alice",
+		Audience:  jwt.ClaimStrings{"everest"},
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
+	}).SignedString(key)
+	require.NoError(t, err)
+
+	kc := &authEventRecorder{records: make(chan events.Record, 1)}
+	srv := &EverestServer{
+		l:                zap.NewNop().Sugar(),
+		config:           &config.EverestConfig{AccessTokenTTL: time.Minute},
+		sessionMgr:       mgr,
+		oidcProvider:     &oidc.ProviderConfig{Issuer: "https://idp.example.com"},
+		ssoAttemptsStore: newGrantTestStore(now),
+		ssoTokenVerifier: verifier,
+		kubeConnector:    kc,
+		authEventSlots:   make(chan struct{}, 1),
+	}
+	ctx, rec := newTokenRequestContext(t, `{"grant_type":"urn:ietf:params:oauth:grant-type:token-exchange",`+
+		`"subject_token_type":"urn:ietf:params:oauth:token-type:id_token","subject_token":"`+idToken+`"}`)
+	require.NoError(t, srv.CreateAuthToken(ctx))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	select {
+	case r := <-kc.records:
+		assert.Equal(t, events.ReasonLoginSucceeded, r.Reason)
+		assert.Equal(t, "alice", r.Regarding.Name)
+		assert.Equal(t, "alice", r.Actor.ID)
+		assert.Equal(t, "User alice exchanged an SSO token", r.Note)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no LoginSucceeded event recorded")
+	}
+}
+
+// These cases pin the request-validation guards, which are the security-relevant branches of
+// the handler.
 func TestTokenExchangeGrant(t *testing.T) {
 	t.Parallel()
 
