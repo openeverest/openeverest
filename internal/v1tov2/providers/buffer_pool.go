@@ -46,16 +46,20 @@ type BufferPoolRule struct {
 // oldest release first. A provider without rules admits such an engine in
 // every release.
 //
-// provider-percona-xtradb-cluster#120 has the PXC provider refuse it. It is
-// on the provider's main branch since f3e8e51, and in no release yet: 0.6.1
-// admits it. provider-percona-xtradb-cluster#122 is to admit it again, with
-// a warning, when the Instance adopts the configuration the cluster already
-// runs.
+// provider-percona-xtradb-cluster#120 has the PXC provider refuse it, from
+// 0.6.2 on: 0.6.2 and 0.6.3 refuse it. They are built for the v1alpha1 APIs
+// of OpenEverest 2.0.0-alpha.2, which this core no longer serves, so no
+// migration into it adopts with them, and they need no rule.
+// provider-percona-xtradb-cluster#124 (for #122) admits it again, with a
+// warning, when the Instance adopts the configuration the cluster already
+// runs, and refuses a restore into it up front rather than have it
+// OOMKilled (#97). The PXC release for this core is to include #124, so
+// PXC has no rule.
 //
-// TODO(provider-percona-xtradb-cluster#122): if a release ships #120
-// without #122, add {Since: <that release>, Refuses: true, Issue: <#120>}
-// for PXC, and {Since: <the release with #122>, Issue: <#122>} after it.
-// If the first release with #120 has #122 too, no rule is needed.
+// TODO(provider-percona-xtradb-cluster#124): if the first PXC release for
+// this core ships without #124, add {Since: <that release>, Refuses: true,
+// Issue: <#120>} for PXC, and {Since: <the release with #124>, Issue:
+// <#124>} once it ships.
 func DefaultBufferPoolRules() map[Extension][]BufferPoolRule {
 	return make(map[Extension][]BufferPoolRule)
 }

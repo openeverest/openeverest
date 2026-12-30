@@ -68,9 +68,13 @@ permissions:
   contents: read
 
 env:
-  # openeverest/hub at 2026-12-24: monitoring-pmm 0.1.2, the first release
-  # that takes v1's PMM 3 monitoring over.
-  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/1e6fb74218d347673e78566e8c808707e1eca8b9/index/index.json
+  # openeverest/hub at 2026-12-29: provider-percona-postgresql 0.9.0
+  # (0.8.1 is the first adoption-ready, with the fix of
+  # provider-percona-postgresql#152), provider-percona-server-mongodb
+  # 0.7.3 and provider-percona-xtradb-cluster 0.6.3, with the fixes of
+  # the PITR window (provider-percona-server-mongodb#206,
+  # provider-percona-xtradb-cluster#99), and monitoring-pmm 0.1.2.
+  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/c15291d62f0f74236294cfdc30b25106f19730c7/index/index.json
   # The live index: the tool's providers.DefaultIndexURL.
   LIVE_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/main/index/index.json
   NIGHTLY_ISSUE: "openeverest-v1-to-v2 nightly e2e is failing"
