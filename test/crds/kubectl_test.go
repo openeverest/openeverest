@@ -61,14 +61,14 @@ func TestKubectlErgonomics(t *testing.T) {
 			seen[short] = file
 		}
 
-		require.Len(t, crd.Spec.Versions, 1)
-		version := crd.Spec.Versions[0]
-		for _, column := range version.AdditionalPrinterColumns {
-			if strings.HasPrefix(column.JSONPath, ".metadata.") {
-				continue
+		for _, version := range crd.Spec.Versions {
+			for _, column := range version.AdditionalPrinterColumns {
+				if strings.HasPrefix(column.JSONPath, ".metadata.") {
+					continue
+				}
+				assert.True(t, schemaHasPath(*version.Schema.OpenAPIV3Schema, column.JSONPath),
+					"%s %s: printer column %q reads %s, which the schema does not declare", file, version.Name, column.Name, column.JSONPath)
 			}
-			assert.True(t, schemaHasPath(*version.Schema.OpenAPIV3Schema, column.JSONPath),
-				"%s: printer column %q reads %s, which the schema does not declare", file, column.Name, column.JSONPath)
 		}
 	}
 }

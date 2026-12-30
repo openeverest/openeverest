@@ -427,6 +427,20 @@ func fieldDescription(doc, inline *ast.CommentGroup) string {
 	return strings.TrimSpace(strings.Join(lines, " "))
 }
 
+// schemaVersion is the version of crd whose schema is the kind's schema: its
+// only version, or the one it stores. Components are named after the kind,
+// so a kind with several versions has the schema of one of them.
+func schemaVersion(crd apiextensionsv1.CustomResourceDefinition) (apiextensionsv1.CustomResourceDefinitionVersion, bool) {
+	if len(crd.Spec.Versions) == 1 {
+		return crd.Spec.Versions[0], true
+	}
+	i := slices.IndexFunc(crd.Spec.Versions, func(v apiextensionsv1.CustomResourceDefinitionVersion) bool { return v.Storage })
+	if i < 0 {
+		return apiextensionsv1.CustomResourceDefinitionVersion{}, false
+	}
+	return crd.Spec.Versions[i], true
+}
+
 func extractSchemas(crdFile string, schemas map[string]*openapi3.SchemaRef) error {
 	data, err := os.ReadFile(crdFile)
 	if err != nil {
@@ -438,8 +452,10 @@ func extractSchemas(crdFile string, schemas map[string]*openapi3.SchemaRef) erro
 		return fmt.Errorf("failed to unmarshal CRD: %w", err)
 	}
 
+	// A kind has one schema: that of its only version, or of the one it stores.
+	schemaVer, ok := schemaVersion(crd)
 	for _, version := range crd.Spec.Versions {
-		if version.Schema == nil || version.Schema.OpenAPIV3Schema == nil {
+		if !ok || version.Name != schemaVer.Name || version.Schema == nil || version.Schema.OpenAPIV3Schema == nil {
 			continue
 		}
 
@@ -553,11 +569,15 @@ func writeGoTypesOverlay(crdDir, overlayFile string) error {
 			return fmt.Errorf("failed to unmarshal %s: %w", crdFile, err)
 		}
 		group, ok := strings.CutSuffix(crd.Spec.Group, ".openeverest.io")
-		if !ok || len(crd.Spec.Versions) != 1 {
-			return fmt.Errorf("%s: want one version of a group named <name>.openeverest.io, have group %s and %d versions",
-				crdFile, crd.Spec.Group, len(crd.Spec.Versions))
+		if !ok {
+			return fmt.Errorf("%s: want a group named <name>.openeverest.io, have %s", crdFile, crd.Spec.Group)
 		}
-		version := crd.Spec.Versions[0].Name
+		// The version extractSchemas took the kind's schema from.
+		v, ok := schemaVersion(crd)
+		if !ok {
+			return fmt.Errorf("%s: several versions and none stored", crdFile)
+		}
+		version := v.Name
 		alias := group + version
 		for _, kind := range []string{crd.Spec.Names.Kind, crd.Spec.Names.ListKind} {
 			actions = append(actions, action{

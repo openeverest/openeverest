@@ -91,6 +91,58 @@ spec:
 	assert.Equal(t, "#/components/schemas/ObjectMeta", resource.Value.Properties["metadata"].Ref)
 }
 
+// A kind with several versions, as when kubebuilder adds one, gets the schema
+// of the version its CRD stores.
+func TestExtractSchemasOfStorageVersion(t *testing.T) {
+	t.Parallel()
+
+	crdContent := `apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: samples.test.openeverest.io
+spec:
+  group: test.openeverest.io
+  names:
+    kind: Sample
+    listKind: SampleList
+    plural: samples
+    singular: sample
+  versions:
+  - name: v1
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          stored:
+            type: string
+  - name: v2
+    storage: false
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          notStored:
+            type: string
+`
+	crdDir := t.TempDir()
+	crdFile := filepath.Join(crdDir, "test.openeverest.io_samples.yaml")
+	require.NoError(t, os.WriteFile(crdFile, []byte(crdContent), 0o600))
+
+	schemas := map[string]*openapi3.SchemaRef{}
+	require.NoError(t, extractSchemas(crdFile, schemas))
+	require.Contains(t, schemas, "Sample")
+	assert.Contains(t, schemas["Sample"].Value.Properties, "stored")
+	assert.NotContains(t, schemas["Sample"].Value.Properties, "notStored")
+
+	overlay := filepath.Join(t.TempDir(), "overlay.yaml")
+	require.NoError(t, writeGoTypesOverlay(crdDir, overlay))
+	data, err := os.ReadFile(overlay) //nolint:gosec // the test's own file
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "github.com/openeverest/openeverest/api/v2/test/v1")
+	assert.NotContains(t, string(data), "/test/v2")
+}
+
 func TestRun(t *testing.T) {
 	tmpDir := t.TempDir()
 	crdDir := filepath.Join(tmpDir, "crds")
