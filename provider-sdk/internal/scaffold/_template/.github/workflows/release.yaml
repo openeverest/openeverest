@@ -1,0 +1,132 @@
+---
+# Publishes the provider Helm chart and creates the GitHub release after the
+# provider image for a tag has been built and pushed by build.yaml.
+#
+# Runs on `workflow_run` (not on the tag push itself) so the chart is only
+# published once the image it points at actually exists in the registry.
+name: Release
+
+on:
+  workflow_run:
+    workflows: ["Build provider image"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  CHART_DIR: charts/[[ .ProjectName ]]
+
+jobs:
+  release:
+    name: Package chart & create release
+    # Only proceed when the image build succeeded for a tag push on this repo.
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          startsWith(github.event.workflow_run.head_branch, 'v') &&
+          github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Resolve version from tag
+        id: version
+        run: |
+          REF="${{ github.event.workflow_run.head_branch }}"
+          # head_branch is the tag name for tag-triggered runs.
+          VERSION="${REF#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$'; then
+            echo "Tag '${REF}' is not a valid version. Use vX.Y.Z or vX.Y.Z-<suffix>."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Verify README compatibility table covers this release
+        run: |
+          MINOR="${VERSION%.*}"   # 0.2.7 -> 0.2
+          if ! grep -qF '| `'"${MINOR}"'.x`' README.md; then
+            echo "README compatibility table has no row for the ${MINOR}.x series - update it before tagging."
+            exit 1
+          fi
+
+      - name: Install Helm
+        uses: azure/setup-helm@dda3372f752e03dde6b3237bc9431cdc2f7a02a2 # v5.0.0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # make release sets the chart version and the image the chart deploys;
+      # appVersion and the stamps come from the tagged commit (`make bump`).
+      - name: Stamp chart version and image
+        run: make -C "$CHART_DIR" release VERSION="$VERSION" IMAGE_PREFIX="$REGISTRY/${{ github.repository_owner }}"
+
+      # A release tells users the oldest OpenEverest it works with, so it must
+      # be built against an OpenEverest they can install: this fails on a chart
+      # stamped for an unreleased OpenEverest, or a go.mod that replaces
+      # OpenEverest or takes it from a local directory. It also fails unless
+      # the tagged commit is stamped with this release (`make bump`), which
+      # build.yaml already checked before building the image from it, and,
+      # with --image, unless the chart deploys this release's image and that
+      # image links the OpenEverest core the chart is stamped for.
+      - name: Verify the chart and image are stamped for this release and a released OpenEverest
+        run: go tool provider-sdk verify --release --version "$VERSION" --chart-dir "$CHART_DIR" --image "$REGISTRY/${{ github.repository_owner }}/[[ .ProjectName ]]:$VERSION"
+
+      - name: Build chart dependencies
+        run: helm dependency build "$CHART_DIR"
+
+      - name: Package Helm chart
+        run: |
+          mkdir -p release-artifacts
+          helm package "$CHART_DIR" --destination release-artifacts/
+
+      - name: Push Helm chart to GHCR OCI registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login \
+            "$REGISTRY" \
+            --username "${{ github.actor }}" \
+            --password-stdin
+          helm push release-artifacts/[[ .ProjectName ]]-*.tgz \
+            "oci://${REGISTRY}/${{ github.repository_owner }}/charts"
+
+      - name: Generate install notes
+        run: |
+          cat > release-artifacts/notes.md <<EOF
+          ## [[ .ProjectName ]] v${VERSION}
+
+          ### Image
+          \`\`\`
+          ${REGISTRY}/${{ github.repository_owner }}/[[ .ProjectName ]]:${VERSION}
+          \`\`\`
+          Platforms: \`linux/amd64\`, \`linux/arm64\`
+
+          ### Install with Helm
+          \`\`\`bash
+          helm install [[ .ProjectName ]] \\
+            oci://${REGISTRY}/${{ github.repository_owner }}/charts/[[ .ProjectName ]] \\
+            --version ${VERSION} -n openeverest-system
+          \`\`\`
+          EOF
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1
+        with:
+          name: "v${{ steps.version.outputs.version }}"
+          tag_name: "v${{ steps.version.outputs.version }}"
+          body_path: release-artifacts/notes.md
+          append_body: true
+          generate_release_notes: true
+          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
+          files: release-artifacts/[[ .ProjectName ]]-*.tgz
+          fail_on_unmatched_files: true

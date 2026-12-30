@@ -181,7 +181,7 @@ func TestRefreshTokenCookieSecureBehindListedPublicProxy(t *testing.T) {
 	cookieSecure := func(trustedProxies ...string) bool {
 		e := newProxyTrustEcho(t, trustedProxies...)
 		ctx := e.NewContext(newProxiedRequest(t, publicProxyAddr, clientA), httptest.NewRecorder())
-		return server.newRefreshTokenCookie(ctx, "everest_rt_abc", 3600).Secure
+		return server.newRefreshTokenCookie(ctx, "openeverest_rt_abc", 3600).Secure
 	}
 
 	assert.False(t, cookieSecure())

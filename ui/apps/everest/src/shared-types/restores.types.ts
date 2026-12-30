@@ -35,13 +35,13 @@ export type RestoreDataSourceInput =
   | {
       type: 'PointInTime';
       storageName: string;
-      recoveryTarget: 'latest';
+      recoveryTarget: 'Latest';
       sourceInstanceName?: string;
     }
   | {
       type: 'PointInTime';
       storageName: string;
-      recoveryTarget: 'date';
+      recoveryTarget: 'Date';
       date: string;
       sourceInstanceName?: string;
     };

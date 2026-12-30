@@ -299,7 +299,6 @@ export type ValidationMap = {
 };
 
 type ComponentCommonFields = {
-  techPreview?: boolean;
   modes?: ComponentModeOverrides;
   _normalized?: NormalizedPathMeta;
   // Set by the engine on a field it renders itself, e.g. a map row's key or a

@@ -30,7 +30,7 @@ import { BackupStatus } from 'shared-types/backups.types';
 // Original v1 imports (removed because hooks no longer exist):
 // import { useDbBackups, useDbClusterPitr } from 'hooks/api/backups/useBackups';
 // import { IconButton, Tooltip, Typography } from '@mui/material';
-// import { WarningIcon } from '@percona/ui-lib';
+// import { WarningIcon } from '@openeverest/ui-lib';
 // import { useDbCluster } from 'hooks/api/db-cluster/useDbCluster';
 // import { useNavigate } from 'react-router-dom';
 // import { Messages } from '../dbClusterView.messages';

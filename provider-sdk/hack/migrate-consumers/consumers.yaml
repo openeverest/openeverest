@@ -1,0 +1,43 @@
+# The consumers the Consumer migration workflow
+# (.github/workflows/consumer-migration.yaml) runs provider-sdk migrate on,
+# from the checkout, against the checkout's modules: providers and
+# integrations of the organization, at the head of their main branch. See
+# main.go for what fails a consumer.
+#
+# Each entry is a Go module of a public repository: repository is
+# owner/name, dir the directory of a nested module, and ref the branch (main
+# when empty). fixByHand lists what migrate is expected to leave to fix by
+# hand there, as the run prints it after "fix by hand:": the file, without
+# the line, and the message, or "dependency: " and a dependency that still
+# requires the old modules. A consumer fails on any other item, and an
+# expected item migrate no longer reports is a warning to drop it.
+#
+# When a change to migrate reports something new on purpose, add it here in
+# the same pull request. When a consumer's main branch gains something
+# migrate can't do, add it too, or fix the consumer.
+consumers:
+  - repository: openeverest/provider-percona-server-mongodb
+  - repository: openeverest/provider-percona-xtradb-cluster
+  - repository: openeverest/provider-percona-postgresql
+  - repository: openeverest/provider-percona-server-mysql
+    fixByHand:
+      # alpha.2 had already dropped MonitoringConfig: these chainsaw tests
+      # of the e2e cluster suite predate it.
+      - "test/e2e-cluster/datasource/backup/20-assert.yaml: monitoring.openeverest.io/v1 has no kind MonitoringConfig: its kinds are MonitoringBinding, MonitoringClass, MonitoringDestination"
+      - "test/e2e-cluster/datasource/backup/20-install.yaml: monitoring.openeverest.io/v1 has no kind MonitoringConfig: its kinds are MonitoringBinding, MonitoringClass, MonitoringDestination"
+      - "test/e2e-cluster/monitoring/pmm/10-assert.yaml: monitoring.openeverest.io/v1 has no kind MonitoringConfig: its kinds are MonitoringBinding, MonitoringClass, MonitoringDestination"
+      - "test/e2e-cluster/monitoring/pmm/10-install.yaml: monitoring.openeverest.io/v1 has no kind MonitoringConfig: its kinds are MonitoringBinding, MonitoringClass, MonitoringDestination"
+      - "test/e2e-cluster/monitoring/pmm/30-update-config.yaml: monitoring.openeverest.io/v1 has no kind MonitoringConfig: its kinds are MonitoringBinding, MonitoringClass, MonitoringDestination"
+  - repository: openeverest/monitoring-pmm
+  - repository: openeverest/monitoring-pmm
+    dir: api
+  - repository: openeverest/generic-plugin-template
+    dir: backend
+  - repository: openeverest/provider-cloudnative-pg
+    fixByHand:
+      - "internal/provider/monitor_role_test.go: ConnectionTLS.Required is ConnectionTLS.Mode in the v1 API; read Mode == ConnectionTLSRequired (a mode a client does not know counts as Required)"
+      # Invalid on purpose: v1's schema rejects it at the API server.
+      - "test/integration/service-exposure/10-invalid-externalname.yaml: the service type is one of ClusterIP, NodePort, LoadBalancer in the v1 API"
+  - repository: openeverest/provider-valkey
+    fixByHand:
+      - "internal/provider/monitoring_test.go: SourceRequirements.Metrics is a *MetricsRequirement in the v1 API, set when the requirement holds"

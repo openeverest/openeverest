@@ -45,11 +45,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 const (
@@ -62,11 +62,11 @@ const (
 type monProvider struct {
 	readyTestProvider
 
-	sources    *v1alpha1.MonitoringSources
+	sources    *oecorev1.MonitoringSources
 	sourcesErr error
 }
 
-func (p *monProvider) MonitoringSources(*controller.Context) (*v1alpha1.MonitoringSources, error) {
+func (p *monProvider) MonitoringSources(*controller.Context) (*oecorev1.MonitoringSources, error) {
 	return p.sources.DeepCopy(), p.sourcesErr
 }
 
@@ -80,8 +80,8 @@ func (p *vmagentProvider) MonitoringIntegrations() []string { return []string{"v
 // sourcesOnlyProvider implements MonitoringSourcesProvider only.
 type sourcesOnlyProvider struct{ readyTestProvider }
 
-func (p *sourcesOnlyProvider) MonitoringSources(*controller.Context) (*v1alpha1.MonitoringSources, error) {
-	return &v1alpha1.MonitoringSources{}, nil
+func (p *sourcesOnlyProvider) MonitoringSources(*controller.Context) (*oecorev1.MonitoringSources, error) {
+	return &oecorev1.MonitoringSources{}, nil
 }
 
 // requiredSourcesProvider records what RequiredSources answers during Sync.
@@ -101,7 +101,7 @@ func (p *requiredSourcesProvider) Sync(c *controller.Context) error {
 // generated monitoring CRD schemas (conditions merge by type).
 func monTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ireturn // the fake client takes the interface
 	t.Helper()
-	crds := os.DirFS(filepath.Join("..", "..", "config", "crd", "bases"))
+	crds := os.DirFS(filepath.Join("..", "..", "api", "crds"))
 	models := make(map[string]*spec.Schema)
 	for _, plural := range []string{"monitoringclasses", "monitoringdestinations", "monitoringbindings"} {
 		raw, err := fs.ReadFile(crds, "monitoring.openeverest.io_"+plural+".yaml")
@@ -135,8 +135,8 @@ func newMonReconcilerWith(t *testing.T, p providerAdapter, funcs interceptor.Fun
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
-	require.NoError(t, v1alpha1.AddToScheme(s))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(s))
+	require.NoError(t, oecorev1.AddToScheme(s))
+	require.NoError(t, monitoringv1.AddToScheme(s))
 	kubeSystem := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: types.UID(monTestClusterID)}}
 	// The fake client writes resourceVersion into the objects it is seeded
 	// with, and parallel subtests share fixtures, so it gets copies.
@@ -150,8 +150,8 @@ func newMonReconcilerWith(t *testing.T, p providerAdapter, funcs interceptor.Fun
 		WithScheme(s).
 		WithTypeConverters(monTypeConverter(t), managedfields.NewDeducedTypeConverter()).
 		WithObjects(append(seed, kubeSystem)...).
-		WithStatusSubresource(&v1alpha1.Instance{}, &monitoringv1alpha1.MonitoringBinding{}).
-		WithIndex(&monitoringv1alpha1.MonitoringDestination{}, indexDestinationSecrets, destinationSecrets).
+		WithStatusSubresource(&oecorev1.Instance{}, &monitoringv1.MonitoringBinding{}).
+		WithIndex(&monitoringv1.MonitoringDestination{}, indexDestinationSecrets, destinationSecrets).
 		Build(), funcs,
 	)
 	return &ProviderReconciler{provider: p, Client: c, apiReader: c}
@@ -164,32 +164,32 @@ func credentialSecret(name string, controlled bool) *corev1.Secret {
 		Name:      name,
 		Namespace: "team-a",
 		OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: monTestInstanceUID, Controller: new(controlled),
+			APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "orders", UID: monTestInstanceUID, Controller: new(controlled),
 		}},
 	}}
 }
 
-func monProviderObject() *v1alpha1.Provider {
-	return &v1alpha1.Provider{
+func monProviderObject() *oecorev1.Provider {
+	return &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
-		Spec: v1alpha1.ProviderSpec{
-			ComponentTypes: map[string]v1alpha1.ComponentType{
+		Spec: oecorev1.ProviderSpec{
+			ComponentTypes: map[string]oecorev1.ComponentType{
 				"mysql":       {Kind: "mysql"},
 				"haproxy":     {Kind: "haproxy"},
 				"mysqlrouter": {Kind: "mysqlrouter"},
 				"xtrabackup":  {Kind: "xtrabackup"},
 			},
-			Components: map[string]v1alpha1.Component{
+			Components: map[string]oecorev1.Component{
 				"engine":      {Type: "mysql"},
 				"proxy":       {Type: "haproxy"},
 				"router":      {Type: "mysqlrouter"},
 				"backupAgent": {Type: "xtrabackup"},
 			},
-			Monitoring: &v1alpha1.ProviderMonitoring{
-				ComponentTypes: map[string]v1alpha1.MonitoringComponentType{
-					"mysql":       {Metrics: v1alpha1.MetricsSourceExporter},
-					"haproxy":     {Metrics: v1alpha1.MetricsSourceNative},
-					"mysqlrouter": {Metrics: v1alpha1.MetricsSourceNone},
+			Monitoring: &oecorev1.ProviderMonitoring{
+				ComponentTypes: map[string]oecorev1.MonitoringComponentType{
+					"mysql":       {Metrics: oecorev1.MetricsSourceExporter},
+					"haproxy":     {Metrics: oecorev1.MetricsSourceNative},
+					"mysqlrouter": {Metrics: oecorev1.MetricsSourceNone},
 				},
 			},
 		},
@@ -198,16 +198,16 @@ func monProviderObject() *v1alpha1.Provider {
 
 // monInstance returns the Instance "orders" with one destination entry per
 // name, each pointing at the destination "<name>-dest".
-func monInstance(entries ...string) *v1alpha1.Instance {
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+func monInstance(entries ...string) *oecorev1.Instance {
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		in.UID = monTestInstanceUID
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Type: "mysql"}, "proxy": {}}
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Type: "mysql"}, "proxy": {}}
 	})
 	if len(entries) > 0 {
-		in.Spec.Monitoring = &v1alpha1.InstanceMonitoringSpec{}
+		in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{}
 	}
 	for _, e := range entries {
-		in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, v1alpha1.InstanceMonitoringDestination{
+		in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, oecorev1.InstanceMonitoringDestination{
 			Name:           e,
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: e + "-dest"},
 		})
@@ -217,40 +217,40 @@ func monInstance(entries ...string) *v1alpha1.Instance {
 
 // monBinding returns the binding core creates for entry of "orders", bound
 // to the class named like the entry.
-func monBinding(entry string, mode v1alpha1.MonitoringExecutionMode, conditions ...metav1.Condition) *monitoringv1alpha1.MonitoringBinding {
-	return &monitoringv1alpha1.MonitoringBinding{
+func monBinding(entry string, mode oecorev1.MonitoringExecutionMode, conditions ...metav1.Condition) *monitoringv1.MonitoringBinding {
+	return &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       contractmonitoring.BindingName("orders", entry),
 			Namespace:  "team-a",
 			Generation: 2,
 			Labels:     contractmonitoring.BindingLabels("orders", entry, entry+"-dest", entry),
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: monTestInstanceUID, Controller: new(true),
+				APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "orders", UID: monTestInstanceUID, Controller: new(true),
 			}},
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
+		Spec: monitoringv1.MonitoringBindingSpec{
 			InstanceRef:    common.ObjectRef{Name: "orders"},
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: entry + "-dest"},
 			ClassRef:       &common.ObjectRef{Name: entry},
 			ExecutionMode:  mode,
 		},
-		Status: monitoringv1alpha1.MonitoringBindingStatus{Conditions: conditions},
+		Status: monitoringv1.MonitoringBindingStatus{Conditions: conditions},
 	}
 }
 
-func pmmDestination() *monitoringv1alpha1.MonitoringDestination {
-	return &monitoringv1alpha1.MonitoringDestination{
+func pmmDestination() *monitoringv1.MonitoringDestination {
+	return &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm-dest", Namespace: "team-a"},
-		Spec:       monitoringv1alpha1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
+		Spec:       monitoringv1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
 	}
 }
 
-func pmmClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func pmmClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName:  "openeverest.io/monitoring-pmm",
-			ProviderManaged: &monitoringv1alpha1.ProviderManagedFulfilment{Integration: "pmm"},
+			ProviderManaged: &monitoringv1.ProviderManagedFulfilment{Integration: "pmm"},
 		},
 	}
 }
@@ -263,17 +263,17 @@ func monCondition(condType string, status metav1.ConditionStatus, reason, messag
 }
 
 func accepted() metav1.Condition {
-	return monCondition(monitoringv1alpha1.MonitoringBindingConditionAccepted, metav1.ConditionTrue, monitoringv1alpha1.ReasonAccepted, "")
+	return monCondition(monitoringv1.MonitoringBindingConditionAccepted, metav1.ConditionTrue, monitoringv1.ReasonAccepted, "")
 }
 
 // readyDestination returns the destination "<entry>-dest" of class entry,
 // probed for its current generation with the given Ready reason.
-func readyDestination(entry string, reason monitoringv1alpha1.ReadyReason) *monitoringv1alpha1.MonitoringDestination {
-	return &monitoringv1alpha1.MonitoringDestination{
+func readyDestination(entry string, reason monitoringv1.ReadyReason) *monitoringv1.MonitoringDestination {
+	return &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: entry + "-dest", Namespace: "team-a", Generation: 1},
-		Spec:       monitoringv1alpha1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: entry}},
-		Status: monitoringv1alpha1.MonitoringDestinationStatus{Conditions: []metav1.Condition{{
-			Type: monitoringv1alpha1.MonitoringDestinationConditionReady, Status: reason.Status(), Reason: string(reason),
+		Spec:       monitoringv1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: entry}},
+		Status: monitoringv1.MonitoringDestinationStatus{Conditions: []metav1.Condition{{
+			Type: monitoringv1.MonitoringDestinationConditionReady, Status: reason.Status(), Reason: string(reason),
 			Message: "probe of https://" + entry + ".example.com", ObservedGeneration: 1, LastTransitionTime: metav1.Now(),
 		}}},
 	}
@@ -289,22 +289,22 @@ type entryCond struct {
 }
 
 func configuredCond(status metav1.ConditionStatus, reason, message string) entryCond {
-	return entryCond{Type: v1alpha1.MonitoringEntryConditionConfigured, Status: status, Reason: reason, Message: message}
+	return entryCond{Type: oecorev1.MonitoringEntryConditionConfigured, Status: status, Reason: reason, Message: message}
 }
 
 func readyCond(status metav1.ConditionStatus, reason, message string) entryCond {
-	return entryCond{Type: v1alpha1.MonitoringEntryConditionReady, Status: status, Reason: reason, Message: message}
+	return entryCond{Type: oecorev1.MonitoringEntryConditionReady, Status: status, Reason: reason, Message: message}
 }
 
 // entryView is a status.monitoring.destinations[] entry without condition
 // generations and timestamps.
 type entryView struct {
 	Name       string
-	Mode       v1alpha1.MonitoringExecutionMode
+	Mode       oecorev1.MonitoringExecutionMode
 	Conditions []entryCond
 }
 
-func viewEntries(st *v1alpha1.InstanceMonitoringStatus) []entryView {
+func viewEntries(st *oecorev1.InstanceMonitoringStatus) []entryView {
 	if st == nil {
 		return nil
 	}
@@ -321,7 +321,7 @@ func viewEntries(st *v1alpha1.InstanceMonitoringStatus) []entryView {
 
 // reconcileMonitoringOf runs reconcileMonitoring as Reconcile does after a
 // successful Sync and returns the Instance status it produced.
-func reconcileMonitoringOf(t *testing.T, r *ProviderReconciler, in *v1alpha1.Instance, stage func(*controller.Context)) *v1alpha1.Instance {
+func reconcileMonitoringOf(t *testing.T, r *ProviderReconciler, in *oecorev1.Instance, stage func(*controller.Context)) *oecorev1.Instance {
 	t.Helper()
 	syncCtx := controller.NewContext(t.Context(), r.Client, in.DeepCopy(), r.provider.Name())
 	if stage != nil {
@@ -333,9 +333,9 @@ func reconcileMonitoringOf(t *testing.T, r *ProviderReconciler, in *v1alpha1.Ins
 
 func storedConfigured(t *testing.T, r *ProviderReconciler, entry string) *metav1.Condition {
 	t.Helper()
-	b := &monitoringv1alpha1.MonitoringBinding{}
+	b := &monitoringv1.MonitoringBinding{}
 	require.NoError(t, r.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: contractmonitoring.BindingName("orders", entry)}, b))
-	return meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionConfigured)
+	return meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionConfigured)
 }
 
 func TestReconcileMonitoring_ProviderWithoutContract(t *testing.T) {
@@ -360,60 +360,60 @@ func TestReconcileMonitoring_ProviderWithoutContract(t *testing.T) {
 			{Name: "prometheus", Conditions: unsupported},
 		}, viewEntries(got.Status.Monitoring),
 		)
-		c := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured)
+		c := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured)
 		require.NotNil(t, c)
 		assert.Equal(t, metav1.ConditionFalse, c.Status)
-		assert.Equal(t, v1alpha1.ReasonMonitoringIntegrationUnsupported, c.Reason)
+		assert.Equal(t, oecorev1.ReasonMonitoringIntegrationUnsupported, c.Reason)
 		assert.Equal(t, "pmm: IntegrationUnsupported; prometheus: IntegrationUnsupported", c.Message)
-		ready := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringReady)
+		ready := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringReady)
 		require.NotNil(t, ready)
 		assert.Equal(t, metav1.ConditionFalse, ready.Status)
-		assert.Equal(t, v1alpha1.ReasonMonitoringIntegrationUnsupported, ready.Reason)
+		assert.Equal(t, oecorev1.ReasonMonitoringIntegrationUnsupported, ready.Reason)
 		assert.Equal(t, "pmm: NotConfigured; prometheus: NotConfigured", ready.Message)
 	})
 
 	t.Run("no entries clears the status", func(t *testing.T) {
 		t.Parallel()
 		in := monInstance()
-		in.Status.Monitoring = &v1alpha1.InstanceMonitoringStatus{Destinations: []v1alpha1.InstanceMonitoringDestinationStatus{{Name: "pmm"}}}
+		in.Status.Monitoring = &oecorev1.InstanceMonitoringStatus{Destinations: []oecorev1.InstanceMonitoringDestinationStatus{{Name: "pmm"}}}
 		in.Status.Conditions = []metav1.Condition{
-			{Type: v1alpha1.ConditionMonitoringConfigured, Status: metav1.ConditionFalse},
-			{Type: v1alpha1.ConditionMonitoringReady, Status: metav1.ConditionFalse},
+			{Type: oecorev1.ConditionMonitoringConfigured, Status: metav1.ConditionFalse},
+			{Type: oecorev1.ConditionMonitoringReady, Status: metav1.ConditionFalse},
 		}
 		r := newMonReconciler(t, &readyTestProvider{}, monProviderObject(), in)
 
 		got := reconcileMonitoringOf(t, r, in, nil)
 
 		assert.Nil(t, got.Status.Monitoring)
-		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured))
-		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringReady))
+		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured))
+		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringReady))
 	})
 }
 
 func TestReconcileMonitoring_NoEntries(t *testing.T) {
 	t.Parallel()
 
-	engine := v1alpha1.MetricsEndpoint{
+	engine := oecorev1.MetricsEndpoint{
 		Component: "engine", Kind: "mysql", Port: intstr.FromInt32(9104),
 		PodSelector: map[string]string{controller.InstanceLabel: "orders"},
 	}
 	tests := []struct {
 		name    string
-		sources *v1alpha1.MonitoringSources
-		want    *v1alpha1.InstanceMonitoringStatus
+		sources *oecorev1.MonitoringSources
+		want    *oecorev1.InstanceMonitoringStatus
 	}{
 		{
 			name: "no sources",
 		},
 		{
 			name:    "sources only",
-			sources: &v1alpha1.MonitoringSources{Metrics: []v1alpha1.MetricsEndpoint{engine}},
-			want: &v1alpha1.InstanceMonitoringStatus{Sources: &v1alpha1.MonitoringSources{
-				Identity: v1alpha1.MonitoringIdentity{ClusterID: monTestClusterID, Labels: map[string]string{
+			sources: &oecorev1.MonitoringSources{Metrics: []oecorev1.MetricsEndpoint{engine}},
+			want: &oecorev1.InstanceMonitoringStatus{Sources: &oecorev1.MonitoringSources{
+				Identity: oecorev1.MonitoringIdentity{ClusterID: monTestClusterID, Labels: map[string]string{
 					"openeverest_instance": "orders", "openeverest_namespace": "team-a",
 					"openeverest_provider": "test-provider", "k8s_cluster_id": monTestClusterID,
 				}},
-				Metrics: []v1alpha1.MetricsEndpoint{engine},
+				Metrics: []oecorev1.MetricsEndpoint{engine},
 			}},
 		},
 	}
@@ -422,16 +422,16 @@ func TestReconcileMonitoring_NoEntries(t *testing.T) {
 			t.Parallel()
 			in := monInstance()
 			in.Status.Conditions = []metav1.Condition{
-				{Type: v1alpha1.ConditionMonitoringConfigured, Status: metav1.ConditionTrue},
-				{Type: v1alpha1.ConditionMonitoringReady, Status: metav1.ConditionTrue},
+				{Type: oecorev1.ConditionMonitoringConfigured, Status: metav1.ConditionTrue},
+				{Type: oecorev1.ConditionMonitoringReady, Status: metav1.ConditionTrue},
 			}
 			r := newMonReconciler(t, &monProvider{sources: tc.sources}, monProviderObject(), in)
 
 			got := reconcileMonitoringOf(t, r, in, nil)
 
 			assert.Equal(t, tc.want, got.Status.Monitoring)
-			assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured))
-			assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringReady))
+			assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured))
+			assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringReady))
 		})
 	}
 }
@@ -439,22 +439,22 @@ func TestReconcileMonitoring_NoEntries(t *testing.T) {
 func TestReconcileMonitoring_SourcesNotes(t *testing.T) {
 	t.Parallel()
 
-	engine := v1alpha1.MetricsEndpoint{
+	engine := oecorev1.MetricsEndpoint{
 		Component: "engine", Kind: "mysql", Port: intstr.FromInt32(9104),
 		PodSelector: map[string]string{controller.InstanceLabel: "orders"},
 	}
 	unlabelled := *engine.DeepCopy()
 	unlabelled.PodSelector = map[string]string{controller.ComponentLabel: "engine"}
-	published := &v1alpha1.MonitoringSources{
-		Identity: v1alpha1.MonitoringIdentity{ClusterID: monTestClusterID},
-		Metrics:  []v1alpha1.MetricsEndpoint{engine},
+	published := &oecorev1.MonitoringSources{
+		Identity: oecorev1.MonitoringIdentity{ClusterID: monTestClusterID},
+		Metrics:  []oecorev1.MetricsEndpoint{engine},
 	}
 	forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, "kube-system", errors.New("RBAC: access denied"))
 	tests := []struct {
 		name        string
 		provider    *monProvider
 		funcs       interceptor.Funcs
-		wantMetrics []v1alpha1.MetricsEndpoint
+		wantMetrics []oecorev1.MetricsEndpoint
 		wantMessage string
 	}{
 		{
@@ -465,7 +465,7 @@ func TestReconcileMonitoring_SourcesNotes(t *testing.T) {
 		},
 		{
 			name:     "the cluster ID cannot be read",
-			provider: &monProvider{sources: &v1alpha1.MonitoringSources{Metrics: []v1alpha1.MetricsEndpoint{engine, engine}}},
+			provider: &monProvider{sources: &oecorev1.MonitoringSources{Metrics: []oecorev1.MetricsEndpoint{engine, engine}}},
 			funcs: interceptor.Funcs{
 				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 					if _, ok := obj.(*corev1.Namespace); ok {
@@ -479,8 +479,8 @@ func TestReconcileMonitoring_SourcesNotes(t *testing.T) {
 		},
 		{
 			name:        "endpoints dropped by validation",
-			provider:    &monProvider{sources: &v1alpha1.MonitoringSources{Metrics: []v1alpha1.MetricsEndpoint{engine, unlabelled}}},
-			wantMetrics: []v1alpha1.MetricsEndpoint{engine},
+			provider:    &monProvider{sources: &oecorev1.MonitoringSources{Metrics: []oecorev1.MetricsEndpoint{engine, unlabelled}}},
+			wantMetrics: []oecorev1.MetricsEndpoint{engine},
 			wantMessage: "All monitoring destinations are configured; 1 of 2 metrics endpoints dropped",
 		},
 	}
@@ -488,9 +488,9 @@ func TestReconcileMonitoring_SourcesNotes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			in := monInstance("pmm")
-			in.Status.Monitoring = &v1alpha1.InstanceMonitoringStatus{Sources: published.DeepCopy()}
+			in.Status.Monitoring = &oecorev1.InstanceMonitoringStatus{Sources: published.DeepCopy()}
 			r := newMonReconcilerWith(t, tc.provider, tc.funcs, monProviderObject(), in, pmmDestination(), pmmClass(),
-				monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged, accepted()),
+				monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged, accepted()),
 			)
 
 			got := reconcileMonitoringOf(t, r, in, nil)
@@ -498,7 +498,7 @@ func TestReconcileMonitoring_SourcesNotes(t *testing.T) {
 			require.NotNil(t, got.Status.Monitoring)
 			require.NotNil(t, got.Status.Monitoring.Sources)
 			assert.Equal(t, tc.wantMetrics, got.Status.Monitoring.Sources.Metrics)
-			c := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured)
+			c := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured)
 			require.NotNil(t, c)
 			assert.Equal(t, metav1.ConditionTrue, c.Status)
 			assert.Equal(t, tc.wantMessage, c.Message)
@@ -511,7 +511,7 @@ func TestReconcileMonitoring_BindingsUnreadable(t *testing.T) {
 	in := monInstance("pmm")
 	r := newMonReconcilerWith(t, &monProvider{}, interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-			if _, ok := list.(*monitoringv1alpha1.MonitoringBindingList); ok {
+			if _, ok := list.(*monitoringv1.MonitoringBindingList); ok {
 				return errors.New("injected")
 			}
 			return c.List(ctx, list, opts...)
@@ -521,11 +521,11 @@ func TestReconcileMonitoring_BindingsUnreadable(t *testing.T) {
 
 	got := reconcileMonitoringOf(t, r, in, nil)
 
-	for _, condType := range []string{v1alpha1.ConditionMonitoringConfigured, v1alpha1.ConditionMonitoringReady} {
+	for _, condType := range []string{oecorev1.ConditionMonitoringConfigured, oecorev1.ConditionMonitoringReady} {
 		c := meta.FindStatusCondition(got.Status.Conditions, condType)
 		require.NotNil(t, c, condType)
 		assert.Equal(t, metav1.ConditionUnknown, c.Status, condType)
-		assert.Equal(t, v1alpha1.ReasonMonitoringPending, c.Reason, condType)
+		assert.Equal(t, oecorev1.ReasonMonitoringPending, c.Reason, condType)
 		assert.Equal(t, `list monitoring bindings for instance "orders": injected`, c.Message, condType)
 	}
 }
@@ -538,14 +538,14 @@ func TestReconcileMonitoring_ConfiguredWriteFails(t *testing.T) {
 			return errors.New("injected")
 		},
 	}, monProviderObject(), in, pmmDestination(), pmmClass(),
-		monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged, accepted()),
+		monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged, accepted()),
 	)
 
 	got := reconcileMonitoringOf(t, r, in, nil)
 
 	require.NotNil(t, got.Status.Monitoring)
 	assert.Equal(t, []entryView{{
-		Name: "pmm", Mode: v1alpha1.MonitoringExecutionModeProviderManaged, Conditions: []entryCond{
+		Name: "pmm", Mode: oecorev1.MonitoringExecutionModeProviderManaged, Conditions: []entryCond{
 			configuredCond(metav1.ConditionUnknown, "Pending", "failed to write the Configured condition: apply status of MonitoringBinding team-a/"+
 				contractmonitoring.BindingName("orders", "pmm")+": injected",
 			),
@@ -553,7 +553,7 @@ func TestReconcileMonitoring_ConfiguredWriteFails(t *testing.T) {
 		},
 	}}, viewEntries(got.Status.Monitoring),
 	)
-	c := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured)
+	c := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured)
 	require.NotNil(t, c)
 	assert.Equal(t, metav1.ConditionUnknown, c.Status)
 	assert.Equal(t, "pmm: Pending", c.Message)
@@ -563,18 +563,18 @@ func TestReconcileMonitoring_RollUp(t *testing.T) {
 	t.Parallel()
 
 	const (
-		pm = v1alpha1.MonitoringExecutionModeProviderManaged
-		em = v1alpha1.MonitoringExecutionModeExtensionManaged
+		pm = oecorev1.MonitoringExecutionModeProviderManaged
+		em = oecorev1.MonitoringExecutionModeExtensionManaged
 	)
 	configured := func(status metav1.ConditionStatus, reason string) metav1.Condition {
-		return monCondition(monitoringv1alpha1.MonitoringBindingConditionConfigured, status, reason, "")
+		return monCondition(monitoringv1.MonitoringBindingConditionConfigured, status, reason, "")
 	}
 	type rollUpWant struct {
 		status  metav1.ConditionStatus
 		reason  string
 		message string
 	}
-	healthy := []client.Object{readyDestination("pmm", monitoringv1alpha1.ReasonReady), readyDestination("prometheus", monitoringv1alpha1.ReasonReady)}
+	healthy := []client.Object{readyDestination("pmm", monitoringv1.ReasonReady), readyDestination("prometheus", monitoringv1.ReasonReady)}
 	tests := []struct {
 		name         string
 		entries      []string
@@ -591,8 +591,8 @@ func TestReconcileMonitoring_RollUp(t *testing.T) {
 				monBinding("prometheus", em, accepted(), configured(metav1.ConditionTrue, "Configured")),
 			},
 			destinations: healthy,
-			configured:   rollUpWant{metav1.ConditionTrue, v1alpha1.ReasonMonitoringConfigured, "All monitoring destinations are configured"},
-			ready:        rollUpWant{metav1.ConditionTrue, v1alpha1.ReasonMonitoringReady, "All monitoring destinations are ready"},
+			configured:   rollUpWant{metav1.ConditionTrue, oecorev1.ReasonMonitoringConfigured, "All monitoring destinations are configured"},
+			ready:        rollUpWant{metav1.ConditionTrue, oecorev1.ReasonMonitoringReady, "All monitoring destinations are ready"},
 		},
 		{
 			name:    "configured, but a destination rejects the credentials",
@@ -602,10 +602,10 @@ func TestReconcileMonitoring_RollUp(t *testing.T) {
 				monBinding("prometheus", em, accepted(), configured(metav1.ConditionTrue, "Configured")),
 			},
 			destinations: []client.Object{
-				readyDestination("pmm", monitoringv1alpha1.ReasonUnauthorized), readyDestination("prometheus", monitoringv1alpha1.ReasonReady),
+				readyDestination("pmm", monitoringv1.ReasonUnauthorized), readyDestination("prometheus", monitoringv1.ReasonReady),
 			},
-			configured: rollUpWant{metav1.ConditionTrue, v1alpha1.ReasonMonitoringConfigured, "All monitoring destinations are configured"},
-			ready:      rollUpWant{metav1.ConditionFalse, v1alpha1.ReasonMonitoringNotReady, "pmm: DestinationNotReady"},
+			configured: rollUpWant{metav1.ConditionTrue, oecorev1.ReasonMonitoringConfigured, "All monitoring destinations are configured"},
+			ready:      rollUpWant{metav1.ConditionFalse, oecorev1.ReasonMonitoringNotReady, "pmm: DestinationNotReady"},
 		},
 		{
 			name:    "a destination not probed yet",
@@ -614,8 +614,8 @@ func TestReconcileMonitoring_RollUp(t *testing.T) {
 				monBinding("pmm", pm, accepted()),
 			},
 			destinations: []client.Object{pmmDestination()},
-			configured:   rollUpWant{metav1.ConditionTrue, v1alpha1.ReasonMonitoringConfigured, "All monitoring destinations are configured"},
-			ready:        rollUpWant{metav1.ConditionUnknown, v1alpha1.ReasonMonitoringPending, "pmm: Pending"},
+			configured:   rollUpWant{metav1.ConditionTrue, oecorev1.ReasonMonitoringConfigured, "All monitoring destinations are configured"},
+			ready:        rollUpWant{metav1.ConditionUnknown, oecorev1.ReasonMonitoringPending, "pmm: Pending"},
 		},
 		{
 			name:    "a class controller has not reported yet",
@@ -625,26 +625,26 @@ func TestReconcileMonitoring_RollUp(t *testing.T) {
 				monBinding("prometheus", em, accepted(), configured(metav1.ConditionUnknown, "Pending")),
 			},
 			destinations: healthy,
-			configured:   rollUpWant{metav1.ConditionUnknown, v1alpha1.ReasonMonitoringPending, "prometheus: Pending"},
-			ready:        rollUpWant{metav1.ConditionUnknown, v1alpha1.ReasonMonitoringPending, "prometheus: Pending"},
+			configured:   rollUpWant{metav1.ConditionUnknown, oecorev1.ReasonMonitoringPending, "prometheus: Pending"},
+			ready:        rollUpWant{metav1.ConditionUnknown, oecorev1.ReasonMonitoringPending, "prometheus: Pending"},
 		},
 		{
 			name:         "a binding not created yet",
 			entries:      []string{"pmm", "prometheus"},
 			bindings:     []client.Object{monBinding("pmm", pm, accepted())},
 			destinations: healthy,
-			configured:   rollUpWant{metav1.ConditionUnknown, v1alpha1.ReasonMonitoringPending, "prometheus: Pending"},
-			ready:        rollUpWant{metav1.ConditionUnknown, v1alpha1.ReasonMonitoringPending, "prometheus: Pending"},
+			configured:   rollUpWant{metav1.ConditionUnknown, oecorev1.ReasonMonitoringPending, "prometheus: Pending"},
+			ready:        rollUpWant{metav1.ConditionUnknown, oecorev1.ReasonMonitoringPending, "prometheus: Pending"},
 		},
 		{
 			name:    "a failure outweighs a pending entry",
 			entries: []string{"pmm", "prometheus"},
 			bindings: []client.Object{monBinding("prometheus", em, monCondition(
-				monitoringv1alpha1.MonitoringBindingConditionAccepted, metav1.ConditionFalse, monitoringv1alpha1.ReasonClassNotAccepted, "class prometheus is not claimed",
+				monitoringv1.MonitoringBindingConditionAccepted, metav1.ConditionFalse, monitoringv1.ReasonClassNotAccepted, "class prometheus is not claimed",
 			))},
 			destinations: healthy,
-			configured:   rollUpWant{metav1.ConditionFalse, v1alpha1.ReasonMonitoringNotConfigured, "pmm: Pending; prometheus: ClassNotAccepted"},
-			ready:        rollUpWant{metav1.ConditionFalse, v1alpha1.ReasonMonitoringNotReady, "pmm: Pending; prometheus: NotAccepted"},
+			configured:   rollUpWant{metav1.ConditionFalse, oecorev1.ReasonMonitoringNotConfigured, "pmm: Pending; prometheus: ClassNotAccepted"},
+			ready:        rollUpWant{metav1.ConditionFalse, oecorev1.ReasonMonitoringNotReady, "pmm: Pending; prometheus: NotAccepted"},
 		},
 	}
 	for _, tc := range tests {
@@ -657,8 +657,8 @@ func TestReconcileMonitoring_RollUp(t *testing.T) {
 			got := reconcileMonitoringOf(t, r, in, nil)
 
 			for condType, want := range map[string]rollUpWant{
-				v1alpha1.ConditionMonitoringConfigured: tc.configured,
-				v1alpha1.ConditionMonitoringReady:      tc.ready,
+				oecorev1.ConditionMonitoringConfigured: tc.configured,
+				oecorev1.ConditionMonitoringReady:      tc.ready,
 			} {
 				c := meta.FindStatusCondition(got.Status.Conditions, condType)
 				require.NotNil(t, c, condType)
@@ -674,18 +674,18 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 	t.Parallel()
 
 	const (
-		pm = v1alpha1.MonitoringExecutionModeProviderManaged
-		em = v1alpha1.MonitoringExecutionModeExtensionManaged
+		pm = oecorev1.MonitoringExecutionModeProviderManaged
+		em = oecorev1.MonitoringExecutionModeExtensionManaged
 	)
-	notAccepted := monCondition(monitoringv1alpha1.MonitoringBindingConditionAccepted, metav1.ConditionFalse,
-		monitoringv1alpha1.ReasonDestinationNotFound, "MonitoringDestination pmm-dest not found",
+	notAccepted := monCondition(monitoringv1.MonitoringBindingConditionAccepted, metav1.ConditionFalse,
+		monitoringv1.ReasonDestinationNotFound, "MonitoringDestination pmm-dest not found",
 	)
 	staleAccepted := accepted()
 	staleAccepted.ObservedGeneration = 1
 	configured := func(status metav1.ConditionStatus, reason, message string) metav1.Condition {
-		return monCondition(monitoringv1alpha1.MonitoringBindingConditionConfigured, status, reason, message)
+		return monCondition(monitoringv1.MonitoringBindingConditionConfigured, status, reason, message)
 	}
-	reportedForGeneration2 := func() *monitoringv1alpha1.MonitoringBinding {
+	reportedForGeneration2 := func() *monitoringv1.MonitoringBinding {
 		b := monBinding("pmm", em, configured(metav1.ConditionTrue, "Configured", "PodMonitor orders-pmm created"))
 		b.Generation = 3
 		current := accepted()
@@ -700,13 +700,13 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 	}
 	tests := []struct {
 		name               string
-		binding            *monitoringv1alpha1.MonitoringBinding
+		binding            *monitoringv1.MonitoringBinding
 		provider           providerAdapter
 		destinationDeleted bool
 		classDeleted       bool
 		stage              func(*controller.Context)
 		// destination is the destination's Ready reason, Ready when empty.
-		destination monitoringv1alpha1.ReadyReason
+		destination monitoringv1.ReadyReason
 		// entry and ready are the Instance's view; configured is the
 		// binding's Configured condition afterwards, nil when it must be
 		// absent.
@@ -757,7 +757,7 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 		{
 			name:        "ProviderManaged rendered, but the destination rejects the credentials",
 			binding:     monBinding("pmm", pm, accepted()),
-			destination: monitoringv1alpha1.ReasonUnauthorized,
+			destination: monitoringv1.ReasonUnauthorized,
 			entry:       want{metav1.ConditionTrue, "Configured", "Rendered by provider test-provider"},
 			ready:       want{metav1.ConditionFalse, "DestinationNotReady", `MonitoringDestination "pmm-dest" is not Ready (Unauthorized)`},
 			configured:  &want{metav1.ConditionTrue, "Configured", "Rendered by provider test-provider"},
@@ -765,7 +765,7 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 		{
 			name:        "ProviderManaged rendered, the destination not probed yet",
 			binding:     monBinding("pmm", pm, accepted()),
-			destination: monitoringv1alpha1.ReasonReadyPending,
+			destination: monitoringv1.ReasonReadyPending,
 			entry:       want{metav1.ConditionTrue, "Configured", "Rendered by provider test-provider"},
 			ready:       want{metav1.ConditionUnknown, "Pending", `Waiting for MonitoringDestination "pmm-dest" to report Ready`},
 			configured:  &want{metav1.ConditionTrue, "Configured", "Rendered by provider test-provider"},
@@ -774,7 +774,7 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 			name:    "ProviderManaged with a staged failure",
 			binding: monBinding("pmm", pm, accepted()),
 			stage: func(c *controller.Context) {
-				c.SetMonitoringBindingResult(contractmonitoring.BindingName("orders", "pmm"), monitoringv1alpha1.ReasonRenderFailed, "destination has no url")
+				c.SetMonitoringBindingResult(contractmonitoring.BindingName("orders", "pmm"), monitoringv1.ReasonRenderFailed, "destination has no url")
 			},
 			entry:      want{metav1.ConditionFalse, "RenderFailed", "destination has no url"},
 			ready:      want{metav1.ConditionFalse, "NotConfigured", "Binding is not Configured (RenderFailed)"},
@@ -809,7 +809,7 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 			binding:  monBinding("pmm", pm, accepted()),
 			provider: &sourcesOnlyProvider{},
 			stage: func(c *controller.Context) {
-				c.SetMonitoringBindingResult(contractmonitoring.BindingName("orders", "pmm"), monitoringv1alpha1.ReasonConfigured, "rendered")
+				c.SetMonitoringBindingResult(contractmonitoring.BindingName("orders", "pmm"), monitoringv1.ReasonConfigured, "rendered")
 			},
 			entry:      want{metav1.ConditionFalse, "RenderFailed", "provider test-provider does not render integration pmm"},
 			ready:      want{metav1.ConditionFalse, "NotConfigured", "Binding is not Configured (RenderFailed)"},
@@ -850,7 +850,7 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 			if !tc.destinationDeleted {
 				reason := tc.destination
 				if reason == "" {
-					reason = monitoringv1alpha1.ReasonReady
+					reason = monitoringv1.ReasonReady
 				}
 				objs = append(objs, readyDestination("pmm", reason))
 			}
@@ -883,10 +883,10 @@ func TestReconcileMonitoring_DestinationStatus(t *testing.T) {
 			gotConfigured := want{c.Status, c.Reason, c.Message}
 			assert.Equal(t, *tc.configured, gotConfigured)
 			assert.Equal(t, int64(2), c.ObservedGeneration)
-			stored := &monitoringv1alpha1.MonitoringBinding{}
+			stored := &monitoringv1.MonitoringBinding{}
 			require.NoError(t, r.Get(t.Context(), client.ObjectKeyFromObject(tc.binding), stored))
-			before := meta.FindStatusCondition(tc.binding.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionAccepted)
-			after := meta.FindStatusCondition(stored.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionAccepted)
+			before := meta.FindStatusCondition(tc.binding.Status.Conditions, monitoringv1.MonitoringBindingConditionAccepted)
+			after := meta.FindStatusCondition(stored.Status.Conditions, monitoringv1.MonitoringBindingConditionAccepted)
 			require.NotNil(t, after, "core's Accepted condition is left alone")
 			assert.Equal(t, want{before.Status, before.Reason, before.Message}, want{after.Status, after.Reason, after.Message})
 		})
@@ -897,98 +897,98 @@ func TestValidateSources(t *testing.T) {
 	t.Parallel()
 
 	selector := map[string]string{controller.InstanceLabel: "orders", controller.ComponentLabel: "engine"}
-	valid := v1alpha1.MetricsEndpoint{
+	valid := oecorev1.MetricsEndpoint{
 		Component:   "engine",
 		Kind:        "mysql",
 		PodSelector: selector,
 		Port:        intstr.FromString("metrics"),
 		Path:        "/probe",
 		Scheme:      "https",
-		TLS: &v1alpha1.MetricsEndpointTLS{
+		TLS: &oecorev1.MetricsEndpointTLS{
 			TLSConfig:  common.TLSConfig{CA: &common.CABundleSource{SecretKeyRef: &common.SecretKeyRef{Name: "orders-ca", Key: "ca.crt"}}},
 			ServerName: "orders-engine",
 		},
-		Auth:   &v1alpha1.MetricsEndpointAuth{CredentialProfile: "metrics"},
+		Auth:   &oecorev1.MetricsEndpointAuth{CredentialProfile: "metrics"},
 		Params: map[string][]string{"target": {"mysql://127.0.0.1:3306"}},
 	}
-	proxy := v1alpha1.MetricsEndpoint{
+	proxy := oecorev1.MetricsEndpoint{
 		Component: "proxy", Kind: "haproxy", Port: intstr.FromInt32(8404),
 		PodSelector: map[string]string{controller.InstanceLabel: "orders"},
 	}
-	credentials := []v1alpha1.MonitoringCredential{{Profile: "metrics", SecretRef: common.SecretRef{Name: "orders-monitoring-metrics"}}}
-	credentialIn := func(secret string) []v1alpha1.MonitoringCredential {
-		return []v1alpha1.MonitoringCredential{{Profile: "metrics", SecretRef: common.SecretRef{Name: secret}}}
+	credentials := []oecorev1.MonitoringCredential{{Profile: "metrics", SecretRef: common.SecretRef{Name: "orders-monitoring-metrics"}}}
+	credentialIn := func(secret string) []oecorev1.MonitoringCredential {
+		return []oecorev1.MonitoringCredential{{Profile: "metrics", SecretRef: common.SecretRef{Name: secret}}}
 	}
-	with := func(mutate func(*v1alpha1.MetricsEndpoint)) v1alpha1.MetricsEndpoint {
+	with := func(mutate func(*oecorev1.MetricsEndpoint)) oecorev1.MetricsEndpoint {
 		ep := *valid.DeepCopy()
 		mutate(&ep)
 		return ep
 	}
 	tests := []struct {
 		name            string
-		credentials     []v1alpha1.MonitoringCredential
-		metrics         []v1alpha1.MetricsEndpoint
-		want            []v1alpha1.MetricsEndpoint
-		wantCredentials []v1alpha1.MonitoringCredential
+		credentials     []oecorev1.MonitoringCredential
+		metrics         []oecorev1.MetricsEndpoint
+		want            []oecorev1.MetricsEndpoint
+		wantCredentials []oecorev1.MonitoringCredential
 	}{
 		{
 			name:            "valid endpoints are kept unchanged",
 			credentials:     credentials,
-			metrics:         []v1alpha1.MetricsEndpoint{valid, proxy},
-			want:            []v1alpha1.MetricsEndpoint{valid, proxy},
+			metrics:         []oecorev1.MetricsEndpoint{valid, proxy},
+			want:            []oecorev1.MetricsEndpoint{valid, proxy},
 			wantCredentials: credentials,
 		},
 		{
 			name:            "empty kind is set to the declared kind of the component type",
 			credentials:     credentials,
-			metrics:         []v1alpha1.MetricsEndpoint{with(func(ep *v1alpha1.MetricsEndpoint) { ep.Kind = "" })},
-			want:            []v1alpha1.MetricsEndpoint{valid},
+			metrics:         []oecorev1.MetricsEndpoint{with(func(ep *oecorev1.MetricsEndpoint) { ep.Kind = "" })},
+			want:            []oecorev1.MetricsEndpoint{valid},
 			wantCredentials: credentials,
 		},
 		{
 			name:            "kind other than the declared kind of the component type",
 			credentials:     credentials,
-			metrics:         []v1alpha1.MetricsEndpoint{valid, with(func(ep *v1alpha1.MetricsEndpoint) { ep.Kind = "postgresql" })},
-			want:            []v1alpha1.MetricsEndpoint{valid},
+			metrics:         []oecorev1.MetricsEndpoint{valid, with(func(ep *oecorev1.MetricsEndpoint) { ep.Kind = "postgresql" })},
+			want:            []oecorev1.MetricsEndpoint{valid},
 			wantCredentials: credentials,
 		},
 		{
 			name:        "undeclared component type",
 			credentials: credentials,
-			metrics: []v1alpha1.MetricsEndpoint{valid, with(func(ep *v1alpha1.MetricsEndpoint) {
+			metrics: []oecorev1.MetricsEndpoint{valid, with(func(ep *oecorev1.MetricsEndpoint) {
 				ep.Component, ep.Kind = "backupAgent", "xtrabackup"
 			})},
-			want:            []v1alpha1.MetricsEndpoint{valid},
+			want:            []oecorev1.MetricsEndpoint{valid},
 			wantCredentials: credentials,
 		},
 		{
 			name:        "component type declared without metrics",
 			credentials: credentials,
-			metrics: []v1alpha1.MetricsEndpoint{valid, with(func(ep *v1alpha1.MetricsEndpoint) {
+			metrics: []oecorev1.MetricsEndpoint{valid, with(func(ep *oecorev1.MetricsEndpoint) {
 				ep.Component, ep.Kind, ep.Auth = "router", "mysqlrouter", nil
 			})},
-			want:            []v1alpha1.MetricsEndpoint{valid},
+			want:            []oecorev1.MetricsEndpoint{valid},
 			wantCredentials: credentials,
 		},
 		{
 			name:            "component unknown to Instance and Provider",
 			credentials:     credentials,
-			metrics:         []v1alpha1.MetricsEndpoint{with(func(ep *v1alpha1.MetricsEndpoint) { ep.Component = "sidecar" })},
+			metrics:         []oecorev1.MetricsEndpoint{with(func(ep *oecorev1.MetricsEndpoint) { ep.Component = "sidecar" })},
 			wantCredentials: credentials,
 		},
 		{
 			name:        "pod selector without the Instance label",
 			credentials: credentials,
-			metrics: []v1alpha1.MetricsEndpoint{valid, with(func(ep *v1alpha1.MetricsEndpoint) {
+			metrics: []oecorev1.MetricsEndpoint{valid, with(func(ep *oecorev1.MetricsEndpoint) {
 				ep.PodSelector = map[string]string{controller.ComponentLabel: "engine"}
 			})},
-			want:            []v1alpha1.MetricsEndpoint{valid},
+			want:            []oecorev1.MetricsEndpoint{valid},
 			wantCredentials: credentials,
 		},
 		{
 			name:        "pod selector naming another Instance",
 			credentials: credentials,
-			metrics: []v1alpha1.MetricsEndpoint{with(func(ep *v1alpha1.MetricsEndpoint) {
+			metrics: []oecorev1.MetricsEndpoint{with(func(ep *oecorev1.MetricsEndpoint) {
 				ep.PodSelector = map[string]string{controller.InstanceLabel: "payments"}
 			})},
 			wantCredentials: credentials,
@@ -996,38 +996,38 @@ func TestValidateSources(t *testing.T) {
 		{
 			name:            "scheme other than http or https",
 			credentials:     credentials,
-			metrics:         []v1alpha1.MetricsEndpoint{valid, with(func(ep *v1alpha1.MetricsEndpoint) { ep.Scheme = "ftp" })},
-			want:            []v1alpha1.MetricsEndpoint{valid},
+			metrics:         []oecorev1.MetricsEndpoint{valid, with(func(ep *oecorev1.MetricsEndpoint) { ep.Scheme = "ftp" })},
+			want:            []oecorev1.MetricsEndpoint{valid},
 			wantCredentials: credentials,
 		},
 		{
 			name:    "credential profile not published",
-			metrics: []v1alpha1.MetricsEndpoint{valid, proxy},
-			want:    []v1alpha1.MetricsEndpoint{proxy},
+			metrics: []oecorev1.MetricsEndpoint{valid, proxy},
+			want:    []oecorev1.MetricsEndpoint{proxy},
 		},
 		{
 			name:            "duplicate credential profile",
 			credentials:     append(credentialIn("orders-monitoring-metrics"), credentialIn("orders-monitoring-other")...),
-			metrics:         []v1alpha1.MetricsEndpoint{valid},
-			want:            []v1alpha1.MetricsEndpoint{valid},
+			metrics:         []oecorev1.MetricsEndpoint{valid},
+			want:            []oecorev1.MetricsEndpoint{valid},
 			wantCredentials: credentials,
 		},
 		{
 			name:        "credential Secret only owned, not controlled, by the Instance",
 			credentials: credentialIn("orders-shared"),
-			metrics:     []v1alpha1.MetricsEndpoint{valid, proxy},
-			want:        []v1alpha1.MetricsEndpoint{proxy},
+			metrics:     []oecorev1.MetricsEndpoint{valid, proxy},
+			want:        []oecorev1.MetricsEndpoint{proxy},
 		},
 		{
 			name:        "credential Secret missing",
 			credentials: credentialIn("orders-missing"),
-			metrics:     []v1alpha1.MetricsEndpoint{valid, proxy},
-			want:        []v1alpha1.MetricsEndpoint{proxy},
+			metrics:     []oecorev1.MetricsEndpoint{valid, proxy},
+			want:        []oecorev1.MetricsEndpoint{proxy},
 		},
 		{
 			name:    "more endpoints than the status holds",
-			metrics: slices.Repeat([]v1alpha1.MetricsEndpoint{proxy}, 33),
-			want:    slices.Repeat([]v1alpha1.MetricsEndpoint{proxy}, 32),
+			metrics: slices.Repeat([]oecorev1.MetricsEndpoint{proxy}, 33),
+			want:    slices.Repeat([]oecorev1.MetricsEndpoint{proxy}, 32),
 		},
 	}
 	for _, tc := range tests {
@@ -1040,8 +1040,8 @@ func TestValidateSources(t *testing.T) {
 				credentialSecret("orders-shared", false),
 			)
 			syncCtx := controller.NewContext(t.Context(), r.Client, in, r.provider.Name())
-			computed := &v1alpha1.MonitoringSources{
-				Identity: v1alpha1.MonitoringIdentity{
+			computed := &oecorev1.MonitoringSources{
+				Identity: oecorev1.MonitoringIdentity{
 					ClusterID: "provider-supplied",
 					Labels:    map[string]string{"openeverest_instance": "spoofed", "team": "dba"},
 				},
@@ -1054,7 +1054,7 @@ func TestValidateSources(t *testing.T) {
 
 			assert.Equal(t, tc.want, got.Metrics)
 			assert.Equal(t, tc.wantCredentials, got.Credentials)
-			assert.Equal(t, v1alpha1.MonitoringIdentity{
+			assert.Equal(t, oecorev1.MonitoringIdentity{
 				ClusterID: monTestClusterID,
 				Labels: map[string]string{
 					"openeverest_instance":  "orders",
@@ -1070,17 +1070,17 @@ func TestValidateSources(t *testing.T) {
 
 func TestReconcile_PublishesMonitoringStatus(t *testing.T) {
 	t.Parallel()
-	engine := v1alpha1.MetricsEndpoint{
+	engine := oecorev1.MetricsEndpoint{
 		Component: "engine", Kind: "mysql", Port: intstr.FromInt32(9104),
 		PodSelector: map[string]string{controller.InstanceLabel: "orders"},
 	}
 	p := &monProvider{
 		readyTestProvider: readyTestProvider{status: controller.Ready()},
-		sources:           &v1alpha1.MonitoringSources{Metrics: []v1alpha1.MetricsEndpoint{engine}},
+		sources:           &oecorev1.MonitoringSources{Metrics: []oecorev1.MetricsEndpoint{engine}},
 	}
 	in := monInstance("pmm")
-	r := newMonReconciler(t, p, monProviderObject(), in, readyDestination("pmm", monitoringv1alpha1.ReasonReady), pmmClass(),
-		monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged, accepted()),
+	r := newMonReconciler(t, p, monProviderObject(), in, readyDestination("pmm", monitoringv1.ReasonReady), pmmClass(),
+		monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged, accepted()),
 	)
 
 	got, err := reconcileAndGet(t, r)
@@ -1088,10 +1088,10 @@ func TestReconcile_PublishesMonitoringStatus(t *testing.T) {
 
 	require.NotNil(t, got.Status.Monitoring)
 	require.NotNil(t, got.Status.Monitoring.Sources)
-	assert.Equal(t, []v1alpha1.MetricsEndpoint{engine}, got.Status.Monitoring.Sources.Metrics)
+	assert.Equal(t, []oecorev1.MetricsEndpoint{engine}, got.Status.Monitoring.Sources.Metrics)
 	assert.Equal(t, monTestClusterID, got.Status.Monitoring.Sources.Identity.ClusterID)
 	assert.Equal(t, []entryView{{
-		Name: "pmm", Mode: v1alpha1.MonitoringExecutionModeProviderManaged, Conditions: []entryCond{
+		Name: "pmm", Mode: oecorev1.MonitoringExecutionModeProviderManaged, Conditions: []entryCond{
 			configuredCond(metav1.ConditionTrue, "Configured", "Rendered by provider test-provider"),
 			readyCond(metav1.ConditionTrue, "Ready", `Configured, and MonitoringDestination "pmm-dest" is Ready`),
 		},
@@ -1101,8 +1101,8 @@ func TestReconcile_PublishesMonitoringStatus(t *testing.T) {
 		assert.Equal(t, got.Generation, c.ObservedGeneration, c.Type)
 		assert.False(t, c.LastTransitionTime.IsZero(), c.Type)
 	}
-	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured))
-	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionMonitoringReady))
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured))
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionMonitoringReady))
 	c := storedConfigured(t, r, "pmm")
 	require.NotNil(t, c)
 	assert.Equal(t, metav1.ConditionTrue, c.Status)
@@ -1117,15 +1117,15 @@ func TestReconcile_PublishesMonitoringStatus(t *testing.T) {
 
 func TestReconcile_PublishesTheDeclaredKinds(t *testing.T) {
 	t.Parallel()
-	endpoint := func(component, kind string) v1alpha1.MetricsEndpoint {
-		return v1alpha1.MetricsEndpoint{
+	endpoint := func(component, kind string) oecorev1.MetricsEndpoint {
+		return oecorev1.MetricsEndpoint{
 			Component: component, Kind: kind, Port: intstr.FromString("metrics"),
 			PodSelector: map[string]string{controller.InstanceLabel: "orders"},
 		}
 	}
 	p := &monProvider{
 		readyTestProvider: readyTestProvider{status: controller.Ready()},
-		sources: &v1alpha1.MonitoringSources{Metrics: []v1alpha1.MetricsEndpoint{
+		sources: &oecorev1.MonitoringSources{Metrics: []oecorev1.MetricsEndpoint{
 			endpoint("engine", ""),
 			endpoint("proxy", "haproxy"),
 			endpoint("proxy", "mysql"),
@@ -1133,7 +1133,7 @@ func TestReconcile_PublishesTheDeclaredKinds(t *testing.T) {
 	}
 	in := monInstance("pmm")
 	r := newMonReconciler(t, p, monProviderObject(), in, pmmDestination(), pmmClass(),
-		monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged, accepted()),
+		monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged, accepted()),
 	)
 
 	got, err := reconcileAndGet(t, r)
@@ -1141,7 +1141,7 @@ func TestReconcile_PublishesTheDeclaredKinds(t *testing.T) {
 
 	require.NotNil(t, got.Status.Monitoring)
 	require.NotNil(t, got.Status.Monitoring.Sources)
-	assert.Equal(t, []v1alpha1.MetricsEndpoint{endpoint("engine", "mysql"), endpoint("proxy", "haproxy")},
+	assert.Equal(t, []oecorev1.MetricsEndpoint{endpoint("engine", "mysql"), endpoint("proxy", "haproxy")},
 		got.Status.Monitoring.Sources.Metrics,
 	)
 }
@@ -1151,7 +1151,7 @@ func TestReconcile_RequiredSourcesIncludeRenderedIntegrations(t *testing.T) {
 	p := &requiredSourcesProvider{monProvider: monProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}}
 	in := monInstance("pmm")
 	r := newMonReconciler(t, p, monProviderObject(), in, pmmDestination(), pmmClass(),
-		monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged, accepted()),
+		monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged, accepted()),
 	)
 
 	_, err := reconcileAndGet(t, r)
@@ -1175,22 +1175,22 @@ func TestMonitoringWatchMapping(t *testing.T) {
 	payments.Name, payments.Spec.ProviderRef.Name = "payments", "other-provider"
 	billing := monInstance()
 	billing.Name = "billing"
-	ordersBinding := monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged)
-	paymentsBinding := monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged)
-	paymentsBinding.Name, paymentsBinding.Labels[monitoringv1alpha1.BindingInstanceLabel] = "payments-pmm-00000000", "payments"
+	ordersBinding := monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged)
+	paymentsBinding := monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged)
+	paymentsBinding.Name, paymentsBinding.Labels[monitoringv1.BindingInstanceLabel] = "payments-pmm-00000000", "payments"
 	paymentsBinding.Spec.InstanceRef.Name = "payments"
 	r := newMonReconciler(t, &monProvider{}, orders, payments, billing, ordersBinding, paymentsBinding)
 
 	ordersOnly := []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(orders)}}
 	assert.Equal(t, ordersOnly, r.instancesForBinding(t.Context(), ordersBinding))
 	assert.Empty(t, r.instancesForBinding(t.Context(), paymentsBinding), "another provider's Instance")
-	assert.Equal(t, ordersOnly, r.instancesForDestination(t.Context(), &monitoringv1alpha1.MonitoringDestination{
+	assert.Equal(t, ordersOnly, r.instancesForDestination(t.Context(), &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm-dest", Namespace: "team-a"},
 	}))
-	assert.Equal(t, ordersOnly, r.instancesForClass(t.Context(), &monitoringv1alpha1.MonitoringClass{
+	assert.Equal(t, ordersOnly, r.instancesForClass(t.Context(), &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
 	}))
-	assert.Empty(t, r.instancesForClass(t.Context(), &monitoringv1alpha1.MonitoringClass{
+	assert.Empty(t, r.instancesForClass(t.Context(), &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "prometheus"},
 	}))
 }
@@ -1203,16 +1203,16 @@ func TestMonitoringCredentialsSecretWatch(t *testing.T) {
 	billing.Name = "billing"
 	payments := monInstance("pmm")
 	payments.Name, payments.Spec.ProviderRef.Name = "payments", "other-provider"
-	bindingOf := func(instance, entry string) *monitoringv1alpha1.MonitoringBinding {
-		b := monBinding(entry, v1alpha1.MonitoringExecutionModeProviderManaged)
+	bindingOf := func(instance, entry string) *monitoringv1.MonitoringBinding {
+		b := monBinding(entry, oecorev1.MonitoringExecutionModeProviderManaged)
 		b.Name, b.Labels = contractmonitoring.BindingName(instance, entry), contractmonitoring.BindingLabels(instance, entry, entry+"-dest", entry)
 		b.Spec.InstanceRef.Name = instance
 		return b
 	}
-	destination := func(name, secret string) *monitoringv1alpha1.MonitoringDestination {
-		return &monitoringv1alpha1.MonitoringDestination{
+	destination := func(name, secret string) *monitoringv1.MonitoringDestination {
+		return &monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a"},
-			Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+			Spec: monitoringv1.MonitoringDestinationSpec{
 				ClassRef:       common.ObjectRef{Name: "pmm"},
 				Authentication: common.Authentication{Mode: "ServiceAccountToken", CredentialsSecretRef: &common.SecretRef{Name: secret}},
 			},
@@ -1256,9 +1256,9 @@ func TestMonitoringCredentialsSecretWatch(t *testing.T) {
 func TestMonitoringDestinationWatch(t *testing.T) {
 	t.Parallel()
 
-	old := &monitoringv1alpha1.MonitoringDestination{
+	old := &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm-dest", Namespace: "team-a", Generation: 1, ResourceVersion: "10"},
-		Spec:       monitoringv1alpha1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
+		Spec:       monitoringv1.MonitoringDestinationSpec{ClassRef: common.ObjectRef{Name: "pmm"}},
 	}
 	statusChanged := old.DeepCopy()
 	statusChanged.ResourceVersion = "11"
@@ -1266,7 +1266,7 @@ func TestMonitoringDestinationWatch(t *testing.T) {
 	readinessChanged := old.DeepCopy()
 	readinessChanged.ResourceVersion = "11"
 	readinessChanged.Status.Conditions = []metav1.Condition{{
-		Type: monitoringv1alpha1.MonitoringDestinationConditionReady, Status: metav1.ConditionFalse, Reason: "Unauthorized", ObservedGeneration: 1,
+		Type: monitoringv1.MonitoringDestinationConditionReady, Status: metav1.ConditionFalse, Reason: "Unauthorized", ObservedGeneration: 1,
 	}}
 	specChanged := old.DeepCopy()
 	specChanged.ResourceVersion, specChanged.Generation = "11", 2
@@ -1288,7 +1288,7 @@ func TestMonitoringDestinationWatch(t *testing.T) {
 			unbound := monInstance("pmm")
 			unbound.Name = "unbound"
 			r := newMonReconciler(t, tt.provider, monInstance("pmm"), unbound,
-				monBinding("pmm", v1alpha1.MonitoringExecutionModeProviderManaged),
+				monBinding("pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			)
 
 			assert.Equal(t, tt.wantOnStatus, r.destinationChanged().Update(statusUpdate), "status-only update")

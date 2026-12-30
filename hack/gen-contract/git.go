@@ -23,14 +23,16 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // The commands that read a release tag do it with git plumbing on the
 // objects of the tag alone, so they work in a clone that fetched only that
-// tag, at depth 1. None of them fetches: make gen never needs the network.
+// tag, at depth 1. None of them fetches: make generate never needs the network.
 
 // git runs git in the repository at root and returns its standard output.
 func git(root string, args ...string) ([]byte, error) {
@@ -63,9 +65,17 @@ func requireTag(root, tag string) error {
 
 // showFile returns the content of the file at path, relative to the
 // repository root, in the tree of ref, and false when there is none.
+//
+// A file of the contract that ref lacks is read from where it was before
+// the contract moved into the api module, as the tags of earlier releases
+// hold it.
 func showFile(root, ref, file string) ([]byte, bool, error) {
 	if _, err := git(root, "cat-file", "-e", ref+":"+file); err != nil {
-		return nil, false, nil //nolint:nilerr // no such file
+		legacy, ok := legacyPath(file)
+		if !ok {
+			return nil, false, nil
+		}
+		return showFile(root, ref, legacy)
 	}
 	data, err := git(root, "cat-file", "blob", ref+":"+file)
 	if err != nil {
@@ -75,11 +85,12 @@ func showFile(root, ref, file string) ([]byte, bool, error) {
 }
 
 // extractInputs writes the files that hold the artifacts of every input in
-// the tree of ref to a new temporary directory, with the go.mod that names
-// the import paths of its Go packages, and returns it with a function that
+// the tree of ref to a new temporary directory, with the go.mod files that
+// name the import paths of its Go packages, and returns it with a function that
 // removes it. The fingerprints of that directory are those of ref.
 func extractInputs(root, ref string) (string, func(), error) {
-	prefixes := append(inputPrefixes(), goModFile)
+	prefixes := inputPrefixes()
+	prefixes = append(prefixes, enclosingGoMods(prefixes)...)
 	listing, err := git(root, append([]string{"ls-tree", "-r", "-z", "--full-tree", ref, "--"}, prefixes...)...)
 	if err != nil {
 		return "", nil, err
@@ -133,6 +144,46 @@ func extractInputs(root, ref string) (string, func(), error) {
 }
 
 // underAny reports whether file is one of prefixes or below one.
+// enclosingGoMods returns the go.mod of root and of every directory above
+// a prefix, each of which may declare the module of the Go packages under
+// it. A go.mod under a prefix is already one of its files.
+func enclosingGoMods(prefixes []string) []string {
+	mods := []string{goModFile}
+	for _, p := range prefixes {
+		for dir := path.Dir(p); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			mods = append(mods, dir+"/"+goModFile)
+		}
+	}
+	slices.Sort(mods)
+	return slices.Compact(mods)
+}
+
+// contractDir holds the contract: its Go packages and the files that
+// version it. legacyContractDirs maps a directory of the contract to where
+// it was before the contract moved into the api module; the tags of the
+// releases before then hold it there.
+const contractDir = "api/contract"
+
+//nolint:gochecknoglobals // immutable map, the one place the old paths are declared
+var legacyContractDirs = map[string]string{
+	contractDir: "contract",
+	"api/crds":  "config/crd/bases",
+}
+
+// legacyPath returns where file, a path relative to the repository root,
+// was before the contract moved into the api module, if it moved.
+func legacyPath(file string) (string, bool) {
+	for dir, legacy := range legacyContractDirs {
+		if file == dir {
+			return legacy, true
+		}
+		if rest, ok := strings.CutPrefix(file, dir+"/"); ok {
+			return legacy + "/" + rest, true
+		}
+	}
+	return "", false
+}
+
 func underAny(file string, prefixes []string) bool {
 	for _, p := range prefixes {
 		if file == p || strings.HasPrefix(file, p+"/") {

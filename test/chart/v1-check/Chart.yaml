@@ -1,0 +1,5 @@
+apiVersion: v2
+name: v1-check
+description: Runs the openeverest chart's guard against installing next to OpenEverest v1.
+type: application
+version: 0.1.0

@@ -20,8 +20,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
+	"github.com/openeverest/openeverest/backupstorageclasses/v2"
+	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 )
 
 func TestDecode(t *testing.T) {
@@ -114,4 +114,23 @@ func TestEffectiveImplementation(t *testing.T) {
 	} {
 		assert.Equal(t, want, s3.Parameters{Implementation: in}.EffectiveImplementation(), "implementation %q", in)
 	}
+}
+
+func TestDecodeStorage(t *testing.T) {
+	t.Parallel()
+
+	location := s3.Location{Bucket: "backups", Prefix: "prod"}
+	params := []byte(`{"region":"us-east-1","endpointURL":"https://s3.amazonaws.com"}`)
+	keys := map[string][]byte{s3.KeyAWSAccessKeyID: []byte("id"), s3.KeyAWSSecretAccessKey: []byte("secret")}
+
+	p, creds, err := s3.DecodeStorage(location, params, s3.AuthModeAccessKey, keys)
+	require.NoError(t, err)
+	assert.Equal(t, "us-east-1", p.Region)
+	assert.Equal(t, s3.Credentials{AccessKeyID: "id", SecretAccessKey: "secret"}, creds)
+
+	_, _, err = s3.DecodeStorage(location, []byte(`{"region":"us-east-1","endpointURL":"https://s3.amazonaws.com","newKnob":true}`), s3.AuthModeAccessKey, keys)
+	require.ErrorIs(t, err, backupstorageclasses.ErrUnsupportedParameter)
+
+	_, _, err = s3.DecodeStorage(location, params, s3.AuthModeAccessKey, nil)
+	require.ErrorIs(t, err, backupstorageclasses.ErrCredentialsMissing)
 }

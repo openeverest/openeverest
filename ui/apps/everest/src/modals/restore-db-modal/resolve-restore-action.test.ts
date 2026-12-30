@@ -98,7 +98,7 @@ describe('resolveRestoreAction', () => {
       dataSource: {
         type: 'PointInTime',
         storageName: 's3-main',
-        recoveryTarget: 'latest',
+        recoveryTarget: 'Latest',
         sourceInstanceName: 'inst-1',
       },
     });
@@ -120,7 +120,7 @@ describe('resolveRestoreAction', () => {
       dataSource: {
         type: 'PointInTime',
         storageName: 's3-main',
-        recoveryTarget: 'date',
+        recoveryTarget: 'Date',
         date: '2026-07-29T06:30:00Z',
         sourceInstanceName: 'inst-1',
       },
@@ -143,7 +143,7 @@ describe('resolveRestoreAction', () => {
         instanceName: 'inst-1',
         type: 'PointInTime',
         storageName: 's3-main',
-        recoveryTarget: 'latest',
+        recoveryTarget: 'Latest',
       },
     });
   });
@@ -165,7 +165,7 @@ describe('resolveRestoreAction', () => {
         instanceName: 'inst-1',
         type: 'PointInTime',
         storageName: 's3-main',
-        recoveryTarget: 'date',
+        recoveryTarget: 'Date',
         date: '2026-07-29T06:30:00Z',
       },
     });

@@ -371,3 +371,84 @@ func TestMeasure(t *testing.T) {
 		})
 	}
 }
+
+// An object an older release protected carries the finalizer under its
+// legacy name: the guard replaces it, and never lets it hold a deletion
+// after the referrers are gone.
+func TestGuardLegacyFinalizer(t *testing.T) {
+	t.Parallel()
+
+	const legacy = "test.openeverest.io/in-use-protection-legacy"
+	newLegacyGuard := func(obj client.Object) Guard {
+		g, _ := newGuard(obj)
+		g.LegacyFinalizer = legacy
+		return g
+	}
+
+	testCases := []struct {
+		name      string
+		obj       *corev1.ConfigMap
+		referrers []string
+		// release calls Release rather than Protect.
+		release      bool
+		wantReleased bool
+		want         []string
+		wantGone     bool
+	}{
+		{
+			name: "Protect replaces the legacy finalizer",
+			obj:  referent("other.io/finalizer", legacy),
+			want: []string{"other.io/finalizer", testFinalizer},
+		},
+		{
+			name: "Protect removes the legacy finalizer next to the current one",
+			obj:  referent(legacy, testFinalizer),
+			want: []string{testFinalizer},
+		},
+		{
+			name:      "Release holds a deletion under the legacy finalizer while referrers remain",
+			obj:       deleting(legacy),
+			referrers: []string{"orders"},
+			release:   true,
+			want:      []string{legacy},
+		},
+		{
+			name:         "Release removes the legacy finalizer once nothing refers to the object",
+			obj:          deleting("other.io/finalizer", legacy),
+			release:      true,
+			wantReleased: true,
+			want:         []string{"other.io/finalizer"},
+		},
+		{
+			name:         "Release removes both names",
+			obj:          deleting(legacy, testFinalizer),
+			release:      true,
+			wantReleased: true,
+			wantGone:     true,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := newLegacyGuard(tc.obj)
+			cm, err := get(t, g.Client)
+			require.NoError(t, err)
+
+			if tc.release {
+				released, err := g.Release(t.Context(), cm, tc.referrers)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantReleased, released)
+			} else {
+				require.NoError(t, g.Protect(t.Context(), cm))
+			}
+
+			stored, err := get(t, g.Client)
+			if tc.wantGone {
+				assert.True(t, apierrors.IsNotFound(err), "the deletion finishes: %v", err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, stored.Finalizers)
+		})
+	}
+}

@@ -27,11 +27,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/cmd/config"
+	"github.com/openeverest/openeverest/v2/internal/config"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 // TestAuthzDecidedForEveryOperation checks every operation the server
@@ -81,8 +81,8 @@ func TestAuthzDecidedForEveryOperation(t *testing.T) {
 	slices.Sort(undecided)
 	slices.Sort(stale)
 
-	assert.Empty(t, undecided, "operations with no entry in the requirements table: add x-everest-authz and run make gen")
-	assert.Empty(t, stale, "requirements table entries for operations the server does not serve: run make gen")
+	assert.Empty(t, undecided, "operations with no entry in the requirements table: add x-openeverest-authz and run make generate")
+	assert.Empty(t, stale, "requirements table entries for operations the server does not serve: run make generate")
 }
 
 // TestEveryRouteIsInTheRequirementsTable checks every route the server
@@ -98,7 +98,8 @@ func TestEveryRouteIsInTheRequirementsTable(t *testing.T) {
 		l:          zap.NewNop().Sugar(),
 		sessionMgr: &session.Manager{},
 	}
-	require.NoError(t, srv.registerRoutes(plugintoken.NewServiceWithKey(key)))
+	srv.pluginTokens = plugintoken.NewServiceWithKey(key)
+	require.NoError(t, srv.registerRoutes())
 
 	swagger, err := api.GetSpec()
 	require.NoError(t, err)
@@ -137,7 +138,7 @@ func TestEveryRouteIsInTheRequirementsTable(t *testing.T) {
 	slices.Sort(missing)
 	missing = slices.Compact(missing)
 	assert.Empty(t, missing, "routes the server registers that are not in the requirements table: "+
-		"declare them in x-everest-authz-routes and run make gen")
+		"declare them in x-openeverest-authz-routes and run make generate")
 
 	// Every route of the table is registered.
 	registered := func(route rbac.Operation) bool {

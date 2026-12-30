@@ -1,6 +1,6 @@
 module.exports = {
   root: true,
-  extends: ['@percona/eslint-config-react', 'plugin:storybook/recommended'],
+  extends: ['@openeverest/eslint-config-react', 'plugin:storybook/recommended'],
   plugins: ['import'],
   settings: {
     'import/resolver': {
@@ -30,7 +30,7 @@ module.exports = {
       {
         patterns: [
           {
-            group: ['@percona/ui-lib', '@percona/ui-lib/*'],
+            group: ['@openeverest/ui-lib', '@openeverest/ui-lib/*'],
             message:
               'Do not import from the package itself inside src/. Use a direct relative path instead.',
           },

@@ -35,12 +35,12 @@ import (
 const (
 	// runtimePath prefixes every package of provider-runtime; the functions
 	// in an allowlist are named relative to it.
-	runtimePath = "github.com/openeverest/openeverest/v2/provider-runtime/"
-	// modulePath prefixes the contract packages, whose rules provider-runtime
+	runtimePath = "github.com/openeverest/openeverest/provider-runtime/v2/"
+	// modulePath is the api module, which holds the contract packages, whose rules provider-runtime
 	// runs as much as its own code; their functions are named relative to it.
-	modulePath = "github.com/openeverest/openeverest/v2/"
+	modulePath = "github.com/openeverest/openeverest/api/v2/"
 	// backupAPIPath declares the execution union of a BackupClass.
-	backupAPIPath = "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupAPIPath = "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // member is a part of the execution union of a BackupClass: what says who
@@ -53,6 +53,7 @@ const (
 	providerManaged  = member("BackupClassSpec.ProviderManaged")
 	executorProvider = member("BackupClassSpec.ExecutorProvider")
 	providerRef      = member("ProviderManagedSpec.ProviderRef")
+	supportsPITR     = member("BackupClassSpec.SupportsPITR")
 )
 
 // sanction lets a function use some members of the execution union, for a
@@ -130,19 +131,19 @@ func executionUnionReaders() map[string]sanction {
 			why:  "hands providerManaged.pitrParametersSchema to the provider",
 		},
 		"(*controller.Context).ReconcileDataSource": {
-			uses: []member{providerManaged},
-			why:  "reads providerManaged.supportsPITR once the published verdict is Compatible",
+			uses: []member{supportsPITR},
+			why:  "reads providerManaged.pitr once the published verdict is Compatible",
 		},
 		"contract/referents.ValidateRestorePITR": {
-			uses: []member{executionMode, providerManaged},
-			why:  "gates point-in-time Restores on providerManaged.supportsPITR; classes of other modes are not gated",
+			uses: []member{executionMode, supportsPITR},
+			why:  "gates point-in-time Restores on providerManaged.pitr; classes of other modes are not gated",
 		},
 	}
 }
 
 const guidance = `Outside its claim path, provider-runtime decides whether a BackupClass suits a provider or a storage from the verdicts core publishes, never from the class's execution union, so that a later execution mode is an addition that breaks nothing.
-  - To decide compatibility, read the published verdict instead: backupclass.ProviderVerdict (backupv1alpha1.CurrentProviderVerdict) for a provider, backupv1alpha1.CurrentVerdict for a storage.
-  - If the function decides which classes this provider claims and executes ("is the executor me?"), or reads the per-mode configuration of a class this provider executes (providerManaged.limits, supportsPITR, pitrParametersSchema), add it to executionUnionReaders in provider-runtime/invariants_test.go with the members it uses and a one-line reason.`
+  - To decide compatibility, read the published verdict instead: backupclass.ProviderVerdict (backupv1.CurrentProviderVerdict) for a provider, backupv1.CurrentVerdict for a storage.
+  - If the function decides which classes this provider claims and executes ("is the executor me?"), or reads the per-mode configuration of a class this provider executes (providerManaged.limits, pitr, pitrParametersSchema), add it to executionUnionReaders in provider-runtime/invariants_test.go with the members it uses and a one-line reason.`
 
 // TestOnlyTheClaimPathReadsTheExecutionMode fails when the non-test code of
 // provider-runtime, or of the contract packages it runs, uses the execution
@@ -158,7 +159,7 @@ func TestOnlyTheClaimPathReadsTheExecutionMode(t *testing.T) {
 		assert.NotEmpty(t, s.why, "executionUnionReaders[%q] gives no reason", fn)
 	}
 
-	violations, stale := checkUses(executionUnionUses(t, loadPackages(t, "./...", "../contract/...")), readers)
+	violations, stale := checkUses(executionUnionUses(t, loadPackages(t, "./...", modulePath+"contract/...")), readers)
 	assert.Empty(t, lines(violations), guidance)
 	assert.Empty(t, lines(stale),
 		"executionUnionReaders in provider-runtime/invariants_test.go sanctions uses that are no longer made: "+
@@ -227,8 +228,9 @@ func relativeName(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(name, runtimePath, ""), modulePath, "")
 }
 
-// loadPackages loads and type-checks the non-test packages matching patterns,
-// relative to provider-runtime.
+// loadPackages loads and type-checks the non-test packages matching patterns:
+// relative to provider-runtime, or import paths, which also reach the
+// packages of the modules provider-runtime requires.
 func loadPackages(t *testing.T, patterns ...string) []*packages.Package {
 	t.Helper()
 
@@ -338,7 +340,7 @@ func executionUnionObjects(t *testing.T, pkgs []*packages.Package) map[types.Obj
 
 	objects := make(map[types.Object]member)
 	for _, api := range apis {
-		for _, m := range []member{executionMode, providerManaged, executorProvider, providerRef} {
+		for _, m := range []member{executionMode, providerManaged, executorProvider, providerRef, supportsPITR} {
 			typeName, name, _ := strings.Cut(string(m), ".")
 			tn, ok := api.Scope().Lookup(typeName).(*types.TypeName)
 			require.True(t, ok, "%s declares no type %s: follow the rename in provider-runtime/invariants_test.go", backupAPIPath, typeName)

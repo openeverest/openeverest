@@ -1,0 +1,71 @@
+# values.schema.json declares every value of the chart, except the
+# plugin-hub subchart's, which its own chart validates: a value the chart
+# doesn't have, a misspelt one or one it no longer has fails the render
+# instead of being ignored. charts/openeverest/schema_test.go checks that
+# the schema and values.yaml declare the same values.
+suite: values schema
+templates:
+  - templates/openeverest-server/deployment.yaml
+release:
+  name: oe
+  namespace: oe-system
+tests:
+  - it: accepts the defaults
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: accepts test/test-values.yaml
+    values:
+      - ../test/test-values.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: refuses a value the chart doesn't have
+    set:
+      server.serviceAccount.create: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "serviceAccount"
+
+  - it: refuses a value the chart no longer has
+    set:
+      namespaceOverride: other
+    asserts:
+      - failedTemplate:
+          errorPattern: "namespaceOverride"
+
+  # The chart takes no private key in values: the server's certificate is
+  # in a Secret the chart doesn't render.
+  - it: refuses the server's certificate in values
+    set:
+      server.tls.enabled: true
+      server.tls.secret.certs:
+        tls.crt: CRT
+        tls.key: KEY
+    asserts:
+      - failedTemplate:
+          errorPattern: "certs"
+
+  - it: refuses a value of the wrong type
+    set:
+      server.service.port: "8080"
+    asserts:
+      - failedTemplate:
+          errorPattern: "port"
+
+  - it: takes telemetry as a switch too
+    set:
+      telemetry: false
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: leaves the plugin-hub subchart's values to its own chart
+    set:
+      plugin-hub.installer.enabled: false
+      plugin-hub.someValueOfItsOwn: true
+    asserts:
+      - hasDocuments:
+          count: 1

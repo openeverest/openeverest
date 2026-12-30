@@ -27,7 +27,7 @@ import {
   BoxProps,
   CardActionsProps,
 } from '@mui/material';
-import { kebabize } from '@percona/utils';
+import { kebabize } from '@openeverest/utils';
 
 export interface CardProps extends Omit<MuiCardProps, 'content'> {
   content: ReactNode;

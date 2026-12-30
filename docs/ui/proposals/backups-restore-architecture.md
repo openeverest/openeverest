@@ -132,7 +132,7 @@ V1: instance-level toggle. V2: **per-storage** (`Instance.spec.backup.storages[N
 ### BackupClass
 
 ```yaml
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: psmdb-managed
@@ -247,7 +247,7 @@ spec:
 ### Backup CR
 
 ```yaml
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Backup
 metadata:
   name: my-db-backup-2026-05-11
@@ -267,7 +267,7 @@ status:
 ### Restore CR
 
 ```yaml
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Restore
 metadata:
   name: restore-from-backup-001
@@ -303,7 +303,7 @@ spec:
 ### BackupStorage CR
 
 ```yaml
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupStorage
 metadata:
   name: my-s3-storage
@@ -325,7 +325,7 @@ spec:
 
 ### ProviderManagedSpec extension
 
-Current state in `api/backup/v1alpha1/backupclass_types.go`:
+Current state in `api/backup/v1/backupclass_types.go`:
 
 ```go
 type ProviderManagedSpec struct {

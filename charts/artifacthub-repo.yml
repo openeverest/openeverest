@@ -1,0 +1,14 @@
+# Artifact Hub metadata of the Helm repository https://openeverest.io/openeverest,
+# which .github/workflows/pages.yml serves at the repository's root:
+# https://artifacthub.io/docs/topics/repositories/helm-charts/
+#
+# Registering the repository on Artifact Hub is done by hand, by a member of
+# the openeverest organization there. Artifact Hub then gives it an ID: set
+# repositoryID to it, so that the repository gets the Verified Publisher
+# badge.
+# repositoryID: <the ID Artifact Hub gives the repository>
+
+# Owners who may claim the repository on Artifact Hub.
+owners:
+  - name: Sergey Pronin
+    email: sp@solanica.io

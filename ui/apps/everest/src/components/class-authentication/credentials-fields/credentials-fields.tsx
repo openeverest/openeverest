@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Alert, Stack, Typography } from '@mui/material';
-import { RadioGroup, TextInput } from '@percona/ui-lib';
+import { RadioGroup, TextInput } from '@openeverest/ui-lib';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';

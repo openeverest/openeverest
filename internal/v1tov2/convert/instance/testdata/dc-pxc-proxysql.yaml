@@ -1,0 +1,37 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DatabaseCluster
+metadata:
+  name: pxc-sql
+  namespace: team-a
+  uid: 0b6a7c3e-5b0f-4f43-9a2e-3d0f8c1e2a11
+spec:
+  engine:
+    type: pxc
+    version: 8.0.42-33.1
+    replicas: 3
+    resources:
+      cpu: "1"
+      memory: 2G
+    storage:
+      class: fast
+      size: 10Gi
+    userSecretsName: pxc-sql-users
+    config: |
+      [mysqld]
+      max_connections = 250
+  proxy:
+    type: proxysql
+    replicas: 2
+    expose:
+      type: LoadBalancer
+      ipSourceRanges:
+      - 10.0.0.0/8
+      - 192.168.1.10
+      loadBalancerConfigName: internal-lb
+    resources:
+      cpu: 600m
+      memory: 1G
+  podSchedulingPolicyName: zones-pxc
+status:
+  crVersion: 1.20.0
+  status: ready

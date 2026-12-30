@@ -297,7 +297,6 @@ describe('map field through the pipeline', () => {
         formData: { spec: { proxy: { annotations: rows } } },
         sections: sectionsWith(annotations()),
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       });
 
     expect(edit([{ key: 'team', value: 'db' }])).toEqual({
@@ -343,7 +342,6 @@ describe('map field through the pipeline', () => {
         ),
         sections,
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       })
     ).toEqual(saved);
   });
@@ -405,7 +403,6 @@ describe('map field in a shape this version does not support', () => {
         formData: deepMerge(formData, { spec: { replicas: 5 } }),
         sections,
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       })
     ).toEqual({ users: { alice: { role: 'admin' } }, replicas: 5 });
   });

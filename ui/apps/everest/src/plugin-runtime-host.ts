@@ -22,7 +22,7 @@ import * as ReactJSXRuntime from 'react/jsx-runtime';
 
 declare global {
   interface Window {
-    __EVEREST_PLUGIN_RUNTIME__?: {
+    __OPENEVEREST_PLUGIN_RUNTIME__?: {
       React: typeof React;
       ReactDOM: typeof ReactDOM;
       ReactJSXRuntime: typeof ReactJSXRuntime;
@@ -32,7 +32,7 @@ declare global {
 
 // Read-only and non-replaceable so one plugin (or injected script) can't swap
 // the React every other plugin resolves through the import map.
-Object.defineProperty(window, '__EVEREST_PLUGIN_RUNTIME__', {
+Object.defineProperty(window, '__OPENEVEREST_PLUGIN_RUNTIME__', {
   value: Object.freeze({
     React,
     ReactDOM,
