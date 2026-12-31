@@ -33,6 +33,7 @@ const SelectInput = ({
   controllerProps,
   selectFieldProps,
   formControlProps,
+  isRequired,
   loading,
   children,
 }: SelectInputProps) => {
@@ -42,6 +43,7 @@ const SelectInput = ({
     <FormControl
       sx={{ mt: 3 }}
       size={formControlProps?.size || 'small'}
+      required={isRequired}
       {...formControlProps}
     >
       <InputLabel
