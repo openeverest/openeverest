@@ -26,8 +26,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 //nolint:gochecknoglobals // a test flag
@@ -39,7 +39,7 @@ func testProviders() map[inventory.Engine]string {
 	return map[inventory.Engine]string{
 		inventory.EnginePXC:        "percona-xtradb-cluster",
 		inventory.EnginePSMDB:      "percona-server-mongodb",
-		inventory.EnginePostgreSQL: "provider-percona-postgresql",
+		inventory.EnginePostgreSQL: "percona-postgresql",
 	}
 }
 
@@ -266,15 +266,15 @@ func TestTranslatePolicy(t *testing.T) {
 		{
 			name:    "an engine is its provider, in every namespace",
 			v1:      "p, alice, database-engines, read, dev/percona-postgresql-operator",
-			want:    []string{"p, alice, providers, read, main/provider-percona-postgresql"},
-			changed: []string{"providers aren't namespaced in v2", "the engine percona-postgresql-operator is the provider provider-percona-postgresql in v2"},
+			want:    []string{"p, alice, providers, read, main/percona-postgresql"},
+			changed: []string{"providers aren't namespaced in v2", "the engine percona-postgresql-operator is the provider percona-postgresql in v2"},
 		},
 		{
 			name: "an engine pattern is the providers it matched",
 			v1:   "p, alice, database-engines, read, */percona-*-operator",
 			want: []string{
 				"p, alice, providers, read, main/percona-xtradb-cluster",
-				"p, alice, providers, read, main/provider-percona-postgresql",
+				"p, alice, providers, read, main/percona-postgresql",
 			},
 			changed: []string{"no v2 provider takes over percona-server-mongodb-operator, so the rule doesn't cover it"},
 		},
@@ -351,7 +351,7 @@ func TestTranslatePolicy(t *testing.T) {
 			t.Parallel()
 			got, err := translatePolicy(tt.v1, map[inventory.Engine]string{
 				inventory.EnginePXC:        "percona-xtradb-cluster",
-				inventory.EnginePostgreSQL: "provider-percona-postgresql",
+				inventory.EnginePostgreSQL: "percona-postgresql",
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, strings.Split(got.text, "\n"))
@@ -419,5 +419,37 @@ func TestV1ResourcesAreV2Resources(t *testing.T) {
 	}
 	for _, resource := range []string{v1PodSchedulingPolicies, v1LoadBalancerConfigs, v1DataImporters, v1DataImportJobs, v1SplitHorizonDNSConfigs} {
 		assert.NotContains(t, rbac.AllResources, resource, "v2 serves %s now: translate it", resource)
+	}
+}
+
+func TestIsV1Policy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		policy string
+		want   bool
+	}{
+		{name: "v1 resources", policy: "p, role:dba, database-clusters, *, */*\ng, alice, role:dba", want: true},
+		{name: "v1 resources, with CRLF", policy: "# dba\r\np, role:dba, database-clusters, *, */*\r\n\r\ng, alice, role:dba\r\n", want: true},
+		{name: "v1 resources and the ones both versions have", policy: "p, alice, namespaces, read, *\np, alice, database-engines, read, */*\np, alice, backup-storages, read, */*", want: true},
+		{name: "v1 resources and every resource", policy: "p, alice, *, read, *\np, alice, monitoring-instances, read, */*", want: true},
+		{name: "only the resources both versions have", policy: "p, alice, namespaces, read, *\np, alice, backup-storages, read, */*"},
+		{name: "a v2 policy", policy: "p, alice, namespaces, read, prod/*\np, alice, instances, read, prod/*/*"},
+		{name: "v1 and v2 resources", policy: "p, alice, database-clusters, read, */*\np, alice, instances, read, */*/*"},
+		{name: "a policy v1 would not load", policy: "p, role:dba, database-clusters, *, */*"},
+		{name: "not a policy", policy: "x, y"},
+		{name: "empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, IsV1Policy(tt.policy))
+		})
+	}
+
+	// v1's default policy names no resource, and v2 accepts it as it is.
+	for name, policy := range testPolicies(t) {
+		assert.Equal(t, name != "default", IsV1Policy(policy), name)
 	}
 }

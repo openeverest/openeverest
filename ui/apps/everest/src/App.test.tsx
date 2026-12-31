@@ -25,11 +25,11 @@ import App from './App';
 // The whole app renders here, which takes longer than the default second on a busy machine.
 const APP_TIMEOUT = { timeout: 10_000 };
 
-const OIDC_USER_KEY = 'oidc.user:https://idp.example:everest-client';
+const OIDC_USER_KEY = 'oidc.user:https://idp.example:openeverest-client';
 
-const { everestToken } = vi.hoisted(() => {
-  const claims = { iss: 'everest', sub: 'sso-user', exp: 9999999999 };
-  return { everestToken: `e30.${btoa(JSON.stringify(claims))}.signature` };
+const { openeverestToken } = vi.hoisted(() => {
+  const claims = { iss: 'openeverest', sub: 'sso-user', exp: 9999999999 };
+  return { openeverestToken: `e30.${btoa(JSON.stringify(claims))}.signature` };
 });
 
 // Only the network is faked, so the real session-token and oidc-react decide who owns the
@@ -50,7 +50,7 @@ vi.mock('axios', async (importOriginal) => {
     if (config.url === '/settings') {
       return reply(200, {
         oidcConfig: {
-          clientId: 'everest-client',
+          clientId: 'openeverest-client',
           issuerURL: 'https://idp.example',
           scopes: ['openid'],
         },
@@ -64,7 +64,7 @@ vi.mock('axios', async (importOriginal) => {
       }
       // Slower than the bootstrap's single request, as the real exchange is.
       await new Promise((resolve) => setTimeout(resolve, 50));
-      return reply(200, { access_token: everestToken });
+      return reply(200, { access_token: openeverestToken });
     }
     return reply(404, {});
   };
@@ -78,7 +78,7 @@ const oidcUser = new User({
   profile: {
     iss: 'https://idp.example',
     sub: 'sso-user',
-    aud: 'everest-client',
+    aud: 'openeverest-client',
     exp: 9999999999,
     iat: 0,
   },
@@ -134,7 +134,7 @@ describe('App SSO callback page', { timeout: 15_000 }, () => {
     await openCallbackPage('?code=abc&state=xyz');
 
     await waitFor(() => expect(assignedHref).toBe(deepLink), APP_TIMEOUT);
-    expect(localStorage.getItem('everestToken')).toBe(everestToken);
+    expect(localStorage.getItem('openeverestToken')).toBe(openeverestToken);
     expect(sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)).toBeNull();
   });
 
@@ -150,13 +150,13 @@ describe('App SSO callback page', { timeout: 15_000 }, () => {
 
   it('opens the app when a logged-in user goes back to the callback page', async () => {
     sessionStorage.setItem(OIDC_USER_KEY, oidcUser.toStorageString());
-    localStorage.setItem('everestToken', everestToken);
+    localStorage.setItem('openeverestToken', openeverestToken);
 
     await openCallbackPage('?code=abc&state=xyz');
 
     await screen.findByTestId('user-appbar-button', {}, APP_TIMEOUT);
     expect(router.state.location.pathname).not.toMatch(/^\/login/);
-    expect(localStorage.getItem('everestToken')).toBe(everestToken);
+    expect(localStorage.getItem('openeverestToken')).toBe(openeverestToken);
   });
 
   it('returns to the login page when the IdP denies access', async () => {

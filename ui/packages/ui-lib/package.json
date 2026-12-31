@@ -1,6 +1,7 @@
 {
-  "name": "@percona/ui-lib",
+  "name": "@openeverest/ui-lib",
   "version": "1.1.0",
+  "private": true,
   "description": "",
   "scripts": {
     "test": "vitest run",
@@ -15,10 +16,6 @@
     "build-storybook": "storybook build"
   },
   "main": "dist/esm/index.js",
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
   "module": "dist/esm/index.js",
   "keywords": [],
   "author": "",
@@ -28,11 +25,11 @@
   ],
   "type": "module",
   "types": "dist/index.d.ts",
-  "prettier": "@percona/prettier-config",
+  "prettier": "@openeverest/prettier-config",
   "dependencies": {
-    "@percona/design": "workspace:*",
-    "@percona/types": "workspace:*",
-    "@percona/utils": "workspace:*",
+    "@openeverest/design": "workspace:*",
+    "@openeverest/types": "workspace:*",
+    "@openeverest/utils": "workspace:*",
     "@types/react": "^18.2.15",
     "material-react-table": "^3.2.1",
     "notistack": "^3.0.1",
@@ -40,9 +37,9 @@
   },
   "devDependencies": {
     "@mui/types": "^7.2.17",
-    "@percona/eslint-config-react": "workspace:*",
-    "@percona/prettier-config": "workspace:*",
-    "@percona/tsconfig": "workspace:*",
+    "@openeverest/eslint-config-react": "workspace:*",
+    "@openeverest/prettier-config": "workspace:*",
+    "@openeverest/tsconfig": "workspace:*",
     "@rollup/plugin-commonjs": "^25.0.7",
     "@rollup/plugin-node-resolve": "^16.0.1",
     "@rollup/plugin-terser": "^0.4.4",

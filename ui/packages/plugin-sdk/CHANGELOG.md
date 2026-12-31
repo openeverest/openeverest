@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+Requires an OpenEverest host later than v2.0.0-alpha.2 for the
+`providerCatalog` extension point. Declare
+`compatibleHostVersions: ">=2.0.0-rc.1 <3.0.0"` on the `Plugin` CR of a
+plugin that uses it.
+
+- Added `ProviderCatalogExtensionPoint`, the `providerCatalog` extension
+  point. A plugin declares it on its `Plugin` CR to have the host link to its
+  catalog of providers that aren't installed.
+
 ## 0.4.0
 
 Requires an OpenEverest host v2.0.0-dev.4 or later for the new `PluginApi`

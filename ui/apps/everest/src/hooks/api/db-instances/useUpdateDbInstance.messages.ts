@@ -12,7 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { formatSizes, type ProvisionedSize } from 'utils/provisioned-storage';
+
 export const Messages = {
   conflict:
     "Your changes weren't saved because the instance was changed at the same time. Try again.",
+  sizesRecorded: (sizes: ProvisionedSize[]) =>
+    `This instance had no disk size set, so its current size (${formatSizes(sizes)}) was saved too.`,
 };

@@ -18,13 +18,13 @@ package rbac
 import (
 	"context"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // presetReferencesAuthorized is the hook of createInstancePreset: the
 // caller must read every resource the new preset pins.
-func (h *rbacHandler) presetReferencesAuthorized(ctx context.Context, cluster, _ string, preset *corev1alpha1.InstancePreset) error {
+func (h *rbacHandler) presetReferencesAuthorized(ctx context.Context, cluster, _ string, preset *oecorev1.InstancePreset) error {
 	return h.ensureInstancePresetReferencesAuthorized(ctx, cluster, nil, preset)
 }
 
@@ -35,9 +35,9 @@ func (h *rbacHandler) presetReferencesAuthorized(ctx context.Context, cluster, _
 // backups:create and restores:create are not checked: they are keyed on an
 // instance that does not exist until someone creates one from the preset, and
 // creating from a preset implies them.
-func (h *rbacHandler) ensureInstancePresetReferencesAuthorized(ctx context.Context, cluster string, current, preset *corev1alpha1.InstancePreset) error {
-	var currentSpec *corev1alpha1.InstanceSpec
-	var currentMonitoring *corev1alpha1.InstanceMonitoringSpec
+func (h *rbacHandler) ensureInstancePresetReferencesAuthorized(ctx context.Context, cluster string, current, preset *oecorev1.InstancePreset) error {
+	var currentSpec *oecorev1.InstanceSpec
+	var currentMonitoring *oecorev1.InstanceMonitoringSpec
 	if current != nil {
 		currentSpec = &current.Spec.InstanceSpec
 		currentMonitoring = current.Spec.Monitoring
@@ -53,7 +53,7 @@ func (h *rbacHandler) ensureInstancePresetReferencesAuthorized(ctx context.Conte
 }
 
 // UpdateInstancePreset updates a namespace-scoped instance preset, gated by RBAC.
-func (h *rbacHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *rbacHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, preset.GetNamespace(), preset.GetName())
 	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionUpdate, object); err != nil {
 		return nil, err

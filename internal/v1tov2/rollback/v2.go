@@ -31,21 +31,21 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/inuse/uninstall"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	"github.com/openeverest/openeverest/v2/pkg/inuse/uninstall"
 )
 
 // v2Kinds are the kinds of the v2 objects switch creates that use Secrets:
 // v2's controller releases a Secret once nothing of these uses it.
 func v2Kinds() []schema.GroupVersionKind {
 	return []schema.GroupVersionKind{
-		backupv1alpha1.GroupVersion.WithKind("BackupStorage"),
-		monitoringv1alpha1.GroupVersion.WithKind("MonitoringDestination"),
+		backupv1.GroupVersion.WithKind("BackupStorage"),
+		monitoringv1.GroupVersion.WithKind("MonitoringDestination"),
 	}
 }
 
@@ -195,7 +195,7 @@ const kindBackup = "Backup"
 // storage. It returns how many are left. A Backup that would delete its
 // data is an error, never deleted.
 func deleteConverted(ctx context.Context, sc *steps.Context, printed map[types.UID]bool) (int, []string, error) {
-	backups, err := ourObjects(ctx, sc.Client, backupv1alpha1.GroupVersion.WithKind(kindBackup))
+	backups, err := ourObjects(ctx, sc.Client, backupv1.GroupVersion.WithKind(kindBackup))
 	if err != nil {
 		return 0, nil, ignoreGone(err)
 	}
@@ -210,7 +210,7 @@ func deleteConverted(ctx context.Context, sc *steps.Context, printed map[types.U
 		}
 		origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
 		policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
-		if origin != string(backupv1alpha1.BackupOriginTypeExternal) || policy != string(backupv1alpha1.BackupDeletionPolicyRetain) {
+		if origin != string(backupv1.BackupOriginTypeExternal) || policy != string(backupv1.BackupDeletionPolicyRetain) {
 			return 0, nil, steps.StopWaiting(fmt.Errorf("the Backup %s/%s adopt converted from a v1 backup isn't External and Retain: deleting it would delete a backup of v1's. "+
 				"Set its spec.deletionPolicy to Retain, then run rollback again",
 				b.GetNamespace(), b.GetName(),
@@ -247,12 +247,14 @@ func deleteObjects(ctx context.Context, sc *steps.Context, printed map[types.UID
 }
 
 // isPlatform reports whether o is a platform object of the system
-// namespace, which restore-platform restores rather than deletes.
+// namespace, v1's or v2's, which restore-platform restores or deletes
+// once v2 is uninstalled: v2's server would create its accounts again
+// with a new admin password.
 func (r *rollback) isPlatform(o client.Object) bool {
 	if o.GetNamespace() != r.o.SystemNamespace {
 		return false
 	}
-	if slices.Contains(platformNames, o.GetName()) {
+	if slices.Contains(platformNames(), o.GetName()) || slices.Contains(v2PlatformNames(kindSecret), o.GetName()) {
 		return true
 	}
 	return slices.ContainsFunc(r.o.Export.Platform, func(u *unstructured.Unstructured) bool {

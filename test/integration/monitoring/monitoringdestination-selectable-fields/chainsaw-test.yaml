@@ -12,7 +12,7 @@ spec:
     try:
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: pmm-credentials
@@ -25,7 +25,7 @@ spec:
                 name: shared
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: pmm-ca
@@ -39,7 +39,7 @@ spec:
                   key: ca.crt
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: prometheus
@@ -57,7 +57,7 @@ spec:
                   key: ca.crt
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: anonymous

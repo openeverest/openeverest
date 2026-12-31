@@ -14,35 +14,13 @@
 
 import type { SxProps, Theme } from '@mui/material';
 
-// Suggested providers shown before the "browse the hub" tile. Kept small so the
-// empty state previews the provider grid without turning into a catalog.
-export const SPOTLIGHT_LIMIT = 2;
+export const INSTALL_PROVIDERS_DOCS_URL =
+  'https://openeverest.io/docs/next/install/install_providers/';
 
-// Hub extension names suggested first, in this order. Curated here until the
-// hub publishes a featured/popularity signal; missing entries are skipped and
-// their slots filled by ranking the rest of the catalog.
-export const SPOTLIGHT_PREFERRED_PROVIDERS = ['percona-postgresql', 'valkey'];
-
-export const EXTENSION_HUB_WEBSITE_URL = 'https://openeverest.io/extensions/';
-
-// Sub-paths handed to the plugin-hub UI through the plugin route
-// (`/plugins/plugin-hub/*`), so it can focus the provider list or a provider.
-export const HUB_PROVIDERS_SUB_PATH = 'providers';
-
-export const browseTileContentSx: SxProps<Theme> = {
-  height: '100%',
+export const actionsSx: SxProps<Theme> = {
   display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'center',
+  flexWrap: 'wrap',
   justifyContent: 'center',
-  gap: 1,
-  p: 2,
-  textAlign: 'center',
-};
-
-// Text followed by a trailing icon, e.g. "How to install →".
-export const inlineIconLabelSx: SxProps<Theme> = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 0.5,
+  gap: 1.5,
+  mt: 2,
 };

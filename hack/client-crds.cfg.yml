@@ -5,5 +5,9 @@ generate:
 output-options:
   # to make sure that all types are generated
   skip-prune: true
+  # Aliases the schema of every kind to its Go type in the api module,
+  # instead of generating a look-alike of it.
+  overlay:
+    path: client-crds.overlay.gen.yaml
 compatibility:
   always-prefix-enum-values: true

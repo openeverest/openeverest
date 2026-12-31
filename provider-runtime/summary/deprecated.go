@@ -17,7 +17,7 @@ package summary
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	contractsummary "github.com/openeverest/openeverest/v2/contract/summary"
+	contractsummary "github.com/openeverest/openeverest/api/v2/contract/summary"
 )
 
 // CheckConditions returns every way the summary conditions break the rules

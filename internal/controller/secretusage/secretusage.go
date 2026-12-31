@@ -58,12 +58,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/controller/inuse"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 	"github.com/openeverest/openeverest/v2/internal/secretdefinition"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // finalizer is held on a Secret while an object uses it.
@@ -125,17 +129,66 @@ type Reconciler struct {
 // SetupWithManager sets up the controller: it reconciles the Secrets that
 // are tracked or carry the finalizer, and requeues the Secrets a referrer
 // names whenever the referrer can change their counts.
+//
+// The cache holds only the Secrets secretcache selects, so it never shows
+// a Secret whose labels were removed while the controller was not running,
+// and which still carries the finalizer. Once it starts, the controller
+// lists those from the API server (Sweep) and reconciles them too.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
+	swept := make(chan event.TypedGenericEvent[client.Object])
 	b := ctrl.NewControllerManagedBy(mgr).
 		Named("SecretUsage").
-		For(&corev1.Secret{}, builder.WithPredicates(secretPredicate()))
+		For(&corev1.Secret{}, builder.WithPredicates(secretPredicate())).
+		WatchesRawSource(source.Channel(swept, &handler.EnqueueRequestForObject{}))
 	for _, ref := range r.Referrers {
 		b = b.Watches(ref.Object, enqueueSecretsOf(ref))
 	}
-	return b.Complete(r)
+	if err := b.Complete(r); err != nil {
+		return err
+	}
+	return mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		err := Sweep(ctx, r.APIReader, func(secret client.Object) bool {
+			select {
+			case swept <- event.TypedGenericEvent[client.Object]{Object: secret}:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		})
+		if err != nil {
+			// Not fatal: such a Secret is reconciled again when an object
+			// that uses it changes, and on the next start.
+			log.FromContext(ctx).Error(err, "Failed to list the Secrets the cache does not hold that carry the in-use protection finalizer")
+		}
+		return nil
+	}))
+}
+
+// Sweep lists Secrets from c, metadata only and a page at a time, and calls
+// found with each one that carries the finalizer and that the cache does not
+// hold, until found returns false.
+func Sweep(ctx context.Context, c client.Reader, found func(client.Object) bool) error {
+	continueToken := ""
+	for {
+		list := &metav1.PartialObjectMetadataList{}
+		list.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("SecretList"))
+		if err := c.List(ctx, list, client.Limit(listPageSize), client.Continue(continueToken)); err != nil {
+			return fmt.Errorf("list Secrets: %w", err)
+		}
+		for i := range list.Items {
+			secret := &list.Items[i]
+			if controllerutil.ContainsFinalizer(secret, finalizer) && !secretcache.Holds(secret.Labels) && !found(secret) {
+				return nil
+			}
+		}
+		continueToken = list.Continue
+		if continueToken == "" {
+			return nil
+		}
+	}
 }
 
 // Reconcile writes the Secret's counts and holds or releases its finalizer,

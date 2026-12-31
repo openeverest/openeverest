@@ -189,6 +189,13 @@ validation:
           message: Number of shards cannot be decreased
 ```
 
+For the size of a component's storage (`spec.components.<name>.storage.size`), `original` is the
+smaller of the saved size and the size the volumes have, which the provider reports in
+`status.components[].storage.size`. So with a no-shrink rule, a user whose expansion from 10Gi to
+25Gi failed can go back to 10Gi, but not below it. If the provider doesn't report the size,
+`original` is the saved one, or zero when a `required` size isn't saved either, so a no-shrink rule
+accepts any size.
+
 ### Optional Fields and `has()`
 
 A rule may run while a field it reads has no value. Such a field is then either **unset** or
@@ -215,7 +222,7 @@ celExpressions:
 ```
 
 - `has()` of a nested path is false when an object above it is missing, so
-  `has(spec.components.proxy.service.serviceType)` needs no check of `spec.components.proxy` before it.
+  `has(spec.components.proxy.service.type)` needs no check of `spec.components.proxy` before it.
   The first segment is the exception: `has()` can't ask for it, and a rule that reads a path
   under a missing one fails. `spec` is there in practice. Another one, such as `config`, is
   missing in `edit` when the instance holds no value for any field under it.
@@ -254,7 +261,7 @@ itself does so in every form.
 ```yaml
 externalAccess:
   uiType: select
-  path: spec.components.proxy.service.serviceType
+  path: spec.components.proxy.service.type
   fieldParams:
     label: External access
     options:
@@ -263,8 +270,8 @@ externalAccess:
   validation:
     celExpressions:
       - celExpr: >-
-          !has(spec.components.proxy.service.serviceType) ||
-          spec.components.proxy.service.serviceType != 'LoadBalancer' ||
+          !has(spec.components.proxy.service.type) ||
+          spec.components.proxy.service.type != 'LoadBalancer' ||
           (has(spec.components.proxy.service.annotations) &&
           'service.beta.kubernetes.io/aws-load-balancer-type' in spec.components.proxy.service.annotations)
         message: Add the aws-load-balancer-type annotation for a LoadBalancer
@@ -308,7 +315,7 @@ itself does so in every form.
 ```yaml
 serviceType:
   uiType: select
-  path: spec.components.proxy.service.serviceType
+  path: spec.components.proxy.service.type
   fieldParams:
     label: Service type
     options:
@@ -317,9 +324,9 @@ serviceType:
   validation:
     celExpressions:
       - celExpr: >-
-          !has(spec.components.proxy.service.serviceType) ||
-          spec.components.proxy.service.serviceType != 'LoadBalancer' ||
-          has(spec.components.proxy.service.loadBalancerService.sourceRanges)
+          !has(spec.components.proxy.service.type) ||
+          spec.components.proxy.service.type != 'LoadBalancer' ||
+          has(spec.components.proxy.service.loadBalancerSourceRanges)
         message: Add the source ranges allowed to reach a LoadBalancer
 ```
 
@@ -383,4 +390,4 @@ The server alone checks:
 A class without a destination form gets a form generated from `destinationParametersSchema`. Its
 text fields are checked against the same keywords.
 
-Last updated: 2026-12-03
+Last updated: 2026-12-29

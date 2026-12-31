@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Box, Stack, Typography } from '@mui/material';
-import { SelectableCard } from '@percona/ui-lib';
+import { SelectableCard } from '@openeverest/ui-lib';
 import {
   getDestinationAddress,
   getDestinationName,

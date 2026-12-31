@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
@@ -42,12 +42,12 @@ const (
 // selection says how to choose the provider releases in a test.
 type selection struct {
 	// sameMinor chooses with the default floors, so that no PostgreSQL
-	// release qualifies until one fixes provider-percona-postgresql#152,
-	// and accepts only an operator on the minor v1 runs, for every engine,
-	// so that no PSMDB release qualifies, as its operator is a minor ahead
-	// of v1's. Otherwise the skew is the tool's default, by which the PSMDB
-	// provider may be one operator minor ahead, and the PostgreSQL floor is
-	// 0.8.0, as it will be at the release that fixes #152.
+	// release of the fixtures qualifies, as 0.8.0 is below the floor of
+	// 0.8.1, and accepts only an operator on the minor v1 runs, for every
+	// engine, so that no PSMDB release qualifies, as its operator is a
+	// minor ahead of v1's. Otherwise the skew is the tool's default, by
+	// which the PSMDB provider may be one operator minor ahead, and the
+	// PostgreSQL floor is 0.8.0, so that the fixtures' 0.8.0 qualifies.
 	sameMinor bool
 	// floors replaces the default floors of the extensions it has.
 	floors map[providers.Extension]providers.Floor
@@ -386,14 +386,11 @@ func TestProviderChecks(t *testing.T) {
 				{psmdb, ResourcesBelowProviderMinimum, Blocker},
 			},
 			code: NoProviderRelease,
-			message: "No release of provider-percona-postgresql can take over the postgresql databases. 0.8.0: no release has the " +
-				"fixes adoption needs yet: adoption must not create a postgres schema that shadows public for the postgres user " +
-				"(https://github.com/openeverest/provider-percona-postgresql/issues/152).",
-			remedy: "No release of provider-percona-postgresql has the fixes adoption needs yet: adoption must not create a postgres " +
-				"schema that shadows public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152). " +
-				"Wait for one, and for a version of this tool that accepts it. To migrate anyway with a release that isn't " +
-				"adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the newest that runs on OpenEverest 2.0.0-alpha.2 " +
-				"(--provider postgresql=0.8.0).",
+			message: "No release of provider-percona-postgresql can take over the postgresql databases. 0.8.0: older than 0.8.1, " +
+				"the first release adoption works with.",
+			remedy: "Wait for a release of provider-percona-postgresql at 0.8.1 or later, the first release adoption works with. " +
+				"To migrate anyway with a release that isn't adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the " +
+				"newest that runs on OpenEverest 2.0.0-alpha.2 (--provider postgresql=0.8.0).",
 		},
 		{
 			name:    "operator on v1's minor only, pinning provider-percona-postgresql 0.8.0",
@@ -409,13 +406,12 @@ func TestProviderChecks(t *testing.T) {
 			},
 			code: ProviderPinBelowFloor,
 			message: "provider-percona-postgresql 0.8.0, pinned with --provider postgresql=0.8.0, is below the adoption-ready " +
-				"floor: no release has the fixes adoption needs yet: adoption must not create a postgres schema that shadows " +
-				"public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152).",
+				"floor: 0.8.1 is the oldest release adoption is known to work with.",
 			remedy: "drop the pin. Adoption with it may fail or change the databases. With 0.8.0, adoption creates a schema named " +
 				"postgres in each database",
 		},
 		{
-			name:    "operator on v1's minor only, but for provider-percona-postgresql#152",
+			name:    "operator on v1's minor only, with the PostgreSQL floor at 0.8.0",
 			objects: installation,
 			selection: selection{
 				sameMinor: true,

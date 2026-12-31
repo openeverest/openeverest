@@ -17,9 +17,9 @@ OpenEverest - Run Data Workloads on Kubernetes
 [![Join Slack](https://img.shields.io/badge/Join_Slack-blue)](https://cloud-native.slack.com/archives/C09RRGZL2UX)
 
 > [!IMPORTANT]
-> This branch (`main`) carries OpenEverest v2, progressing toward GA — not yet for production. The architecture is in place; APIs may still change before GA, though less often than during the Developer Previews.
+> This branch (`main`) carries OpenEverest v2, the current stable release. See [what's new in 2.0.0](https://openeverest.io/docs/current/release-notes/OpenEverest-2.0.0-2026-12-31/).
 >
-> OpenEverest v1 remains the current GA release on [`v1.x`](https://github.com/openeverest/openeverest/tree/v1.x). After v2 GA it receives bug and security fixes for 6 months — see [RELEASE.md](RELEASE.md).
+> OpenEverest v1 lives on [`v1.x`](https://github.com/openeverest/openeverest/tree/v1.x). It enters maintenance mode on 31 March 2027 (security patches and critical bug fixes only) and reaches end of life on 31 December 2027. To move to v2, see [Upgrade from OpenEverest v1](https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/).
 
 [OpenEverest](https://openeverest.io/) is an open source cloud-native database platform that helps developers deploy code faster, scale deployments rapidly, and reduce database administration overhead while regaining control over their data, database configuration, and DBaaS costs.
 
@@ -43,9 +43,9 @@ For comprehensive information about OpenEverest, see the [documentation](https:/
 
 View our [project roadmap](https://github.com/orgs/openeverest/projects/1) to see upcoming features, enhancements, and milestones.
 
-## Install OpenEverest Using Helm (Recommended)
+## Install OpenEverest
 
-Helm is the recommended installation method for OpenEverest as it simplifies deployment and resource management in Kubernetes environments.
+OpenEverest is installed with Helm.
 
 ### Prerequisites
 
@@ -54,145 +54,54 @@ Helm is the recommended installation method for OpenEverest as it simplifies dep
 
 ### Steps to Install
 
-1. **Add the OpenEverest Helm repository:**
+1. **Install the OpenEverest Helm chart:**
 
 ```bash
-helm repo add openeverest https://openeverest.github.io/helm-charts/
-helm repo update
+helm install openeverest oci://ghcr.io/openeverest/charts/openeverest \
+  --namespace openeverest-system --create-namespace
 ```
 
-2. **Install the OpenEverest Helm Chart:**
+This installs the latest stable release. To pin one, add `--version`, for example `--version 2.0.0`.
+
+2. **Retrieve Admin Credentials:**
 
 ```bash
-helm install everest-core openeverest/openeverest \
---namespace everest-system \
---create-namespace
-```
-
-3. **Retrieve Admin Credentials:**
-
-```bash
-kubectl get secret everest-accounts -n everest-system -o jsonpath='{.data.users\.yaml}' | base64 --decode | yq '.admin.passwordHash'
+kubectl get secret openeverest-initial-admin-password -n openeverest-system -o jsonpath='{.data.password}' | base64 -d
 ```
 
 - Default username: **admin**
-- You can set a different default admin password by using the server.initialAdminPassword parameter during installation.
+- The server generates the initial admin password when it first starts. You can set it instead with the server.initialAdminPassword parameter during installation.
+- Passwords are stored only as hashes. The initial admin password stays in the `openeverest-initial-admin-password` Secret until you change it with `openeverest accounts set-password --username admin`, which deletes that Secret.
 
-4. **Access the OpenEverest UI:**
+3. **Access the OpenEverest UI:**
 
    By default, OpenEverest is not exposed via an external IP. Use one of the following options:
 
 - Port Forwarding:
 
 ```bash
-kubectl port-forward svc/everest 8080:8080 -n everest-system
+kubectl port-forward svc/openeverest-server 8080:8080 -n openeverest-system
 ```
 
 Access the UI at http://127.0.0.1:8080.
 
-For more information about our Helm charts, visit the official [OpenEverest Helm Charts repository](https://github.com/openeverest/helm-charts/tree/main/charts/everest).
+4. **Add a provider:**
 
-## Install OpenEverest using CLI
+   OpenEverest runs each technology through a provider. Open the **Plugin Hub** in the UI and install the ones you need, or see [Add providers](https://openeverest.io/docs/current/install/install_providers/).
 
+For more information, see the [installation guide](https://openeverest.io/docs/current/install/install_everest_helm_charts/) and the [chart README](charts/openeverest/README.md).
 
-### Prerequisites
+## Manage OpenEverest with the CLI
 
-- Ensure you have a Kubernetes cluster set up (e.g., Amazon EKS, Google GKE).
+The `openeverest` CLI manages a running installation: instances, backups, users and settings. It doesn't install or upgrade OpenEverest, use Helm for that.
 
-- Verify access to your Kubernetes cluster:
+```bash
+brew install openeverest/tap/openeverest
+```
 
-  ```bash
-  kubectl get nodes
-  ```
+Without Homebrew, download the binary for your platform from the [latest release](https://github.com/openeverest/openeverest/releases/latest).
 
-- Ensure your `kubeconfig` file is located in the default path `~/.kube/config`. If not, set the path using the following command:
-
-  ```bash
-  export KUBECONFIG=~/.kube/config
-  ```
-
-### Steps to Install
-
-Starting from version **1.4.0**, `everestctl` uses the Helm chart to install OpenEverest. You can configure chart parameters using:
-
-- `--helm.set` for individual parameters.
-- `--helm.values` to provide a values file.
-
-1. **Download the OpenEverest CLI:**
-
-   Linux and WSL
-
-   ```sh
-   curl -sSL -o everestctl-linux-amd64 https://github.com/openeverest/openeverest/releases/latest/download/everestctl-linux-amd64
-   sudo install -m 555 everestctl-linux-amd64 /usr/local/bin/everestctl
-   rm everestctl-linux-amd64
-   ```
-
-   macOS (Apple Silicon)
-
-   ```sh
-   curl -sSL -o everestctl-darwin-arm64 https://github.com/openeverest/openeverest/releases/latest/download/everestctl-darwin-arm64
-   sudo install -m 555 everestctl-darwin-arm64 /usr/local/bin/everestctl
-   rm everestctl-darwin-arm64
-
-   ```
-
-   macOS (Intel CPU)
-
-   ```sh
-   curl -sSL -o everestctl-darwin-amd64 https://github.com/openeverest/openeverest/releases/latest/download/everestctl-darwin-amd64
-   sudo install -m 555 everestctl-darwin-amd64 /usr/local/bin/everestctl
-   rm everestctl-darwin-amd64
-
-   ```
-
-2. **Install OpenEverest Using the Wizard:**
-
-   Run the following command and specify the namespaces for OpenEverest to manage:
-
-   ```sh
-   everestctl install
-   ```
-
-   If you skip adding namespaces, you can add them later:
-
-   ```bash
-   everestctl namespaces add <NAMESPACE>
-   ```
-
-3. **Install OpenEverest in Headless Mode:**
-
-   Run the following command to set namespaces and database operators during installation:
-
-   ```bash
-   everestctl install --namespaces <namespace-name1>,<namespace-name2> --operator.mongodb=true --operator.postgresql=true --operator.mysql=true --skip-wizard
-   ```
-
-4. **Access Admin Credentials:**
-
-   Retrieve the generated admin password:
-
-   ```bash
-   everestctl accounts initial-admin-password
-   ```
-
-5. **Access the OpenEverest UI:**
-
-   Use one of the following methods to access the UI:
-
-- Port Forwarding:
-
-  ```bash
-  kubectl port-forward svc/everest 8080:8080 -n everest-system
-  ```
-
-  Open the UI at http://127.0.0.1:8080.
-
-- LoadBalancer (Optional):
-
-  ```bash
-  kubectl patch svc/everest -n everest-system -p '{"spec": {"type": "LoadBalancer"}}'
-  ```
+See the documentation for how to [create an instance](https://openeverest.io/docs/current/how-tos/general/create-instance/#create-an-instance-with-the-openeverest-cli) and [manage users](https://openeverest.io/docs/current/administer/manage_users/#manage-built-in-users-with-the-openeverest-cli) with it.
 
 # Need help?
 

@@ -1,5 +1,5 @@
 # Basic test provider for instance preset testing
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: test-provider

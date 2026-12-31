@@ -16,7 +16,11 @@
 
 import { useMemo, useState, useCallback } from 'react';
 import { Stack } from '@mui/material';
-import { DatabaseIcon, MasonryColumns, OverviewCard } from '@percona/ui-lib';
+import {
+  DatabaseIcon,
+  MasonryColumns,
+  OverviewCard,
+} from '@openeverest/ui-lib';
 import { Messages } from './cluster-overview.messages';
 import { useClusterOverviewData } from './hooks/use-cluster-overview-data';
 import BasicInfoSection from './sections/basic-info-section';

@@ -19,7 +19,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -32,7 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -44,8 +43,8 @@ import (
 //
 //nolint:gochecknoglobals // constants.
 var (
-	backupGVK        = backupv1alpha1.GroupVersion.WithKind("Backup")
-	backupStorageGVK = backupv1alpha1.GroupVersion.WithKind("BackupStorage")
+	backupGVK        = backupv1.GroupVersion.WithKind("Backup")
+	backupStorageGVK = backupv1.GroupVersion.WithKind("BackupStorage")
 	v1BackupGVK      = schema.GroupVersionKind{Group: "everest.percona.com", Version: "v1alpha1", Kind: "DatabaseClusterBackup"}
 )
 
@@ -103,21 +102,18 @@ func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
 		at := metav1.NewTime(handover)
 		a.res.HandoverAt = &at
 	}
-	var repo1 string
-	if a.db.Engine() == inventory.EnginePostgreSQL {
-		if repo1, err = a.pgRepo1Storage(ctx, sc); err != nil {
-			return err
-		}
-	}
+	self := operatorBackedUp(a.db)
+	pitr := pitrStorages(a.db.Instance)
 	var first time.Time
+	opened := true
 	for _, storage := range storages {
 		var done time.Time
-		if storage == repo1 && slices.Contains(pitrStorages(a.db.Instance), storage) {
-			// The operator takes a full backup to repo1 as soon as the
-			// provider configured it, to create replicas from: a backup
-			// of the tool's would only delay PITR. Other repositories
-			// get none, so the tool takes one.
+		if storage == self && slices.Contains(pitr, storage) {
+			// The operator takes a full backup of this storage on its
+			// own: a backup of the tool's would only delay PITR. The
+			// other storages get none, so the tool takes one.
 			done, err = a.waitPITRWindow(ctx, sc, storage, handover)
+			opened = opened && !done.IsZero()
 		} else {
 			done, err = a.backupTo(ctx, sc, class, storage)
 		}
@@ -126,7 +122,8 @@ func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
 		}
 		first = latest(first, done)
 	}
-	if first.IsZero() {
+	if !opened || first.IsZero() {
+		// v2's first point in time to recover to isn't known.
 		return nil
 	}
 	at := metav1.NewTime(first)
@@ -169,115 +166,23 @@ func (a *adoption) backupTo(ctx context.Context, sc *steps.Context, class, stora
 	return timeField(done, "status", "completedAt"), nil
 }
 
-// waitPITRWindow waits until the Instance can be recovered to a point in
-// time from storage on, from after handover: the operator's first full
-// backup to the repository v2 configured has completed. It returns the
-// earliest point.
+// operatorBackedUp returns the storage of d whose operator takes a full
+// backup on its own once the provider has configured it, "" for none.
 //
-// The provider reports the window once the operator has a restorable time
-// after that backup, which is the time of the last transaction committed:
-// an idle database commits none, and its window doesn't open until it
-// does. A full backup completed after the handover IdleGrace ago is taken
-// as the start of v2's backups then, as the window would be.
-func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storage string, handover time.Time) (time.Time, error) {
-	var earliest time.Time
-	var idle string
-	what := "point-in-time recovery of " + a.db.Key() + " from " + storage
-	err := steps.WaitFor(ctx, sc, what, a.opts.BackupTimeout, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
-		in, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
-		if err != nil {
-			return false, err.Error(), nil //nolint:nilerr // a read that fails is tried again.
-		}
-		pitr := storagePITRStatus(in, storage)
-		st, _, _ := unstructured.NestedString(pitr, "state")
-		earliest = timeField(&unstructured.Unstructured{Object: pitr}, "earliestRestorableTime")
-		if st == "Available" && !earliest.IsZero() && !earliest.Before(handover) {
-			return true, "from " + earliest.UTC().Format(time.RFC3339), nil
-		}
-		name, done, err := a.pgBackupAfter(ctx, sc, pgRepo1, handover)
-		if err != nil {
-			return false, err.Error(), nil //nolint:nilerr // a read that fails is tried again.
-		}
-		switch {
-		case !done.IsZero() && time.Since(done) >= a.opts.IdleGrace:
-			earliest, idle = done, name
-			return true, "the full backup " + name + " completed at " + done.UTC().Format(time.RFC3339), nil
-		case st != "Available":
-			msg, _, _ := unstructured.NestedString(pitr, "message")
-			return false, strings.TrimSpace(cmp.Or(st, "not reported") + " " + msg), nil
-		default:
-			return false, "the earliest point is from v1's stream, waiting for v2's first full backup", nil
-		}
-	})
-	if err == nil && idle != "" {
-		sc.Out.Actionf("%s committed no transaction since its first v2 full backup, %s: its point-in-time recovery from %s opens with the next one",
-			a.db.Key(), idle, storage,
-		)
+// Of the engines, only PostgreSQL's operator does: it backs up the
+// Instance's first storage, to create replicas from. The tool assumes the
+// provider keeps it so, and reads nothing of how the provider lays the
+// storages out in the operator. Were it another storage, the tool would
+// take a backup of that one too, and find no window for the first.
+func operatorBackedUp(d *Database) string {
+	if d.Engine() != inventory.EnginePostgreSQL {
+		return ""
 	}
-	return earliest, err
+	return firstStorage(d.Instance)
 }
 
-// pgRepo1 is the pgBackRest repository the PostgreSQL operator takes its
-// first full backup to.
-const pgRepo1 = "repo1"
-
-// pgBackupGVK is the kind of the PostgreSQL operator's backups.
-func pgBackupGVK() schema.GroupVersionKind {
-	return schema.GroupVersionKind{Group: "pgv2.percona.com", Version: "v2", Kind: "PerconaPGBackup"}
-}
-
-// pgBackupAfter returns the operator's earliest backup of the database to
-// repo that succeeded after since, and when it completed; zero for none.
-func (a *adoption) pgBackupAfter(ctx context.Context, sc *steps.Context, repo string, since time.Time) (string, time.Time, error) {
-	backups, err := kube.List(ctx, sc.Client, pgBackupGVK(), a.db.Plan.Namespace)
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("list the PostgreSQL operator's backups: %w", err)
-	}
-	var name string
-	var first time.Time
-	for i := range backups {
-		b := &backups[i]
-		cluster, _, _ := unstructured.NestedString(b.Object, "spec", "pgCluster")
-		r, _, _ := unstructured.NestedString(b.Object, "spec", "repoName")
-		st, _, _ := unstructured.NestedString(b.Object, "status", "state")
-		done := timeField(b, "status", "completed") // the operator's name for it
-		if cluster != a.db.Plan.Name || r != repo || st != "Succeeded" || !done.After(since) {
-			continue
-		}
-		if first.IsZero() || done.Before(first) {
-			name, first = b.GetName(), done
-		}
-	}
-	return name, first, nil
-}
-
-// pgRepoSlotMapAnnotation is the annotation of the PerconaPGCluster in
-// which the PostgreSQL provider records the pgBackRest repository slot,
-// from 0, of each storage.
-const pgRepoSlotMapAnnotation = "openeverest.io/repo-slot-map"
-
-// pgRepo1Storage returns the storage of the PostgreSQL database that is
-// pgBackRest's repo1: the provider's slot 0, or, before it records the
-// slots, the Instance's first storage.
-func (a *adoption) pgRepo1Storage(ctx context.Context, sc *steps.Context) (string, error) {
-	cr, err := a.db.cr(ctx, sc.Client)
-	if err != nil {
-		return "", err
-	}
-	return repo1Storage(cr, a.db.Instance), nil
-}
-
-// repo1Storage returns the storage of slot 0 in the slot map of the
-// PerconaPGCluster cr, or else the first storage of the Instance in.
-func repo1Storage(cr, in *unstructured.Unstructured) string {
-	var slots map[string]int
-	if raw := cr.GetAnnotations()[pgRepoSlotMapAnnotation]; raw != "" && json.Unmarshal([]byte(raw), &slots) == nil {
-		for storage, slot := range slots {
-			if slot == 0 {
-				return storage
-			}
-		}
-	}
+// firstStorage returns the first storage of the Instance in, "" for none.
+func firstStorage(in *unstructured.Unstructured) string {
 	storages, _, _ := unstructured.NestedSlice(in.Object, "spec", "backup", "storages")
 	if len(storages) == 0 {
 		return ""
@@ -285,6 +190,58 @@ func repo1Storage(cr, in *unstructured.Unstructured) string {
 	m, _ := storages[0].(map[string]any)
 	name, _, _ := unstructured.NestedString(m, "storageRef", "name")
 	return name
+}
+
+// waitPITRWindow waits, for IdleGrace at most, until the Instance can be
+// recovered to a point in time from storage on, from after handover: the
+// provider reports the window once the operator's first full backup to
+// storage has completed. It returns the earliest point.
+//
+// IdleGrace counts from the start of the wait, which follows wait-ready:
+// a provider may keep the Instance from being ready until that backup has
+// succeeded. Yet the window opens only once a transaction commits after
+// the backup, which an idle database may never do, and nothing else the
+// tool may read says the backup is done. So a window that hasn't opened
+// in IdleGrace is noted, and waitPITRWindow returns zero rather than an
+// error. A backup that failed ends the same way.
+func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storage string, handover time.Time) (time.Time, error) {
+	var earliest time.Time
+	// read is whether a read of the Instance succeeded. The wait's last
+	// read may fail for its deadline, which says nothing about the
+	// Instance, so only a wait in which no read succeeded is an error.
+	read := false
+	what := "point-in-time recovery of " + a.db.Key() + " from " + storage
+	err := steps.WaitFor(ctx, sc, what, a.opts.IdleGrace, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
+		in, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
+		if err != nil {
+			return false, err.Error(), nil //nolint:nilerr // a read that fails is tried again.
+		}
+		read = true
+		pitr := storagePITRStatus(in, storage)
+		st, _, _ := unstructured.NestedString(pitr, "state")
+		at := timeField(&unstructured.Unstructured{Object: pitr}, "earliestRestorableTime")
+		switch {
+		case st == "Available" && !at.IsZero() && !at.Before(handover):
+			earliest = at
+			return true, "from " + at.UTC().Format(time.RFC3339), nil
+		case st == "Available":
+			return false, "the earliest point is from v1's stream, waiting for v2's first full backup", nil
+		default:
+			msg, _, _ := unstructured.NestedString(pitr, "message")
+			return false, strings.TrimSpace(cmp.Or(st, "not reported") + " " + msg), nil
+		}
+	})
+	if err == nil {
+		return earliest, nil
+	}
+	if ctx.Err() != nil || !read {
+		return time.Time{}, err
+	}
+	a.res.notef("point-in-time recovery of %s from %s hasn't opened yet: it opens once a transaction commits after v2's first full backup; "+
+		"check the Instance's status.backup before you finalize", a.db.Key(), storage,
+	)
+	sc.Out.Actionf("%s", a.res.Notes[len(a.res.Notes)-1])
+	return time.Time{}, nil
 }
 
 // storagePITRStatus returns the point-in-time recovery status the provider
@@ -421,7 +378,7 @@ func (a *adoption) createOrReplace(ctx context.Context, sc *steps.Context, obj *
 // adopt stops waiting for it, and a re-run replaces it.
 func failed(s string) bool {
 	switch s {
-	case string(backupv1alpha1.BackupStateFailed), string(backupv1alpha1.BackupStateError):
+	case string(backupv1.BackupStateFailed), string(backupv1.BackupStateError):
 		return true
 	}
 	return false
@@ -447,7 +404,7 @@ func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk sch
 		s, _, _ := unstructured.NestedString(obj.Object, "status", "state")
 		msg, _, _ := unstructured.NestedString(obj.Object, "status", "message")
 		switch {
-		case s == string(backupv1alpha1.BackupStateSucceeded):
+		case s == string(backupv1.BackupStateSucceeded):
 			return true, s, nil
 		case failed(s):
 			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s; %s", what, s, msg, remedy))

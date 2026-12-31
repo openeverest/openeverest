@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Package switchover replaces the v1 control plane with v2's while every
-// database keeps running: the switch phase of everest-v1-to-v2 (the
+// database keeps running: the switch phase of openeverest-v1-to-v2 (the
 // package isn't named switch, a Go keyword).
 //
 // Its steps act only on the v1 objects prepare recorded in the ledger, by
@@ -54,7 +54,7 @@ const (
 )
 
 // FieldManager is the field manager of what switch applies itself.
-const FieldManager = "everest-v1-to-v2"
+const FieldManager = "openeverest-v1-to-v2"
 
 // Options configure the switch.
 type Options struct {
@@ -150,7 +150,7 @@ func (s *switcher) stepList() []steps.Step {
 		step(ledger.StepRemoveOLM, "Remove the v1 OLM operators", 8*time.Minute, impactNoOperator, s.removeOLM, nil),
 		step(ledger.StepApplyCRDs, "Apply the Percona CRDs of the providers", 3*time.Minute, impactNoOperator, s.applyCRDs, s.verifyCRDs),
 		step(ledger.StepRemoveV1Release, "Remove the v1 Helm releases, object by object", 8*time.Minute, impactNoOperator, s.removeV1Releases, s.verifyV1ReleasesGone),
-		step(ledger.StepCreatePlatform, "Hand the accounts, JWT key, settings and RBAC policy over to v2", 2*time.Minute, impactNoOperator, s.createPlatform, s.verifyPlatform),
+		step(ledger.StepCreatePlatform, "Create v2's accounts, settings and RBAC policy from v1's", 2*time.Minute, impactNoOperator, s.createPlatform, s.verifyPlatform),
 		step(ledger.StepCheckOverlap, "Check that nothing v2 installs exists already", 3*time.Minute, impactNoOperator, s.checkOverlap, nil),
 		step(ledger.StepInstallCore, "Install OpenEverest v2", o.installTimeout()+5*time.Minute, impactNoOperator, s.installCore, s.verifyCore),
 		step(ledger.StepInstallProviders, "Install the providers", providersTimeout(o), impactNoOperator, s.installProviders, s.verifyProviders),

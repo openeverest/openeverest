@@ -20,8 +20,9 @@ import "errors"
 // report on an Instance storage entry.
 var (
 	// ErrUnsupportedParameter means spec.parameters carries a key the decoder
-	// does not know, typically a parameter newer than the executor.
-	ErrUnsupportedParameter = errors.New("unsupported parameter")
+	// does not know, typically a parameter newer than the executor. Its
+	// Reason, UnsupportedParameter, is the reason an executor reports.
+	ErrUnsupportedParameter error = &reasonError{error: errors.New("unsupported parameter"), reason: "UnsupportedParameter"}
 	// ErrInvalidParameters means spec.parameters lacks a required parameter
 	// or holds a value the class does not accept.
 	ErrInvalidParameters = errors.New("invalid parameters")
@@ -35,3 +36,17 @@ var (
 	// authentication mode requires.
 	ErrCredentialsMissing = errors.New("credentials missing")
 )
+
+// A reasonError carries the reason an executor reports on an Instance
+// storage entry when a decoder fails with it. An executor reads it through
+// an interface with a Reason method, so it shares no package with a class:
+// the class needs nothing from the executor, nor the executor from the
+// class.
+type reasonError struct {
+	error
+
+	reason string
+}
+
+// Reason returns the reason an executor reports for the error.
+func (e *reasonError) Reason() string { return e.reason }

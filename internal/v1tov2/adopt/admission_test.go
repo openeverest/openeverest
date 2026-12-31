@@ -20,13 +20,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
@@ -83,7 +86,7 @@ func TestAdmissionRefusesAnInstanceTheToolDidntCreate(t *testing.T) {
 		annotations map[string]string
 	}{
 		{name: "no annotation"},
-		{name: "another database's", annotations: map[string]string{"openeverest.io/adopted-from-uid": "other"}},
+		{name: "another database's", annotations: map[string]string{"migration.openeverest.io/adopted-from-uid": "other"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -212,4 +215,117 @@ func TestHandoverRetriesWhenTheClusterChanged(t *testing.T) {
 			assert.NotNil(t, metav1.GetControllerOf(cr))
 		})
 	}
+}
+
+// usersCopy has d copy its users Secret, everest-secrets-<db>, to
+// <db>-credentials, as for MySQL and MongoDB, and no other Secret.
+func usersCopy(d *Database) planfile.SecretCopy {
+	cp := planfile.SecretCopy{SecretCopy: instance.SecretCopy{
+		Namespace: testNS, Source: "everest-secrets-" + d.Plan.Name, Target: d.Plan.Name + "-credentials", Holds: "the users' credentials",
+	}}
+	d.Copies = []planfile.SecretCopy{cp}
+	return cp
+}
+
+// TestAdmissionLeavesTheCopiesOfAnAdoptionThatStarted is the case of an
+// adoption that stopped once the Instance existed, as on a timeout of the
+// wait for the provider: the cluster may read its copies, and change
+// them, since. Adopt resumes it, and adopts a database not adopted yet in
+// the same run.
+func TestAdmissionLeavesTheCopiesOfAnAdoptionThatStarted(t *testing.T) {
+	t.Parallel()
+
+	users := map[string]string{"MONGODB_DATABASE_ADMIN_USER": "databaseAdmin", "MONGODB_DATABASE_ADMIN_PASSWORD": "s3cret"}
+	for _, tc := range []struct {
+		name   string
+		change func(source, copied *corev1.Secret)
+	}{
+		{name: "nothing changed", change: func(_, _ *corev1.Secret) {}},
+		{name: "a password changed in the copy", change: func(_, copied *corev1.Secret) {
+			copied.Data["MONGODB_DATABASE_ADMIN_PASSWORD"] = []byte("rotated")
+		}},
+		{name: "a user added to the copy", change: func(_, copied *corev1.Secret) {
+			copied.Data["MONGODB_BACKUP_USER"] = []byte("backup")
+			copied.Data["MONGODB_BACKUP_PASSWORD"] = []byte("b4ckup")
+		}},
+		{name: "a password changed in the source", change: func(source, _ *corev1.Secret) {
+			source.Data["MONGODB_DATABASE_ADMIN_PASSWORD"] = []byte("rotated")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			orders, other := newDatabase("orders"), newDatabase("other")
+			ordersCopy, otherCopy := usersCopy(orders), usersCopy(other)
+			ours := orders.Instance.DeepCopy()
+			markCreated(ours, migration)
+			ours.SetUID("instance-uid")
+			source, copied := secret(ordersCopy.Source, users), secret(ordersCopy.Target, users)
+			copied.Labels = map[string]string{state.ManagedByLabel: state.ManagedBy}
+			copied.Annotations = map[string]string{state.CreatedByAnnotation: migration, CopiedFromAnnotation: ordersCopy.Source}
+			tc.change(source, copied)
+			objs := []client.Object{
+				newCR("orders"), ours, source, copied,
+				newCR("other"), secret(otherCopy.Source, users),
+			}
+			c := v1test.NewClient(t, nil, objs...)
+			sc, out := newContext(t, c)
+
+			require.NoError(t, AdmissionStep([]*Database{orders, other}, migration).Run(t.Context(), sc))
+			assert.Contains(t, out.String(), "db-a/orders: its Instance exists; adoption resumes")
+			assert.Contains(t, out.String(), "db-a/orders: admitted")
+			assert.Contains(t, out.String(), "db-a/other: admitted")
+
+			got := &corev1.Secret{}
+			require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(copied), got))
+			assert.Equal(t, copied.Data, got.Data, "the copy the cluster may read is left as it is")
+			err := c.Get(t.Context(), client.ObjectKey{Namespace: testNS, Name: otherCopy.Target}, &corev1.Secret{})
+			assert.True(t, apierrors.IsNotFound(err), "admission copies nothing")
+
+			// copy-secrets, which runs again on every adopt, leaves them
+			// too.
+			res := &Result{}
+			require.NoError(t, runSteps(t, sc, orders, res, StepCopySecrets))
+			require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(copied), got))
+			assert.Equal(t, copied.Data, got.Data)
+			assert.Contains(t, out.String(), "its Instance exists: the copies were checked before it was created")
+		})
+	}
+}
+
+func TestCopySecretsRunsUntilTheInstanceExists(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	cp := usersCopy(d)
+	step := Steps(d, testOptions(), &Result{})[0]
+	require.Equal(t, StepCopySecrets, step.ID)
+	assert.True(t, step.AlwaysRun, "a run after an earlier one checks the copies again")
+
+	c := adoptionCluster(t, d)
+	sc, _ := newContext(t, c)
+	require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot))
+	copied := &corev1.Secret{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: testNS, Name: cp.Target}, copied))
+
+	// Deleted before the Instance exists: the next run copies it again,
+	// so that the provider never reads a Secret that is gone.
+	require.NoError(t, c.Delete(t.Context(), copied))
+	require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets))
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: testNS, Name: cp.Target}, &corev1.Secret{}))
+
+	// Changed before the Instance exists: refused, as nothing reads it yet.
+	copied = &corev1.Secret{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: testNS, Name: cp.Target}, copied))
+	copied.Data["MONGODB_DATABASE_ADMIN_PASSWORD"] = []byte("rotated")
+	require.NoError(t, c.Update(t.Context(), copied))
+	err := runSteps(t, sc, d, &Result{}, StepCopySecrets)
+	require.ErrorIs(t, err, errDifferentData)
+	require.ErrorContains(t, err, "adopt copied everest-secrets-orders to it in an earlier run")
+
+	// Once the Instance exists, the copy is the cluster's: left as it is.
+	require.NoError(t, runSteps(t, sc, d, &Result{}, StepCreateInstance))
+	require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets))
+	got := &corev1.Secret{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(copied), got))
+	assert.Equal(t, []byte("rotated"), got.Data["MONGODB_DATABASE_ADMIN_PASSWORD"])
 }

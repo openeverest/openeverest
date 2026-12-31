@@ -15,7 +15,7 @@
 //go:build e2e
 
 // Package v1tov2_test upgrades a real OpenEverest v1 installation to v2
-// with everest-v1-to-v2, on kind or k3d. TestMain builds the installation
+// with openeverest-v1-to-v2, on kind or k3d. TestMain builds the installation
 // once (framework.DefaultInstallation), which writes rows to each database
 // before backing it up, and records a baseline snapshot; the tests run
 // phases of the tool against it.
@@ -118,6 +118,12 @@ func setUp(ctx context.Context) error {
 	var err error
 	if cluster, err = framework.EnsureCluster(ctx, cfg); err != nil {
 		return err
+	}
+	// The core of the checkout, which no registry has, for v2 to run.
+	if cfg.CoreImages != "" {
+		if err := cluster.LoadImages(ctx, cfg.CoreImages); err != nil {
+			return fmt.Errorf("load the core's images: %w", err)
+		}
 	}
 	installation = framework.NewInstallation(cfg)
 	if err := installation.Setup(ctx, cluster, cfg); err != nil {

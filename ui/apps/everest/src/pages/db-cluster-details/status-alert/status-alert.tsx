@@ -15,7 +15,7 @@
 import { Alert, AlertTitle, Box } from '@mui/material';
 import { ReactNode } from 'react';
 import { ALERT_ACTION_SX } from 'components/actionable-alert/ActionableAlert.constants';
-import { CodeCopyBlock } from '@percona/ui-lib';
+import { CodeCopyBlock } from '@openeverest/ui-lib';
 import { InstanceStatusSource } from 'shared-types/instance.types';
 import { getInstanceProblem } from 'utils/instance-status';
 import { INSTANCE_ALERT_SX } from '../db-cluster-details.constants';

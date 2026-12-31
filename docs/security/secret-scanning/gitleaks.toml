@@ -1,0 +1,30 @@
+# Gitleaks rules for OpenEverest API tokens.
+#
+# Use this file as a gitleaks config (it extends the default rules):
+#
+#   gitleaks git --config gitleaks.toml
+#
+# or copy the [[rules]] into your own config. See README.md for the token
+# format. internal/tokenregistry/scanner_rules_test.go tests these rules
+# against generated tokens.
+
+title = "OpenEverest API tokens"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "openeverest-personal-access-token"
+description = "OpenEverest personal access token"
+regex = '''\b(openeverest_pat_[0-9a-f]{32}_[0-9A-Za-z]{49})\b'''
+secretGroup = 1
+keywords = ["openeverest_pat_"]
+tags = ["openeverest", "token"]
+
+[[rules]]
+id = "openeverest-refresh-token"
+description = "OpenEverest session refresh token"
+regex = '''\b(openeverest_rt_[0-9a-f]{32}_[0-9A-Za-z]{49})\b'''
+secretGroup = 1
+keywords = ["openeverest_rt_"]
+tags = ["openeverest", "token"]

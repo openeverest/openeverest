@@ -22,6 +22,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chart"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 func TestCRVersionWindow(t *testing.T) {
@@ -389,13 +391,15 @@ func TestResourceMinimums(t *testing.T) {
 	assert.Equal(t, "512Mi", m.Memory.String())
 	assert.Equal(t, "1Gi", m.Storage.String())
 
-	// provider-percona-server-mongodb#188 admits what v1 accepted.
-	for _, v := range []string{"0.6.2", "0.7.0"} {
+	// provider-percona-server-mongodb#188 admits what v1 accepted, and #222
+	// makes the limits optional.
+	for v, optional := range map[string]bool{"0.6.2": false, "0.7.0": false, "0.7.3": false, "0.8.0": true, "0.8.1": true} {
 		m, ok = ResourceMinimums(PSMDB, v)
 		require.True(t, ok, v)
 		assert.Equal(t, "600m", m.CPU.String(), v)
 		assert.Equal(t, "512M", m.Memory.String(), v)
 		assert.Equal(t, "1G", m.Storage.String(), v)
+		assert.Equal(t, optional, m.LimitsOptional, v)
 	}
 
 	_, ok = ResourceMinimums(PXC, "0.5.1")
@@ -405,6 +409,26 @@ func TestResourceMinimums(t *testing.T) {
 	m, ok = ResourceMinimums(PSMDB, "latest")
 	assert.True(t, ok, "a version that isn't SemVer gets the latest release's, as Admit does")
 	assert.Equal(t, "600m", m.CPU.String())
+	assert.True(t, m.LimitsOptional)
+}
+
+func TestMinimumRefusalsWithOptionalLimits(t *testing.T) {
+	t.Parallel()
+
+	q := func(s string) *resource.Quantity {
+		v := resource.MustParse(s)
+		return &v
+	}
+	required := Minimums{CPU: resource.MustParse("600m"), Memory: resource.MustParse("512M")}
+	optional := required
+	optional.LimitsOptional = true
+
+	assert.Equal(t, []Refusal{{Rule: AdmitCPU, Want: "600m"}, {Rule: AdmitMemory, Want: "512M"}}, minimumRefusals(required, Shape{}))
+	assert.Empty(t, minimumRefusals(optional, Shape{}), "no limits, which the release admits")
+	assert.Empty(t, minimumRefusals(optional, Shape{CPU: q("0"), Memory: q("0")}), "a zero limit is no limit")
+	assert.Equal(t, []Refusal{{Rule: AdmitMemory, Want: "512M"}}, minimumRefusals(optional, Shape{Memory: q("256M")}),
+		"a limit that is set is still checked",
+	)
 }
 
 func TestClusterProblemsOfUnknownValues(t *testing.T) {
@@ -421,4 +445,77 @@ func TestClusterProblemsOfUnknownValues(t *testing.T) {
 	reason, remedy = buildProblem(info, Cluster{}, map[string][]string{"7.0.43-23": {"7.0.43"}}, "r 1")
 	assert.Equal(t, "Its engine build isn't known.", reason)
 	assert.NotEmpty(t, remedy)
+}
+
+func TestScheduling(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		extension  Extension
+		before, ga string
+		want       Scheduling
+	}{
+		{PSMDB, "0.7.3", "0.8.0", Scheduling{OwnDefault: true, FillsSelectors: true}},
+		{PXC, "0.6.3", "0.7.0", Scheduling{OwnDefault: true}},
+	} {
+		e := tc.extension
+		assert.Equal(t, Scheduling{}, SchedulingAt(e, tc.before), "%s %s: the operator's anti-affinity", e, tc.before)
+		assert.Equal(t, tc.want, SchedulingAt(e, tc.ga), "%s %s", e, tc.ga)
+		assert.Equal(t, tc.want, SchedulingAt(e, "v"+tc.ga), "%s v%s", e, tc.ga)
+		assert.Equal(t, tc.want, SchedulingAt(e, "99.0.0"), "%s: a later release", e)
+		assert.Equal(t, tc.want, SchedulingAt(e, ""), "%s: a version that isn't SemVer gets the latest release's", e)
+	}
+	for _, version := range []string{"0.9.0", "0.10.0", ""} {
+		assert.Equal(t, Scheduling{}, SchedulingAt(PostgreSQL, version), "PostgreSQL %s leaves placement to the operator", version)
+	}
+	assert.Equal(t, Scheduling{}, SchedulingAt(PMM, "1.0.0"))
+}
+
+func TestResourceRules(t *testing.T) {
+	t.Parallel()
+
+	both := ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}
+	for _, tc := range []struct {
+		extension  Extension
+		before, ga string
+	}{
+		{PSMDB, "0.7.3", "0.8.0"},
+		{PXC, "0.6.3", "0.7.0"},
+		{PostgreSQL, "0.9.0", "0.10.0"},
+	} {
+		e := tc.extension
+		assert.Equal(t, ResourceRules{}, ResourceRulesAt(e, tc.before), "%s %s", e, tc.before)
+		assert.Equal(t, both, ResourceRulesAt(e, tc.ga), "%s %s", e, tc.ga)
+		assert.Equal(t, both, ResourceRulesAt(e, "v"+tc.ga), "%s v%s", e, tc.ga)
+		assert.Equal(t, both, ResourceRulesAt(e, ""), "%s: a version that isn't SemVer gets the latest release's", e)
+	}
+	assert.Equal(t, ResourceRules{}, ResourceRulesAt(PMM, "1.0.0"))
+
+	list := func(cpu, memory string) corev1.ResourceList {
+		out := corev1.ResourceList{}
+		if cpu != "" {
+			out[corev1.ResourceCPU] = resource.MustParse(cpu)
+		}
+		if memory != "" {
+			out[corev1.ResourceMemory] = resource.MustParse(memory)
+		}
+		return out
+	}
+	components := []ComponentResources{
+		{Name: "engine", DataBearing: true, Resources: &corev1.ResourceRequirements{Requests: list("1", "2G")}},
+		{Name: "configServer", DataBearing: true, Resources: &corev1.ResourceRequirements{}},
+		{Name: "proxy", Resources: &corev1.ResourceRequirements{Requests: list("", "1G")}},
+		{Name: "backupAgent", Resources: &corev1.ResourceRequirements{Limits: list("300m", "1G"), Requests: list("500m", "2G")}},
+		{Name: "hidden", DataBearing: true, Resources: &corev1.ResourceRequirements{Limits: list("1", "")}},
+	}
+	want := []ResourceRefusal{
+		{Rule: AdmitMemoryLimit, Component: "engine"},
+		{Rule: AdmitRequestWithinLimit, Component: "backupAgent", Resource: corev1.ResourceCPU},
+		{Rule: AdmitRequestWithinLimit, Component: "backupAgent", Resource: corev1.ResourceMemory},
+		{Rule: AdmitMemoryLimit, Component: "hidden"},
+	}
+	assert.Equal(t, want, ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}.Refusals(components),
+		"{} and a proxy without a memory limit are admitted",
+	)
+	assert.Empty(t, ResourceRules{}.Refusals(components))
 }

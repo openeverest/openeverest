@@ -34,7 +34,7 @@ import (
 	"k8s.io/client-go/rest"
 	certutil "k8s.io/client-go/util/cert"
 
-	"github.com/openeverest/openeverest/v2/cmd/config"
+	"github.com/openeverest/openeverest/v2/internal/config"
 )
 
 // fakeKubeAPI answers the TokenReviews and SubjectAccessReviews of the

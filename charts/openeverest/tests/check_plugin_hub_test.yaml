@@ -1,0 +1,106 @@
+# templates/check-plugin-hub.yaml refuses a render in which the Plugin Hub,
+# which finds the server at http://openeverest-server.<namespace>.svc:8080
+# unless plugin-hub.openeverest.url says otherwise, couldn't reach it.
+suite: Plugin Hub check
+templates:
+  - templates/check-plugin-hub.yaml
+release:
+  namespace: oe-system
+tests:
+  - it: passes with the default Service
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: passes with the default Service's port set explicitly
+    set:
+      server.service.port: 8080
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: names the URL to set for a renamed Service
+    set:
+      server.service.name: everest
+    asserts:
+      - failedTemplate:
+          errorMessage: "The Plugin Hub looks for the server at http://openeverest-server.oe-system.svc:8080, but its Service is everest on port 8080: set plugin-hub.openeverest.url=http://everest.oe-system.svc:8080"
+
+  - it: names the URL to set for another port
+    set:
+      server.service.port: 9090
+    asserts:
+      - failedTemplate:
+          errorMessage: "The Plugin Hub looks for the server at http://openeverest-server.oe-system.svc:8080, but its Service is openeverest-server on port 9090: set plugin-hub.openeverest.url=http://openeverest-server.oe-system.svc:9090"
+
+  - it: asks for a publicly trusted URL with server TLS, not the .svc one
+    set:
+      server.tls.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "With server.tls.enabled, the Plugin Hub can't verify the server's certificate: it trusts the system roots only, and no public CA issues certificates for in-cluster *.svc names. Set plugin-hub.openeverest.url to a URL of the server with a publicly trusted certificate, such as https://<your Ingress host>, or set plugins.hub.enabled=false"
+
+  - it: asks for it with server TLS on a renamed Service too
+    set:
+      server.tls.enabled: true
+      server.service.name: everest
+    asserts:
+      - failedTemplate:
+          errorPattern: "^With server.tls.enabled, the Plugin Hub can't verify"
+
+  - it: passes a renamed Service on another port once the URL is set
+    set:
+      server.service.name: everest
+      server.service.port: 9090
+      plugin-hub.openeverest.url: http://everest.oe-system.svc:9090
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: passes server TLS once the URL is set
+    set:
+      server.tls.enabled: true
+      plugin-hub.openeverest.url: https://openeverest.example.com
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: takes an empty URL for unset
+    set:
+      server.service.name: everest
+      plugin-hub.openeverest.url: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "set plugin-hub.openeverest.url=http://everest.oe-system.svc:8080$"
+
+  - it: refuses the old key, which was renamed
+    set:
+      plugin-hub.everestAPIURL: http://openeverest-server.oe-system.svc:8080
+    asserts:
+      - failedTemplate:
+          errorMessage: "plugin-hub.everestAPIURL was renamed to plugin-hub.openeverest.url: set that instead, or leave both unset when the server's Service has its default name and port"
+
+  - it: refuses the old key next to the new one
+    set:
+      plugin-hub.everestAPIURL: http://everest.oe-system.svc:8080
+      plugin-hub.openeverest.url: http://everest.oe-system.svc:8080
+    asserts:
+      - failedTemplate:
+          errorPattern: "^plugin-hub.everestAPIURL was renamed"
+
+  - it: takes an empty old key for unset, as the subchart's default is
+    set:
+      plugin-hub.everestAPIURL: ""
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: checks nothing without the Plugin Hub
+    set:
+      plugins.hub.enabled: false
+      server.tls.enabled: true
+      server.service.name: everest
+      plugin-hub.everestAPIURL: http://everest.oe-system.svc:8080
+    asserts:
+      - hasDocuments:
+          count: 0

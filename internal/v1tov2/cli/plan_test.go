@@ -31,7 +31,7 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -84,7 +84,7 @@ func migratable(t *testing.T) []client.Object {
 	for _, db := range []string{"mig-pxc", "mig-pg"} {
 		objs = append(objs, v1Backup(t, db+"-recent", db, "Succeeded", testNow.Add(-time.Hour)))
 	}
-	return objs
+	return append(objs, v1test.UsersSecrets()[0])
 }
 
 // v1Backup returns a DatabaseClusterBackup of database to the storage
@@ -148,15 +148,15 @@ func coreChart(t *testing.T) string {
 	dir := filepath.Join(t.TempDir(), helmx.CoreChart)
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"),
-		[]byte("apiVersion: v2\nname: openeverest\nversion: 2.0.0-alpha.2\n"), 0o600,
+		[]byte("apiVersion: v2\nname: openeverest\nversion: 2.0.0-alpha.2\nappVersion: 2.0.0-alpha.2\n"), 0o600,
 	))
 	return dir
 }
 
 // planArgs are the arguments of plan in the tests. They pin
-// provider-percona-postgresql 0.8.0, below the floor until
-// provider-percona-postgresql#152 is fixed, as a user who accepts the risk
-// does. The core chart is the last argument.
+// provider-percona-postgresql 0.8.0, the fixtures' newest release, below
+// the floor of 0.8.1 (provider-percona-postgresql#152), as a user who
+// accepts the risk does. The core chart is the last argument.
 func planArgs(t *testing.T, workdir string) []string {
 	t.Helper()
 	return []string{
@@ -182,7 +182,7 @@ func TestPlan(t *testing.T) {
 		"plan gives the remedy of a warning",
 	)
 	assert.Contains(t, stdout, "everest/mig-pxc")
-	assert.Contains(t, stdout, "Next: everest-v1-to-v2 prepare")
+	assert.Contains(t, stdout, "Next: openeverest-v1-to-v2 prepare")
 
 	lock, _, err := planfile.ReadLock(workdir)
 	require.NoError(t, err)

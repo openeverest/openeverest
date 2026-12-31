@@ -19,7 +19,7 @@ import {
   type UseQueryOptions,
 } from '@tanstack/react-query';
 import { AxiosHeaders } from 'axios';
-import { ThemeContextProvider, everestThemeOptions } from '@percona/design';
+import { ThemeContextProvider, everestThemeOptions } from '@openeverest/design';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { api } from 'api/api';
 import { FieldType } from 'components/ui-generator/ui-generator.types';

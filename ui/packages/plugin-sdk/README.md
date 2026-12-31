@@ -21,7 +21,7 @@ const register: PluginRegisterFn = (api) => {
     type: 'clusterDetailTab',
     label: 'Query',
     path: 'query',
-    providers: ['provider-percona-postgresql'],
+    providers: ['percona-postgresql'],
     component: QueryTab,
   });
 };
@@ -43,6 +43,56 @@ export default register;
 
 `cssNonce`, `hostVersion` and `uiContractVersion` are new in 0.4.0 and require
 an OpenEverest host v2.0.0-dev.4 or later.
+
+## Declared extension points
+
+`providerCatalog` (`ProviderCatalogExtensionPoint`) is declared on the
+`Plugin` CR only and never passed to `registerExtension`. It points at a page
+of the plugin that lists providers not installed yet. The host links to it
+without loading the plugin's bundle, from the Instances page when no provider
+is installed:
+
+```yaml
+spec:
+  frontend:
+    extensionPoints:
+      - type: route
+      - type: providerCatalog
+        label: Plugin Hub   # a name: the host shows "Browse Plugin Hub"
+        path: /providers    # relative to /plugins/<pluginName>
+```
+
+The link goes to `/plugins/<pluginName><path>`, so the plugin's `route`
+component gets the path, without its leading `/`, as `subPath`. The path must
+start with `/` and doesn't repeat the plugin's name; leave it out to link to
+the plugin's page. Declare the
+plugin's other extension types too: when `extensionPoints` is set, the host
+registers only the types it lists.
+
+## Contract names
+
+Every name a plugin builds against, in one place. They follow the OpenEverest 2
+naming rule and freeze at GA. They replace the `everest` names, such as
+`--everest-*`, `data-everest-color-scheme` and `everestToken`, that hosts up to
+v2.0.0-alpha.2 use: a plugin for those hosts keeps the old names, and
+`@openeverest/plugin-theme` 0.1.x.
+
+| What | Name | Where |
+|---|---|---|
+| Runtime global | `window.__OPENEVEREST_PLUGIN_RUNTIME__` | Holds the host's React, ReactDOM and JSX runtime. Plugins never read it: the host import map resolves `react`, `react-dom` and `react/jsx-runtime` to shims that do. |
+| Design tokens | `--openeverest-*` CSS variables on `:root` | Palette, typography and radius. [`@openeverest/plugin-theme`](https://www.npmjs.com/package/@openeverest/plugin-theme) reads them and lists them. |
+| Color scheme | `data-openeverest-color-scheme` on `<html>` | `light` or `dark`. |
+| Token key | `localStorage['openeverestToken']` | The OpenEverest access token of an SSO session. A password session keeps its token in memory, so it's not there. |
+| Delegated token header | `OpenEverest-Delegated-Token` | Carries the delegated user token on every request the plugin proxy forwards to the plugin's backend for a signed-in user. The proxy drops any header starting with `OpenEverest-`, `X-OpenEverest-`, `Everest-` or `X-Everest-` that the caller sent, and any the backend sends back. |
+| Authorization revision header | `OpenEverest-Authz-Revision` | Set by the server on every authenticated response. A plugin backend can't send it. |
+| Helm values | `openeverest.url`, `openeverest.namespace` | The plugin chart's values for the API server's URL and the namespace core runs in. |
+| Environment variables | `OPENEVEREST_URL`, `OPENEVEREST_NAMESPACE`, `OPENEVEREST_TOKEN`, `OPENEVEREST_TOKEN_FILE`, `OPENEVEREST_CLUSTER_NAME` | What the plugin backend reads, filled from the Helm values. Never define a variable starting with `OPENEVEREST_SERVER_` or `OPENEVEREST_CONTROLLER_`: Kubernetes service links use those. |
+
+The header and variable names are exported for Go in
+[`api/contract`](https://github.com/openeverest/openeverest/tree/main/api/contract)
+(`headers.go`, `env.go`), and
+[`ENVIRONMENT.md`](https://github.com/openeverest/openeverest/blob/main/api/contract/ENVIRONMENT.md)
+lists the whole variable vocabulary.
 
 ## Building a plugin
 

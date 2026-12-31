@@ -2,6 +2,15 @@ name: Trigger Homebrew tap update
 
 # Fires when a draft release is published. RCs/pre-releases are filtered out
 # so only GA releases reach the Homebrew tap.
+#
+# A release-triggered workflow is loaded from the tagged commit, so this copy
+# runs for v2 tags only. It asks the tap to update the openeverest formula,
+# from the binaries attached to this repository's release by release-cli.yml.
+# v1 tags run the copy on v1.x, which sends no formula, and the tap defaults
+# that to everestctl.
+#
+# When the CLI moves to its own repository (#4144), that repository copies
+# this workflow: repository is then its own, and the tap needs no change.
 on:
   release:
     types: [published]
@@ -25,9 +34,16 @@ jobs:
         run: |
           # Strip leading "v"; require strict X.Y.Z (no -rc, -beta, etc.)
           VERSION="${TAG#v}"
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
             echo "Skipping non-GA release: $TAG"
             exit 0
+          fi
+          # 1.x tags are dispatched by the copy of this workflow on v1.x. Only
+          # a 1.x tag cut from a v2 branch gets here, and the openeverest
+          # formula would refuse it.
+          if (( 10#${BASH_REMATCH[1]} < 2 )); then
+            echo "::error::$TAG is older than 2.0.0, but this is the v2 copy of the workflow, which updates the openeverest formula. 1.x releases are tagged on release-1.X branches, whose copy updates everestctl."
+            exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -35,10 +51,14 @@ jobs:
         if: steps.version.outputs.version != ''
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
           TOKEN: ${{ secrets.TAP_REPO_TOKEN }}
         run: |
+          payload=$(jq -cn --arg version "$VERSION" --arg repository "$REPOSITORY" \
+            '{event_type: "new-release", client_payload: {version: $version, formula: "openeverest", repository: $repository}}')
+          echo "$payload"
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${TOKEN}" \
             https://api.github.com/repos/openeverest/homebrew-tap/dispatches \
-            -d "{\"event_type\":\"new-release\",\"client_payload\":{\"version\":\"${VERSION}\"}}"
+            -d "$payload"

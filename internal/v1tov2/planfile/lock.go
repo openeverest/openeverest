@@ -30,7 +30,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 // Files and directories of the work directory.
@@ -73,10 +73,13 @@ type ChartLock struct {
 	Extension string `json:"extension,omitempty"`
 	// Release is the Helm release name to install it as.
 	Release string `json:"release"`
-	// Chart is the chart's oci:// reference, or repository URL and name.
+	// Chart is the chart's oci:// reference, or file://<path> for
+	// --core-chart.
 	Chart   string `json:"chart"`
 	Version string `json:"version"`
-	// IndexDigest is the OCI manifest digest the Hub index lists.
+	// IndexDigest is the digest of the chart's OCI manifest: the one the
+	// Hub index lists, for an extension, and the one plan pulled, for the
+	// core chart. prepare pulls the chart by it. "" for --core-chart.
 	IndexDigest string `json:"indexDigest,omitempty"`
 	// ArchiveSHA256 is the hash of the archive, File.
 	ArchiveSHA256 string `json:"archiveSha256"`

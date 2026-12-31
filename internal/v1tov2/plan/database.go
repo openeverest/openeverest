@@ -28,11 +28,12 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // backupPaths are the fields of v1's backups in the Percona custom
@@ -58,7 +59,7 @@ var initContainers = map[inventory.Engine]struct{ suffix, container string }{
 // databasePlan returns what the migration does with db, whose Instance is
 // inst and which provider, the chosen release of its engine's provider,
 // adopts.
-func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, inst *corev1alpha1.Instance,
+func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, inst *oecorev1.Instance,
 	provider string, inv *inventory.Inventory, converted []string,
 ) (planfile.DatabasePlan, error) {
 	p := planfile.DatabasePlan{
@@ -114,7 +115,7 @@ func pitrPlan(db *inventory.Database, backups []inventory.DatabaseClusterBackup)
 // every field the provider renders, which removing would roll the
 // database twice, and v1's PMM: adopt turns it off when inst has no
 // monitoring, and the provider renders it otherwise.
-func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *corev1alpha1.Instance) []string {
+func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *oecorev1.Instance) []string {
 	bp, ok := backupPaths[engine]
 	if !ok {
 		return nil
@@ -153,7 +154,7 @@ func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *co
 // it has a schedule and point-in-time recovery. PSMDB's provider renders
 // a disabled schedule too, as a disabled task, so that turning it off
 // keeps it; PXC's renders only the enabled ones.
-func renderedBackup(engine inventory.Engine, inst *corev1alpha1.Instance) ([]string, bool, bool) {
+func renderedBackup(engine inventory.Engine, inst *oecorev1.Instance) ([]string, bool, bool) {
 	if inst == nil || inst.Spec.Backup == nil || !inst.Spec.Backup.Enabled {
 		return nil, false, false
 	}
@@ -161,7 +162,7 @@ func renderedBackup(engine inventory.Engine, inst *corev1alpha1.Instance) ([]str
 	schedules, pitr := false, false
 	for _, s := range inst.Spec.Backup.Storages {
 		storages = append(storages, s.StorageRef.Name)
-		schedules = schedules || slices.ContainsFunc(s.Schedules, func(s corev1alpha1.InstanceBackupSchedule) bool {
+		schedules = schedules || slices.ContainsFunc(s.Schedules, func(s oecorev1.InstanceBackupSchedule) bool {
 			return s.Enabled || engine == inventory.EnginePSMDB
 		})
 		pitr = pitr || (s.PITR != nil && s.PITR.Enabled)
@@ -187,7 +188,7 @@ func escapePointer(field string) string {
 // none. adopt converts the v1 backups of db in the storages of its
 // successful backups, and in those prepare may take one to, among the
 // storages the migration converts.
-func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []inventory.DatabaseClusterBackup,
+func backupPlan(db *inventory.Database, inst *oecorev1.Instance, backups []inventory.DatabaseClusterBackup,
 	namespaceStorages, converted []string,
 ) *planfile.BackupPlan {
 	bp := &planfile.BackupPlan{}
@@ -301,7 +302,12 @@ func restarts(db *inventory.Database, provider string) planfile.RestartImpact {
 		}
 	}
 	if db.Engine == inventory.EnginePSMDB && db.Sharding != nil {
-		r.Reasons = append(r.Reasons, "the config servers get a mongod.conf ConfigMap", "mongos loses v1's required pod anti-affinity")
+		r.Reasons = append(r.Reasons, "the config servers get a mongod.conf ConfigMap")
+		// A release with a default of its own gets the operator's
+		// anti-affinity written out by the conversion.
+		if !providers.SchedulingAt(providers.PSMDB, provider).OwnDefault {
+			r.Reasons = append(r.Reasons, "mongos loses v1's required pod anti-affinity")
+		}
 	}
 	r.SingleReplica = db.Replicas == 1
 	return r

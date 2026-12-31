@@ -29,7 +29,7 @@ import {
   NetworkNode as NetworkNodeIcon,
   OverviewCard,
   Table,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import StatusField from 'components/status-field';
 import { DBClusterDetailsTabs } from 'pages/db-cluster-details/db-cluster-details.types';
 import { flattenSchedules } from 'utils/backup-schedules';

@@ -38,7 +38,9 @@ const monitoringClass = (
     displayName,
     authModes: [{ name: 'Anonymous' }],
   },
-  status: { providers: [{ name: provider, disruption }] },
+  status: {
+    providers: [{ name: provider, compatibility: 'Compatible', disruption }],
+  },
 });
 
 const destination = (

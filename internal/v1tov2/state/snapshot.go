@@ -32,7 +32,7 @@ import (
 const (
 	// snapshotPrefix prefixes the names of the Secrets that hold the adopt
 	// snapshots.
-	snapshotPrefix = "everest-v1-to-v2-adopt."
+	snapshotPrefix = "openeverest-v1-to-v2-adopt."
 	// SnapshotLabel marks the Secrets that hold the adopt snapshots.
 	SnapshotLabel = annotationPrefix + "adopt-snapshot"
 	snapshotKey   = "snapshot.json"

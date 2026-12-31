@@ -1,0 +1,90 @@
+{{- if .Values.controller.enabled }}
+{{- with .Values.controller.metrics }}
+{{- if .enabled }}
+{{- $port := .port }}
+---
+# The metrics endpoint authenticates and authorizes its clients with
+# TokenReviews and SubjectAccessReviews.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-metrics") | nindent 4 }}
+  name: openeverest-controller-metrics-auth
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-metrics") | nindent 4 }}
+  name: openeverest-controller-metrics-auth
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: openeverest-controller-metrics-auth
+subjects:
+- kind: ServiceAccount
+  name: openeverest-controller
+  namespace: {{ $.Release.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openeverest-controller-metrics
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-metrics") | nindent 4 }}
+spec:
+  selector:
+    {{- include "openeverest.selectorLabels" "controller" | nindent 4 }}
+  ports:
+  - name: https
+    port: {{ $port }}
+    targetPort: metrics
+    protocol: TCP
+{{- with $.Values.controller.metrics.serviceMonitor }}
+{{- if .enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: openeverest-controller
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-metrics") | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "controller-metrics" | nindent 6 }}
+  endpoints:
+  - port: https
+    scheme: https
+    path: /metrics
+    {{- with .interval }}
+    interval: {{ . }}
+    {{- end }}
+    bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tlsConfig:
+      # The controller serves a self-signed certificate.
+      insecureSkipVerify: true
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

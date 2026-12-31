@@ -31,9 +31,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // v1Enforcer returns v1's enforcer for policy: Casbin, with v1's model,
@@ -248,7 +248,6 @@ func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 					{Resource: rbac.ResourceInstancePresets, Action: rbac.ActionRead, Object: localCluster + "/dev/small"},
 					{Resource: rbac.ResourceClusterInstancePresets, Action: rbac.ActionRead, Object: localCluster + "/small"},
 					{Resource: rbac.ResourcePlugins, Action: rbac.ActionCreate, Object: localCluster + "/audit"},
-					{Resource: rbac.ResourceInstalledExtensions, Action: rbac.ActionRead, Object: localCluster + "/audit"},
 					{Resource: rbac.ResourceBackupImports, Action: rbac.ActionCreate, Object: localCluster + "/dev/import"},
 					{Resource: rbac.ResourceClusters, Action: rbac.ActionRead, Object: localCluster},
 					{Resource: rbac.ResourcePlatformEvents, Action: rbac.ActionRead, Object: "*"},

@@ -38,7 +38,7 @@ vi.mock('hooks/api/providers', () => ({
 const { useProviders } = await import('hooks/api/providers');
 
 const mockInstance: Instance = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: { name: 'my-test-db' } as unknown as Record<string, never>,
   spec: {

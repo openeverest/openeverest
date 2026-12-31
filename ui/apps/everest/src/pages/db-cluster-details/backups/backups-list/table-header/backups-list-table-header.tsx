@@ -14,7 +14,7 @@
 
 import { useContext, useState } from 'react';
 import { Box, MenuItem } from '@mui/material';
-import { MenuButton } from '@percona/ui-lib';
+import { MenuButton } from '@openeverest/ui-lib';
 import { ScheduleModalContext } from '../../backups.context';
 import { isInstanceRestoring } from 'utils/instance-gating';
 import ScheduledBackupsList from './scheduled-backups-list';
@@ -49,7 +49,7 @@ const BackupListTableHeader = ({
   // supports it and at least one storage exists.
   const activeClass = useActiveBackupClass(instance);
   const showPitrPanel =
-    (activeClass?.spec?.providerManaged?.supportsPITR ?? false) &&
+    activeClass?.spec?.providerManaged?.pitr === 'Supported' &&
     storagesNumber > 0;
 
   const restoring = isInstanceRestoring(instance);
