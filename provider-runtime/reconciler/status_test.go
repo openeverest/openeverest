@@ -680,7 +680,7 @@ func TestReconcile_BackupConfiguration(t *testing.T) {
 		return in
 	}
 
-	t.Run("a configuration the class does not allow stalls at once", func(t *testing.T) {
+	t.Run("a configuration the class does not allow does not block provider reconciliation", func(t *testing.T) {
 		t.Parallel()
 		p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
 		st := newStatusTest(t, p,
@@ -690,13 +690,30 @@ func TestReconcile_BackupConfiguration(t *testing.T) {
 
 		got, res := st.pass()
 
-		requireStatus(t, got, wantStatus{
-			phase: testPending, available: metav1.ConditionFalse,
-			ready: metav1.ConditionFalse, reason: controller.LimitsExceededReason, stalled: true, attention: true,
-		})
 		requireCondition(t, got, oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, controller.LimitsExceededReason)
-		assert.Zero(t, res.RequeueAfter)
-		assert.Zero(t, p.syncs)
+		assert.Equal(t, summary.DefaultProblemDeadline, res.RequeueAfter)
+		assert.False(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled))
+		assert.Equal(t, 1, p.syncs)
+		assert.Equal(t, 1, p.statuses)
+	})
+
+	t.Run("the backup violation remains visible when Sync waits", func(t *testing.T) {
+		t.Parallel()
+		p := &backupTestProvider{readyTestProvider: readyTestProvider{
+			status:  controller.Ready(),
+			syncErr: controller.WaitFor("waiting for the operator"),
+		}}
+		st := newStatusTest(t, p,
+			readyTestProviderObject(), instance("s3-prod", "s3-dr"), class(1), testBackupStorageClass(),
+			storage("s3-prod"), storage("s3-dr"),
+		)
+
+		got, _, err := st.reconcile()
+
+		require.NoError(t, err)
+		requireCondition(t, got, oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, controller.LimitsExceededReason)
+		assert.Equal(t, 1, p.syncs)
+		assert.Zero(t, p.statuses)
 	})
 
 	t.Run("a storage that is missing may still arrive", func(t *testing.T) {

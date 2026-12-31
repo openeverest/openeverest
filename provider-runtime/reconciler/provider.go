@@ -676,26 +676,22 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 	logger := log.FromContext(ctx)
 	in := p.in
 
-	if err := validateInstanceBackupConfig(ctx, r.Client, in); err != nil {
+	backupConfigErr := validateInstanceBackupConfig(ctx, r.Client, in)
+	if backupConfigErr != nil {
 		var reason string
 		switch {
-		case errors.Is(err, controller.ErrPITRConfigInvalid):
+		case errors.Is(backupConfigErr, controller.ErrPITRConfigInvalid):
 			reason = controller.PITRConfigInvalidReason
-		case errors.Is(err, controller.ErrBackupClassLimitsExceeded):
+		case errors.Is(backupConfigErr, controller.ErrBackupClassLimitsExceeded):
 			reason = controller.LimitsExceededReason
 		default:
-			return false, err
+			return false, backupConfigErr
 		}
-		// The violation is also reported on BackupConfigured: the engine
-		// itself may be healthy, and the user can fix the configuration
-		// without a full redeploy.
-		logger.Info("Backup configuration rejected", "reason", reason, "message", err.Error())
-		p.check(oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, reason, err.Error())
-		p.reject(reason, err.Error())
-
-		return false, nil
+		logger.Info("Backup configuration is invalid", "reason", reason, "message", backupConfigErr.Error())
+		p.check(oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, reason, backupConfigErr.Error())
+	} else {
+		p.backupUsable = true
 	}
-	p.backupUsable = true
 
 	errs, err := r.validate(ctx, in)
 	if err != nil {
@@ -809,7 +805,7 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 		return false, err
 	}
 	p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
-	if r.isBackupProvider() {
+	if r.isBackupProvider() && p.backupUsable {
 		setBackupConfigured(p, backupStorages, volumeSnapshot)
 	}
 

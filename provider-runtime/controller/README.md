@@ -166,6 +166,12 @@ block the write. Objects the Instance names that are missing, or whose
 contents `ValidateReferences` rejects, come back as warnings and never block a
 write: they may be created after the Instance.
 
+If a later `BackupClass` change makes a stored Instance's backup configuration
+violate its limits or PITR schema, the runtime reports `BackupConfigured=False`
+without rejecting the otherwise-valid Instance spec. The provider's `Sync`
+still runs, and `Status` runs when `Sync` completes, so engine changes continue
+to converge while the backup violation is surfaced.
+
 A component's `storage.type` is `Persistent` unless the Instance says
 otherwise, and the runtime refuses a Persistent storage whose size is not
 greater than 0. `Ephemeral` is refused unless the component's
