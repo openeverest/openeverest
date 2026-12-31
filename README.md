@@ -91,7 +91,17 @@ Access the UI at http://127.0.0.1:8080.
 
 For more information, see the [installation guide](https://openeverest.io/docs/current/install/install_everest_helm_charts/) and the [chart README](charts/openeverest/README.md).
 
-The `openeverest` CLI manages a running installation, it doesn't install one. `everestctl` is the CLI of OpenEverest v1: to install v1, see the [1.18 documentation](https://openeverest.io/docs/1.18/).
+## Manage OpenEverest with the CLI
+
+The `openeverest` CLI manages a running installation: instances, backups, users and settings. It doesn't install or upgrade OpenEverest, use Helm for that.
+
+```bash
+brew install openeverest/tap/openeverest
+```
+
+Without Homebrew, download the binary for your platform from the [latest release](https://github.com/openeverest/openeverest/releases/latest).
+
+See the documentation for how to [create an instance](https://openeverest.io/docs/current/how-tos/general/create-instance/#create-an-instance-with-the-openeverest-cli) and [manage users](https://openeverest.io/docs/current/administer/manage_users/#manage-built-in-users-with-the-openeverest-cli) with it.
 
 # Need help?
 
