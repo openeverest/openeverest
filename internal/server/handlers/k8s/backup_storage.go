@@ -115,21 +115,25 @@ func backupStorageFromParams(namespace string, req *api.CreateBackupStorageParam
 }
 
 func (h *k8sHandler) UpdateBackupStorage(ctx context.Context, namespace, name string, req *api.UpdateBackupStorageParams) (*everestv1alpha1.BackupStorage, error) {
-	if req.AccessKey != nil || req.SecretKey != nil {
-		_, err := h.kubeConnector.UpdateSecret(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      name,
-				Namespace: namespace,
-			},
-			StringData: backupSecretData(pointer.GetString(req.SecretKey), pointer.GetString(req.AccessKey)),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to update secret: %w", err)
-		}
-	}
 	bs, err := h.kubeConnector.GetBackupStorage(ctx, types.NamespacedName{Namespace: namespace, Name: name})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get backup storage: %w", err)
+	}
+	if req.AccessKey != nil || req.SecretKey != nil {
+		secret, err := h.kubeConnector.GetSecret(ctx, types.NamespacedName{Namespace: namespace, Name: bs.Spec.CredentialsSecretName})
+		if err != nil {
+			return nil, fmt.Errorf("failed to get secret: %w", err)
+		}
+		secret.StringData = make(map[string]string)
+		if req.AccessKey != nil {
+			secret.StringData["AWS_ACCESS_KEY_ID"] = *req.AccessKey
+		}
+		if req.SecretKey != nil {
+			secret.StringData["AWS_SECRET_ACCESS_KEY"] = *req.SecretKey
+		}
+		if _, err := h.kubeConnector.UpdateSecret(ctx, secret); err != nil {
+			return nil, fmt.Errorf("failed to update secret: %w", err)
+		}
 	}
 	if req.BucketName != nil {
 		bs.Spec.Bucket = *req.BucketName
