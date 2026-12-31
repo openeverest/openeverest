@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2025 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,6 +19,7 @@ package k8s
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -188,6 +190,37 @@ func TestListDataImporters(t *testing.T) {
 			assert.Condition(t, func() bool {
 				return tc.assert(importerList)
 			})
+		})
+	}
+}
+
+func TestListDataImportersMultiEngineUnion(t *testing.T) {
+	t.Parallel()
+	for _, engines := range [][]string{{"pxc", "postgresql"}, {"pxc", "postgresql", "pxc"}} {
+		t.Run(strings.Join(engines, ","), func(t *testing.T) {
+			t.Parallel()
+			c := fakeclient.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).WithObjects(
+				&everestv1alpha1.DataImporter{
+					ObjectMeta: metav1.ObjectMeta{Name: "both"},
+					Spec:       everestv1alpha1.DataImporterSpec{SupportedEngines: []everestv1alpha1.EngineType{everestv1alpha1.DatabaseEnginePXC, everestv1alpha1.DatabaseEnginePostgresql}},
+				},
+				&everestv1alpha1.DataImporter{
+					ObjectMeta: metav1.ObjectMeta{Name: "mysql"},
+					Spec:       everestv1alpha1.DataImporterSpec{SupportedEngines: []everestv1alpha1.EngineType{everestv1alpha1.DatabaseEnginePXC}},
+				},
+				&everestv1alpha1.DataImporter{
+					ObjectMeta: metav1.ObjectMeta{Name: "excluded"},
+					Spec:       everestv1alpha1.DataImporterSpec{SupportedEngines: []everestv1alpha1.EngineType{everestv1alpha1.DatabaseEnginePSMDB}},
+				},
+			).Build()
+			h := &k8sHandler{kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar()).WithKubernetesClient(c)}
+			result, err := h.ListDataImporters(t.Context(), engines...)
+			require.NoError(t, err)
+			names := make([]string, 0, len(result.Items))
+			for _, item := range result.Items {
+				names = append(names, item.Name)
+			}
+			require.ElementsMatch(t, []string{"both", "mysql"}, names)
 		})
 	}
 }

@@ -1,3 +1,17 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package k8s
 
 import (
@@ -22,15 +36,13 @@ func (h *k8sHandler) ListDataImporters(ctx context.Context, supportedEngines ...
 
 	// filter the list based on the engines.
 	result := &everestv1alpha1.DataImporterList{}
-	for _, wantEngine := range supportedEngines {
-		for _, importer := range list.Items {
+	for _, importer := range list.Items {
+		for _, wantEngine := range supportedEngines {
 			if slices.Contains(importer.Spec.SupportedEngines, everestv1alpha1.EngineType(wantEngine)) {
 				result.Items = append(result.Items, importer)
+				break
 			}
 		}
 	}
-	result.Items = slices.CompactFunc(result.Items, func(a, b everestv1alpha1.DataImporter) bool {
-		return a.GetName() == b.GetName()
-	})
 	return result, nil
 }
