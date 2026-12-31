@@ -1469,6 +1469,7 @@ paths:
         This API creates a new database instance in the specified namespace and cluster.
         Every monitoring destination listed in `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403.
         Every storage class named in `spec.components.*.storage.storageClass` requires `read` on it; otherwise the request fails with 403. A component without a class gets the cluster's default and needs no `read`.
+        The Secret named in `spec.userSecretRef` requires `use` on it (`secrets:use`), also when the instance is created from a preset, since the instance's credentials are seeded from it; `read` on a Secret is not enough. Otherwise the request fails with 403.
 
         `instances:create` allows any instance. Without it, `instances:create-from-preset` allows an instance only as an exact copy of the preset named by its `openeverest.io/instance-preset` or `openeverest.io/cluster-instance-preset` annotation, which also requires `read` on the preset: the preset's `spec`, and no metadata besides `name`, `generateName`, `namespace` and that annotation.
         Any other difference fails with 403, with a `PresetMismatch` cause naming every field that differs, provided the caller may read the preset.

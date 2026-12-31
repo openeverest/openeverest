@@ -165,7 +165,7 @@ func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inve
 		require.NoError(t, err)
 		a := &assess.Assessment{}
 		require.NoError(t, res.DecodeJSON(a), res.String())
-		if marked := heldBackByHub(a, pins); len(marked) > 0 {
+		if marked := rejectedPins(a, pins, providers.RuleAdoptionStatus); len(marked) > 0 {
 			t.Logf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
 				"plan doesn't pin it, and blocks on its engine", strings.Join(marked, ", "),
 			)

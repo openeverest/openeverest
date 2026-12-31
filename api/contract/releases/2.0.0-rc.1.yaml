@@ -1,0 +1,14 @@
+# OpenEverest release record: data for hack/gen-contract, not a Kubernetes resource.
+apiVersion: contract.openeverest.io/v1
+kind: ReleaseRecord
+version: 2.0.0-rc.1             # computed
+contractVersion: 2.0.0-rc.1     # computed
+minContractVersion: 2.0.0-rc.1  # decided
+type: fresh-install             # decided
+upgradableFrom: []              # decided
+fingerprints:                   # computed; add-only; key = fingerprint scheme
+  c1:
+    crds: sha256:8f15020e0429d8a96eba7bb159811906aa7320a5ee96ca524c048f9e7fd1ba8f
+    http-api: sha256:24df5b8b61e5bc048d845bf328f0f48a60be64ad67ef323509a27baff6dd02da
+    go-api: sha256:ff8c7cbe91589867b7ced08f001fff9970c12e222ed0661e933d44e8fbd8e6fd
+    changes: sha256:b47ac1b30cb0e11ebe98b83dbc0a1cc335fcf18ad20539cc88d21f4e0bd50c2a

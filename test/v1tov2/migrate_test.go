@@ -99,11 +99,11 @@ func migrationTool(t *testing.T) *framework.Tool {
 const adoptToolTimeout = 40 * time.Minute
 
 // pgProviderVersion is the PostgreSQL provider release the lanes pin with
-// --provider: E2E_PG_PROVIDER, by default 0.9.0. The pin keeps every lane
+// --provider: E2E_PG_PROVIDER, by default 0.10.0. The pin keeps every lane
 // on the same release whichever the Plugin Hub index offers, and lets
 // E2E_PG_PROVIDER test a build of the provider.
 func pgProviderVersion() string {
-	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.9.0")
+	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.10.0")
 }
 
 // providerPins returns the --provider flags of the plan: the PostgreSQL
@@ -779,10 +779,27 @@ func checkNeverRejected(ctx context.Context, t *testing.T, d *framework.Database
 	}
 }
 
+// maxReplacements returns how many times adopt may replace pod, given as
+// <namespace>/<name>: once, for the provider's first apply, and once more
+// for a pod of a PostgreSQL database. Its provider moves v1's pgBackRest
+// repo to a new slot rather than rewrite a repo WAL is archived to
+// (provider-percona-postgresql#173), and retires v1's slot once the new
+// one has a backup, which rolls the pods again.
+func maxReplacements(dbs []*framework.Database, pod string) int {
+	ns, name, _ := strings.Cut(pod, "/")
+	for _, d := range dbs {
+		if d.Engine == framework.PostgreSQL && d.Namespace == ns && strings.HasPrefix(name, d.Name+"-") {
+			return 2
+		}
+	}
+	return 1
+}
+
 // checkAdopted checks the databases dbs after their adoption: their
-// identity, credentials and rows kept, each pod replaced at most once, the
-// Instance Ready and controlling the cluster, the connection details
-// working, their first v2 backup taken and their v1 backups converted.
+// identity, credentials and rows kept, each pod replaced at most once
+// (twice for PostgreSQL, see maxReplacements), the Instance Ready and
+// controlling the cluster, the connection details working, their first v2
+// backup taken and their v1 backups converted.
 // reports is what adopt reported, nil when adopt ran more than once.
 func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, reports map[string]adopt.Result, replaced map[string]int) {
 	t.Helper()
@@ -800,7 +817,7 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 	})
 	assert.Empty(t, diffs)
 	for pod, n := range replaced {
-		assert.LessOrEqual(t, n, 1, "pod %s was replaced %d times", pod, n)
+		assert.LessOrEqual(t, n, maxReplacements(dbs, pod), "pod %s was replaced %d times", pod, n)
 	}
 	for _, d := range dbs {
 		in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)

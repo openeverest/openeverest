@@ -78,7 +78,7 @@ type NamedUser struct {
 	User User   `yaml:"user"`
 }
 
-// User holds the credentials for an Everest account.
+// User holds the credentials for an OpenEverest account.
 type User struct {
 	AccessToken  string    `yaml:"accessToken"`
 	RefreshToken string    `yaml:"refreshToken"`

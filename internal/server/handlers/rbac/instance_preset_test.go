@@ -692,7 +692,8 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		readStorage1 = "p, role:test, backup-storages, read, prod/ns1/s1"
 		readStorage2 = "p, role:test, backup-storages, read, prod/ns1/s2"
 		readSecret1  = "p, role:test, secrets, read, prod/ns1/secret1" //nolint:gosec // test usage only
-		readSecret2  = "p, role:test, secrets, read, prod/ns1/secret2" //nolint:gosec // test usage only
+		useSecret1   = "p, role:test, secrets, use, prod/ns1/secret1"  //nolint:gosec // test usage only
+		useSecret2   = "p, role:test, secrets, use, prod/ns1/secret2"  //nolint:gosec // test usage only
 		readPMM1     = "p, role:test, monitoring-destinations, read, prod/ns1/pmm1"
 		readPMM2     = "p, role:test, monitoring-destinations, read, prod/ns1/pmm2"
 		readBackup   = "p, role:test, backups, read, prod/ns1/source-db"
@@ -733,14 +734,22 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 				wantErr: true,
 			},
 			{
-				name:   "user secret readable",
-				policy: []string{readProvider, readSecret1},
+				name:   "user secret usable",
+				policy: []string{readProvider, useSecret1},
 				spec: oecorev1.InstanceSpec{
 					UserSecretRef: userSecret("secret1"),
 				},
 			},
 			{
-				name:   "user secret not readable",
+				name:   "user secret readable but not usable",
+				policy: []string{readProvider, readSecret1},
+				spec: oecorev1.InstanceSpec{
+					UserSecretRef: userSecret("secret1"),
+				},
+				wantErr: true,
+			},
+			{
+				name:   "user secret not usable",
 				policy: []string{readProvider},
 				spec: oecorev1.InstanceSpec{
 					UserSecretRef: userSecret("secret1"),
@@ -891,15 +900,15 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 				wantErr: true,
 			},
 			{
-				name: "changing user secret requires reading it",
+				name: "changing user secret requires using it",
 				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.UserSecretRef = userSecret("secret2")
 				},
 				wantErr: true,
 			},
 			{
-				name:   "changing to a readable user secret",
-				policy: []string{readSecret2},
+				name:   "changing to a usable user secret",
+				policy: []string{useSecret2},
 				mutate: func(p *oecorev1.InstancePreset) {
 					p.Spec.UserSecretRef = userSecret("secret2")
 				},
