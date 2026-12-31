@@ -295,13 +295,13 @@ func TestReview_PresetCopy(t *testing.T) {
 		{
 			// openeverest#3890: the create checks allow the instance
 			// outright, but not the copy, which seeds from a secret the
-			// caller may not read; nor does the preset path. The copy is
+			// caller may not use; nor does the preset path. The copy is
 			// denied as the create checks deny it, provider included.
 			name:   "a caller with create is denied a copy its create checks deny",
 			params: params("cluster", "prod", "namespace", "full", "name", "x", "instancePreset", "seeded"),
 			want: denied(
 				refDenied("spec.providerRef.name", "providers", "read", "prod/mysql"),
-				refDenied("spec.userSecretRef.name", "secrets", "read", "prod/full/admin"),
+				refDenied("spec.userSecretRef.name", "secrets", "use", "prod/full/admin"),
 			),
 			wantLists: [2]int32{1, 0},
 		},
@@ -314,9 +314,9 @@ func TestReview_PresetCopy(t *testing.T) {
 			wantLists: [2]int32{1, 0},
 		},
 		{
-			name:      "a pinned user secret the caller may not read",
+			name:      "a pinned user secret the caller may not use",
 			params:    params("cluster", "prod", "namespace", "presets", "name", "x", "instancePreset", "seeded"),
-			want:      denied(refDenied("spec.userSecretRef.name", "secrets", "read", "prod/presets/admin")),
+			want:      denied(refDenied("spec.userSecretRef.name", "secrets", "use", "prod/presets/admin")),
 			wantLists: [2]int32{1, 0},
 		},
 		{

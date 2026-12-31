@@ -138,9 +138,9 @@ func TestCreateInstance_NamesEveryMissingGrant(t *testing.T) {
 		},
 		{
 			Reason:   handlers.ReasonReferenceNotPermitted,
-			Message:  "missing secrets:read:prod/ns1/db1-users",
+			Message:  "missing secrets:use:prod/ns1/db1-users",
 			Field:    "spec.userSecretRef.name",
-			Required: requirement(rbac.ResourceSecrets, rbac.ActionRead, "prod/ns1/db1-users"),
+			Required: requirement(rbac.ResourceSecrets, rbac.ActionUse, "prod/ns1/db1-users"),
 		},
 		{
 			Reason:   handlers.ReasonReferenceNotPermitted,
@@ -229,9 +229,9 @@ func TestCreateInstance_FromPresetNamesEveryMissingGrant(t *testing.T) {
 	presetField := "metadata.annotations[" + common.InstancePresetAnnotation + "]"
 	userSecret := handlers.Cause{
 		Reason:   handlers.ReasonReferenceNotPermitted,
-		Message:  "missing secrets:read:prod/ns1/db1-users",
+		Message:  "missing secrets:use:prod/ns1/db1-users",
 		Field:    "spec.userSecretRef.name",
-		Required: requirement(rbac.ResourceSecrets, rbac.ActionRead, "prod/ns1/db1-users"),
+		Required: requirement(rbac.ResourceSecrets, rbac.ActionUse, "prod/ns1/db1-users"),
 	}
 	testCases := []struct {
 		desc   string

@@ -365,7 +365,7 @@ var copyChecks = map[string]copyCheck{
 		return h.ensureCopiedReferencesAuthorized(ctx, ir.params["cluster"], copied, ir.params["sourceInstance"])
 	},
 	"userSecretReadable": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *oecorev1.Instance) error {
-		return h.ensureUserSecretReadable(ctx, ir.params["cluster"], copied.GetNamespace(), nil, copied.Spec)
+		return h.ensureUserSecretUsable(ctx, ir.params["cluster"], copied.GetNamespace(), nil, copied.Spec)
 	},
 	// The preset's read was decided before it was read, and a copy
 	// matches it, so only a cluster preset's data source is left.
