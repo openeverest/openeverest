@@ -236,3 +236,12 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 )
+
+// The modules of this repository build from its tree. The release workflow
+// requires each at the version it tags, at the same commit.
+replace (
+	github.com/openeverest/openeverest/api/v2 => ./api
+	github.com/openeverest/openeverest/backupstorageclasses/v2 => ./backupstorageclasses
+	github.com/openeverest/openeverest/client/v2 => ./client
+	github.com/openeverest/openeverest/provider-runtime/v2 => ./provider-runtime
+)

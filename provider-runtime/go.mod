@@ -96,3 +96,6 @@ require (
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 )
+
+// Development placeholder: the release workflow sets the released versions.
+replace github.com/openeverest/openeverest/api/v2 => ../api
