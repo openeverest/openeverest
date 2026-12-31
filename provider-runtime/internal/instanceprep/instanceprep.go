@@ -21,8 +21,11 @@
 package instanceprep
 
 import (
-	v1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"slices"
+
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/topologyrule"
 )
 
 // PrepareForSync returns the Instance a provider is actually handed: a copy of
@@ -30,18 +33,57 @@ import (
 // applied. The stored object is never mutated.
 //
 // Every transformation the runtime performs between admission and Sync belongs
-// here, so that what a provider receives has a single definition.
+// here, so that what a provider receives has a single definition. It fills in
+// spec.topology.type with controller.EffectiveTopologyType, so a provider that
+// reads GetTopologyType sees the topology the Instance runs even when the spec
+// sets none.
 func PrepareForSync(
-	spec *v1alpha1.ProviderSpec,
-	in *v1alpha1.Instance,
-) (*v1alpha1.Instance, string, error) {
+	spec *oecorev1.ProviderSpec,
+	in *oecorev1.Instance,
+) (*oecorev1.Instance, string, error) {
 	bundleName := controller.EffectiveVersionBundleName(spec, in)
 
 	prepared, err := applyVersionBundle(spec, in, bundleName)
 	if err != nil {
 		return nil, "", err
 	}
-	return prepared, bundleName, nil
+	return withSchedulesDisabledWhileStopped(topologyrule.Resolved(spec, prepared)), bundleName, nil
+}
+
+// withSchedulesDisabledWhileStopped disables the backup schedules of a
+// stopped Instance, so the operator takes no scheduled backup of an engine
+// that is not running. The schedules, storages and PITR are otherwise kept as
+// they were, and the user's enabled flags apply again once it starts.
+func withSchedulesDisabledWhileStopped(in *oecorev1.Instance) *oecorev1.Instance {
+	if !in.StopRequested() || in.Spec.Backup == nil || !hasEnabledSchedules(in.Spec.Backup) {
+		return in
+	}
+	out := in.DeepCopy()
+	for i := range out.Spec.Backup.Storages {
+		for j := range out.Spec.Backup.Storages[i].Schedules {
+			out.Spec.Backup.Storages[i].Schedules[j].Enabled = false
+		}
+	}
+	if out.Spec.Backup.VolumeSnapshot != nil {
+		for i := range out.Spec.Backup.VolumeSnapshot.Schedules {
+			out.Spec.Backup.VolumeSnapshot.Schedules[i].Enabled = false
+		}
+	}
+	return out
+}
+
+func hasEnabledSchedules(backup *oecorev1.InstanceBackupSpec) bool {
+	if slices.ContainsFunc(backup.Storages, hasEnabledSchedule) {
+		return true
+	}
+	return backup.VolumeSnapshot != nil &&
+		slices.ContainsFunc(backup.VolumeSnapshot.Schedules, func(sch oecorev1.InstanceVolumeSnapshotSchedule) bool {
+			return sch.Enabled
+		})
+}
+
+func hasEnabledSchedule(s oecorev1.InstanceBackupStorage) bool {
+	return slices.ContainsFunc(s.Schedules, func(sch oecorev1.InstanceBackupSchedule) bool { return sch.Enabled })
 }
 
 // applyVersionBundle fills in each component's Version from the named bundle,
@@ -49,10 +91,10 @@ func PrepareForSync(
 // Instance is returned untouched, and Sync falls back to the per-type defaults
 // in the componentTypes catalog.
 func applyVersionBundle(
-	spec *v1alpha1.ProviderSpec,
-	in *v1alpha1.Instance,
+	spec *oecorev1.ProviderSpec,
+	in *oecorev1.Instance,
 	bundleName string,
-) (*v1alpha1.Instance, error) {
+) (*oecorev1.Instance, error) {
 	if bundleName == "" {
 		return in, nil
 	}

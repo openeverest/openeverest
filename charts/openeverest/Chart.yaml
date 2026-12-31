@@ -1,0 +1,41 @@
+apiVersion: v2
+name: openeverest
+description: A cloud-native database platform
+version: "2.0.0-dev.2"
+appVersion: "2.0.0-dev.2"
+type: application
+kubeVersion: '>= 1.32.0-0'
+home: https://openeverest.io
+icon: https://github.com/openeverest/.github/raw/main/logo/logo-horizontal-full-color-white-min.png
+keywords:
+  - kubernetes
+  - database
+  - db
+  - postgres
+  - postgresql
+  - mysql
+  - mongodb
+  - operator
+  - cloud-native
+  - dbaas
+  - database-as-a-service
+  - backup
+  - restore
+  - monitoring
+  - openeverest
+annotations:
+  helm.sh/release-max-history: "5"
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://openeverest.io/docs/
+maintainers:
+  - name: OpenEverest Maintainers
+    email: cncf-openeverest-maintainers@lists.cncf.io
+dependencies:
+  - name: plugin-hub
+    repository: "oci://ghcr.io/openeverest/charts"
+    condition: "plugins.hub.enabled"
+    # 0.5 is the first for 2.0.0-rc.1: it renders the v1 Plugin and follows
+    # the core API review. It reads openeverest.url and finds the server
+    # without it; values.yaml sets no URL (templates/check-plugin-hub.yaml).
+    version: "0.5.*"

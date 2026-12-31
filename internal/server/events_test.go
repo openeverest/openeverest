@@ -34,15 +34,19 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/utils/clock"
 	clocktesting "k8s.io/utils/clock/testing"
 
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func kubeEvent(name, rv, kind, reason string, at time.Time) eventsv1.Event {
@@ -51,7 +55,7 @@ func kubeEvent(name, rv, kind, reason string, at time.Time) eventsv1.Event {
 		EventTime:  metav1.NewMicroTime(at),
 		Reason:     reason,
 		Type:       corev1.EventTypeNormal,
-		Regarding:  corev1.ObjectReference{APIVersion: "core.openeverest.io/v1alpha1", Kind: kind, Name: "db1", UID: "uid-1"},
+		Regarding:  corev1.ObjectReference{APIVersion: "core.openeverest.io/v1", Kind: kind, Name: "db1", UID: "uid-1"},
 	}
 }
 
@@ -66,7 +70,22 @@ func (f fakeTokenBlocklist) IsBlocked(context.Context, *jwt.Token) (bool, error)
 
 // withToken stores a token with claims in ctx, as the JWT middleware does.
 func withToken(ctx context.Context, claims jwt.MapClaims) context.Context {
-	return context.WithValue(ctx, common.UserCtxKey, &jwt.Token{Claims: claims}) //nolint:staticcheck // the JWT middleware stores the token under this string key
+	return context.WithValue(ctx, common.UserCtxKey, verifiedToken(claims)) //nolint:staticcheck // the JWT middleware stores the token under this string key
+}
+
+// verifiedToken returns a token with claims, of the kind the server signs
+// such claims as, as the JWT middleware stores it once verified.
+func verifiedToken(claims jwt.MapClaims) *jwt.Token {
+	kind := session.KindSession
+	switch {
+	case claims[plugintoken.PrincipalTypeClaim] == plugintoken.PrincipalTypeDelegated:
+		kind = session.KindDelegated
+	case claims[plugintoken.PrincipalTypeClaim] == plugintoken.PrincipalTypePlugin:
+		kind = session.KindWorkload
+	case claims[session.OIDCIssuerClaim] != nil:
+		kind = session.KindSSO
+	}
+	return &jwt.Token{Header: map[string]any{"alg": "RS256", "typ": string(kind)}, Claims: claims}
 }
 
 func expiresAt(t time.Time) jwt.MapClaims {
@@ -105,7 +124,7 @@ func TestToLifecycleEvent(t *testing.T) {
 		Cluster:    "main",
 		Namespace:  new("team-a"),
 		Object: api.LifecycleEventObject{
-			ApiVersion: new("core.openeverest.io/v1alpha1"), Kind: "Instance", Name: "db1", Uid: new("uid-1"),
+			ApiVersion: new("core.openeverest.io/v1"), Kind: "Instance", Name: "db1", Uid: new("uid-1"),
 		},
 		Actor:    &api.LifecycleEventActor{Type: &systemActor, Id: new("controller")},
 		Phase:    &api.LifecycleEventPhase{From: new("Ready"), To: new("Failed")},
@@ -304,6 +323,96 @@ func TestStreamEventsEnd(t *testing.T) {
 	}
 }
 
+// A stream opened with a plugin's token follows its Plugin: it ends at the
+// first keepalive after the token stops being admitted, or its declared
+// permissions change, and otherwise at the token's expiry.
+func TestStreamEventsEndWithPlugin(t *testing.T) {
+	t.Parallel()
+
+	update := func(mutate func(*pluginv1.Plugin)) func(*testing.T, *workloadFixture) {
+		return func(t *testing.T, f *workloadFixture) {
+			t.Helper()
+			p := &pluginv1.Plugin{}
+			require.NoError(t, f.client.Get(t.Context(), types.NamespacedName{Name: "audit"}, p))
+			mutate(p)
+			require.NoError(t, f.client.Update(t.Context(), p))
+		}
+	}
+	for name, tc := range map[string]struct {
+		change    func(*testing.T, *workloadFixture)
+		endsAfter time.Duration
+		code      int
+		message   string
+	}{
+		"nothing changed": {
+			change:    func(*testing.T, *workloadFixture) {},
+			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
+		},
+		"something else about the plugin changed": {
+			change:    update(func(p *pluginv1.Plugin) { p.Spec.DisplayName = "Audit log" }),
+			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
+		},
+		"disabled": {
+			change:    update(func(p *pluginv1.Plugin) { p.Spec.State = pluginv1.PluginStateDisabled }),
+			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "no longer valid",
+		},
+		"declares less": {
+			change: update(func(p *pluginv1.Plugin) {
+				p.Spec.Access.Workload.Permissions = p.Spec.Access.Workload.Permissions[:1]
+				p.Spec.Access.Delegated.Permissions = nil
+			}),
+			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "declared permissions changed",
+		},
+		"can't be read": {
+			change:    func(_ *testing.T, f *workloadFixture) { f.failGets.Store(true) },
+			endsAfter: eventStreamKeepAlive, code: http.StatusInternalServerError, message: "could not be checked",
+		},
+	} {
+		for _, kind := range []string{plugintoken.PrincipalTypeDelegated, plugintoken.PrincipalTypePlugin} {
+			t.Run(kind+" "+name, func(t *testing.T) {
+				t.Parallel()
+				f := newWorkloadFixture(t)
+				start := time.Now()
+				fakeClock := clocktesting.NewFakeClock(start)
+				source := watch.NewFake()
+				next := &handlers.MockHandler{}
+				next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
+				srv := &EverestServer{
+					handler: next, clock: fakeClock, tokenBlocklist: fakeTokenBlocklist{}, l: zap.NewNop().Sugar(),
+					authorizer: noRevisions(), kubeConnector: f.kc, pluginTokens: f.tokens,
+				}
+
+				raw := f.mint(t)
+				if kind == plugintoken.PrincipalTypeDelegated {
+					raw = (&delegationFixture{key: f.key, tokens: f.tokens}).delegated(t, "audit")
+				}
+				claims := jwt.MapClaims{}
+				_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return f.key.Public(), nil })
+				require.NoError(t, err)
+				claims["exp"] = float64(start.Add(15 * time.Minute).Unix())
+				ctx, err := admitPluginToken(withToken(t.Context(), claims), f.tokens, f.kc, kind, claims)
+				require.NoError(t, err)
+
+				c, rec := newEventsRequest(ctx, t)
+				done := startStream(t, srv, c, source, "40", 41)
+				tc.change(t, f)
+				fakeClock.Step(tc.endsAfter - 2*time.Second)
+				select {
+				case err := <-done:
+					require.FailNow(t, "the stream ended early", "%v %s", err, rec.Body.String())
+				case <-time.After(50 * time.Millisecond):
+				}
+				fakeClock.Step(2 * time.Second)
+				waitForStreamEnd(t, done)
+
+				streamErr := lastStreamError(t, rec.Body.String())
+				assert.Equal(t, tc.code, streamErr.Code)
+				assert.Contains(t, streamErr.Message, tc.message)
+			})
+		}
+	}
+}
+
 // A client whose stream ended at the token expiry reconnects with a new token and
 // since set to the last cursor it received, and gets the events after it.
 func TestStreamEventsResumeAfterExpiry(t *testing.T) {
@@ -405,106 +514,51 @@ func addEvent(source *watch.FakeWatcher, cursor int) {
 	source.Add(&ev)
 }
 
-func TestStreamEventsAuthzRevision(t *testing.T) {
+// The stream's response carries the caller's revision in its header, as
+// every response does, but the stream never sends an authz event: not when
+// it opens, nor before an event or on a keepalive after the policy reloads.
+func TestStreamEventsSendsNoAuthzEvent(t *testing.T) {
 	t.Parallel()
 
-	const authzAlice1 = `event: authz` + "\n" + `data: {"revision":"alice@1"}`
-
-	for name, tc := range map[string]struct {
-		authorizer *revisionAuthorizer
-		header     string
-		frames     []string
-	}{
-		"sent at open and before the first event after it changes": {
-			authorizer: &revisionAuthorizer{asked: make(chan struct{}, 8)},
-			header:     "alice@0",
-			frames:     []string{": connected", "id: 41", authzAlice1, "id: 42", "id: 43"},
-		},
-		"never sent while revisions are unavailable": {
-			authorizer: noRevisions(),
-			frames:     []string{": connected", "id: 41", "id: 42", "id: 43"},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			source := watch.NewFake()
-			next := &handlers.MockHandler{}
-			next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
-			srv := &EverestServer{
-				handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{},
-				authorizer: tc.authorizer, l: zap.NewNop().Sugar(),
-			}
-
-			ctx, cancel := context.WithCancel(withToken(t.Context(), expiresAt(time.Now().Add(time.Hour))))
-			c, rec := newEventsRequest(ctx, t)
-			done := startPinnedStream(t, srv, c, source, "40", 41)
-			// The stream has received event 41 but may not have checked the
-			// revision for it yet: reload only once it has, at open and
-			// before event 41, so the change shows before event 42.
-			if tc.authorizer.asked != nil {
-				for range 2 {
-					<-tc.authorizer.asked
-				}
-			}
-			tc.authorizer.reload()
-			addEvent(source, 42)
-			addEvent(source, 43)
-			cancel()
-			waitForStreamEnd(t, done)
-
-			assert.Equal(t, tc.header, rec.Header().Get(authzRevisionHeader))
-			assert.Equal(t, tc.frames, frameHeads(rec.Body.String()))
-		})
+	start := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
+	fakeClock := clocktesting.NewFakeClock(start)
+	source := watch.NewFake()
+	next := &handlers.MockHandler{}
+	next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
+	checked := make(checkSignalingBlocklist, 1)
+	authorizer := &revisionAuthorizer{}
+	srv := &EverestServer{
+		handler: next, clock: fakeClock, tokenBlocklist: checked,
+		authorizer: authorizer, l: zap.NewNop().Sugar(),
 	}
 
-	t.Run("sent on a keepalive after it changes", func(t *testing.T) {
-		t.Parallel()
-		start := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
-		fakeClock := clocktesting.NewFakeClock(start)
-		source := watch.NewFake()
-		next := &handlers.MockHandler{}
-		next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
-		checked := make(checkSignalingBlocklist, 1)
-		authorizer := &revisionAuthorizer{asked: make(chan struct{}, 8)}
-		srv := &EverestServer{
-			handler: next, clock: fakeClock, tokenBlocklist: checked,
-			authorizer: authorizer, l: zap.NewNop().Sugar(),
-		}
+	c, rec := newEventsRequest(withToken(t.Context(), expiresAt(start.Add(eventStreamKeepAlive+time.Second))), t)
+	done := startPinnedStream(t, srv, c, source, "40", 41)
+	authorizer.reload()
+	addEvent(source, 42)
+	fakeClock.Step(eventStreamKeepAlive)
+	select {
+	case <-checked: // the stream is handling the keepalive
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the stream did not keep alive")
+	}
+	fakeClock.Step(time.Second) // the token expires
+	waitForStreamEnd(t, done)
 
-		c, rec := newEventsRequest(withToken(t.Context(), expiresAt(start.Add(eventStreamKeepAlive+time.Second))), t)
-		done := startPinnedStream(t, srv, c, source, "40", 41)
-		// Reload only once the stream has checked the revision for event 41,
-		// so the change shows on the keepalive.
-		for range 2 {
-			<-authorizer.asked
-		}
-		authorizer.reload()
-		fakeClock.Step(eventStreamKeepAlive)
-		select {
-		case <-checked: // the stream is handling the keepalive
-		case <-time.After(5 * time.Second):
-			require.FailNow(t, "the stream did not keep alive")
-		}
-		fakeClock.Step(time.Second) // the token expires
-		waitForStreamEnd(t, done)
-
-		assert.Equal(t, "alice@0", rec.Header().Get(authzRevisionHeader))
-		assert.Equal(t,
-			[]string{": connected", "id: 41", authzAlice1, ": keepalive", "event: error"},
-			frameHeads(rec.Body.String()),
-		)
-	})
+	assert.Equal(t, "alice@0", rec.Header().Get(authzRevisionHeader))
+	assert.NotContains(t, rec.Body.String(), "event: authz")
+	assert.Equal(t,
+		[]string{": connected", "id: 41", "id: 42", ": keepalive", "event: error"},
+		frameHeads(rec.Body.String()),
+	)
 }
 
-// frameHeads returns the frames of a stream, each cut at its first line
-// unless it is an authz event, which is kept whole.
+// frameHeads returns the first line of each frame of a stream.
 func frameHeads(body string) []string {
 	var heads []string
 	for frame := range strings.SplitSeq(strings.TrimSpace(body), "\n\n") {
-		if !strings.HasPrefix(frame, "event: "+authzEventType+"\n") {
-			frame, _, _ = strings.Cut(frame, "\n")
-		}
-		heads = append(heads, frame)
+		head, _, _ := strings.Cut(frame, "\n")
+		heads = append(heads, head)
 	}
 	return heads
 }

@@ -14,6 +14,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import {
   useBackupImports,
   useCreateBackupImport,
@@ -90,6 +91,13 @@ export const useBackupScan = ({
     return () => clearTimeout(timer);
   }, [isScanning, latestName, startedAt]);
   const isStalled = isScanning && stalledImportName === latestName;
+  const { isAllowed: canCreateImport } = useOperationReview(
+    {
+      operation: 'createBackupImport',
+      params: { cluster: clusterName, namespace, storage: storageName },
+    },
+    { enabled: Boolean(namespace && storageName) }
+  );
 
   // Refresh the backups only when a scan finishes while the page follows it.
   const followedScan = useRef<{ name?: string; state?: string }>({});
@@ -107,16 +115,24 @@ export const useBackupScan = ({
     }
   }, [latestName, state, clusterName, namespace, queryClient]);
 
-  const scan = () =>
+  const canScan =
+    canCreateImport &&
+    !isStarting &&
+    (!isScanning || isStalled || state === 'Error');
+  const scan = () => {
+    if (!canScan) {
+      return;
+    }
     createBackupImport({
       classRef: { name: backupClassName },
       storageRef: { name: storageName },
     });
+  };
 
   return {
     scan,
     // An erroring or stalled scan may never finish, so it doesn't block a new one.
-    canScan: !isStarting && (!isScanning || isStalled || state === 'Error'),
+    canScan,
     hasScanned: !!latest,
     isScanning: isStarting || isScanning,
     isStalled,

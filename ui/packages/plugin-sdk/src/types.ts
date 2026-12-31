@@ -36,24 +36,24 @@ export interface SidebarExtension {
   icon?: string;
 }
 
-/** An extra tab on the database instance detail page. */
+/** An extra tab on the instance detail page. */
 export interface ClusterDetailTabExtension {
   type: "clusterDetailTab";
   /** Tab label text. */
   label: string;
-  /** URL-safe slug used as the tab route segment (e.g. "query" → /databases/:ns/:name/query). */
+  /** URL-safe slug used as the tab route segment (e.g. "query" → /instances/:ns/:name/query). */
   path: string;
   /** The component rendered when the tab is active. Receives ClusterDetailTabProps. */
   component: ComponentType<ClusterDetailTabProps>;
   /**
    * Optional list of Provider names this tab applies to.
    * Values match `spec.providerRef.name` on the Instance CR, e.g.
-   * `"provider-percona-postgresql"`, `"percona-server-mongodb"`,
-   * `"percona-xtradb-cluster"`. Provider names are not prefix-consistent
-   * across providers; check the target provider's own definition.
+   * `"percona-postgresql"`, `"percona-server-mongodb"`,
+   * `"percona-xtradb-cluster"`. A Provider is named after its bare engine,
+   * without the `provider-` prefix of its repository and chart.
    * When omitted (or empty) the tab is shown for all providers.
    *
-   * @example providers: ["provider-percona-postgresql"]  // PostgreSQL only
+   * @example providers: ["percona-postgresql"]  // PostgreSQL only
    * @example providers: ["percona-server-mongodb", "percona-xtradb-cluster"]  // MongoDB and MySQL only
    */
   providers?: string[];
@@ -143,6 +143,43 @@ export interface InstanceEditFormSectionExtension {
    * Omit to show for all providers.
    */
   providers?: string[];
+}
+
+/**
+ * A catalog of providers that aren't installed yet, on one of the plugin's
+ * pages. Unlike the other types, it is only declared on the Plugin CR, in
+ * `spec.frontend.extensionPoints`, and never registered: the host reads it from
+ * the plugin list without loading the plugin's bundle, and links to it from the
+ * Instances page when no provider is installed. A catalog of anything else
+ * would be a type of its own.
+ *
+ * @example
+ * ```yaml
+ * spec:
+ *   frontend:
+ *     extensionPoints:
+ *       - type: route
+ *       - type: providerCatalog
+ *         label: Plugin Hub
+ *         path: /providers
+ * ```
+ */
+export interface ProviderCatalogExtensionPoint {
+  type: "providerCatalog";
+  /**
+   * The catalog's name, e.g. "Plugin Hub". The host shows it inside its own
+   * copy, such as a "Browse Plugin Hub" button, so give a name, not a
+   * sentence or an action. Defaults to the plugin's display name.
+   */
+  label?: string;
+  /**
+   * Path of the catalog page relative to the plugin's page, which is
+   * `/plugins/<pluginName>`: "/providers" links to
+   * `/plugins/<pluginName>/providers`, and the plugin's route gets
+   * "providers" as `subPath`. It must start with "/" and doesn't repeat the
+   * plugin's name. Defaults to the plugin's page.
+   */
+  path?: string;
 }
 
 /** Union of all supported extension types. */

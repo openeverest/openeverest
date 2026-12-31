@@ -25,6 +25,7 @@ import { Messages, REASON_LABELS } from './instance-status.messages';
 const REASON_CREATING = 'Creating';
 const REASON_APPLYING_CHANGES = 'ApplyingChanges';
 const REASON_DELETING = 'Deleting';
+const REASON_STOPPED = 'Stopped';
 
 const PHASE_PENDING = 'Pending';
 const PHASE_PROVISIONED = 'Provisioned';
@@ -133,7 +134,7 @@ const getTone = (
   if (unattended) {
     return unattended.status === 'True' ? 'attention' : 'unknown';
   }
-  if (isInstanceConditionTrue(instance, InstanceConditionType.Suspended)) {
+  if (isInstanceConditionTrue(instance, InstanceConditionType.Stopped)) {
     return 'stopped';
   }
   if (stale) {
@@ -192,7 +193,7 @@ const getStatusText = (
 // Turns an Instance's status into what a person is shown: a tone that says
 // whether to wait or act, one status word, and whether the Instance is up.
 //
-// everestctl has the same function in Go (pkg/instancestatus), and both are
+// everestctl has the same function in Go (internal/instancestatus), and both are
 // held to the same fixtures. Nothing is inferred from how long the status
 // has not changed: when nobody attends to an Instance, core says so.
 export const getInstanceStatusDisplay = (
@@ -208,6 +209,8 @@ export const getInstanceStatusDisplay = (
   let reason = neverUp ? REASON_CREATING : REASON_APPLYING_CHANGES;
   if (unattended?.reason) {
     reason = unattended.reason;
+  } else if (tone === 'stopped' && !stale) {
+    reason = REASON_STOPPED;
   } else if (ready?.reason && !stale) {
     reason = ready.reason;
   } else if (tone === 'deleting') {

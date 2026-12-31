@@ -1,0 +1,66 @@
+An integration that builds against a checkout of OpenEverest next to it, and
+imports only the API types. Its replaces move to the modules it requires now.
+
+-- go.mod --
+module example.com/integration
+
+go 1.27.1
+
+require (
+	github.com/openeverest/openeverest/v2 v2.0.0-alpha.2
+	github.com/openeverest/provider-sdk v0.5.0
+)
+
+tool github.com/openeverest/provider-sdk
+
+replace (
+	github.com/openeverest/openeverest/v2 => ../openeverest
+	github.com/openeverest/provider-sdk => ../provider-sdk
+)
+-- types.go --
+package integration
+
+import (
+	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+)
+
+var (
+	_ monitoringv1alpha1.MonitoringClass
+	_ v1alpha1.Instance
+)
+-- want/.provider-sdk.yaml --
+# provider-sdk records here the OpenEverest version this project was last
+# migrated to and the migrations applied to it. provider-sdk migrate reads it.
+version: v2.1.0
+migrations:
+  - openeverest-modules
+  - openeverest-v1-apis
+-- want/go.mod --
+module example.com/integration
+
+go 1.27.1
+
+require (
+	github.com/openeverest/openeverest/api/v2 v2.1.0
+	github.com/openeverest/openeverest/provider-sdk/v2 v2.1.0
+)
+
+tool github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk
+
+replace (
+	github.com/openeverest/openeverest/api/v2 => ../openeverest/api
+	github.com/openeverest/openeverest/provider-sdk/v2 => ../openeverest/provider-sdk
+)
+-- want/types.go --
+package integration
+
+import (
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+)
+
+var (
+	_ monitoringv1.MonitoringClass
+	_ oecorev1.Instance
+)

@@ -1,4 +1,4 @@
-# @percona/design
+# @openeverest/design
 
 ## 1.1.0
 

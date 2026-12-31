@@ -17,6 +17,7 @@ package reconciler
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -24,7 +25,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,10 +35,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // The tests in this file run against a real API server, as server-side
@@ -60,7 +63,7 @@ func TestMain(m *testing.M) {
 }
 
 // apiServerClient returns a client of the shared test API server, which
-// serves the CRDs of config/crd/bases, and a namespace of its own.
+// serves the CRDs of api/crds, and a namespace of its own.
 func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn // the client interface is what tests use
 	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -69,7 +72,7 @@ func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn //
 	s := &sharedAPIServer
 	s.once.Do(func() {
 		s.env = &envtest.Environment{
-			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "api", "crds")},
 			ErrorIfCRDPathMissing: true,
 		}
 		// Without snapshots of the watch cache, a list at an exact resource
@@ -91,7 +94,7 @@ func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn //
 // apiShippedManifest is a class as provider-sdk generates it: the API
 // server defaults its tls.insecureSkipVerify and re-encodes its schemas.
 const apiShippedManifest = `
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: envtest-pbm
@@ -102,7 +105,7 @@ spec:
   executionMode: ProviderManaged
   providerManaged:
     providerRef: {name: envtest-provider}
-    supportsPITR: true
+    pitr: Supported
     limits: {maxPITREnabledStorages: 1}
   backupStorageClasses:
   - name: s3
@@ -129,28 +132,28 @@ func TestAPIServer_ClaimRoundTrip(t *testing.T) {
 	t.Parallel()
 	c, _ := apiServerClient(t)
 
-	var shipped backupv1alpha1.BackupClass
+	var shipped backupv1.BackupClass
 	require.NoError(t, yaml.Unmarshal([]byte(apiShippedManifest), &shipped))
 	require.NoError(t, c.Create(t.Context(), shipped.DeepCopy()))
 	t.Cleanup(func() { _ = c.Delete(t.Context(), shipped.DeepCopy()) })
 
-	r := &backupClassClaimReconciler{client: c, provider: "envtest-provider", shipped: []backupv1alpha1.BackupClass{shipped}}
-	claim := func() (*backupv1alpha1.BackupClass, *metav1.Condition) {
+	r := &backupClassClaimReconciler{client: c, provider: "envtest-provider", shipped: []backupv1.BackupClass{shipped}}
+	claim := func() (*backupv1.BackupClass, *metav1.Condition) {
 		t.Helper()
 		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&shipped)})
 		require.NoError(t, err)
-		got := &backupv1alpha1.BackupClass{}
+		got := &backupv1.BackupClass{}
 		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(&shipped), got))
-		cond := meta.FindStatusCondition(got.Status.Conditions, backupv1alpha1.BackupClassConditionAccepted)
+		cond := meta.FindStatusCondition(got.Status.Conditions, backupv1.BackupClassConditionAccepted)
 		require.NotNil(t, cond)
 		return got, cond
 	}
 
 	got, cond := claim()
 	require.NotNil(t, got.Spec.BackupStorageClasses[0].TLS)
-	assert.Equal(t, backupv1alpha1.TLSOptionNone, got.Spec.BackupStorageClasses[0].TLS.InsecureSkipVerify, "the API server defaulted it")
+	assert.Equal(t, backupv1.TLSOptionNone, got.Spec.BackupStorageClasses[0].TLS.InsecureSkipVerify, "the API server defaulted it")
 	assert.Equal(t, metav1.ConditionTrue, cond.Status, cond.Message)
-	assert.Equal(t, backupv1alpha1.ReasonAccepted, cond.Reason)
+	assert.Equal(t, backupv1.ReasonAccepted, cond.Reason)
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 	assert.Contains(t, statusOwners(got), contract.ProviderStatusFieldOwner("envtest-provider")+"/Apply")
 
@@ -160,12 +163,12 @@ func TestAPIServer_ClaimRoundTrip(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, cond.Status, "relabelling is no drift")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 
-	got.Spec.SupportsImport = true
+	got.Spec.BackupImport = backupv1.BackupCapabilitySupported
 	require.NoError(t, c.Update(t.Context(), got))
 	got, cond = claim()
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
-	assert.Equal(t, backupv1alpha1.ReasonSpecDrift, cond.Reason)
-	assert.Contains(t, cond.Message, "spec.supportsImport")
+	assert.Equal(t, backupv1.ReasonSpecDrift, cond.Reason)
+	assert.Contains(t, cond.Message, "spec.backupImport")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 }
 
@@ -183,12 +186,12 @@ func TestAPIServer_InstanceStatus(t *testing.T) {
 	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
 	p := &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: provider.Name}
 
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		in.Namespace = ns
 		in.Generation = 0
 		in.Spec.ProviderRef.Name = provider.Name
 		in.Spec.Version = "7.0"
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
 		in.Labels[contract.ProviderLabel] = provider.Name
 	})
 	require.NoError(t, c.Create(t.Context(), in))
@@ -197,9 +200,9 @@ func TestAPIServer_InstanceStatus(t *testing.T) {
 	// The status an earlier runtime wrote, with Update under the client's
 	// default field manager, including a condition this runtime no longer
 	// writes.
-	in.Status.Phase = v1alpha1.InstancePhasePending
+	in.Status.Phase = oecorev1.InstancePhasePending
 	in.Status.Conditions = []metav1.Condition{{
-		Type: v1alpha1.ConditionReady, Status: metav1.ConditionFalse, Reason: "Provisioning",
+		Type: oecorev1.ConditionReady, Status: metav1.ConditionFalse, Reason: "Provisioning",
 		Message: "creating pods", LastTransitionTime: metav1.Now(),
 	}, {
 		Type: retiredCondition, Status: metav1.ConditionTrue, Reason: "Provisioning",
@@ -212,9 +215,9 @@ func TestAPIServer_InstanceStatus(t *testing.T) {
 	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	got := &v1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(t, c.Get(t.Context(), key, got))
-	assert.Equal(t, v1alpha1.InstancePhaseProvisioned, got.Status.Phase)
+	assert.Equal(t, oecorev1.InstancePhaseProvisioned, got.Status.Phase)
 	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, retiredCondition),
 		"the earlier runtime's condition is gone with its owner",
 	)
@@ -237,7 +240,138 @@ func TestAPIServer_InstanceStatus(t *testing.T) {
 	applyCoreCondition(t, c, got)
 	require.NoError(t, c.Get(t.Context(), key, got))
 	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, coreCondition().Type), "core removes its own condition")
-	assert.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady))
+	assert.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionReady))
+}
+
+// TestAPIServer_ComponentStorageSize checks, on a real API server, that the
+// storage size a provider reports is published in the component's status and
+// removed once the provider no longer reports it.
+func TestAPIServer_ComponentStorageSize(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := testProviderCR()
+	provider.Name = "envtest-storage-provider"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{
+		status: controller.Ready().WithStorageSize("engine", resource.MustParse("10Gi")),
+	}, name: provider.Name}
+
+	in := readyTestInstance(func(in *oecorev1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		in.Spec.Version = "7.0"
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+
+	r := &ProviderReconciler{provider: p, Client: c}
+	r.pods.Store(client.Reader(c))
+	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	got := &oecorev1.Instance{}
+	require.NoError(t, c.Get(t.Context(), key, got))
+	require.Len(t, got.Status.Components, 1)
+	require.NotNil(t, got.Status.Components[0].Storage)
+	require.NotNil(t, got.Status.Components[0].Storage.Size)
+	assert.Equal(t, "10Gi", got.Status.Components[0].Storage.Size.String())
+
+	p.status = controller.Ready()
+	_, err = r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	require.NoError(t, c.Get(t.Context(), key, got))
+	assert.Empty(t, got.Status.Components, "a component nothing reports on has no entry")
+}
+
+// TestAPIServer_RejectedSourcesFallBack checks that monitoring sources the
+// installed Instance CRD rejects, as happens when a provider's runtime and
+// core disagree after an upgrade, do not stop the status write: the sources
+// last written are kept, or none are published, and MonitoringConfigured
+// reports the rejection.
+func TestAPIServer_RejectedSourcesFallBack(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+	ctx := t.Context()
+
+	in := readyTestInstance(func(in *oecorev1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = "envtest-sources-provider"
+		in.Spec.Version = "7.0"
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+	})
+	require.NoError(t, c.Create(ctx, in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{
+		provider: &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: in.Spec.ProviderRef.Name},
+		Client:   c,
+	}
+	stream := oecorev1.LogStream{
+		Component: "engine", Kind: "mysql", PodSelector: map[string]string{controller.InstanceLabel: in.Name},
+		Container: "pxc", Types: []string{"server"}, Format: oecorev1.LogFormatText,
+	}
+	accepted := &oecorev1.MonitoringSources{Logs: []oecorev1.LogStream{stream}}
+	rejected := accepted.DeepCopy()
+	rejected.Logs[0].Container = strings.Repeat("c", 64)
+	configured := func(t *testing.T, got *oecorev1.Instance, fallback string) {
+		t.Helper()
+		cond := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured)
+		require.NotNil(t, cond)
+		assert.Equal(t, metav1.ConditionFalse, cond.Status)
+		assert.Equal(t, oecorev1.ReasonMonitoringSourcesRejected, cond.Reason)
+		assert.Contains(t, cond.Message, fallback)
+		assert.Contains(t, cond.Message, "logs[0].container")
+	}
+
+	// The first publication is rejected: there is nothing to keep.
+	in.Status.Version = "7.0.1"
+	in.Status.Monitoring = &oecorev1.InstanceMonitoringStatus{Sources: rejected.DeepCopy()}
+	err := r.applyStatus(ctx, in)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	require.NoError(t, r.applyStatusWithoutRejectedSources(ctx, &pass{in: in, now: time.Now()}, err))
+	got := &oecorev1.Instance{}
+	require.NoError(t, c.Get(ctx, key, got))
+	assert.Equal(t, "7.0.1", got.Status.Version, "the rest of the status is written")
+	require.NotNil(t, got.Status.Monitoring)
+	assert.Nil(t, got.Status.Monitoring.Sources)
+	configured(t, got, "publishing none")
+
+	// Sources the CRD accepts are published as usual.
+	in.Status.Monitoring.Sources = accepted.DeepCopy()
+	meta.RemoveStatusCondition(&in.Status.Conditions, oecorev1.ConditionMonitoringConfigured)
+	require.NoError(t, r.applyStatus(ctx, in))
+	require.NoError(t, c.Get(ctx, key, got))
+	assert.Equal(t, accepted, got.Status.Monitoring.Sources)
+	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionMonitoringConfigured))
+
+	// Rejected ones leave the published ones in place.
+	stored := *got.Status.DeepCopy()
+	in.Status.Version = "7.0.2"
+	in.Status.Monitoring.Sources = rejected.DeepCopy()
+	err = r.applyStatus(ctx, in)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	require.NoError(t, r.applyStatusWithoutRejectedSources(ctx, &pass{in: in, stored: stored, now: time.Now()}, err))
+	require.NoError(t, c.Get(ctx, key, got))
+	assert.Equal(t, "7.0.2", got.Status.Version, "the rest of the status is written")
+	assert.Equal(t, accepted, got.Status.Monitoring.Sources)
+	configured(t, got, "keeping the previously published ones")
+
+	// A status that is invalid for another reason is not retried.
+	in.Status.Monitoring.Sources = accepted.DeepCopy()
+	in.Status.Conditions = append(in.Status.Conditions, metav1.Condition{
+		Type: oecorev1.ConditionReady, Status: "Maybe", Reason: "Invalid", LastTransitionTime: metav1.Now(),
+	})
+	err = r.applyStatus(ctx, in)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	err = r.applyStatusWithoutRejectedSources(ctx, &pass{in: in, stored: stored, now: time.Now()}, err)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	assert.Nil(t, in.Status.Monitoring.Sources, "both fallbacks were tried")
 }
 
 // TestAPIServer_InstanceStatusDefaults checks that an Instance no provider
@@ -249,23 +383,23 @@ func TestAPIServer_InstanceStatusDefaults(t *testing.T) {
 	t.Parallel()
 	c, ns := apiServerClient(t)
 
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		in.Namespace = ns
 		in.Generation = 0
 		in.Finalizers = nil
 		in.Spec.ProviderRef.Name = "envtest-defaults-provider"
 		in.Spec.Version = "7.0"
-		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
 	})
 	ctx := t.Context()
 	require.NoError(t, c.Create(ctx, in))
 	key := client.ObjectKeyFromObject(in)
 
-	pending := client.MatchingFields{"status.phase": string(v1alpha1.InstancePhasePending)}
+	pending := client.MatchingFields{"status.phase": string(oecorev1.InstancePhasePending)}
 	// listed returns the name and resource version of each Instance in the
 	// namespace whose phase is Pending.
 	listed := func(t require.TestingT, raw *metav1.ListOptions) []string {
-		list := &v1alpha1.InstanceList{}
+		list := &oecorev1.InstanceList{}
 		require.NoError(t, c.List(ctx, list, client.InNamespace(ns), pending, &client.ListOptions{Raw: raw}))
 		found := make([]string, 0, len(list.Items))
 		for _, item := range list.Items {
@@ -273,12 +407,12 @@ func TestAPIServer_InstanceStatusDefaults(t *testing.T) {
 		}
 		return found
 	}
-	requireNeverReconciled := func(t *testing.T) *v1alpha1.Instance {
+	requireNeverReconciled := func(t *testing.T) *oecorev1.Instance {
 		t.Helper()
-		got := &v1alpha1.Instance{}
+		got := &oecorev1.Instance{}
 		require.NoError(t, c.Get(ctx, key, got))
 		assert.Equal(t, int64(-1), got.Status.ObservedGeneration)
-		assert.Equal(t, v1alpha1.InstancePhasePending, got.Status.Phase)
+		assert.Equal(t, oecorev1.InstancePhasePending, got.Status.Phase)
 
 		want := []string{got.Name + "@" + got.ResourceVersion}
 		assert.Equal(t, want, listed(t, &metav1.ListOptions{
@@ -296,13 +430,13 @@ func TestAPIServer_InstanceStatusDefaults(t *testing.T) {
 	created := requireNeverReconciled(t)
 
 	applyCoreCondition(t, c, in, metav1.Condition{
-		Type: v1alpha1.ConditionUnattended, Status: metav1.ConditionUnknown, Reason: v1alpha1.ReasonNotResponding,
+		Type: oecorev1.ConditionUnattended, Status: metav1.ConditionUnknown, Reason: oecorev1.ReasonNotResponding,
 		Message: "The provider has not reported on generation 1", ObservedGeneration: 1, LastTransitionTime: metav1.Now(),
 	})
 	got := requireNeverReconciled(t)
 	require.NotEqual(t, created.ResourceVersion, got.ResourceVersion, "core's status was written")
 	require.Len(t, got.Status.Conditions, 1)
-	assert.Equal(t, v1alpha1.ConditionUnattended, got.Status.Conditions[0].Type)
+	assert.Equal(t, oecorev1.ConditionUnattended, got.Status.Conditions[0].Type)
 }
 
 // retiredCondition is a condition type an earlier runtime wrote and this one
@@ -317,3 +451,116 @@ type namedTestProvider struct {
 }
 
 func (p *namedTestProvider) Name() string { return p.name }
+
+// TestAPIServer_RecordsTheTopology checks, on a real API server, that the
+// first pass records the topology an Instance that sets none resolves to,
+// without calling Sync, and that the next pass calls Sync and keeps it.
+func TestAPIServer_RecordsTheTopology(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := testProviderCR()
+	provider.Name = "envtest-topology-provider"
+	provider.Spec.Topologies = map[string]oecorev1.Topology{
+		"replicaSet": {Components: map[string]oecorev1.TopologyComponent{"engine": {}}},
+		"sharded":    {Components: map[string]oecorev1.TopologyComponent{"engine": {}}},
+	}
+	provider.Spec.DefaultTopology = "replicaSet"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: provider.Name}
+
+	in := readyTestInstance(func(in *oecorev1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{provider: p, Client: c}
+
+	res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+	got := &oecorev1.Instance{}
+	require.NoError(t, c.Get(t.Context(), key, got))
+	require.NotNil(t, got.Status.Topology)
+	assert.Equal(t, "replicaSet", got.Status.Topology.Type)
+	assert.Zero(t, p.syncs, "Sync must not run before the topology is recorded")
+	assert.Positive(t, res.RequeueAfter)
+
+	_, err = r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+	require.NoError(t, c.Get(t.Context(), key, got))
+	assert.Equal(t, 1, p.syncs)
+	assert.Equal(t, "replicaSet", got.Status.Topology.Type)
+	assert.Nil(t, got.Spec.Topology, "the spec is not filled in")
+}
+
+// TestAPIServer_StorageTypeGuard checks, on a real API server, that the
+// first pass records the storage type the CRD defaults, without calling
+// Sync; that a later change of it, which the webhook did not refuse, stalls
+// the Instance without calling the provider, naming the recorded type; and
+// that setting it back lets the provider be called again.
+func TestAPIServer_StorageTypeGuard(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := storageTypeProviderObject()
+	provider.Name = "envtest-storage-type-provider"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: provider.Name}
+
+	in := readyTestInstance(func(in *oecorev1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		// The CRD defaults the storage type to Persistent.
+		in.Spec.Components = map[string]oecorev1.ComponentSpec{"engine": {
+			Type: "valkey", Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
+		}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{provider: p, Client: c}
+	pass := func() (*oecorev1.Instance, reconcile.Result) {
+		t.Helper()
+		res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+		require.NoError(t, err)
+		got := &oecorev1.Instance{}
+		require.NoError(t, c.Get(t.Context(), key, got))
+		return got, res
+	}
+
+	got, res := pass()
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got))
+	require.NotNil(t, got.Status.Topology, "recorded in the same pass")
+	assert.Equal(t, "replication", got.Status.Topology.Type)
+	assert.Zero(t, p.syncs, "Sync must not run before the storage type is recorded")
+	assert.Positive(t, res.RequeueAfter)
+
+	got, _ = pass()
+	assert.Equal(t, 1, p.syncs)
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got))
+
+	// The webhook fails open, so a change of type can be stored.
+	got.Spec.Components["engine"] = oecorev1.ComponentSpec{Type: "valkey", Storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}}
+	require.NoError(t, c.Update(t.Context(), got))
+	got, _ = pass()
+	assert.Equal(t, 1, p.syncs, "Sync must not run")
+	ready := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonValidationFailed)
+	const refused = "spec.components[engine].storage.type: Forbidden: " +
+		"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent"
+	assert.Equal(t, refused, ready.Message)
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, oecorev1.ConditionStalled))
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got), "the record stays")
+
+	got.Spec.Components["engine"] = oecorev1.ComponentSpec{Type: "valkey", Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")}}
+	require.NoError(t, c.Update(t.Context(), got))
+	got, _ = pass()
+	assert.Equal(t, 2, p.syncs, "set back, the spec is handed to the provider")
+	requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
+}

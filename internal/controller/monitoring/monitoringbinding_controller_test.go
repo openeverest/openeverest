@@ -27,10 +27,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -46,7 +46,7 @@ func TestBindingReconcilerMaterialisesOneBindingPerEntry(t *testing.T) {
 
 	reconcileInstance(t, c)
 
-	list := &monitoringv1alpha1.MonitoringBindingList{}
+	list := &monitoringv1.MonitoringBindingList{}
 	require.NoError(t, c.List(t.Context(), list, client.InNamespace(testNamespace)))
 	assert.Len(t, list.Items, 2)
 
@@ -54,17 +54,17 @@ func TestBindingReconcilerMaterialisesOneBindingPerEntry(t *testing.T) {
 		entry       string
 		destination string
 		class       string
-		mode        corev1alpha1.MonitoringExecutionMode
+		mode        oecorev1.MonitoringExecutionMode
 		parameters  string
 	}{
-		{entry: "pmm", destination: "pmm-prod", class: "pmm", mode: corev1alpha1.MonitoringExecutionModeProviderManaged, parameters: `{"resources":{"limits":{"memory":"256Mi"}}}`},
-		{entry: "metrics", destination: "prom", class: "prometheus", mode: corev1alpha1.MonitoringExecutionModeExtensionManaged},
+		{entry: "pmm", destination: "pmm-prod", class: "pmm", mode: oecorev1.MonitoringExecutionModeProviderManaged, parameters: `{"resources":{"limits":{"memory":"256Mi"}}}`},
+		{entry: "metrics", destination: "prom", class: "prometheus", mode: oecorev1.MonitoringExecutionModeExtensionManaged},
 	}
 	for _, tt := range tests {
 		b := getBinding(t, c, tt.entry)
 		assert.Equal(t, contractmonitoring.BindingLabels(testInstance, tt.entry, tt.destination, tt.class), b.Labels)
 		assert.Equal(t, []metav1.OwnerReference{{
-			APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: testInstance, UID: testUID,
+			APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: testInstance, UID: testUID,
 			Controller: new(true), BlockOwnerDeletion: new(true),
 		}}, b.OwnerReferences,
 		)
@@ -80,7 +80,7 @@ func TestBindingReconcilerMaterialisesOneBindingPerEntry(t *testing.T) {
 		}
 		accepted := findAccepted(t, b.Status.Conditions)
 		assert.Equal(t, metav1.ConditionTrue, accepted.Status)
-		assert.Equal(t, monitoringv1alpha1.ReasonAccepted, accepted.Reason)
+		assert.Equal(t, monitoringv1.ReasonAccepted, accepted.Reason)
 		assert.Equal(t, "resolved to "+string(tt.mode), accepted.Message)
 	}
 }
@@ -89,11 +89,11 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 	t.Parallel()
 
 	otel := newDestination("otel", "otel")
-	unclaimed := &monitoringv1alpha1.MonitoringClass{
+	unclaimed := &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "otel"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName:   "example.com/otel",
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{},
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{},
 		},
 	}
 	staleClaim := prometheusClass()
@@ -119,10 +119,10 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		provider    *corev1alpha1.Provider
+		provider    *oecorev1.Provider
 		noProvider  bool
 		objects     []client.Object
-		entries     []corev1alpha1.InstanceMonitoringDestination
+		entries     []oecorev1.InstanceMonitoringDestination
 		check       string
 		wantReason  string
 		wantMessage string
@@ -131,27 +131,27 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 		{
 			name:        "destination not found",
 			provider:    pxcProvider(),
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "missing")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("pmm", "missing")},
 			check:       "pmm",
-			wantReason:  monitoringv1alpha1.ReasonDestinationNotFound,
+			wantReason:  monitoringv1.ReasonDestinationNotFound,
 			wantMessage: `MonitoringDestination "missing" not found`,
 		},
 		{
 			name:        "class not found",
 			provider:    pxcProvider(),
 			objects:     []client.Object{newDestination("orphan", "gone")},
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("metrics", "orphan")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("metrics", "orphan")},
 			check:       "metrics",
-			wantReason:  monitoringv1alpha1.ReasonClassNotFound,
+			wantReason:  monitoringv1.ReasonClassNotFound,
 			wantMessage: `MonitoringClass "gone" not found`,
 		},
 		{
 			name:        "class not claimed",
 			provider:    pxcProvider(),
 			objects:     []client.Object{otel, unclaimed},
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("traces", "otel")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("traces", "otel")},
 			check:       "traces",
-			wantReason:  monitoringv1alpha1.ReasonClassNotAccepted,
+			wantReason:  monitoringv1.ReasonClassNotAccepted,
 			wantMessage: `no controller has claimed MonitoringClass "otel"`,
 			wantClass:   "otel",
 		},
@@ -159,9 +159,9 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 			name:        "class claimed at an older generation",
 			provider:    pxcProvider(),
 			objects:     []client.Object{staleDestination, staleClaim},
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("metrics", "prometheus-stale")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("metrics", "prometheus-stale")},
 			check:       "metrics",
-			wantReason:  monitoringv1alpha1.ReasonClassNotAccepted,
+			wantReason:  monitoringv1.ReasonClassNotAccepted,
 			wantMessage: `no controller has claimed MonitoringClass "prometheus-stale"`,
 			wantClass:   "prometheus-stale",
 		},
@@ -169,18 +169,18 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 			name:        "provider not found",
 			provider:    pxcProvider(),
 			noProvider:  true,
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-prod")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-prod")},
 			check:       "pmm",
-			wantReason:  monitoringv1alpha1.ReasonProviderNotFound,
+			wantReason:  monitoringv1.ReasonProviderNotFound,
 			wantMessage: `Provider "percona-xtradb-cluster" not found`,
 			wantClass:   "pmm",
 		},
 		{
 			name:        "parameters rejected by the instance schema",
 			provider:    pxcProvider(),
-			entries:     []corev1alpha1.InstanceMonitoringDestination{badParameters},
+			entries:     []oecorev1.InstanceMonitoringDestination{badParameters},
 			check:       "pmm",
-			wantReason:  monitoringv1alpha1.ReasonInvalidParameters,
+			wantReason:  monitoringv1.ReasonInvalidParameters,
 			wantMessage: `parameters rejected by the instanceParametersSchema of MonitoringClass "pmm": `,
 			wantClass:   "pmm",
 		},
@@ -188,28 +188,28 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 			name:        "no parameters although the instance schema requires one",
 			provider:    pxcProvider(),
 			objects:     []client.Object{sized, sizedDestination},
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-sized")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-sized")},
 			check:       "pmm",
-			wantReason:  monitoringv1alpha1.ReasonInvalidParameters,
+			wantReason:  monitoringv1.ReasonInvalidParameters,
 			wantMessage: "(root): resources is required",
 			wantClass:   "pmm-sized",
 		},
 		{
 			name:        "provider without the integration",
 			provider:    kserveProvider(),
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-prod")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-prod")},
 			check:       "pmm",
-			wantReason:  monitoringv1alpha1.ReasonIntegrationUnsupported,
-			wantMessage: `Provider "provider-kserve" does not declare integration "pmm"`,
+			wantReason:  monitoringv1.ReasonIntegrationUnsupported,
+			wantMessage: `Provider "kserve" does not declare integration "pmm"`,
 			wantClass:   "pmm",
 		},
 		{
 			name:        "provider does not render the destination's mode",
 			provider:    pxcProvider(),
 			objects:     []client.Object{twoModes, basicAuthDestination},
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-basic")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-basic")},
 			check:       "pmm",
-			wantReason:  monitoringv1alpha1.ReasonAuthModeUnsupported,
+			wantReason:  monitoringv1.ReasonAuthModeUnsupported,
 			wantMessage: `Provider "percona-xtradb-cluster" does not render authentication mode "BasicAuth" for integration "pmm"`,
 			wantClass:   "pmm-basic",
 		},
@@ -217,18 +217,18 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 			name:        "integration already used by another entry",
 			provider:    pxcProvider(),
 			objects:     []client.Object{pmmDestination("pmm-staging")},
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-prod"), entry("pmm-staging", "pmm-staging")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-prod"), entry("pmm-staging", "pmm-staging")},
 			check:       "pmm-staging",
-			wantReason:  monitoringv1alpha1.ReasonIntegrationInUse,
+			wantReason:  monitoringv1.ReasonIntegrationInUse,
 			wantMessage: `integration "pmm" is already fulfilled by entry "pmm"`,
 			wantClass:   "pmm",
 		},
 		{
 			name:        "no component exposes metrics",
 			provider:    pgProvider(),
-			entries:     []corev1alpha1.InstanceMonitoringDestination{entry("metrics", "prom")},
+			entries:     []oecorev1.InstanceMonitoringDestination{entry("metrics", "prom")},
 			check:       "metrics",
-			wantReason:  monitoringv1alpha1.ReasonIncompatible,
+			wantReason:  monitoringv1.ReasonIncompatible,
 			wantMessage: `no component satisfies the requirements of MonitoringClass "prometheus"`,
 			wantClass:   "prometheus",
 		},
@@ -257,10 +257,10 @@ func TestBindingReconcilerRejectsEntry(t *testing.T) {
 			assert.Empty(t, b.Spec.ExecutionMode)
 			if tt.wantClass == "" {
 				assert.Nil(t, b.Spec.ClassRef)
-				assert.NotContains(t, b.Labels, monitoringv1alpha1.BindingClassLabel)
+				assert.NotContains(t, b.Labels, monitoringv1.BindingClassLabel)
 			} else {
 				assert.Equal(t, &common.ObjectRef{Name: tt.wantClass}, b.Spec.ClassRef)
-				assert.Equal(t, tt.wantClass, b.Labels[monitoringv1alpha1.BindingClassLabel])
+				assert.Equal(t, tt.wantClass, b.Labels[monitoringv1.BindingClassLabel])
 			}
 		})
 	}
@@ -273,16 +273,16 @@ func TestBindingReconcilerSelectsMode(t *testing.T) {
 	oldAgent.Spec.ProviderManaged.AgentVersion = "2.44.0"
 	withoutPodMetadata := psmdbProvider()
 	mongod := withoutPodMetadata.Spec.Monitoring.ComponentTypes["mongod"]
-	mongod.PodMetadata = corev1alpha1.PodMetadataNone
+	mongod.PodMetadata = oecorev1.PodMetadataNone
 	withoutPodMetadata.Spec.Monitoring.ComponentTypes["mongod"] = mongod
 
 	tests := []struct {
 		name        string
-		provider    *corev1alpha1.Provider
-		class       *monitoringv1alpha1.MonitoringClass
-		destination *monitoringv1alpha1.MonitoringDestination
-		entry       corev1alpha1.InstanceMonitoringDestination
-		wantMode    corev1alpha1.MonitoringExecutionMode
+		provider    *oecorev1.Provider
+		class       *monitoringv1.MonitoringClass
+		destination *monitoringv1.MonitoringDestination
+		entry       oecorev1.InstanceMonitoringDestination
+		wantMode    oecorev1.MonitoringExecutionMode
 		wantReason  string
 		wantMessage string
 	}{
@@ -292,7 +292,7 @@ func TestBindingReconcilerSelectsMode(t *testing.T) {
 			class:       hybridPMMClass(),
 			destination: pmmDestination("pmm-prod"),
 			entry:       entry("pmm", "pmm-prod"),
-			wantMode:    corev1alpha1.MonitoringExecutionModeProviderManaged,
+			wantMode:    oecorev1.MonitoringExecutionModeProviderManaged,
 		},
 		{
 			name:        "ExtensionManaged when the provider lacks the integration",
@@ -300,7 +300,7 @@ func TestBindingReconcilerSelectsMode(t *testing.T) {
 			class:       hybridPMMClass(),
 			destination: pmmDestination("pmm-prod"),
 			entry:       entry("pmm", "pmm-prod"),
-			wantMode:    corev1alpha1.MonitoringExecutionModeExtensionManaged,
+			wantMode:    oecorev1.MonitoringExecutionModeExtensionManaged,
 		},
 		{
 			name:        "agent version outside the provider's range",
@@ -308,7 +308,7 @@ func TestBindingReconcilerSelectsMode(t *testing.T) {
 			class:       oldAgent,
 			destination: pmmDestination("pmm-prod"),
 			entry:       entry("pmm", "pmm-prod"),
-			wantReason:  monitoringv1alpha1.ReasonIncompatible,
+			wantReason:  monitoringv1.ReasonIncompatible,
 			wantMessage: `MonitoringClass "pmm" agentVersion 2.44.0 is outside the range ">=3.0.0 <4.0.0" Provider "percona-xtradb-cluster" supports`,
 		},
 		{
@@ -317,7 +317,7 @@ func TestBindingReconcilerSelectsMode(t *testing.T) {
 			class:       annotationDiscoveryClass(),
 			destination: newDestination("coroot", "coroot"),
 			entry:       entry("apm", "coroot"),
-			wantMode:    corev1alpha1.MonitoringExecutionModeExtensionManaged,
+			wantMode:    oecorev1.MonitoringExecutionModeExtensionManaged,
 		},
 		{
 			name:        "no component of a kind the class lists",
@@ -325,7 +325,7 @@ func TestBindingReconcilerSelectsMode(t *testing.T) {
 			class:       annotationDiscoveryClass(),
 			destination: newDestination("coroot", "coroot"),
 			entry:       entry("apm", "coroot"),
-			wantReason:  monitoringv1alpha1.ReasonKindUnsupported,
+			wantReason:  monitoringv1.ReasonKindUnsupported,
 			wantMessage: `no component is of a kind MonitoringClass "coroot" supports (mongodb, postgresql); found haproxy, mysql`,
 		},
 		{
@@ -334,7 +334,7 @@ func TestBindingReconcilerSelectsMode(t *testing.T) {
 			class:       annotationDiscoveryClass(),
 			destination: newDestination("coroot", "coroot"),
 			entry:       entry("apm", "coroot"),
-			wantReason:  monitoringv1alpha1.ReasonPodMetadataUnsupported,
+			wantReason:  monitoringv1.ReasonPodMetadataUnsupported,
 			wantMessage: `MonitoringClass "coroot" requests pod annotations, which Provider "percona-server-mongodb" does not render into the pods of mongod (podMetadata is not Supported)`,
 		},
 	}
@@ -368,7 +368,7 @@ func TestBindingReconcilerNeverChangesModeOnItsOwn(t *testing.T) {
 		provider.Spec.Monitoring.Integrations = nil
 		c := newFakeClient(t, provider, hybridPMMClass(), pmmDestination("pmm-prod"), newInstance(provider, entry("pmm", "pmm-prod")))
 		reconcileInstance(t, c)
-		require.Equal(t, corev1alpha1.MonitoringExecutionModeExtensionManaged, getBinding(t, c, "pmm").Spec.ExecutionMode)
+		require.Equal(t, oecorev1.MonitoringExecutionModeExtensionManaged, getBinding(t, c, "pmm").Spec.ExecutionMode)
 
 		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(provider), provider))
 		provider.Spec.Monitoring.Integrations = pmmIntegration()
@@ -376,7 +376,7 @@ func TestBindingReconcilerNeverChangesModeOnItsOwn(t *testing.T) {
 		reconcileInstance(t, c)
 
 		b := getBinding(t, c, "pmm")
-		assert.Equal(t, corev1alpha1.MonitoringExecutionModeExtensionManaged, b.Spec.ExecutionMode)
+		assert.Equal(t, oecorev1.MonitoringExecutionModeExtensionManaged, b.Spec.ExecutionMode)
 		assert.Equal(t, metav1.ConditionTrue, findAccepted(t, b.Status.Conditions).Status)
 	})
 
@@ -385,7 +385,7 @@ func TestBindingReconcilerNeverChangesModeOnItsOwn(t *testing.T) {
 		provider := pxcProvider()
 		c := newFakeClient(t, provider, hybridPMMClass(), pmmDestination("pmm-prod"), newInstance(provider, entry("pmm", "pmm-prod")))
 		reconcileInstance(t, c)
-		require.Equal(t, corev1alpha1.MonitoringExecutionModeProviderManaged, getBinding(t, c, "pmm").Spec.ExecutionMode)
+		require.Equal(t, oecorev1.MonitoringExecutionModeProviderManaged, getBinding(t, c, "pmm").Spec.ExecutionMode)
 
 		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(provider), provider))
 		provider.Spec.Monitoring.Integrations = nil
@@ -393,10 +393,10 @@ func TestBindingReconcilerNeverChangesModeOnItsOwn(t *testing.T) {
 		reconcileInstance(t, c)
 
 		b := getBinding(t, c, "pmm")
-		assert.Equal(t, corev1alpha1.MonitoringExecutionModeProviderManaged, b.Spec.ExecutionMode)
+		assert.Equal(t, oecorev1.MonitoringExecutionModeProviderManaged, b.Spec.ExecutionMode)
 		accepted := findAccepted(t, b.Status.Conditions)
 		assert.Equal(t, metav1.ConditionFalse, accepted.Status)
-		assert.Equal(t, monitoringv1alpha1.ReasonIntegrationUnsupported, accepted.Reason)
+		assert.Equal(t, monitoringv1.ReasonIntegrationUnsupported, accepted.Reason)
 		assert.Equal(t, `Provider "percona-xtradb-cluster" does not declare integration "pmm"`, accepted.Message)
 	})
 
@@ -412,12 +412,12 @@ func TestBindingReconcilerNeverChangesModeOnItsOwn(t *testing.T) {
 		reconcileInstance(t, c)
 
 		b := getBinding(t, c, "metrics")
-		assert.Equal(t, corev1alpha1.MonitoringExecutionModeExtensionManaged, b.Spec.ExecutionMode)
+		assert.Equal(t, oecorev1.MonitoringExecutionModeExtensionManaged, b.Spec.ExecutionMode)
 		assert.Equal(t, &common.ObjectRef{Name: "prometheus"}, b.Spec.ClassRef)
-		assert.Equal(t, "prometheus", b.Labels[monitoringv1alpha1.BindingClassLabel])
+		assert.Equal(t, "prometheus", b.Labels[monitoringv1.BindingClassLabel])
 		accepted := findAccepted(t, b.Status.Conditions)
 		assert.Equal(t, metav1.ConditionFalse, accepted.Status)
-		assert.Equal(t, monitoringv1alpha1.ReasonIncompatible, accepted.Reason)
+		assert.Equal(t, monitoringv1.ReasonIncompatible, accepted.Reason)
 		assert.Equal(t, `binding was created for MonitoringClass "prometheus" but MonitoringDestination "scrape" now references "victoriametrics"`, accepted.Message)
 	})
 }
@@ -433,7 +433,7 @@ func TestBindingReconcilerRecreatesBindingForChangedEntry(t *testing.T) {
 		)
 		reconcileInstance(t, c)
 
-		updateInstance(t, c, func(in *corev1alpha1.Instance) {
+		updateInstance(t, c, func(in *oecorev1.Instance) {
 			in.Spec.Monitoring.Destinations[0].DestinationRef.Name = "vm"
 		})
 		reconcileInstance(t, c)
@@ -453,18 +453,18 @@ func TestBindingReconcilerKeepsIntegrationWithItsExistingBinding(t *testing.T) {
 	)
 	reconcileInstance(t, c)
 
-	updateInstance(t, c, func(in *corev1alpha1.Instance) {
-		in.Spec.Monitoring.Destinations = append([]corev1alpha1.InstanceMonitoringDestination{entry("staging", "pmm-staging")},
+	updateInstance(t, c, func(in *oecorev1.Instance) {
+		in.Spec.Monitoring.Destinations = append([]oecorev1.InstanceMonitoringDestination{entry("staging", "pmm-staging")},
 			in.Spec.Monitoring.Destinations...,
 		)
 	})
 	reconcileInstance(t, c)
 
 	kept := getBinding(t, c, "pmm")
-	assert.Equal(t, corev1alpha1.MonitoringExecutionModeProviderManaged, kept.Spec.ExecutionMode)
+	assert.Equal(t, oecorev1.MonitoringExecutionModeProviderManaged, kept.Spec.ExecutionMode)
 	assert.Equal(t, metav1.ConditionTrue, findAccepted(t, kept.Status.Conditions).Status)
 	added := findAccepted(t, getBinding(t, c, "staging").Status.Conditions)
-	assert.Equal(t, monitoringv1alpha1.ReasonIntegrationInUse, added.Reason)
+	assert.Equal(t, monitoringv1.ReasonIntegrationInUse, added.Reason)
 	assert.Equal(t, `integration "pmm" is already fulfilled by entry "pmm"`, added.Message)
 }
 
@@ -476,19 +476,19 @@ func TestBindingReconcilerHeldBindingKeepsItsIntegration(t *testing.T) {
 	reconcileInstance(t, c)
 
 	require.NoError(t, c.Delete(t.Context(), pmmDestination("pmm-prod")))
-	updateInstance(t, c, func(in *corev1alpha1.Instance) {
+	updateInstance(t, c, func(in *oecorev1.Instance) {
 		in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, entry("staging", "pmm-staging"))
 	})
 	reconcileInstance(t, c)
 
 	held := getBinding(t, c, "pmm")
-	assert.Equal(t, corev1alpha1.MonitoringExecutionModeProviderManaged, held.Spec.ExecutionMode)
-	assert.Equal(t, monitoringv1alpha1.ReasonDestinationNotFound, findAccepted(t, held.Status.Conditions).Reason)
+	assert.Equal(t, oecorev1.MonitoringExecutionModeProviderManaged, held.Spec.ExecutionMode)
+	assert.Equal(t, monitoringv1.ReasonDestinationNotFound, findAccepted(t, held.Status.Conditions).Reason)
 	added := getBinding(t, c, "staging")
 	assert.Empty(t, added.Spec.ExecutionMode)
 	accepted := findAccepted(t, added.Status.Conditions)
 	assert.Equal(t, metav1.ConditionFalse, accepted.Status)
-	assert.Equal(t, monitoringv1alpha1.ReasonIntegrationInUse, accepted.Reason)
+	assert.Equal(t, monitoringv1.ReasonIntegrationInUse, accepted.Reason)
 	assert.Equal(t, `integration "pmm" is already fulfilled by entry "pmm"`, accepted.Message)
 }
 
@@ -497,7 +497,7 @@ func TestBindingReconcilerResolvesOnceDestinationAppears(t *testing.T) {
 	c := newFakeClient(t, pxcProvider(), prometheusClass(), newInstance(pxcProvider(), entry("metrics", "prom")))
 	reconcileInstance(t, c)
 	pending := getBinding(t, c, "metrics")
-	require.Equal(t, monitoringv1alpha1.ReasonDestinationNotFound, findAccepted(t, pending.Status.Conditions).Reason)
+	require.Equal(t, monitoringv1.ReasonDestinationNotFound, findAccepted(t, pending.Status.Conditions).Reason)
 	require.Nil(t, pending.Spec.ClassRef)
 	require.Empty(t, pending.Spec.ExecutionMode)
 
@@ -506,11 +506,11 @@ func TestBindingReconcilerResolvesOnceDestinationAppears(t *testing.T) {
 
 	b := getBinding(t, c, "metrics")
 	assert.Equal(t, &common.ObjectRef{Name: "prometheus"}, b.Spec.ClassRef)
-	assert.Equal(t, corev1alpha1.MonitoringExecutionModeExtensionManaged, b.Spec.ExecutionMode)
+	assert.Equal(t, oecorev1.MonitoringExecutionModeExtensionManaged, b.Spec.ExecutionMode)
 	assert.Equal(t, contractmonitoring.BindingLabels(testInstance, "metrics", "prom", "prometheus"), b.Labels)
 	accepted := findAccepted(t, b.Status.Conditions)
 	assert.Equal(t, metav1.ConditionTrue, accepted.Status)
-	assert.Equal(t, monitoringv1alpha1.ReasonAccepted, accepted.Reason)
+	assert.Equal(t, monitoringv1.ReasonAccepted, accepted.Reason)
 	assert.Equal(t, int64(2), accepted.ObservedGeneration)
 }
 
@@ -529,7 +529,7 @@ func TestBindingReconcilerLeavesUnchangedBindingsAlone(t *testing.T) {
 
 func TestBindingReconcilerEnqueuesInstances(t *testing.T) {
 	t.Parallel()
-	instance := func(namespace, name string, provider *corev1alpha1.Provider, entries ...corev1alpha1.InstanceMonitoringDestination) *corev1alpha1.Instance {
+	instance := func(namespace, name string, provider *oecorev1.Provider, entries ...oecorev1.InstanceMonitoringDestination) *oecorev1.Instance {
 		in := newInstance(provider, entries...)
 		in.Namespace, in.Name = namespace, name
 		return in
@@ -591,21 +591,21 @@ func TestBindingReconcilerFollowsEntryParameters(t *testing.T) {
 	t.Parallel()
 	pmm := entry("pmm", "pmm-prod")
 	pmm.Parameters = raw(`{"resources":{"limits":{"memory":"512Mi"}}}`)
-	existing := &monitoringv1alpha1.MonitoringBinding{
+	existing := &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       contractmonitoring.BindingName(testInstance, "pmm"),
 			Namespace:  testNamespace,
 			Generation: 3,
 			Labels:     contractmonitoring.BindingLabels(testInstance, "pmm", "pmm-prod", "pmm"),
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: testInstance, UID: testUID, Controller: new(true),
+				APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: testInstance, UID: testUID, Controller: new(true),
 			}},
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
+		Spec: monitoringv1.MonitoringBindingSpec{
 			InstanceRef:    common.ObjectRef{Name: testInstance},
 			DestinationRef: common.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: "pmm-prod"},
 			ClassRef:       &common.ObjectRef{Name: "pmm"},
-			ExecutionMode:  corev1alpha1.MonitoringExecutionModeProviderManaged,
+			ExecutionMode:  oecorev1.MonitoringExecutionModeProviderManaged,
 			Parameters:     raw(`{"resources":{"limits":{"memory":"256Mi"}}}`),
 		},
 	}
@@ -623,7 +623,7 @@ func TestBindingReconcilerFollowsEntryParameters(t *testing.T) {
 
 func TestBindingReconcilerDeletesStaleBindings(t *testing.T) {
 	t.Parallel()
-	foreign := &monitoringv1alpha1.MonitoringBinding{
+	foreign := &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "orders-handmade",
 			Namespace: testNamespace,
@@ -635,12 +635,12 @@ func TestBindingReconcilerDeletesStaleBindings(t *testing.T) {
 	)
 	reconcileInstance(t, c)
 
-	updateInstance(t, c, func(in *corev1alpha1.Instance) {
+	updateInstance(t, c, func(in *oecorev1.Instance) {
 		in.Spec.Monitoring.Destinations = in.Spec.Monitoring.Destinations[:1]
 	})
 	reconcileInstance(t, c)
 
-	list := &monitoringv1alpha1.MonitoringBindingList{}
+	list := &monitoringv1.MonitoringBindingList{}
 	require.NoError(t, c.List(t.Context(), list, client.InNamespace(testNamespace)))
 	names := make([]string, 0, len(list.Items))
 	for _, b := range list.Items {
@@ -656,44 +656,44 @@ func TestBindingReconcilerWritesReady(t *testing.T) {
 	const probeMessage = `GET https://pmm.example.com/v1/server/version: 401, Secret "pmm-prod-credentials"`
 	type want struct {
 		status  metav1.ConditionStatus
-		reason  monitoringv1alpha1.BindingReadyReason
+		reason  monitoringv1.BindingReadyReason
 		message string
 	}
 	tests := []struct {
 		name string
 		// configured is the executor's report, none when empty.
-		configured monitoringv1alpha1.ConfiguredReason
+		configured monitoringv1.ConfiguredReason
 		// destination is the destination's Ready reason, none when empty.
-		destination monitoringv1alpha1.ReadyReason
+		destination monitoringv1.ReadyReason
 		want        want
 	}{
 		{
 			name:        "configured and the destination is ready",
-			configured:  monitoringv1alpha1.ReasonAgentTLSNotVerified,
-			destination: monitoringv1alpha1.ReasonReady,
-			want:        want{metav1.ConditionTrue, monitoringv1alpha1.ReasonBindingReady, `Configured, and MonitoringDestination "pmm-prod" is Ready`},
+			configured:  monitoringv1.ReasonAgentTLSNotVerified,
+			destination: monitoringv1.ReasonReady,
+			want:        want{metav1.ConditionTrue, monitoringv1.ReasonBindingReady, `Configured, and MonitoringDestination "pmm-prod" is Ready`},
 		},
 		{
 			name:        "configured but the destination rejects the credentials",
-			configured:  monitoringv1alpha1.ReasonAgentTLSNotVerified,
-			destination: monitoringv1alpha1.ReasonUnauthorized,
-			want:        want{metav1.ConditionFalse, monitoringv1alpha1.ReasonDestinationNotReady, `MonitoringDestination "pmm-prod" is not Ready (Unauthorized)`},
+			configured:  monitoringv1.ReasonAgentTLSNotVerified,
+			destination: monitoringv1.ReasonUnauthorized,
+			want:        want{metav1.ConditionFalse, monitoringv1.ReasonDestinationNotReady, `MonitoringDestination "pmm-prod" is not Ready (Unauthorized)`},
 		},
 		{
 			name:        "not configured",
-			configured:  monitoringv1alpha1.ReasonRenderFailed,
-			destination: monitoringv1alpha1.ReasonReady,
-			want:        want{metav1.ConditionFalse, monitoringv1alpha1.ReasonBindingNotConfigured, "Binding is not Configured (RenderFailed)"},
+			configured:  monitoringv1.ReasonRenderFailed,
+			destination: monitoringv1.ReasonReady,
+			want:        want{metav1.ConditionFalse, monitoringv1.ReasonBindingNotConfigured, "Binding is not Configured (RenderFailed)"},
 		},
 		{
 			name:        "the executor has not reported",
-			destination: monitoringv1alpha1.ReasonReady,
-			want:        want{metav1.ConditionUnknown, monitoringv1alpha1.ReasonBindingReadyPending, "Waiting for the binding to be Configured"},
+			destination: monitoringv1.ReasonReady,
+			want:        want{metav1.ConditionUnknown, monitoringv1.ReasonBindingReadyPending, "Waiting for the binding to be Configured"},
 		},
 		{
 			name:       "the destination has not been probed",
-			configured: monitoringv1alpha1.ReasonConfigured,
-			want:       want{metav1.ConditionUnknown, monitoringv1alpha1.ReasonBindingReadyPending, `Waiting for MonitoringDestination "pmm-prod" to report Ready`},
+			configured: monitoringv1.ReasonConfigured,
+			want:       want{metav1.ConditionUnknown, monitoringv1.ReasonBindingReadyPending, `Waiting for MonitoringDestination "pmm-prod" to report Ready`},
 		},
 	}
 	for _, tt := range tests {
@@ -702,7 +702,7 @@ func TestBindingReconcilerWritesReady(t *testing.T) {
 			dst := pmmDestination("pmm-prod")
 			if tt.destination != "" {
 				dst.Status.Conditions = []metav1.Condition{{
-					Type: monitoringv1alpha1.MonitoringDestinationConditionReady, Status: tt.destination.Status(), Reason: string(tt.destination),
+					Type: monitoringv1.MonitoringDestinationConditionReady, Status: tt.destination.Status(), Reason: string(tt.destination),
 					Message: probeMessage, ObservedGeneration: dst.Generation, LastTransitionTime: metav1.Now(),
 				}}
 			}
@@ -714,9 +714,9 @@ func TestBindingReconcilerWritesReady(t *testing.T) {
 			}
 
 			b := getBinding(t, c, "pmm")
-			ready := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionReady)
+			ready := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionReady)
 			require.NotNil(t, ready)
-			assert.Equal(t, tt.want, want{ready.Status, monitoringv1alpha1.BindingReadyReason(ready.Reason), ready.Message})
+			assert.Equal(t, tt.want, want{ready.Status, monitoringv1.BindingReadyReason(ready.Reason), ready.Message})
 			assert.Equal(t, b.Generation, ready.ObservedGeneration)
 			accepted := findAccepted(t, b.Status.Conditions)
 			assert.Equal(t, metav1.ConditionTrue, accepted.Status, "writing Ready leaves Accepted alone")
@@ -728,55 +728,55 @@ func TestBindingReconcilerFollowsDestinationReadiness(t *testing.T) {
 	t.Parallel()
 	dst := pmmDestination("pmm-prod")
 	dst.Status.Conditions = []metav1.Condition{{
-		Type: monitoringv1alpha1.MonitoringDestinationConditionReady, Status: metav1.ConditionTrue, Reason: string(monitoringv1alpha1.ReasonReady),
+		Type: monitoringv1.MonitoringDestinationConditionReady, Status: metav1.ConditionTrue, Reason: string(monitoringv1.ReasonReady),
 		ObservedGeneration: dst.Generation, LastTransitionTime: metav1.Now(),
 	}}
 	c := newFakeClient(t, pxcProvider(), pmmClass(), dst, newInstance(pxcProvider(), entry("pmm", "pmm-prod")))
 	reconcileInstance(t, c)
-	reportConfigured(t, c, "pmm", monitoringv1alpha1.ReasonConfigured)
+	reportConfigured(t, c, "pmm", monitoringv1.ReasonConfigured)
 	reconcileInstance(t, c)
 	require.Equal(t, metav1.ConditionTrue,
-		meta.FindStatusCondition(getBinding(t, c, "pmm").Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionReady).Status,
+		meta.FindStatusCondition(getBinding(t, c, "pmm").Status.Conditions, monitoringv1.MonitoringBindingConditionReady).Status,
 	)
 
 	// The token is revoked: the class controller's probe is rejected.
-	stored := &monitoringv1alpha1.MonitoringDestination{}
+	stored := &monitoringv1.MonitoringDestination{}
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: "pmm-prod"}, stored))
 	require.NoError(t, ssa.ApplyCondition(t.Context(), c, stored, stored.Status.Conditions, "openeverest.io/monitoring-pmm",
-		ssa.NewCondition(stored, monitoringv1alpha1.MonitoringDestinationConditionReady, metav1.ConditionFalse,
-			string(monitoringv1alpha1.ReasonUnauthorized), "401",
+		ssa.NewCondition(stored, monitoringv1.MonitoringDestinationConditionReady, metav1.ConditionFalse,
+			string(monitoringv1.ReasonUnauthorized), "401",
 		),
 	))
 	reconcileInstance(t, c)
 
 	b := getBinding(t, c, "pmm")
-	ready := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionReady)
+	ready := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionReady)
 	require.NotNil(t, ready)
 	assert.Equal(t, metav1.ConditionFalse, ready.Status)
-	assert.Equal(t, string(monitoringv1alpha1.ReasonDestinationNotReady), ready.Reason)
-	configured := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionConfigured)
+	assert.Equal(t, string(monitoringv1.ReasonDestinationNotReady), ready.Reason)
+	configured := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionConfigured)
 	require.NotNil(t, configured)
 	assert.Equal(t, metav1.ConditionTrue, configured.Status, "Configured still means the configuration was handed over")
 }
 
 func TestBindingConfiguredChanged(t *testing.T) {
 	t.Parallel()
-	binding := func(conditions ...metav1.Condition) *monitoringv1alpha1.MonitoringBinding {
-		return &monitoringv1alpha1.MonitoringBinding{
+	binding := func(conditions ...metav1.Condition) *monitoringv1.MonitoringBinding {
+		return &monitoringv1.MonitoringBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: "orders-pmm", Namespace: testNamespace, Generation: 2},
-			Status:     monitoringv1alpha1.MonitoringBindingStatus{Conditions: conditions},
+			Status:     monitoringv1.MonitoringBindingStatus{Conditions: conditions},
 		}
 	}
 	cond := func(condType string, status metav1.ConditionStatus, reason, message string, observedGeneration int64) metav1.Condition {
 		return metav1.Condition{Type: condType, Status: status, Reason: reason, Message: message, ObservedGeneration: observedGeneration}
 	}
-	const configuredType = monitoringv1alpha1.MonitoringBindingConditionConfigured
+	const configuredType = monitoringv1.MonitoringBindingConditionConfigured
 	configured := cond(configuredType, metav1.ConditionTrue, "Configured", "Rendered by provider x", 2)
-	ready := cond(monitoringv1alpha1.MonitoringBindingConditionReady, metav1.ConditionTrue, "Ready", "", 2)
+	ready := cond(monitoringv1.MonitoringBindingConditionReady, metav1.ConditionTrue, "Ready", "", 2)
 
 	tests := []struct {
 		name     string
-		old, new *monitoringv1alpha1.MonitoringBinding
+		old, new *monitoringv1.MonitoringBinding
 		want     bool
 	}{
 		{name: "the executor reports for the first time", old: binding(), new: binding(configured), want: true},
@@ -795,25 +795,25 @@ func TestBindingConfiguredChanged(t *testing.T) {
 
 // reportConfigured writes the binding's Configured condition as its executor
 // does.
-func reportConfigured(t *testing.T, c client.Client, entryName string, reason monitoringv1alpha1.ConfiguredReason) {
+func reportConfigured(t *testing.T, c client.Client, entryName string, reason monitoringv1.ConfiguredReason) {
 	t.Helper()
 	b := getBinding(t, c, entryName)
 	require.NoError(t, ssa.ApplyCondition(t.Context(), c, b, b.Status.Conditions, "provider-percona-xtradb-cluster",
-		ssa.NewCondition(b, monitoringv1alpha1.MonitoringBindingConditionConfigured, reason.Status(), string(reason), ""),
+		ssa.NewCondition(b, monitoringv1.MonitoringBindingConditionConfigured, reason.Status(), string(reason), ""),
 	))
 }
 
 func TestDestinationReadinessChanged(t *testing.T) {
 	t.Parallel()
-	destination := func(attached int32, generation int64, ready ...metav1.Condition) *monitoringv1alpha1.MonitoringDestination {
-		return &monitoringv1alpha1.MonitoringDestination{
+	destination := func(attached int32, generation int64, ready ...metav1.Condition) *monitoringv1.MonitoringDestination {
+		return &monitoringv1.MonitoringDestination{
 			ObjectMeta: metav1.ObjectMeta{Name: "pmm-prod", Namespace: testNamespace, Generation: generation},
-			Status:     monitoringv1alpha1.MonitoringDestinationStatus{AttachedInstances: attached, Conditions: ready},
+			Status:     monitoringv1.MonitoringDestinationStatus{AttachedInstances: attached, Conditions: ready},
 		}
 	}
 	ready := func(status metav1.ConditionStatus, reason, message string, observedGeneration int64) metav1.Condition {
 		return metav1.Condition{
-			Type: monitoringv1alpha1.MonitoringDestinationConditionReady, Status: status, Reason: reason,
+			Type: monitoringv1.MonitoringDestinationConditionReady, Status: status, Reason: reason,
 			Message: message, ObservedGeneration: observedGeneration,
 		}
 	}
@@ -821,7 +821,7 @@ func TestDestinationReadinessChanged(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		old, new *monitoringv1alpha1.MonitoringDestination
+		old, new *monitoringv1.MonitoringDestination
 		want     bool
 	}{
 		{name: "first probe", old: destination(0, 2), new: destination(0, 2, ok), want: true},
@@ -840,12 +840,12 @@ func TestDestinationReadinessChanged(t *testing.T) {
 
 func TestListBindingsForInstance(t *testing.T) {
 	t.Parallel()
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: testInstance, Namespace: testNamespace, UID: "uid-current"}}
-	binding := func(name, namespace, instance string, owner *metav1.OwnerReference) *monitoringv1alpha1.MonitoringBinding {
-		b := &monitoringv1alpha1.MonitoringBinding{ObjectMeta: metav1.ObjectMeta{
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: testInstance, Namespace: testNamespace, UID: "uid-current"}}
+	binding := func(name, namespace, instance string, owner *metav1.OwnerReference) *monitoringv1.MonitoringBinding {
+		b := &monitoringv1.MonitoringBinding{ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
 			Namespace: namespace,
-			Labels:    map[string]string{monitoringv1alpha1.BindingInstanceLabel: instance},
+			Labels:    map[string]string{monitoringv1.BindingInstanceLabel: instance},
 		}}
 		if owner != nil {
 			b.OwnerReferences = []metav1.OwnerReference{*owner}
@@ -854,14 +854,14 @@ func TestListBindingsForInstance(t *testing.T) {
 	}
 	controlledBy := func(uid types.UID) *metav1.OwnerReference {
 		return &metav1.OwnerReference{
-			APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: testInstance, UID: uid, Controller: new(true),
+			APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: testInstance, UID: uid, Controller: new(true),
 		}
 	}
 	c := newFakeClient(t,
 		binding("current", testNamespace, testInstance, controlledBy("uid-current")),
 		binding("previous-incarnation", testNamespace, testInstance, controlledBy("uid-previous")),
 		binding("not-controller", testNamespace, testInstance, &metav1.OwnerReference{
-			APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: testInstance, UID: "uid-current",
+			APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: testInstance, UID: "uid-current",
 		}),
 		binding("orphan", testNamespace, testInstance, nil),
 		binding("other-instance", testNamespace, "invoices", controlledBy("uid-current")),

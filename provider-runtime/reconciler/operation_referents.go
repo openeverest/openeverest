@@ -24,9 +24,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // reconcileWithoutInstance handles a Backup whose Instance does not exist. A
@@ -35,8 +35,8 @@ import (
 // Instance appears.
 func (r *backupRuntimeReconciler) reconcileWithoutInstance(
 	ctx context.Context,
-	backup *backupv1alpha1.Backup,
-	bc *backupv1alpha1.BackupClass,
+	backup *backupv1.Backup,
+	bc *backupv1.BackupClass,
 ) (reconcile.Result, error) {
 	if !backup.DeletionTimestamp.IsZero() {
 		return reconcile.Result{}, nil
@@ -45,15 +45,15 @@ func (r *backupRuntimeReconciler) reconcileWithoutInstance(
 	switch {
 	case !backupUnfinished(backup):
 		return reconcile.Result{}, nil
-	case backup.Status.State == backupv1alpha1.BackupStateRunning:
+	case backup.Status.State == backupv1.BackupStateRunning:
 		gone, err := instanceGone(ctx, r.reader, backup.Namespace, name)
 		if err != nil || !gone {
 			return reconcile.Result{RequeueAfter: defaultBackupRequeue}, err
 		}
-		backup.Status.State = backupv1alpha1.BackupStateFailed
+		backup.Status.State = backupv1.BackupStateFailed
 		backup.Status.Message = fmt.Sprintf("instance %s was deleted while the backup was running", name)
 	default:
-		backup.Status.State = backupv1alpha1.BackupStatePending
+		backup.Status.State = backupv1.BackupStatePending
 		backup.Status.Message = fmt.Sprintf("instance %s not found in %s", name, backup.Namespace)
 	}
 	return reconcile.Result{}, r.updateStatus(ctx, backup, bc)
@@ -63,22 +63,22 @@ func (r *backupRuntimeReconciler) reconcileWithoutInstance(
 // exist, like the Backup counterpart.
 func (r *restoreRuntimeReconciler) reconcileWithoutInstance(
 	ctx context.Context,
-	restore *backupv1alpha1.Restore,
-	bc *backupv1alpha1.BackupClass,
+	restore *backupv1.Restore,
+	bc *backupv1.BackupClass,
 ) (reconcile.Result, error) {
 	name := restore.Spec.InstanceRef.Name
 	switch {
 	case !restoreUnfinished(restore):
 		return reconcile.Result{}, nil
-	case restore.Status.State == backupv1alpha1.RestoreStateRunning:
+	case restore.Status.State == backupv1.RestoreStateRunning:
 		gone, err := instanceGone(ctx, r.reader, restore.Namespace, name)
 		if err != nil || !gone {
 			return reconcile.Result{RequeueAfter: defaultBackupRequeue}, err
 		}
-		restore.Status.State = backupv1alpha1.RestoreStateFailed
+		restore.Status.State = backupv1.RestoreStateFailed
 		restore.Status.Message = fmt.Sprintf("instance %s was deleted while the restore was running", name)
 	default:
-		restore.Status.State = backupv1alpha1.RestoreStatePending
+		restore.Status.State = backupv1.RestoreStatePending
 		restore.Status.Message = fmt.Sprintf("instance %s not found in %s", name, restore.Namespace)
 	}
 	return reconcile.Result{}, r.updateStatus(ctx, restore, bc)
@@ -87,20 +87,20 @@ func (r *restoreRuntimeReconciler) reconcileWithoutInstance(
 // instanceGone confirms with a read that bypasses the cache that the Instance
 // does not exist, so a lagging cache never fails a running operation.
 func instanceGone(ctx context.Context, reader client.Reader, namespace, name string) (bool, error) {
-	err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &corev1alpha1.Instance{})
+	err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &oecorev1.Instance{})
 	if apierrors.IsNotFound(err) {
 		return true, nil
 	}
 	return false, err
 }
 
-func backupUnfinished(b *backupv1alpha1.Backup) bool {
-	return b.Status.State != backupv1alpha1.BackupStateSucceeded && b.Status.State != backupv1alpha1.BackupStateFailed
+func backupUnfinished(b *backupv1.Backup) bool {
+	return b.Status.State != backupv1.BackupStateSucceeded && b.Status.State != backupv1.BackupStateFailed
 }
 
 // backupsForInstance enqueues the unfinished Backups of the Instance.
 func (r *backupRuntimeReconciler) backupsForInstance(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.backupsMatching(ctx, obj.GetNamespace(), func(b *backupv1alpha1.Backup) bool {
+	return r.backupsMatching(ctx, obj.GetNamespace(), func(b *backupv1.Backup) bool {
 		return b.Spec.Origin.InstanceRef != nil && b.Spec.Origin.InstanceRef.Name == obj.GetName()
 	})
 }
@@ -108,7 +108,7 @@ func (r *backupRuntimeReconciler) backupsForInstance(ctx context.Context, obj cl
 // backupsForClass enqueues the unfinished Backups that name the BackupClass,
 // so the runtime takes over a Backup that waited for its class.
 func (r *backupRuntimeReconciler) backupsForClass(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.backupsMatching(ctx, "", func(b *backupv1alpha1.Backup) bool {
+	return r.backupsMatching(ctx, "", func(b *backupv1.Backup) bool {
 		return b.Spec.ClassRef.Name == obj.GetName()
 	})
 }
@@ -116,7 +116,7 @@ func (r *backupRuntimeReconciler) backupsForClass(ctx context.Context, obj clien
 // backupsForStorage enqueues the unfinished Backups that write to the
 // BackupStorage.
 func (r *backupRuntimeReconciler) backupsForStorage(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.backupsMatching(ctx, obj.GetNamespace(), func(b *backupv1alpha1.Backup) bool {
+	return r.backupsMatching(ctx, obj.GetNamespace(), func(b *backupv1.Backup) bool {
 		return b.Spec.StorageRef.Name == obj.GetName()
 	})
 }
@@ -128,7 +128,7 @@ func (r *backupRuntimeReconciler) backupsForSecret(ctx context.Context, obj clie
 	if len(storages) == 0 {
 		return nil
 	}
-	return r.backupsMatching(ctx, obj.GetNamespace(), func(b *backupv1alpha1.Backup) bool {
+	return r.backupsMatching(ctx, obj.GetNamespace(), func(b *backupv1.Backup) bool {
 		return slices.Contains(storages, b.Spec.StorageRef.Name)
 	})
 }
@@ -138,9 +138,9 @@ func (r *backupRuntimeReconciler) backupsForSecret(ctx context.Context, obj clie
 func (r *backupRuntimeReconciler) backupsMatching(
 	ctx context.Context,
 	namespace string,
-	keep func(*backupv1alpha1.Backup) bool,
+	keep func(*backupv1.Backup) bool,
 ) []reconcile.Request {
-	list := &backupv1alpha1.BackupList{}
+	list := &backupv1.BackupList{}
 	if err := r.client.List(ctx, list, client.InNamespace(namespace)); err != nil {
 		log.FromContext(ctx).Error(err, "Listing backups to enqueue failed")
 		return nil
@@ -157,7 +157,7 @@ func (r *backupRuntimeReconciler) backupsMatching(
 
 // restoresForInstance enqueues the unfinished Restores into the Instance.
 func (r *restoreRuntimeReconciler) restoresForInstance(ctx context.Context, obj client.Object) []reconcile.Request {
-	list := &backupv1alpha1.RestoreList{}
+	list := &backupv1.RestoreList{}
 	if err := r.client.List(ctx, list,
 		client.InNamespace(obj.GetNamespace()),
 		client.MatchingFields{controller.IndexRestoreInstanceName: obj.GetName()},
@@ -178,7 +178,7 @@ func (r *restoreRuntimeReconciler) restoresForInstance(ctx context.Context, obj 
 // restoresForStorage enqueues the unfinished point-in-time Restores that read
 // their stream from the BackupStorage.
 func (r *restoreRuntimeReconciler) restoresForStorage(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.restoresMatching(ctx, obj.GetNamespace(), func(rs *backupv1alpha1.Restore) bool {
+	return r.restoresMatching(ctx, obj.GetNamespace(), func(rs *backupv1.Restore) bool {
 		pitr := rs.Spec.DataSource.PointInTime
 		return pitr != nil && pitr.Source.StorageRef.Name == obj.GetName()
 	})
@@ -187,7 +187,7 @@ func (r *restoreRuntimeReconciler) restoresForStorage(ctx context.Context, obj c
 // restoresForSource enqueues the unfinished Restores of the Backup, whose
 // class decides which runtime owns them.
 func (r *restoreRuntimeReconciler) restoresForSource(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.restoresMatching(ctx, obj.GetNamespace(), func(rs *backupv1alpha1.Restore) bool {
+	return r.restoresMatching(ctx, obj.GetNamespace(), func(rs *backupv1.Restore) bool {
 		return rs.Spec.DataSource.Backup != nil && rs.Spec.DataSource.Backup.BackupRef.Name == obj.GetName()
 	})
 }
@@ -196,8 +196,8 @@ func (r *restoreRuntimeReconciler) restoresForSource(ctx context.Context, obj cl
 // class is reached through the source Backup or Instance, so it cannot be
 // matched by name.
 func (r *restoreRuntimeReconciler) restoresForClass(ctx context.Context, _ client.Object) []reconcile.Request {
-	return r.restoresMatching(ctx, "", func(rs *backupv1alpha1.Restore) bool {
-		return rs.Status.State == "" || rs.Status.State == backupv1alpha1.RestoreStatePending
+	return r.restoresMatching(ctx, "", func(rs *backupv1.Restore) bool {
+		return rs.Status.State == "" || rs.Status.State == backupv1.RestoreStatePending
 	})
 }
 
@@ -206,9 +206,9 @@ func (r *restoreRuntimeReconciler) restoresForClass(ctx context.Context, _ clien
 func (r *restoreRuntimeReconciler) restoresMatching(
 	ctx context.Context,
 	namespace string,
-	keep func(*backupv1alpha1.Restore) bool,
+	keep func(*backupv1.Restore) bool,
 ) []reconcile.Request {
-	list := &backupv1alpha1.RestoreList{}
+	list := &backupv1.RestoreList{}
 	if err := r.client.List(ctx, list, client.InNamespace(namespace)); err != nil {
 		log.FromContext(ctx).Error(err, "Listing restores to enqueue failed")
 		return nil
@@ -223,14 +223,82 @@ func (r *restoreRuntimeReconciler) restoresMatching(
 	return reqs
 }
 
-func restoreUnfinished(rs *backupv1alpha1.Restore) bool {
-	return rs.Status.State != backupv1alpha1.RestoreStateSucceeded && rs.Status.State != backupv1alpha1.RestoreStateFailed
+func restoreUnfinished(rs *backupv1.Restore) bool {
+	return rs.Status.State != backupv1.RestoreStateSucceeded && rs.Status.State != backupv1.RestoreStateFailed
+}
+
+func instanceForBackup(_ context.Context, obj client.Object) []reconcile.Request {
+	backup, ok := obj.(*backupv1.Backup)
+	if !ok || backup.Spec.Origin.InstanceRef == nil {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: client.ObjectKey{
+		Namespace: backup.Namespace,
+		Name:      backup.Spec.Origin.InstanceRef.Name,
+	}}}
+}
+
+func instanceForRestore(_ context.Context, obj client.Object) []reconcile.Request {
+	restore, ok := obj.(*backupv1.Restore)
+	if !ok || restore.Spec.InstanceRef.Name == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: client.ObjectKey{
+		Namespace: restore.Namespace,
+		Name:      restore.Spec.InstanceRef.Name,
+	}}}
+}
+
+// stopBlockedByOperation orders a stop after operations that depend on the
+// engine running. Pending Backups are deliberately not included: the backup
+// reconciler holds them until the Instance starts again.
+func (r *ProviderReconciler) stopBlockedByOperation(ctx context.Context, in *oecorev1.Instance) (string, error) {
+	if !in.StopRequested() || !r.isBackupProvider() {
+		return "", nil
+	}
+	restores := &backupv1.RestoreList{}
+	if err := r.List(ctx, restores,
+		client.InNamespace(in.Namespace),
+		client.MatchingFields{controller.IndexRestoreInstanceName: in.Name},
+	); err != nil {
+		return "", fmt.Errorf("listing restores before stopping instance: %w", err)
+	}
+	for i := range restores.Items {
+		restore := &restores.Items[i]
+		if restore.GetDeletionTimestamp().IsZero() && restoreUnfinished(restore) {
+			return fmt.Sprintf("Waiting for restore %s to finish before stopping", restore.Name), nil
+		}
+	}
+
+	backups := &backupv1.BackupList{}
+	if err := r.List(ctx, backups,
+		client.InNamespace(in.Namespace),
+		client.MatchingFields{controller.IndexBackupInstanceName: in.Name},
+	); err != nil {
+		return "", fmt.Errorf("listing backups before stopping instance: %w", err)
+	}
+	for i := range backups.Items {
+		backup := &backups.Items[i]
+		if backup.GetDeletionTimestamp().IsZero() && backupInFlight(backup) {
+			return fmt.Sprintf("Waiting for backup %s to finish before stopping", backup.Name), nil
+		}
+	}
+	return "", nil
+}
+
+func backupInFlight(backup *backupv1.Backup) bool {
+	if !backupUnfinished(backup) {
+		return false
+	}
+	return backup.Status.State == backupv1.BackupStateRunning ||
+		backup.Status.StartedAt != nil ||
+		backup.Status.OperatorBackupRef != nil
 }
 
 // importsForClass enqueues the unfinished BackupImports that name the
 // BackupClass, so the runtime takes over an import that waited for its class.
 func (r *backupImportReconciler) importsForClass(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.importsMatching(ctx, "", func(imp *backupv1alpha1.BackupImport) bool {
+	return r.importsMatching(ctx, "", func(imp *backupv1.BackupImport) bool {
 		return imp.Spec.ClassRef.Name == obj.GetName()
 	})
 }
@@ -238,7 +306,7 @@ func (r *backupImportReconciler) importsForClass(ctx context.Context, obj client
 // importsForStorage enqueues the unfinished BackupImports that read the
 // BackupStorage.
 func (r *backupImportReconciler) importsForStorage(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.importsMatching(ctx, obj.GetNamespace(), func(imp *backupv1alpha1.BackupImport) bool {
+	return r.importsMatching(ctx, obj.GetNamespace(), func(imp *backupv1.BackupImport) bool {
 		return imp.Spec.StorageRef.Name == obj.GetName()
 	})
 }
@@ -250,7 +318,7 @@ func (r *backupImportReconciler) importsForSecret(ctx context.Context, obj clien
 	if len(storages) == 0 {
 		return nil
 	}
-	return r.importsMatching(ctx, obj.GetNamespace(), func(imp *backupv1alpha1.BackupImport) bool {
+	return r.importsMatching(ctx, obj.GetNamespace(), func(imp *backupv1.BackupImport) bool {
 		return slices.Contains(storages, imp.Spec.StorageRef.Name)
 	})
 }
@@ -260,9 +328,9 @@ func (r *backupImportReconciler) importsForSecret(ctx context.Context, obj clien
 func (r *backupImportReconciler) importsMatching(
 	ctx context.Context,
 	namespace string,
-	keep func(*backupv1alpha1.BackupImport) bool,
+	keep func(*backupv1.BackupImport) bool,
 ) []reconcile.Request {
-	list := &backupv1alpha1.BackupImportList{}
+	list := &backupv1.BackupImportList{}
 	if err := r.client.List(ctx, list, client.InNamespace(namespace)); err != nil {
 		log.FromContext(ctx).Error(err, "Listing backup imports to enqueue failed")
 		return nil
@@ -270,7 +338,7 @@ func (r *backupImportReconciler) importsMatching(
 	var reqs []reconcile.Request
 	for i := range list.Items {
 		imp := &list.Items[i]
-		if imp.Status.State == backupv1alpha1.BackupImportStateSucceeded || imp.Status.State == backupv1alpha1.BackupImportStateFailed {
+		if imp.Status.State == backupv1.BackupImportStateSucceeded || imp.Status.State == backupv1.BackupImportStateFailed {
 			continue
 		}
 		if keep(imp) {

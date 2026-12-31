@@ -37,10 +37,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -60,18 +60,18 @@ type BindingReconciler struct {
 func (r *BindingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("MonitoringBinding").
-		For(&corev1alpha1.Instance{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		Owns(&monitoringv1alpha1.MonitoringBinding{}, builder.WithPredicates(
+		For(&oecorev1.Instance{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Owns(&monitoringv1.MonitoringBinding{}, builder.WithPredicates(
 			predicate.Or(predicate.GenerationChangedPredicate{}, bindingConfiguredChanged()),
 		)).
-		Watches(&monitoringv1alpha1.MonitoringDestination{},
+		Watches(&monitoringv1.MonitoringDestination{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueInstancesForDestination),
 			builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, destinationReadinessChanged())),
 		).
-		Watches(&monitoringv1alpha1.MonitoringClass{},
+		Watches(&monitoringv1.MonitoringClass{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueInstancesForClass),
 		).
-		Watches(&corev1alpha1.Provider{},
+		Watches(&oecorev1.Provider{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueInstancesForProvider),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
 		).
@@ -90,7 +90,7 @@ func (r *BindingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 func (r *BindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx).WithName("MonitoringBindingReconciler")
 
-	in := &corev1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	if err := r.Get(ctx, req.NamespacedName, in); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -103,9 +103,9 @@ func (r *BindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	byEntry := make(map[string]*monitoringv1alpha1.MonitoringBinding, len(existing))
+	byEntry := make(map[string]*monitoringv1.MonitoringBinding, len(existing))
 	for i := range existing {
-		byEntry[existing[i].Labels[monitoringv1alpha1.BindingEntryLabel]] = &existing[i]
+		byEntry[existing[i].Labels[monitoringv1.BindingEntryLabel]] = &existing[i]
 	}
 
 	entries := entriesByPrecedence(instanceMonitoringDestinations(in), byEntry)
@@ -137,13 +137,13 @@ func (r *BindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 // entriesByPrecedence puts entries already bound ProviderManaged first, so a
 // new entry for the same integration cannot take it from them.
 func entriesByPrecedence(
-	entries []corev1alpha1.InstanceMonitoringDestination,
-	byEntry map[string]*monitoringv1alpha1.MonitoringBinding,
-) []corev1alpha1.InstanceMonitoringDestination {
-	ordered := make([]corev1alpha1.InstanceMonitoringDestination, 0, len(entries))
-	var rest []corev1alpha1.InstanceMonitoringDestination
+	entries []oecorev1.InstanceMonitoringDestination,
+	byEntry map[string]*monitoringv1.MonitoringBinding,
+) []oecorev1.InstanceMonitoringDestination {
+	ordered := make([]oecorev1.InstanceMonitoringDestination, 0, len(entries))
+	var rest []oecorev1.InstanceMonitoringDestination
 	for _, e := range entries {
-		if b := byEntry[e.Name]; b != nil && b.Spec.ExecutionMode == corev1alpha1.MonitoringExecutionModeProviderManaged {
+		if b := byEntry[e.Name]; b != nil && b.Spec.ExecutionMode == oecorev1.MonitoringExecutionModeProviderManaged {
 			ordered = append(ordered, e)
 		} else {
 			rest = append(rest, e)
@@ -156,16 +156,16 @@ func entriesByPrecedence(
 // binding to its entry, Accepted or not: a held binding keeps its agent.
 func (r *BindingReconciler) reserveIntegrations(
 	ctx context.Context,
-	entries []corev1alpha1.InstanceMonitoringDestination,
-	byEntry map[string]*monitoringv1alpha1.MonitoringBinding,
+	entries []oecorev1.InstanceMonitoringDestination,
+	byEntry map[string]*monitoringv1.MonitoringBinding,
 ) (map[string]string, error) {
 	used := make(map[string]string)
 	for _, entry := range entries {
 		b := byEntry[entry.Name]
-		if b == nil || b.Spec.ExecutionMode != corev1alpha1.MonitoringExecutionModeProviderManaged || b.Spec.ClassRef == nil || !matchesEntry(b, entry) {
+		if b == nil || b.Spec.ExecutionMode != oecorev1.MonitoringExecutionModeProviderManaged || b.Spec.ClassRef == nil || !matchesEntry(b, entry) {
 			continue
 		}
-		class := &monitoringv1alpha1.MonitoringClass{}
+		class := &monitoringv1.MonitoringClass{}
 		if err := r.Get(ctx, types.NamespacedName{Name: b.Spec.ClassRef.Name}, class); err != nil {
 			if apierrors.IsNotFound(err) {
 				continue
@@ -183,9 +183,9 @@ func (r *BindingReconciler) reserveIntegrations(
 
 func (r *BindingReconciler) reconcileEntry(
 	ctx context.Context,
-	in *corev1alpha1.Instance,
-	entry corev1alpha1.InstanceMonitoringDestination,
-	existing *monitoringv1alpha1.MonitoringBinding,
+	in *oecorev1.Instance,
+	entry oecorev1.InstanceMonitoringDestination,
+	existing *monitoringv1.MonitoringBinding,
 	usedIntegrations map[string]string,
 ) error {
 	if existing != nil && !matchesEntry(existing, entry) {
@@ -205,11 +205,11 @@ func (r *BindingReconciler) reconcileEntry(
 // matchesEntry reports whether b still serves entry. A binding's
 // destinationRef is immutable, so an entry that points elsewhere gets a new
 // binding.
-func matchesEntry(b *monitoringv1alpha1.MonitoringBinding, entry corev1alpha1.InstanceMonitoringDestination) bool {
+func matchesEntry(b *monitoringv1.MonitoringBinding, entry oecorev1.InstanceMonitoringDestination) bool {
 	return b.Spec.DestinationRef == destinationRefOf(entry)
 }
 
-func destinationRefOf(entry corev1alpha1.InstanceMonitoringDestination) common.MonitoringDestinationRef {
+func destinationRefOf(entry oecorev1.InstanceMonitoringDestination) common.MonitoringDestinationRef {
 	ref := entry.DestinationRef
 	if ref.Kind == "" {
 		ref.Kind = destinationKind
@@ -220,11 +220,11 @@ func destinationRefOf(entry corev1alpha1.InstanceMonitoringDestination) common.M
 // resolution is the outcome of resolving one entry.
 type resolution struct {
 	classRef      *common.ObjectRef
-	executionMode corev1alpha1.MonitoringExecutionMode
+	executionMode oecorev1.MonitoringExecutionMode
 	accepted      metav1.Condition
 	// destination is the resolved destination, nil when the entry is
 	// rejected.
-	destination *monitoringv1alpha1.MonitoringDestination
+	destination *monitoringv1.MonitoringDestination
 }
 
 // resolve computes the class, execution mode and Accepted condition for an
@@ -232,9 +232,9 @@ type resolution struct {
 // binding is authoritative: it never changes on its own.
 func (r *BindingReconciler) resolve(
 	ctx context.Context,
-	in *corev1alpha1.Instance,
-	entry corev1alpha1.InstanceMonitoringDestination,
-	existing *monitoringv1alpha1.MonitoringBinding,
+	in *oecorev1.Instance,
+	entry oecorev1.InstanceMonitoringDestination,
+	existing *monitoringv1.MonitoringBinding,
 	usedIntegrations map[string]string,
 ) (resolution, error) {
 	dst, class, rejected, err := r.resolveClass(ctx, in, entry, existing)
@@ -243,12 +243,12 @@ func (r *BindingReconciler) resolve(
 	}
 	classRef := &common.ObjectRef{Name: class.Name}
 
-	provider := &corev1alpha1.Provider{}
+	provider := &oecorev1.Provider{}
 	if err := r.Get(ctx, types.NamespacedName{Name: in.Spec.ProviderRef.Name}, provider); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return resolution{}, fmt.Errorf("get Provider %q: %w", in.Spec.ProviderRef.Name, err)
 		}
-		return rejection(existing, classRef, monitoringv1alpha1.ReasonProviderNotFound,
+		return rejection(existing, classRef, monitoringv1.ReasonProviderNotFound,
 			fmt.Sprintf("Provider %q not found", in.Spec.ProviderRef.Name),
 		), nil
 	}
@@ -260,7 +260,7 @@ func (r *BindingReconciler) resolve(
 		params = &runtime.RawExtension{Raw: []byte("{}")}
 	}
 	if err := schema.Validate(params); err != nil {
-		return rejection(existing, classRef, monitoringv1alpha1.ReasonInvalidParameters,
+		return rejection(existing, classRef, monitoringv1.ReasonInvalidParameters,
 			fmt.Sprintf("parameters rejected by the instanceParametersSchema of MonitoringClass %q: %v", class.Name, err),
 		), nil
 	}
@@ -269,7 +269,7 @@ func (r *BindingReconciler) resolve(
 	if f.providerManaged.ok {
 		if by, used := usedIntegrations[class.Spec.ProviderManaged.Integration]; used && by != entry.Name {
 			f.providerManaged = verdict{
-				reason:  monitoringv1alpha1.ReasonIntegrationInUse,
+				reason:  monitoringv1.ReasonIntegrationInUse,
 				message: fmt.Sprintf("integration %q is already fulfilled by entry %q", class.Spec.ProviderManaged.Integration, by),
 			}
 		}
@@ -278,7 +278,7 @@ func (r *BindingReconciler) resolve(
 	if reason != "" {
 		return rejection(existing, classRef, reason, msg), nil
 	}
-	if mode == corev1alpha1.MonitoringExecutionModeProviderManaged {
+	if mode == oecorev1.MonitoringExecutionModeProviderManaged {
 		usedIntegrations[class.Spec.ProviderManaged.Integration] = entry.Name
 	}
 
@@ -286,8 +286,8 @@ func (r *BindingReconciler) resolve(
 		classRef:      classRef,
 		executionMode: mode,
 		accepted: metav1.Condition{
-			Type: monitoringv1alpha1.MonitoringBindingConditionAccepted, Status: metav1.ConditionTrue,
-			Reason: monitoringv1alpha1.ReasonAccepted, Message: fmt.Sprintf("resolved to %s", mode),
+			Type: monitoringv1.MonitoringBindingConditionAccepted, Status: metav1.ConditionTrue,
+			Reason: monitoringv1.ReasonAccepted, Message: fmt.Sprintf("resolved to %s", mode),
 		},
 		destination: dst,
 	}, nil
@@ -298,45 +298,45 @@ func (r *BindingReconciler) resolve(
 // the missing or unusable link.
 func (r *BindingReconciler) resolveClass(
 	ctx context.Context,
-	in *corev1alpha1.Instance,
-	entry corev1alpha1.InstanceMonitoringDestination,
-	existing *monitoringv1alpha1.MonitoringBinding,
-) (*monitoringv1alpha1.MonitoringDestination, *monitoringv1alpha1.MonitoringClass, resolution, error) {
-	dst := &monitoringv1alpha1.MonitoringDestination{}
+	in *oecorev1.Instance,
+	entry oecorev1.InstanceMonitoringDestination,
+	existing *monitoringv1.MonitoringBinding,
+) (*monitoringv1.MonitoringDestination, *monitoringv1.MonitoringClass, resolution, error) {
+	dst := &monitoringv1.MonitoringDestination{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: in.Namespace, Name: entry.DestinationRef.Name}, dst); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return nil, nil, resolution{}, fmt.Errorf("get MonitoringDestination %q: %w", entry.DestinationRef.Name, err)
 		}
-		return nil, nil, rejection(existing, nil, monitoringv1alpha1.ReasonDestinationNotFound,
+		return nil, nil, rejection(existing, nil, monitoringv1.ReasonDestinationNotFound,
 			fmt.Sprintf("MonitoringDestination %q not found", entry.DestinationRef.Name),
 		), nil
 	}
 	if !dst.DeletionTimestamp.IsZero() {
 		// Its deletion completes once no Instance lists it; the hold rule keeps
 		// what is already configured meanwhile.
-		return nil, nil, rejection(existing, nil, monitoringv1alpha1.ReasonDestinationTerminating,
+		return nil, nil, rejection(existing, nil, monitoringv1.ReasonDestinationTerminating,
 			fmt.Sprintf("MonitoringDestination %q is being deleted; remove this entry to let the deletion finish", dst.Name),
 		), nil
 	}
 	if existing != nil && existing.Spec.ClassRef != nil && existing.Spec.ClassRef.Name != dst.Spec.ClassRef.Name {
-		return nil, nil, rejection(existing, nil, monitoringv1alpha1.ReasonIncompatible,
+		return nil, nil, rejection(existing, nil, monitoringv1.ReasonIncompatible,
 			fmt.Sprintf("binding was created for MonitoringClass %q but MonitoringDestination %q now references %q",
 				existing.Spec.ClassRef.Name, dst.Name, dst.Spec.ClassRef.Name,
 			),
 		), nil
 	}
 
-	class := &monitoringv1alpha1.MonitoringClass{}
+	class := &monitoringv1.MonitoringClass{}
 	if err := r.Get(ctx, types.NamespacedName{Name: dst.Spec.ClassRef.Name}, class); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return nil, nil, resolution{}, fmt.Errorf("get MonitoringClass %q: %w", dst.Spec.ClassRef.Name, err)
 		}
-		return nil, nil, rejection(existing, nil, monitoringv1alpha1.ReasonClassNotFound,
+		return nil, nil, rejection(existing, nil, monitoringv1.ReasonClassNotFound,
 			fmt.Sprintf("MonitoringClass %q not found", dst.Spec.ClassRef.Name),
 		), nil
 	}
 	if !contractmonitoring.ClassIsAccepted(class) {
-		return nil, nil, rejection(existing, &common.ObjectRef{Name: class.Name}, monitoringv1alpha1.ReasonClassNotAccepted,
+		return nil, nil, rejection(existing, &common.ObjectRef{Name: class.Name}, monitoringv1.ReasonClassNotAccepted,
 			fmt.Sprintf("no controller has claimed MonitoringClass %q", class.Name),
 		), nil
 	}
@@ -346,11 +346,11 @@ func (r *BindingReconciler) resolveClass(
 // rejection is an Accepted=False resolution. classRef, when known, is
 // recorded so the binding points at its class; the class and mode the
 // existing binding already carries are always kept.
-func rejection(existing *monitoringv1alpha1.MonitoringBinding, classRef *common.ObjectRef, reason, msg string) resolution {
+func rejection(existing *monitoringv1.MonitoringBinding, classRef *common.ObjectRef, reason, msg string) resolution {
 	res := resolution{
 		classRef: classRef,
 		accepted: metav1.Condition{
-			Type: monitoringv1alpha1.MonitoringBindingConditionAccepted, Status: metav1.ConditionFalse, Reason: reason, Message: msg,
+			Type: monitoringv1.MonitoringBindingConditionAccepted, Status: metav1.ConditionFalse, Reason: reason, Message: msg,
 		},
 	}
 	if existing != nil {
@@ -367,18 +367,18 @@ func rejection(existing *monitoringv1alpha1.MonitoringBinding, classRef *common.
 // is preferred over ExtensionManaged.
 func resolveMode(
 	f fulfilment,
-	existing *monitoringv1alpha1.MonitoringBinding,
-) (corev1alpha1.MonitoringExecutionMode, string, string) {
+	existing *monitoringv1.MonitoringBinding,
+) (oecorev1.MonitoringExecutionMode, string, string) {
 	if existing == nil {
 		return f.preferred()
 	}
 	switch want := existing.Spec.ExecutionMode; want {
-	case corev1alpha1.MonitoringExecutionModeProviderManaged:
+	case oecorev1.MonitoringExecutionModeProviderManaged:
 		if !f.providerManaged.ok {
 			return "", f.providerManaged.reason, f.providerManaged.message
 		}
 		return want, "", ""
-	case corev1alpha1.MonitoringExecutionModeExtensionManaged:
+	case oecorev1.MonitoringExecutionModeExtensionManaged:
 		if !f.extensionManaged.ok {
 			return "", f.extensionManaged.reason, f.extensionManaged.message
 		}
@@ -391,9 +391,9 @@ func resolveMode(
 // Accepted and Ready conditions.
 func (r *BindingReconciler) materialise(
 	ctx context.Context,
-	in *corev1alpha1.Instance,
-	entry corev1alpha1.InstanceMonitoringDestination,
-	existing *monitoringv1alpha1.MonitoringBinding,
+	in *oecorev1.Instance,
+	entry oecorev1.InstanceMonitoringDestination,
+	existing *monitoringv1.MonitoringBinding,
 	res resolution,
 ) error {
 	className := ""
@@ -428,12 +428,12 @@ func (r *BindingReconciler) materialise(
 // destination's Ready condition.
 func (r *BindingReconciler) applyReady(
 	ctx context.Context,
-	b *monitoringv1alpha1.MonitoringBinding,
+	b *monitoringv1.MonitoringBinding,
 	accepted metav1.Condition,
-	dst *monitoringv1alpha1.MonitoringDestination,
+	dst *monitoringv1.MonitoringDestination,
 ) error {
 	var configured metav1.Condition
-	if c := meta.FindStatusCondition(b.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionConfigured); c != nil &&
+	if c := meta.FindStatusCondition(b.Status.Conditions, monitoringv1.MonitoringBindingConditionConfigured); c != nil &&
 		c.ObservedGeneration == b.Generation {
 		configured = *c
 	}
@@ -456,13 +456,13 @@ func sameCondition(conditions []metav1.Condition, cond metav1.Condition) bool {
 // reason or observed generation of the executor's Configured condition.
 func bindingConfiguredChanged() predicate.Funcs {
 	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
-		oldB, okOld := e.ObjectOld.(*monitoringv1alpha1.MonitoringBinding)
-		newB, okNew := e.ObjectNew.(*monitoringv1alpha1.MonitoringBinding)
+		oldB, okOld := e.ObjectOld.(*monitoringv1.MonitoringBinding)
+		newB, okNew := e.ObjectNew.(*monitoringv1.MonitoringBinding)
 		if !okOld || !okNew {
 			return false
 		}
-		before := meta.FindStatusCondition(oldB.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionConfigured)
-		after := meta.FindStatusCondition(newB.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionConfigured)
+		before := meta.FindStatusCondition(oldB.Status.Conditions, monitoringv1.MonitoringBindingConditionConfigured)
+		after := meta.FindStatusCondition(newB.Status.Conditions, monitoringv1.MonitoringBindingConditionConfigured)
 		if before == nil || after == nil {
 			return before != after
 		}
@@ -475,8 +475,8 @@ func bindingConfiguredChanged() predicate.Funcs {
 // of the destination's Ready condition at its current generation.
 func destinationReadinessChanged() predicate.Funcs {
 	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
-		before, okOld := e.ObjectOld.(*monitoringv1alpha1.MonitoringDestination)
-		after, okNew := e.ObjectNew.(*monitoringv1alpha1.MonitoringDestination)
+		before, okOld := e.ObjectOld.(*monitoringv1.MonitoringDestination)
+		after, okNew := e.ObjectNew.(*monitoringv1.MonitoringDestination)
 		if !okOld || !okNew {
 			return false
 		}
@@ -489,33 +489,33 @@ func destinationReadinessChanged() predicate.Funcs {
 // listBindingsForInstance lists the bindings controlled by the Instance.
 // Bindings of a deleted Instance with the same name, still awaiting garbage
 // collection, are skipped.
-func listBindingsForInstance(ctx context.Context, c client.Client, in *corev1alpha1.Instance) ([]monitoringv1alpha1.MonitoringBinding, error) {
-	list := &monitoringv1alpha1.MonitoringBindingList{}
+func listBindingsForInstance(ctx context.Context, c client.Client, in *oecorev1.Instance) ([]monitoringv1.MonitoringBinding, error) {
+	list := &monitoringv1.MonitoringBindingList{}
 	if err := c.List(ctx, list,
 		client.InNamespace(in.Namespace),
-		client.MatchingLabels{monitoringv1alpha1.BindingInstanceLabel: in.Name},
+		client.MatchingLabels{monitoringv1.BindingInstanceLabel: in.Name},
 	); err != nil {
 		return nil, fmt.Errorf("list monitoring bindings for instance %q: %w", in.Name, err)
 	}
-	return slices.DeleteFunc(list.Items, func(b monitoringv1alpha1.MonitoringBinding) bool {
+	return slices.DeleteFunc(list.Items, func(b monitoringv1.MonitoringBinding) bool {
 		return !metav1.IsControlledBy(&b, in)
 	}), nil
 }
 
 func (r *BindingReconciler) createBinding(
 	ctx context.Context,
-	in *corev1alpha1.Instance,
-	entry corev1alpha1.InstanceMonitoringDestination,
+	in *oecorev1.Instance,
+	entry oecorev1.InstanceMonitoringDestination,
 	res resolution,
 	labels map[string]string,
-) (*monitoringv1alpha1.MonitoringBinding, error) {
-	b := &monitoringv1alpha1.MonitoringBinding{
+) (*monitoringv1.MonitoringBinding, error) {
+	b := &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      contractmonitoring.BindingName(in.Name, entry.Name),
 			Namespace: in.Namespace,
 			Labels:    labels,
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
+		Spec: monitoringv1.MonitoringBindingSpec{
 			InstanceRef:    common.ObjectRef{Name: in.Name},
 			DestinationRef: destinationRefOf(entry),
 			ClassRef:       res.classRef,
@@ -536,8 +536,8 @@ func (r *BindingReconciler) createBinding(
 // follows the entry's parameters and the binding labels.
 func (r *BindingReconciler) updateBinding(
 	ctx context.Context,
-	b *monitoringv1alpha1.MonitoringBinding,
-	entry corev1alpha1.InstanceMonitoringDestination,
+	b *monitoringv1.MonitoringBinding,
+	entry oecorev1.InstanceMonitoringDestination,
 	res resolution,
 	labels map[string]string,
 ) error {
@@ -583,7 +583,7 @@ func rawEqual(a, b *runtime.RawExtension) bool {
 }
 
 func (r *BindingReconciler) enqueueInstancesForDestination(ctx context.Context, obj client.Object) []reconcile.Request {
-	instances := &corev1alpha1.InstanceList{}
+	instances := &oecorev1.InstanceList{}
 	if err := r.List(ctx, instances,
 		client.InNamespace(obj.GetNamespace()),
 		client.MatchingFieldsSelector{Selector: fields.OneTermEqualSelector(instanceMonitoringDestinationField, obj.GetName())},
@@ -599,7 +599,7 @@ func (r *BindingReconciler) enqueueInstancesForDestination(ctx context.Context, 
 }
 
 func (r *BindingReconciler) enqueueInstancesForClass(ctx context.Context, obj client.Object) []reconcile.Request {
-	destinations := &monitoringv1alpha1.MonitoringDestinationList{}
+	destinations := &monitoringv1.MonitoringDestinationList{}
 	if err := r.List(ctx, destinations); err != nil {
 		log.FromContext(ctx).Error(err, "List MonitoringDestinations for MonitoringClass", "class", obj.GetName())
 		return nil
@@ -614,7 +614,7 @@ func (r *BindingReconciler) enqueueInstancesForClass(ctx context.Context, obj cl
 }
 
 func (r *BindingReconciler) enqueueInstancesForProvider(ctx context.Context, obj client.Object) []reconcile.Request {
-	instances := &corev1alpha1.InstanceList{}
+	instances := &oecorev1.InstanceList{}
 	if err := r.List(ctx, instances); err != nil {
 		log.FromContext(ctx).Error(err, "List Instances for Provider", "provider", obj.GetName())
 		return nil

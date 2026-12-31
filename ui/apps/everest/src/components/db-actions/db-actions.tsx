@@ -30,12 +30,14 @@ import {
   KeyboardReturn as KeyboardReturnIcon,
 } from '@mui/icons-material';
 import ExtensionIcon from '@mui/icons-material/Extension';
+import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { DbActionsProps } from './db-actions.types';
-import { useRBACPermissions } from 'hooks/rbac';
 import { Messages } from './db-actions.messages';
 import { ArrowDropDownIcon } from '@mui/x-date-pickers/icons';
 import DbActionsModals from './db-actions-modals';
+import { hasAvailableDbActions } from './db-actions.utils';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useDbInstanceActions } from 'hooks/api/db-instance';
 import { usePlugins } from 'contexts/plugins';
 import type { ClusterActionExtension } from '@openeverest/plugin-sdk';
@@ -46,6 +48,8 @@ import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateCl
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStatus } from 'shared-types/backups.types';
 import { isInstanceDeleting } from 'utils/instance-status';
+import { useMaintenanceReview } from 'components/instance-maintenance/useMaintenanceReview';
+import { MaintenanceReviewDialog } from 'components/instance-maintenance/maintenance-review-dialog/maintenance-review-dialog';
 import { getInstanceMonitoringDestinationNames } from 'utils/monitoring-destinations';
 
 export const DbActions = ({
@@ -78,9 +82,10 @@ export const DbActions = ({
   const open = Boolean(anchorEl);
   const dbInstanceName = dbInstance.metadata?.name;
   const namespace = dbInstance.metadata?.namespace ?? '';
+  const providerName = dbInstance.spec?.providerRef?.name;
   const clusterName = useClusterName();
 
-  const { data: backups = [] } = useBackupsList(
+  const { data: backups = [], isLoading: areBackupsLoading } = useBackupsList(
     clusterName,
     namespace,
     dbInstanceName ?? ''
@@ -89,7 +94,7 @@ export const DbActions = ({
   const hasReadyBackup = backups.some(
     (b) => b.status?.state === BackupStatus.SUCCEEDED
   );
-  // const redirectURL = `/databases/${namespace}/${dbInstanceName}/overview`;
+  // const redirectURL = `/instances/${namespace}/${dbInstanceName}/overview`;
 
   // const navigate = useNavigate();
   const actionsBlocked = isInstanceDeleting(dbInstance);
@@ -106,10 +111,20 @@ export const DbActions = ({
     setAnchorEl(null);
   };
 
-  const { /*canUpdate*/ canDelete } = useRBACPermissions(
-    'instances',
-    `${dbInstance.metadata?.namespace}/${dbInstance.metadata?.name}`
-  );
+  const { isAllowed: canDelete, isLoading: isDeleteReviewLoading } =
+    useOperationReview(
+      {
+        operation: 'deleteInstance',
+        params: {
+          cluster: clusterName,
+          namespace,
+          instance: dbInstanceName,
+        },
+      },
+      { enabled: Boolean(dbInstanceName) }
+    );
+
+  const maintenanceReview = useMaintenanceReview(dbInstance);
 
   const canRestore = useCanRestore(namespace, dbInstanceName ?? '');
   const canCreateClusterFromBackup = useCanCreateClusterFromBackup(
@@ -118,10 +133,6 @@ export const DbActions = ({
     { hasSchedules, monitoringDestinations }
   );
 
-  // TODO RBAC
-  // const noActionAvailable = !canUpdate && !canDelete && !canRestore;
-  const noActionAvailable = false;
-
   // Collect plugin clusterAction extensions.
   const { plugins } = usePlugins();
   const pluginActions = useMemo(
@@ -129,12 +140,29 @@ export const DbActions = ({
       plugins.flatMap((p) =>
         p.extensions
           .filter(
-            (ext): ext is ClusterActionExtension => ext.type === 'clusterAction'
+            (ext): ext is ClusterActionExtension =>
+              ext.type === 'clusterAction' &&
+              (!ext.providers?.length ||
+                Boolean(providerName && ext.providers.includes(providerName)))
           )
           .map((ext) => ({ pluginName: p.name, ext }))
       ),
-    [plugins]
+    [plugins, providerName]
   );
+  const canCloneFromBackup = hasBackups && canCreateClusterFromBackup;
+  const canRestoreFromBackup = hasBackups && canRestore;
+  const hasActions = hasAvailableDbActions({
+    canCloneFromBackup,
+    canRestoreFromBackup,
+    canDelete,
+    canReviewMaintenance: maintenanceReview.canReview,
+    pluginActionCount: pluginActions.length,
+  });
+  // The trigger holds its place, disabled, until the reviews answer; with
+  // nothing allowed it is not rendered at all.
+  const isResolvingActions = isDeleteReviewLoading || areBackupsLoading;
+  const showTrigger = hasActions || isResolvingActions;
+
   const sx = {
     display: 'flex',
     gap: 1,
@@ -143,52 +171,51 @@ export const DbActions = ({
     py: '10px',
   };
 
-  if (noActionAvailable) {
-    return null;
-  }
-
   return (
     <>
-      <Box>
-        {showStatusActions ? (
-          <Button
-            id="actions-button"
-            data-testid="actions-button"
-            aria-controls={open ? 'actions-button-menu' : undefined}
-            aria-haspopup="true"
-            aria-expanded={open ? 'true' : undefined}
-            onClick={handleClick}
-            variant="text"
-            size="large"
-            endIcon={<ArrowDropDownIcon />}
-          >
-            Actions
-          </Button>
-        ) : (
-          <IconButton
-            data-testid="actions-menu-button"
-            aria-haspopup="true"
-            aria-controls={open ? 'basic-menu' : undefined}
-            aria-expanded={open ? 'true' : undefined}
-            onClick={handleClick}
-          >
-            <MoreHorizIcon />
-          </IconButton>
-        )}
+      {showTrigger && (
+        <Box>
+          {showStatusActions ? (
+            <Button
+              id="actions-button"
+              data-testid="actions-button"
+              aria-controls={open ? 'actions-button-menu' : undefined}
+              aria-haspopup="true"
+              aria-expanded={open ? 'true' : undefined}
+              onClick={handleClick}
+              disabled={!hasActions}
+              variant="text"
+              size="large"
+              endIcon={<ArrowDropDownIcon />}
+            >
+              Actions
+            </Button>
+          ) : (
+            <IconButton
+              data-testid="actions-menu-button"
+              aria-haspopup="true"
+              aria-controls={open ? 'basic-menu' : undefined}
+              aria-expanded={open ? 'true' : undefined}
+              onClick={handleClick}
+              disabled={!hasActions}
+            >
+              <MoreHorizIcon />
+            </IconButton>
+          )}
 
-        <Menu
-          id="actions-button"
-          anchorEl={anchorEl}
-          open={open}
-          onClose={closeMenu}
-          onClick={closeMenu}
-          slotProps={{
-            list: {
-              'aria-labelledby': 'row-actions-button',
-            },
-          }}
-        >
-          {/*showDetailsAction && (
+          <Menu
+            id="actions-button"
+            anchorEl={anchorEl}
+            open={open}
+            onClose={closeMenu}
+            onClick={closeMenu}
+            slotProps={{
+              list: {
+                'aria-labelledby': 'row-actions-button',
+              },
+            }}
+          >
+            {/*showDetailsAction && (
             <MenuItem
               data-testid={`${dbInstanceName}-details`}
               key={0}
@@ -200,7 +227,7 @@ export const DbActions = ({
               <VisibilityOutlinedIcon /> {Messages.menuItems.dbDetails}
             </MenuItem>
           )*/}
-          {/*canUpdate && (
+            {/*canUpdate && (
             <MenuItem
               disabled={actionsBlocked}
               key={2}
@@ -212,36 +239,35 @@ export const DbActions = ({
               <RestartAltIcon /> {Messages.menuItems.restart}
             </MenuItem>
           )*/}
-          {hasBackups && canCreateClusterFromBackup && (
-            <MenuItem
-              data-testid={`${dbInstanceName}-create-new-db-from-backup`}
-              disabled={actionsBlocked || !hasReadyBackup}
-              key={1}
-              onClick={() => {
-                setIsNewClusterMode(true);
-                handleRestoreDbCluster();
-              }}
-              sx={sx}
-            >
-              <AddIcon /> {Messages.menuItems.createNewDbFromBackup}
-            </MenuItem>
-          )}
-          {/*TODO RBAC */}
-          {hasBackups && canRestore && (
-            <MenuItem
-              data-testid={`${dbInstanceName}-restore`}
-              disabled={actionsBlocked || !hasReadyBackup}
-              key={3}
-              onClick={() => {
-                setIsNewClusterMode(false);
-                handleRestoreDbCluster();
-              }}
-              sx={sx}
-            >
-              <KeyboardReturnIcon /> {Messages.menuItems.restoreFromBackup}
-            </MenuItem>
-          )}
-          {/*
+            {canCloneFromBackup && (
+              <MenuItem
+                data-testid={`${dbInstanceName}-create-new-db-from-backup`}
+                disabled={actionsBlocked || !hasReadyBackup}
+                key={1}
+                onClick={() => {
+                  setIsNewClusterMode(true);
+                  handleRestoreDbCluster();
+                }}
+                sx={sx}
+              >
+                <AddIcon /> {Messages.menuItems.createNewDbFromBackup}
+              </MenuItem>
+            )}
+            {canRestoreFromBackup && (
+              <MenuItem
+                data-testid={`${dbInstanceName}-restore`}
+                disabled={actionsBlocked || !hasReadyBackup}
+                key={3}
+                onClick={() => {
+                  setIsNewClusterMode(false);
+                  handleRestoreDbCluster();
+                }}
+                sx={sx}
+              >
+                <KeyboardReturnIcon /> {Messages.menuItems.restoreFromBackup}
+              </MenuItem>
+            )}
+            {/*
           {showStatusActions && dbInstance?.status?.details && (
             <MenuItem
               key={6}
@@ -253,7 +279,7 @@ export const DbActions = ({
               <VisibilityOutlinedIcon /> {Messages.menuItems.dbStatusDetails}
             </MenuItem>
           )} */}
-          {/* {canUpdate && (
+            {/* {canUpdate && (
             <MenuItem
               disabled={actionsBlocked}
               key={4}
@@ -268,31 +294,42 @@ export const DbActions = ({
                 : Messages.menuItems.suspend}
             </MenuItem>
           )} */}
-          {canDelete && (
-            <MenuItem
-              disabled={actionsBlocked}
-              data-testid={`${dbInstanceName}-delete`}
-              key={5}
-              onClick={() => {
-                handleDeleteDbInstance();
-              }}
-              sx={sx}
-            >
-              <DeleteOutlineIcon /> {Messages.menuItems.delete}
-            </MenuItem>
-          )}
-          {pluginActions.map((pa) => (
-            <MenuItem
-              key={`plugin-${pa.pluginName}-${pa.ext.label}`}
-              data-testid={`${dbInstanceName}-plugin-${pa.pluginName}`}
-              onClick={() => setActivePluginAction(pa)}
-              sx={sx}
-            >
-              <ExtensionIcon /> {pa.ext.label}
-            </MenuItem>
-          ))}
-        </Menu>
-      </Box>
+            {maintenanceReview.canReview && (
+              <MenuItem
+                disabled={actionsBlocked}
+                data-testid={`${dbInstanceName}-review-maintenance`}
+                onClick={maintenanceReview.open}
+                sx={sx}
+              >
+                <BuildOutlinedIcon /> {Messages.menuItems.reviewMaintenance}
+              </MenuItem>
+            )}
+            {canDelete && (
+              <MenuItem
+                disabled={actionsBlocked}
+                data-testid={`${dbInstanceName}-delete`}
+                key={5}
+                onClick={() => {
+                  handleDeleteDbInstance();
+                }}
+                sx={sx}
+              >
+                <DeleteOutlineIcon /> {Messages.menuItems.delete}
+              </MenuItem>
+            )}
+            {pluginActions.map((pa) => (
+              <MenuItem
+                key={`plugin-${pa.pluginName}-${pa.ext.label}`}
+                data-testid={`${dbInstanceName}-plugin-${pa.pluginName}`}
+                onClick={() => setActivePluginAction(pa)}
+                sx={sx}
+              >
+                <ExtensionIcon /> {pa.ext.label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </Box>
+      )}
       <DbActionsModals
         dbInstance={dbInstance}
         isNewClusterMode={isNewClusterMode}
@@ -305,6 +342,12 @@ export const DbActions = ({
         handleCloseDetailsDialog={handleCloseDetailsDialog}
         deleteMutation={deleteMutation}
       />
+      {maintenanceReview.isOpen && (
+        <MaintenanceReviewDialog
+          instance={dbInstance}
+          closeModal={maintenanceReview.close}
+        />
+      )}
       {activePluginAction &&
         (() => {
           const ActionComponent = activePluginAction.ext.component;

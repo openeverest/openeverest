@@ -34,13 +34,15 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/controller/secretcache"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
 const (
-	backupStorageFinalizer = "backupstorage.backup.openeverest.io/in-use-protection"
+	backupStorageFinalizer = "backup.openeverest.io/backupstorage-protection"
 
 	// backupStorageFieldOwner is the field manager of the status core writes
 	// on BackupStorages.
@@ -69,7 +71,9 @@ const (
 // every Accepted BackupClass on the storage.
 type BackupStorageReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	// APIReader reads the Secrets the cache does not hold (secretcache).
+	APIReader client.Reader
+	Scheme    *runtime.Scheme
 
 	validations validationCache
 }
@@ -87,34 +91,41 @@ type BackupStorageReconciler struct {
 // BackupClasses can write to it, and holds a deleted storage until nothing
 // references it.
 func (r *BackupStorageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	bs := &backupv1alpha1.BackupStorage{}
+	bs := &backupv1.BackupStorage{}
 	if err := r.Get(ctx, req.NamespacedName, bs); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	if bs.GetDeletionTimestamp().IsZero() && !controllerutil.ContainsFinalizer(bs, backupStorageFinalizer) {
+	// A storage an older release protected carries the finalizer under its
+	// legacy name, which is replaced, and which holds a deletion like the
+	// current one until nothing references the storage.
+	legacy := controllerutil.ContainsFinalizer(bs, contract.LegacyBackupStorageFinalizer)
+	if bs.GetDeletionTimestamp().IsZero() && (legacy || !controllerutil.ContainsFinalizer(bs, backupStorageFinalizer)) {
+		controllerutil.RemoveFinalizer(bs, contract.LegacyBackupStorageFinalizer)
 		controllerutil.AddFinalizer(bs, backupStorageFinalizer)
 		if err := r.Update(ctx, bs); err != nil {
 			return ctrl.Result{}, fmt.Errorf("failed to add finalizer: %w", err)
 		}
 	}
 
-	accepted, storageClass, err := r.acceptedCondition(ctx, bs)
+	secrets := &secretcache.Reader{Cache: r.Client, APIReader: r.APIReader}
+	accepted, storageClass, err := r.acceptedCondition(ctx, bs, secrets)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	classes := &backupv1alpha1.BackupClassList{}
+	classes := &backupv1.BackupClassList{}
 	if err := r.List(ctx, classes); err != nil {
 		return ctrl.Result{}, fmt.Errorf("list BackupClasses: %w", err)
 	}
 	verdicts := storageVerdicts(bs, accepted, classes.Items, storageClass)
 	conditions := []metav1.Condition{accepted}
-	if !bs.GetDeletionTimestamp().IsZero() && controllerutil.ContainsFinalizer(bs, backupStorageFinalizer) {
+	if !bs.GetDeletionTimestamp().IsZero() && (legacy || controllerutil.ContainsFinalizer(bs, backupStorageFinalizer)) {
 		referrers, err := r.referrersOf(ctx, bs.Namespace, bs.Name)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
 		if len(referrers) == 0 {
+			controllerutil.RemoveFinalizer(bs, contract.LegacyBackupStorageFinalizer)
 			controllerutil.RemoveFinalizer(bs, backupStorageFinalizer)
 			if err := r.Update(ctx, bs); err != nil {
 				return ctrl.Result{}, fmt.Errorf("failed to remove finalizer: %w", err)
@@ -122,11 +133,14 @@ func (r *BackupStorageReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 			return ctrl.Result{}, nil
 		}
 		logf.FromContext(ctx).Info("BackupStorage is deleted but still referenced", "referrers", strings.Join(referrers, ", "))
-		conditions = append(conditions, ssa.NewCondition(bs, backupv1alpha1.BackupStorageConditionDeleting, metav1.ConditionTrue,
-			backupv1alpha1.ReasonWaitingForReferrers, "still referenced by "+strings.Join(referrers, ", "),
+		conditions = append(conditions, ssa.NewCondition(bs, backupv1.BackupStorageConditionDeleting, metav1.ConditionTrue,
+			backupv1.ReasonWaitingForReferrers, "still referenced by "+strings.Join(referrers, ", "),
 		))
 	}
-	return ctrl.Result{}, r.applyStatus(ctx, bs, conditions, verdicts)
+	if err := r.applyStatus(ctx, bs, conditions, verdicts); err != nil {
+		return ctrl.Result{}, err
+	}
+	return secrets.Result(), nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -136,37 +150,37 @@ func (r *BackupStorageReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&backupv1alpha1.BackupStorage{}).
+		For(&backupv1.BackupStorage{}).
 		Named("backup-backupstorage").
-		Watches(&backupv1alpha1.BackupStorageClass{},
+		Watches(&backupv1.BackupStorageClass{},
 			handler.EnqueueRequestsFromMapFunc(r.storagesMatching(backupStorageClassField, false))).
-		Watches(&backupv1alpha1.BackupClass{},
+		Watches(&backupv1.BackupClass{},
 			handler.EnqueueRequestsFromMapFunc(r.allStorages)).
 		Watches(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.storagesMatching(backupStorageSecretsField, true))).
-		Watches(&corev1alpha1.Instance{},
+		Watches(&oecorev1.Instance{},
 			handler.EnqueueRequestsFromMapFunc(r.referencedStorages(instanceStorageNames))).
-		Watches(&backupv1alpha1.Backup{},
+		Watches(&backupv1.Backup{},
 			handler.EnqueueRequestsFromMapFunc(r.referencedStorages(backupStorageNames))).
-		Watches(&backupv1alpha1.Restore{},
+		Watches(&backupv1.Restore{},
 			handler.EnqueueRequestsFromMapFunc(r.referencedStorages(restoreStorageNames))).
-		Watches(&backupv1alpha1.BackupImport{},
+		Watches(&backupv1.BackupImport{},
 			handler.EnqueueRequestsFromMapFunc(r.referencedStorages(backupImportStorageNames))).
 		Complete(r)
 }
 
 // acceptedCondition judges the storage against its class, which it returns,
-// nil when the class does not exist.
+// nil when the class does not exist. It reads the Secrets with secrets.
 func (r *BackupStorageReconciler) acceptedCondition(
-	ctx context.Context, bs *backupv1alpha1.BackupStorage,
-) (metav1.Condition, *backupv1alpha1.BackupStorageClass, error) {
-	class := &backupv1alpha1.BackupStorageClass{}
+	ctx context.Context, bs *backupv1.BackupStorage, secrets *secretcache.Reader,
+) (metav1.Condition, *backupv1.BackupStorageClass, error) {
+	class := &backupv1.BackupStorageClass{}
 	if err := r.Get(ctx, types.NamespacedName{Name: bs.Spec.BackupStorageClassRef.Name}, class); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return metav1.Condition{}, nil, fmt.Errorf("get BackupStorageClass %q: %w", bs.Spec.BackupStorageClassRef.Name, err)
 		}
-		return ssa.NewCondition(bs, backupv1alpha1.BackupStorageConditionAccepted, metav1.ConditionFalse,
-			backupv1alpha1.ReasonClassNotFound, fmt.Sprintf("BackupStorageClass %q not found", bs.Spec.BackupStorageClassRef.Name),
+		return ssa.NewCondition(bs, backupv1.BackupStorageConditionAccepted, metav1.ConditionFalse,
+			backupv1.ReasonClassNotFound, fmt.Sprintf("BackupStorageClass %q not found", bs.Spec.BackupStorageClassRef.Name),
 		), nil, nil
 	}
 	in := AcceptInput{
@@ -177,12 +191,12 @@ func (r *BackupStorageReconciler) acceptedCondition(
 	}
 	var err error
 	if ref := bs.Spec.Authentication.CredentialsSecretRef; ref != nil {
-		if in.Credentials, err = r.secretContent(ctx, bs.Namespace, ref.Name); err != nil {
+		if in.Credentials, err = secretContent(ctx, secrets, bs.Namespace, ref.Name); err != nil {
 			return metav1.Condition{}, nil, err
 		}
 	}
 	if t := bs.Spec.TLS; t != nil && t.CA != nil && t.CA.SecretKeyRef != nil {
-		if in.CA, err = r.secretContent(ctx, bs.Namespace, t.CA.SecretKeyRef.Name); err != nil {
+		if in.CA, err = secretContent(ctx, secrets, bs.Namespace, t.CA.SecretKeyRef.Name); err != nil {
 			return metav1.Condition{}, nil, err
 		}
 	}
@@ -196,12 +210,12 @@ func (r *BackupStorageReconciler) acceptedCondition(
 	if v.Accepted() {
 		status = metav1.ConditionTrue
 	}
-	return ssa.NewCondition(bs, backupv1alpha1.BackupStorageConditionAccepted, status, v.Reason, v.Message), class, nil
+	return ssa.NewCondition(bs, backupv1.BackupStorageConditionAccepted, status, v.Reason, v.Message), class, nil
 }
 
-func (r *BackupStorageReconciler) secretContent(ctx context.Context, namespace, name string) (SecretContent, error) {
+func secretContent(ctx context.Context, secrets *secretcache.Reader, namespace, name string) (SecretContent, error) {
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, secret); err != nil {
+	if err := secrets.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
 			return SecretContent{}, nil
 		}
@@ -214,7 +228,7 @@ func (r *BackupStorageReconciler) secretContent(ctx context.Context, namespace, 
 // condition or verdict left out (Deleting once the storage is no longer
 // referenced, the verdict of a deleted class) is removed.
 func (r *BackupStorageReconciler) applyStatus(
-	ctx context.Context, bs *backupv1alpha1.BackupStorage, conditions []metav1.Condition, verdicts []backupv1alpha1.BackupClassVerdict,
+	ctx context.Context, bs *backupv1.BackupStorage, conditions []metav1.Condition, verdicts []backupv1.BackupClassVerdict,
 ) error {
 	conds := make([]any, 0, len(conditions))
 	for _, cond := range conditions {
@@ -253,10 +267,10 @@ func (r *BackupStorageReconciler) referrersOf(ctx context.Context, namespace, na
 		list  client.ObjectList
 		field string
 	}{
-		{"Instance", &corev1alpha1.InstanceList{}, instanceBackupStorageRefField},
-		{"Backup", &backupv1alpha1.BackupList{}, backupStorageNameField},
-		{"Restore", &backupv1alpha1.RestoreList{}, restoreStorageRefField},
-		{"BackupImport", &backupv1alpha1.BackupImportList{}, backupImportStorageRefField},
+		{"Instance", &oecorev1.InstanceList{}, instanceBackupStorageRefField},
+		{"Backup", &backupv1.BackupList{}, backupStorageNameField},
+		{"Restore", &backupv1.RestoreList{}, restoreStorageRefField},
+		{"BackupImport", &backupv1.BackupImportList{}, backupImportStorageRefField},
 	}
 	var out []string
 	for _, l := range lists {
@@ -271,7 +285,7 @@ func (r *BackupStorageReconciler) referrersOf(ctx context.Context, namespace, na
 }
 
 func instanceStorageNames(obj client.Object) []string {
-	in, ok := obj.(*corev1alpha1.Instance)
+	in, ok := obj.(*oecorev1.Instance)
 	if !ok {
 		return nil
 	}
@@ -288,7 +302,7 @@ func instanceStorageNames(obj client.Object) []string {
 }
 
 func backupStorageNames(obj client.Object) []string {
-	b, ok := obj.(*backupv1alpha1.Backup)
+	b, ok := obj.(*backupv1.Backup)
 	if !ok || b.Spec.StorageRef.Name == "" {
 		return nil
 	}
@@ -296,7 +310,7 @@ func backupStorageNames(obj client.Object) []string {
 }
 
 func restoreStorageNames(obj client.Object) []string {
-	rs, ok := obj.(*backupv1alpha1.Restore)
+	rs, ok := obj.(*backupv1.Restore)
 	if !ok || rs.Spec.DataSource.PointInTime == nil {
 		return nil
 	}
@@ -304,7 +318,7 @@ func restoreStorageNames(obj client.Object) []string {
 }
 
 func backupImportStorageNames(obj client.Object) []string {
-	bi, ok := obj.(*backupv1alpha1.BackupImport)
+	bi, ok := obj.(*backupv1.BackupImport)
 	if !ok || bi.Spec.StorageRef.Name == "" {
 		return nil
 	}
@@ -312,7 +326,7 @@ func backupImportStorageNames(obj client.Object) []string {
 }
 
 func storageSecretNames(obj client.Object) []string {
-	bs, ok := obj.(*backupv1alpha1.BackupStorage)
+	bs, ok := obj.(*backupv1.BackupStorage)
 	if !ok {
 		return nil
 	}
@@ -320,7 +334,7 @@ func storageSecretNames(obj client.Object) []string {
 }
 
 func storageClassName(obj client.Object) []string {
-	bs, ok := obj.(*backupv1alpha1.BackupStorage)
+	bs, ok := obj.(*backupv1.BackupStorage)
 	if !ok {
 		return nil
 	}
@@ -334,12 +348,12 @@ func (r *BackupStorageReconciler) initIndexers(ctx context.Context, mgr ctrl.Man
 		field string
 		fn    client.IndexerFunc
 	}{
-		{&corev1alpha1.Instance{}, instanceBackupStorageRefField, instanceStorageNames},
-		{&backupv1alpha1.Backup{}, backupStorageNameField, backupStorageNames},
-		{&backupv1alpha1.Restore{}, restoreStorageRefField, restoreStorageNames},
-		{&backupv1alpha1.BackupImport{}, backupImportStorageRefField, backupImportStorageNames},
-		{&backupv1alpha1.BackupStorage{}, backupStorageSecretsField, storageSecretNames},
-		{&backupv1alpha1.BackupStorage{}, backupStorageClassField, storageClassName},
+		{&oecorev1.Instance{}, instanceBackupStorageRefField, instanceStorageNames},
+		{&backupv1.Backup{}, backupStorageNameField, backupStorageNames},
+		{&backupv1.Restore{}, restoreStorageRefField, restoreStorageNames},
+		{&backupv1.BackupImport{}, backupImportStorageRefField, backupImportStorageNames},
+		{&backupv1.BackupStorage{}, backupStorageSecretsField, storageSecretNames},
+		{&backupv1.BackupStorage{}, backupStorageClassField, storageClassName},
 	}
 	for _, idx := range indexes {
 		if err := mgr.GetFieldIndexer().IndexField(ctx, idx.obj, idx.field, idx.fn); err != nil {
@@ -370,7 +384,7 @@ func (r *BackupStorageReconciler) storagesMatching(field string, namespaced bool
 		if namespaced {
 			opts = append(opts, client.InNamespace(obj.GetNamespace()))
 		}
-		list := &backupv1alpha1.BackupStorageList{}
+		list := &backupv1.BackupStorageList{}
 		if err := r.List(ctx, list, opts...); err != nil {
 			logf.FromContext(ctx).Error(err, "List BackupStorages to enqueue", "field", field, "name", obj.GetName())
 			return nil
@@ -382,7 +396,7 @@ func (r *BackupStorageReconciler) storagesMatching(field string, namespaced bool
 // allStorages maps a BackupClass to every BackupStorage: each holds a verdict
 // for every Accepted class.
 func (r *BackupStorageReconciler) allStorages(ctx context.Context, obj client.Object) []reconcile.Request {
-	list := &backupv1alpha1.BackupStorageList{}
+	list := &backupv1.BackupStorageList{}
 	if err := r.List(ctx, list); err != nil {
 		logf.FromContext(ctx).Error(err, "List BackupStorages to enqueue", "backupClass", obj.GetName())
 		return nil
@@ -390,7 +404,7 @@ func (r *BackupStorageReconciler) allStorages(ctx context.Context, obj client.Ob
 	return storageRequests(list)
 }
 
-func storageRequests(list *backupv1alpha1.BackupStorageList) []reconcile.Request {
+func storageRequests(list *backupv1.BackupStorageList) []reconcile.Request {
 	reqs := make([]reconcile.Request, 0, len(list.Items))
 	for i := range list.Items {
 		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})

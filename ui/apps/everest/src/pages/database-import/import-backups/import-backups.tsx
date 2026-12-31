@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Alert, Box, Button } from '@mui/material';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import { format } from 'date-fns';
 import {
   MRT_ColumnDef,

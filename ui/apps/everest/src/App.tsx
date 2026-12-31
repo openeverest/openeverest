@@ -16,8 +16,8 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3';
 import createCache from '@emotion/cache';
 import { CacheProvider } from '@emotion/react';
-import { ThemeContextProvider, everestThemeOptions } from '@percona/design';
-import { NotistackMuiSnackbar } from '@percona/ui-lib';
+import { ThemeContextProvider, everestThemeOptions } from '@openeverest/design';
+import { NotistackMuiSnackbar } from '@openeverest/ui-lib';
 import { SnackbarProvider } from 'notistack';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
@@ -30,12 +30,18 @@ import {
   POST_LOGIN_REDIRECT_KEY,
   exchangeSsoToken,
   getSafeRedirectPath,
+  SSO_CALLBACK_PATH,
 } from 'contexts/auth/auth.utils';
 import { DrawerContextProvider } from 'contexts/drawer/drawer.context';
 import router from 'router';
 import { useEffect, useState } from 'react';
 import { EverestConfig } from 'shared-types/configs.types';
 import { getEverestConfigs } from 'api/everestConfigs';
+import {
+  commitSsoAccessToken,
+  getAuthorizationLifecycleVersion,
+} from 'api/session-token';
+import { startAuthorizationRuntime } from 'hooks/api/self-access-reviews';
 import LoadingPageSkeleton from 'components/loading-page-skeleton/LoadingPageSkeleton';
 import UpgradeEverestProvider from 'contexts/upgrade-everest/upgrade-everest.provider';
 import { PluginProvider } from 'contexts/plugins';
@@ -52,6 +58,8 @@ const queryClient = new QueryClient({
 
 const App = () => {
   const [configs, setConfigs] = useState<EverestConfig | undefined | null>();
+
+  useEffect(() => startAuthorizationRuntime(queryClient), []);
 
   useEffect(() => {
     const loadConfigs = async () => {
@@ -83,7 +91,7 @@ const App = () => {
     '';
 
   const cache = createCache({
-    key: 'percona-css',
+    key: 'openeverest',
     nonce,
     prepend: true,
   });
@@ -111,7 +119,7 @@ const App = () => {
               <AuthProvider
                 oidcConfig={{
                   ...configs?.oidc,
-                  redirectUri: `${window.location.protocol}//${window.location.host}/login-callback`,
+                  redirectUri: `${window.location.protocol}//${window.location.host}${SSO_CALLBACK_PATH}`,
                   responseType: 'code',
                   autoSignIn: false,
                   automaticSilentRenew: false,
@@ -123,10 +131,20 @@ const App = () => {
                   onSignIn: async (user) => {
                     try {
                       if (user?.id_token) {
-                        const everestToken = await exchangeSsoToken(
+                        const lifecycleVersion =
+                          getAuthorizationLifecycleVersion();
+                        const openeverestToken = await exchangeSsoToken(
                           user.id_token
                         );
-                        localStorage.setItem('everestToken', everestToken);
+                        if (
+                          !commitSsoAccessToken(
+                            openeverestToken,
+                            lifecycleVersion
+                          )
+                        ) {
+                          window.location.href = '/login';
+                          return;
+                        }
                       }
                       const redirectTo = getSafeRedirectPath(
                         sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)

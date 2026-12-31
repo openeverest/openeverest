@@ -1,0 +1,3 @@
+# Golden files of stored formats are compared byte for byte: keep their
+# bytes, line endings included, on every platform.
+**/testdata/formats/** -text

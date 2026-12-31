@@ -25,10 +25,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // RestoreReconciler reconciles Restore resources. The provider that executes
@@ -44,17 +44,17 @@ type RestoreReconciler struct {
 func (r *RestoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("Restore").
-		For(&backupv1alpha1.Restore{}).
-		Watches(&backupv1alpha1.BackupClass{},
-			operationsFor[backupv1alpha1.RestoreList](mgr.GetClient(), false, restoreWaitsForClass),
+		For(&backupv1.Restore{}).
+		Watches(&backupv1.BackupClass{},
+			operationsFor[backupv1.RestoreList](mgr.GetClient(), false, restoreWaitsForClass),
 			builder.WithPredicates(referentAppearedOrGone()),
 		).
-		Watches(&backupv1alpha1.Backup{},
-			operationsFor[backupv1alpha1.RestoreList](mgr.GetClient(), true, restoreNamesBackup),
+		Watches(&backupv1.Backup{},
+			operationsFor[backupv1.RestoreList](mgr.GetClient(), true, restoreNamesBackup),
 			builder.WithPredicates(referentAppearedOrGone()),
 		).
-		Watches(&corev1alpha1.Instance{},
-			operationsFor[backupv1alpha1.RestoreList](mgr.GetClient(), true, restoreNamesInstance),
+		Watches(&oecorev1.Instance{},
+			operationsFor[backupv1.RestoreList](mgr.GetClient(), true, restoreNamesInstance),
 			builder.WithPredicates(referentAppearedOrGone()),
 		).
 		Complete(r)
@@ -79,7 +79,7 @@ func (r *RestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		logger.Info("Reconciled")
 	}()
 
-	restore := &backupv1alpha1.Restore{}
+	restore := &backupv1.Restore{}
 	if err := r.Client.Get(ctx, req.NamespacedName, restore); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -93,8 +93,8 @@ func (r *RestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, err
 	}
 
-	if restore.Status.State == backupv1alpha1.RestoreStateSucceeded ||
-		restore.Status.State == backupv1alpha1.RestoreStateFailed {
+	if restore.Status.State == backupv1.RestoreStateSucceeded ||
+		restore.Status.State == backupv1.RestoreStateFailed {
 		return ctrl.Result{}, nil
 	}
 
@@ -110,18 +110,18 @@ func (r *RestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 	// Nobody else knows which controller owns the Restore until its class
 	// resolves, so a Restore that has not started waits here.
-	if restore.Status.State != "" && restore.Status.State != backupv1alpha1.RestoreStatePending {
+	if restore.Status.State != "" && restore.Status.State != backupv1.RestoreStatePending {
 		return ctrl.Result{}, nil
 	}
-	restore.Status.State = backupv1alpha1.RestoreStatePending
+	restore.Status.State = backupv1.RestoreStatePending
 	restore.Status.Message = missing
-	restore.Status.LastObservedGeneration = restore.GetGeneration()
+	restore.Status.ObservedGeneration = restore.GetGeneration()
 	return ctrl.Result{}, r.Client.Status().Update(ctx, restore)
 }
 
 // ensureInstanceNameLabel ensures that the Restore resource has the instance name
 // label, used for filtering restores by instance using label selectors.
-func (r *RestoreReconciler) ensureInstanceNameLabel(ctx context.Context, restore *backupv1alpha1.Restore) error {
+func (r *RestoreReconciler) ensureInstanceNameLabel(ctx context.Context, restore *backupv1.Restore) error {
 	labels := restore.GetLabels()
 	if labels == nil {
 		labels = make(map[string]string)
@@ -154,17 +154,17 @@ func (r *RestoreReconciler) ensureInstanceNameLabel(ctx context.Context, restore
 //     a stream has no Backup CR of its own.
 func (r *RestoreReconciler) resolveBackupClass(
 	ctx context.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 ) (string, error) {
 	ds := restore.Spec.DataSource
 
 	var backupClassName string
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil {
 			return "", fmt.Errorf("dataSource.backup is required when type is %q", ds.Type)
 		}
-		backup := &backupv1alpha1.Backup{}
+		backup := &backupv1.Backup{}
 		if err := r.Client.Get(ctx, client.ObjectKey{
 			Name:      ds.Backup.BackupRef.Name,
 			Namespace: restore.GetNamespace(),
@@ -176,9 +176,9 @@ func (r *RestoreReconciler) resolveBackupClass(
 		}
 		backupClassName = backup.Spec.ClassRef.Name
 
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		name := referents.RestoreStreamInstanceName(restore)
-		instance := &corev1alpha1.Instance{}
+		instance := &oecorev1.Instance{}
 		if err := r.Client.Get(ctx, client.ObjectKey{
 			Name:      name,
 			Namespace: restore.GetNamespace(),
@@ -202,7 +202,7 @@ func (r *RestoreReconciler) resolveBackupClass(
 
 	if err := r.Client.Get(ctx, client.ObjectKey{
 		Name: backupClassName,
-	}, &backupv1alpha1.BackupClass{}); err != nil {
+	}, &backupv1.BackupClass{}); err != nil {
 		if apierrors.IsNotFound(err) {
 			return fmt.Sprintf("backup class %s not found", backupClassName), nil
 		}

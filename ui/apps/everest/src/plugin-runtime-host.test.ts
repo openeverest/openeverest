@@ -17,25 +17,25 @@ import './plugin-runtime-host';
 
 describe('plugin runtime host', () => {
   it('exposes the host React singleton', () => {
-    expect(window.__EVEREST_PLUGIN_RUNTIME__?.React.useState).toBe(
+    expect(window.__OPENEVEREST_PLUGIN_RUNTIME__?.React.useState).toBe(
       React.useState
     );
   });
 
   it('cannot be replaced or mutated by a plugin', () => {
-    const runtime = window.__EVEREST_PLUGIN_RUNTIME__;
+    const runtime = window.__OPENEVEREST_PLUGIN_RUNTIME__;
 
     expect(() => {
-      window.__EVEREST_PLUGIN_RUNTIME__ = undefined;
+      window.__OPENEVEREST_PLUGIN_RUNTIME__ = undefined;
     }).toThrow(TypeError);
     expect(
-      Reflect.defineProperty(window, '__EVEREST_PLUGIN_RUNTIME__', {
+      Reflect.defineProperty(window, '__OPENEVEREST_PLUGIN_RUNTIME__', {
         value: {},
       })
     ).toBe(false);
     expect(Reflect.set(runtime ?? {}, 'React', {})).toBe(false);
-    expect(window.__EVEREST_PLUGIN_RUNTIME__).toBe(runtime);
-    expect(window.__EVEREST_PLUGIN_RUNTIME__?.React.useState).toBe(
+    expect(window.__OPENEVEREST_PLUGIN_RUNTIME__).toBe(runtime);
+    expect(window.__OPENEVEREST_PLUGIN_RUNTIME__?.React.useState).toBe(
       React.useState
     );
   });

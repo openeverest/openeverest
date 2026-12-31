@@ -1,0 +1,95 @@
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: pxc-sql
+  namespace: team-a
+  uid: 5d3f1a2b-7c4e-4e8a-9f61-2b7d0c9e4a32
+spec:
+  backup:
+    image: percona/percona-xtrabackup:8.0.35-35.1
+  crVersion: 1.20.0
+  enableVolumeExpansion: true
+  haproxy:
+    enabled: false
+    resources:
+      limits:
+        cpu: 600m
+        memory: 1G
+  pxc:
+    affinity:
+      advanced:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: pxc
+                app.kubernetes.io/instance: pxc-sql
+            topologyKey: topology.kubernetes.io/zone
+    configuration: |
+      [mysqld]
+      max_connections = 250
+    expose:
+      type: ClusterIP
+    image: percona/percona-xtradb-cluster:8.0.42-33.1
+    imagePullPolicy: IfNotPresent
+    podDisruptionBudget:
+      maxUnavailable: 1
+    resources:
+      limits:
+        cpu: "1"
+        memory: 2G
+      requests:
+        cpu: "1"
+        memory: 2G
+    size: 3
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: fast
+  proxysql:
+    affinity:
+      advanced:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - preference:
+              matchExpressions:
+              - key: node-role.example.com/proxy
+                operator: Exists
+            weight: 50
+    enabled: true
+    expose:
+      annotations:
+        external-dns.alpha.kubernetes.io/hostname: pxc-sql.db.example.com
+        service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+      enabled: true
+      loadBalancerSourceRanges:
+      - 10.0.0.0/8
+      - 192.168.1.10/32
+      type: LoadBalancer
+    image: percona/proxysql2:2.7.3-1.3
+    resources:
+      limits:
+        cpu: 600m
+        memory: 1G
+      requests:
+        cpu: 600m
+        memory: 1G
+    size: 2
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 2Gi
+        storageClassName: fast
+  secretsName: pxc-sql-users
+  sslInternalSecretName: pxc-sql-tls-internal
+  sslSecretName: pxc-sql-tls
+  unsafeFlags: {}
+  updateStrategy: SmartUpdate
+  upgradeOptions:
+    apply: never
+    schedule: 0 4 * * *
+status:
+  state: ready

@@ -30,6 +30,16 @@ vi.mock('api/backup-imports', () => ({
   createBackupImportFn: vi.fn(),
 }));
 vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
+const mocks = vi.hoisted(() => ({
+  isImportAllowed: true,
+  operationReview: vi.fn(),
+}));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview: (request: unknown, options: unknown) => {
+    mocks.operationReview(request, options);
+    return { isAllowed: mocks.isImportAllowed };
+  },
+}));
 
 const target = {
   namespace: 'ns-a',
@@ -77,6 +87,8 @@ describe('useBackupScan', () => {
   beforeEach(() => {
     vi.mocked(getBackupImportsFn).mockReset();
     vi.mocked(createBackupImportFn).mockReset();
+    mocks.isImportAllowed = true;
+    mocks.operationReview.mockReset();
   });
 
   afterEach(() => {
@@ -138,7 +150,27 @@ describe('useBackupScan', () => {
         spec,
       })
     );
+    expect(mocks.operationReview).toHaveBeenCalledWith(
+      {
+        operation: 'createBackupImport',
+        params: {
+          cluster: 'main',
+          namespace: 'ns-a',
+          storage: 's3-old',
+        },
+      },
+      { enabled: true }
+    );
     await waitFor(() => expect(getBackupImportsFn).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not allow scanning without operation permission', () => {
+    mocks.isImportAllowed = false;
+    vi.mocked(getBackupImportsFn).mockResolvedValue(listOf());
+
+    const { result } = renderScan();
+
+    expect(result.current.canScan).toBe(false);
   });
 
   it.each([

@@ -19,7 +19,7 @@ import type {
 } from 'components/ui-generator/ui-generator.types';
 import {
   FieldType,
-  isMapComponent,
+  isRowsComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import type {
@@ -29,13 +29,14 @@ import type {
 import {
   getByPath,
   formatDisplayValue,
+  isEmptyFieldValue,
 } from 'components/ui-generator/utils/object-path';
 import {
   isPasswordField,
   maskPasswordValue,
 } from 'components/ui-generator/utils/display-value';
-import { getMapFieldDisplayRows } from 'components/ui-generator/utils/map-field';
-import type { MapDisplayRow } from 'components/ui-generator/utils/map-field';
+import { getRowsFieldDisplayEntries } from 'components/ui-generator/utils/rows-field';
+import type { RowsDisplayEntry } from 'components/ui-generator/utils/rows-field';
 import {
   getComponentSourcePath,
   getComponentTargetPaths,
@@ -50,14 +51,19 @@ import {
   getWidgetTargets,
   readWidgetTargetValues,
 } from 'components/ui-generator/utils/widget-targets';
+import {
+  isBelowRequested,
+  type ProvisionedSize,
+} from 'utils/provisioned-storage';
 import { Messages } from '../cluster-overview.messages';
 
 export type SectionField = {
   label: string;
   path: string;
   value: string;
-  // A map's entries; the card shows them as a count opening a table.
-  mapEntries?: MapDisplayRow[];
+  // The entries of a map or a list; the card shows them as a count opening a
+  // table.
+  entries?: RowsDisplayEntry[];
   // When set, the field renders its own read-only widget summary full-width
   // instead of the scalar `value` row.
   summary?: {
@@ -101,11 +107,29 @@ const formatFieldDisplayValue = (
   return formatBadgedValue(rawValue, component.fieldParams?.badge);
 };
 
+// The requested size alone would pass for the size the instance has. A volume
+// larger than requested still gives what was asked for, so it isn't mentioned.
+const formatStorageSize = (
+  component: Component,
+  requested: unknown,
+  provisioned: string
+): string => {
+  const current = formatFieldDisplayValue(component, provisioned);
+  if (isEmptyFieldValue(requested)) {
+    return current;
+  }
+  const wanted = formatFieldDisplayValue(component, requested);
+  return isBelowRequested(provisioned, requested)
+    ? Messages.fields.requestedSize(current, wanted)
+    : wanted;
+};
+
 export const collectSectionFields = (
   components: Record<string, Component | ComponentGroup>,
   instance: Record<string, unknown>,
   componentsOrder?: string[],
-  summaryRegistry?: WidgetSummaryRegistry
+  summaryRegistry?: WidgetSummaryRegistry,
+  provisionedSizes: ProvisionedSize[] = []
 ): SectionField[] => {
   const fields: SectionField[] = [];
   const keys = componentsOrder ?? Object.keys(components);
@@ -131,7 +155,8 @@ export const collectSectionFields = (
             group.components,
             instance,
             group.componentsOrder,
-            summaryRegistry
+            summaryRegistry,
+            provisionedSizes
           )
         );
       }
@@ -168,24 +193,28 @@ export const collectSectionFields = (
     const path = paths[0];
     if (!path) continue;
 
-    if (isMapComponent(component)) {
-      const mapEntries = getMapFieldDisplayRows(
+    if (isRowsComponent(component)) {
+      const entries = getRowsFieldDisplayEntries(
         getByPath(instance, path),
         component
       );
       fields.push({
         label: component.fieldParams?.label ?? key,
         path,
-        value: mapEntries.length > 0 ? '' : formatDisplayValue(undefined),
-        ...(mapEntries.length > 0 && { mapEntries }),
+        value: entries.length > 0 ? '' : formatDisplayValue(undefined),
+        ...(entries.length > 0 && { entries }),
       });
       continue;
     }
 
+    const value = getByPath(instance, path);
+    const provisioned = provisionedSizes.find((size) => size.path === path);
     fields.push({
       label: component.fieldParams?.label ?? key,
       path,
-      value: formatFieldDisplayValue(component, getByPath(instance, path)),
+      value: provisioned
+        ? formatStorageSize(component, value, provisioned.size)
+        : formatFieldDisplayValue(component, value),
     });
   }
 

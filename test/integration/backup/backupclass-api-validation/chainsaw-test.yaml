@@ -10,7 +10,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-no-member
@@ -26,14 +26,14 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-no-provider-ref
           spec:
             executionMode: ProviderManaged
             providerManaged:
-              supportsPITR: true
+              pitr: Supported
             backupStorageClasses:
             - name: s3
               authModes: [AccessKey]
@@ -46,7 +46,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-snapshot-only
@@ -62,7 +62,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-no-target
@@ -71,7 +71,7 @@ spec:
             providerManaged:
               providerRef:
                 name: test-provider
-            supportsImport: false
+            backupImport: None
           YAML
         check:
           ($error != null): true
@@ -79,7 +79,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-snapshot-pitr
@@ -88,16 +88,16 @@ spec:
             providerManaged:
               providerRef:
                 name: test-provider
-              supportsPITR: true
+              pitr: Supported
             volumeSnapshot: {}
           YAML
         check:
           ($error != null): true
-          (contains($stderr, 'spec.providerManaged.supportsPITR requires spec.backupStorageClasses')): true
+          (contains($stderr, 'spec.providerManaged.pitr requires spec.backupStorageClasses')): true
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-snapshot-import
@@ -106,18 +106,18 @@ spec:
             providerManaged:
               providerRef:
                 name: test-provider
-            supportsImport: true
+            backupImport: Supported
             volumeSnapshot: {}
           YAML
         check:
           ($error != null): true
-          (contains($stderr, 'spec.supportsImport requires spec.backupStorageClasses')): true
+          (contains($stderr, 'spec.backupImport requires spec.backupStorageClasses')): true
   - name: storage-class-entries
     try:
     - script:
         content: |
           kubectl create --dry-run=server -o jsonpath='{.spec.backupStorageClasses[0].tls}' -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-tls-default
@@ -145,7 +145,7 @@ spec:
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'YAML'
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-tls-value
@@ -167,7 +167,7 @@ spec:
     try:
     - apply:
         resource:
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-immutable
@@ -181,7 +181,7 @@ spec:
               authModes: [AccessKey]
     - assert:
         resource:
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           metadata:
             name: bc-api-immutable
@@ -203,6 +203,6 @@ spec:
     finally:
     - delete:
         ref:
-          apiVersion: backup.openeverest.io/v1alpha1
+          apiVersion: backup.openeverest.io/v1
           kind: BackupClass
           name: bc-api-immutable

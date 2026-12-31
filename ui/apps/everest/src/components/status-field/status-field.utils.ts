@@ -20,7 +20,7 @@ import {
   SuccessIcon,
   UnknownIcon,
   WarningIcon,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import { BaseStatus } from './status-field.types';
 
 export const STATUS_TO_ICON: Record<

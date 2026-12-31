@@ -17,15 +17,17 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/cmd/config"
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/config"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/telemetry"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 const telemetryDocsURL = "https://openeverest.io/docs/current/reference/telemetry/"
@@ -83,14 +85,15 @@ func (e *EverestServer) StartTelemetry(ctx context.Context) {
 }
 
 func (e *EverestServer) telemetryInstallation(ctx context.Context) (telemetry.Installation, error) {
-	id, err := e.kubeConnector.GetEverestID(ctx)
+	ns, err := e.kubeConnector.GetNamespace(ctx, types.NamespacedName{Name: e.kubeConnector.Namespace()})
 	if err != nil {
-		return telemetry.Installation{}, err
+		return telemetry.Installation{}, fmt.Errorf("get the namespace %s: %w", e.kubeConnector.Namespace(), err)
 	}
 	return telemetry.Installation{
-		ID:           id,
+		ID:           string(ns.UID),
 		BuildChannel: config.BuildChannel,
 		Version:      version.Version,
 		Contract:     contract.Version,
+		Origin:       telemetry.OriginOf(ns.Labels),
 	}, nil
 }

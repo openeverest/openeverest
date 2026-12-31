@@ -38,9 +38,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
 )
 
 const (
@@ -56,11 +56,11 @@ func destinations() Referrer {
 	return Referrer{
 		Kind:       "MonitoringDestination",
 		CountKey:   destinationKey,
-		Object:     &monitoringv1alpha1.MonitoringDestination{},
-		NewList:    func() client.ObjectList { return &monitoringv1alpha1.MonitoringDestinationList{} },
+		Object:     &monitoringv1.MonitoringDestination{},
+		NewList:    func() client.ObjectList { return &monitoringv1.MonitoringDestinationList{} },
 		IndexField: ".spec.secretNames",
 		Names: func(obj client.Object) []string {
-			dst, ok := obj.(*monitoringv1alpha1.MonitoringDestination)
+			dst, ok := obj.(*monitoringv1.MonitoringDestination)
 			if !ok {
 				return nil
 			}
@@ -98,7 +98,7 @@ func newClient(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) cli
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
 	seeded := make([]client.Object, 0, len(objs))
 	for _, obj := range objs {
 		copied, ok := obj.DeepCopyObject().(client.Object)
@@ -108,7 +108,7 @@ func newClient(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) cli
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(seeded...).
-		WithIndex(&monitoringv1alpha1.MonitoringDestination{}, destinations().IndexField, destinations().Names).
+		WithIndex(&monitoringv1.MonitoringDestination{}, destinations().IndexField, destinations().Names).
 		WithIndex(&corev1.Pod{}, pods().IndexField, pods().Names).
 		WithInterceptorFuncs(funcs).
 		Build()
@@ -214,10 +214,10 @@ func inNamespace[T client.Object](obj T, namespace string) T {
 }
 
 // destination references creds and, unless empty, ca.
-func destination(name, creds, ca string) *monitoringv1alpha1.MonitoringDestination {
-	dst := &monitoringv1alpha1.MonitoringDestination{
+func destination(name, creds, ca string) *monitoringv1.MonitoringDestination {
+	dst := &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
-		Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+		Spec: monitoringv1.MonitoringDestinationSpec{
 			ClassRef:       common.ObjectRef{Name: "pmm"},
 			Authentication: common.Authentication{Mode: "ServiceAccountToken"},
 		},

@@ -30,7 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const (
@@ -47,10 +47,10 @@ const (
 
 const (
 	messageReady       = "The instance is ready"
-	messageCreating    = "The database is being created"
+	messageCreating    = "The instance is being created"
 	messageApplying    = "Changes are being applied"
 	messageDeleting    = "The instance is being deleted"
-	messageNotCreated  = "The database has not been available yet"
+	messageNotCreated  = "The instance has not been available yet"
 	messageNotReported = "The provider does not report availability while converging"
 	messageLoadingData = "Data is being loaded from the data source"
 )
@@ -62,13 +62,13 @@ const (
 // unobserved, and a pod with no node cannot be ready.
 func GatingChecks() []string {
 	return []string{
-		v1alpha1.ConditionReferencesResolved,
-		v1alpha1.ConditionSynced,
-		v1alpha1.ConditionPodsScheduled,
-		v1alpha1.ConditionPodsReady,
-		v1alpha1.ConditionEngineHealthy,
-		v1alpha1.ConditionDataSourceReady,
-		v1alpha1.ConditionBackupConfigured,
+		oecorev1.ConditionReferencesResolved,
+		oecorev1.ConditionSynced,
+		oecorev1.ConditionPodsScheduled,
+		oecorev1.ConditionPodsReady,
+		oecorev1.ConditionEngineHealthy,
+		oecorev1.ConditionDataSourceReady,
+		oecorev1.ConditionBackupConfigured,
 	}
 }
 
@@ -76,9 +76,9 @@ func GatingChecks() []string {
 // progress.
 func Operations() []string {
 	return []string{
-		v1alpha1.ConditionRestoring,
-		v1alpha1.ConditionUpgrading,
-		v1alpha1.ConditionStorageResizing,
+		oecorev1.ConditionRestoring,
+		oecorev1.ConditionUpgrading,
+		oecorev1.ConditionStorageResizing,
 	}
 }
 
@@ -116,7 +116,7 @@ type Observation struct {
 
 	// Phase is the phase as stored. An unknown or empty value is rebuilt
 	// from what is observed.
-	Phase v1alpha1.InstancePhase
+	Phase oecorev1.InstancePhase
 	// Conditions holds the checks and operations as observed now, and the
 	// summary conditions as last written. The summary conditions are read
 	// for the time they last changed, which is what the deadlines count
@@ -138,6 +138,10 @@ type Observation struct {
 	Reported bool
 	// Converged is true when the engine runs what the Instance asks for.
 	Converged bool
+	// Reason is the runtime's lifecycle status word for ordinary progress or
+	// a converged state. Gating checks, problems and named operations take
+	// precedence over it.
+	Reason string
 	// Message says what is being waited for, if anything.
 	Message string
 	// Available says whether clients can connect.
@@ -150,8 +154,8 @@ type Observation struct {
 	// resolve.
 	TerminalProblem *Cause
 	// Waiting names what the Instance waits for when it is more specific
-	// than the generic status word, such as the backups a deletion waits
-	// for.
+	// than the generic status word, such as lifecycle work or the backups
+	// a deletion waits for.
 	Waiting *Cause
 	// RestoreInProgress is true while a Restore of this Instance is running.
 	// Someone asked for it, so the operation that carries it out keeps the
@@ -166,7 +170,7 @@ type Observation struct {
 
 // Result is the phase and the summary conditions to write.
 type Result struct {
-	Phase v1alpha1.InstancePhase
+	Phase oecorev1.InstancePhase
 	// Conditions holds Available, Ready, Reconciling, Stalled and
 	// NeedsAttention. Each keeps its last transition time unless its status
 	// changed.
@@ -178,7 +182,7 @@ type Result struct {
 
 // Ready reports whether the Instance has converged.
 func (r Result) Ready() bool {
-	return meta.IsStatusConditionTrue(r.Conditions, v1alpha1.ConditionReady)
+	return meta.IsStatusConditionTrue(r.Conditions, oecorev1.ConditionReady)
 }
 
 type outcome int
@@ -237,31 +241,31 @@ func Compute(o Observation) Result {
 	phase := o.phase(available.Status)
 	v := o.verdict(phase)
 
-	noProblems := Cause{Reason: v1alpha1.ReasonNoProblems}
+	noProblems := Cause{Reason: oecorev1.ReasonNoProblems}
 	var reconciling, stalled, attention Cause
 	readyStatus := metav1.ConditionFalse
 	switch v.outcome {
 	case outcomeReady:
 		readyStatus = metav1.ConditionTrue
-		converged := Cause{Reason: v1alpha1.ReasonConverged}
+		converged := Cause{Reason: oecorev1.ReasonConverged}
 		reconciling, stalled, attention = converged, converged, noProblems
 	case outcomeReconciling:
-		reconciling, stalled, attention = v.cause, Cause{Reason: v1alpha1.ReasonReconciling}, noProblems
+		reconciling, stalled, attention = v.cause, Cause{Reason: oecorev1.ReasonReconciling}, noProblems
 		if v.problem {
 			attention = v.cause
 		}
 	case outcomeStalled:
-		reconciling, stalled, attention = Cause{Reason: v1alpha1.ReasonStalled}, v.stall, v.cause
+		reconciling, stalled, attention = Cause{Reason: oecorev1.ReasonStalled}, v.stall, v.cause
 	}
 
 	return Result{
 		Phase: phase,
 		Conditions: []metav1.Condition{
-			o.condition(v1alpha1.ConditionAvailable, available.Status, Cause{Reason: available.Reason, Message: available.Message}),
-			o.condition(v1alpha1.ConditionReady, readyStatus, v.cause),
-			o.condition(v1alpha1.ConditionReconciling, conditionStatus(v.outcome == outcomeReconciling), reconciling),
-			o.condition(v1alpha1.ConditionStalled, conditionStatus(v.outcome == outcomeStalled), stalled),
-			o.condition(v1alpha1.ConditionNeedsAttention, conditionStatus(v.outcome == outcomeStalled || v.problem), attention),
+			o.condition(oecorev1.ConditionAvailable, available.Status, Cause{Reason: available.Reason, Message: available.Message}),
+			o.condition(oecorev1.ConditionReady, readyStatus, v.cause),
+			o.condition(oecorev1.ConditionReconciling, conditionStatus(v.outcome == outcomeReconciling), reconciling),
+			o.condition(oecorev1.ConditionStalled, conditionStatus(v.outcome == outcomeStalled), stalled),
+			o.condition(oecorev1.ConditionNeedsAttention, conditionStatus(v.outcome == outcomeStalled || v.problem), attention),
 		},
 		Recheck: v.recheck,
 	}
@@ -272,7 +276,7 @@ func Compute(o Observation) Result {
 // it has outlasted its deadline. An operation keeps the Instance from being
 // Ready by itself only when someone asked for it. A check that is Unknown
 // keeps it from being Ready and leaves the status word alone.
-func (o *Observation) verdict(phase v1alpha1.InstancePhase) verdict {
+func (o *Observation) verdict(phase oecorev1.InstancePhase) verdict {
 	f := o.facts(phase)
 	switch {
 	case f.terminal != nil:
@@ -284,6 +288,8 @@ func (o *Observation) verdict(phase v1alpha1.InstancePhase) verdict {
 		}
 
 		return o.progress(&f, verdict{outcome: outcomeReconciling, cause: *f.problem, problem: true, recheck: due.Sub(o.Now)})
+	case o.Waiting != nil:
+		return o.progress(&f, verdict{outcome: outcomeReconciling, cause: *o.Waiting})
 	case f.operation != nil && (!o.HadConverged || o.RestoreInProgress):
 		return verdict{outcome: outcomeReconciling, cause: f.operation.orMessage(f.generic.Message)}
 	case f.unknown != nil || !f.converged:
@@ -300,7 +306,10 @@ func (o *Observation) verdict(phase v1alpha1.InstancePhase) verdict {
 		// flap, and the operation supplies the status word.
 		return verdict{outcome: outcomeReady, cause: f.operation.orMessage(messageReady)}
 	default:
-		return verdict{outcome: outcomeReady, cause: Cause{Reason: v1alpha1.ReasonReady, Message: messageReady}}
+		if o.Reason != "" {
+			return verdict{outcome: outcomeReady, cause: f.generic.orMessage(messageReady)}
+		}
+		return verdict{outcome: outcomeReady, cause: Cause{Reason: oecorev1.ReasonReady, Message: messageReady}}
 	}
 }
 
@@ -327,7 +336,7 @@ func (o *Observation) progress(f *facts, v verdict) verdict {
 		message += ": " + v.cause.Message
 	}
 	v.outcome = outcomeStalled
-	v.stall = Cause{Reason: v1alpha1.ReasonProgressDeadlineExceeded, Message: message}
+	v.stall = Cause{Reason: oecorev1.ReasonProgressDeadlineExceeded, Message: message}
 	v.recheck = 0
 	// The status word stays the problem's when there is one.
 	if !v.problem {
@@ -337,12 +346,12 @@ func (o *Observation) progress(f *facts, v verdict) verdict {
 	return v
 }
 
-func (o *Observation) facts(phase v1alpha1.InstancePhase) facts {
+func (o *Observation) facts(phase oecorev1.InstancePhase) facts {
 	if o.Deleting {
 		// The checks describe an engine that is being torn down. Only a
 		// cleanup that keeps failing is a problem now.
 		return facts{
-			problem: o.check([]string{v1alpha1.ConditionSynced}, metav1.ConditionFalse),
+			problem: o.check([]string{oecorev1.ConditionSynced}, metav1.ConditionFalse),
 			generic: o.generic(phase, nil),
 		}
 	}
@@ -363,18 +372,20 @@ func (o *Observation) facts(phase v1alpha1.InstancePhase) facts {
 // changes at most once, when the database is first available. Its message is
 // what the provider says it waits for, or else what a check that is still in
 // progress says, or else a stock sentence.
-func (o *Observation) generic(phase v1alpha1.InstancePhase, unknown *Cause) Cause {
+func (o *Observation) generic(phase oecorev1.InstancePhase, unknown *Cause) Cause {
 	if o.Waiting != nil {
 		return *o.Waiting
 	}
-	var c Cause
-	switch phase {
-	case v1alpha1.InstancePhaseTerminating:
-		c = Cause{Reason: v1alpha1.ReasonDeleting, Message: messageDeleting}
-	case v1alpha1.InstancePhaseProvisioned:
-		c = Cause{Reason: v1alpha1.ReasonApplyingChanges, Message: messageApplying}
-	case v1alpha1.InstancePhasePending:
-		c = Cause{Reason: v1alpha1.ReasonCreating, Message: messageCreating}
+	c := Cause{Reason: o.Reason}
+	if c.Reason == "" {
+		switch phase {
+		case oecorev1.InstancePhaseTerminating:
+			c = Cause{Reason: oecorev1.ReasonDeleting, Message: messageDeleting}
+		case oecorev1.InstancePhaseProvisioned:
+			c = Cause{Reason: oecorev1.ReasonApplyingChanges, Message: messageApplying}
+		case oecorev1.InstancePhasePending:
+			c = Cause{Reason: oecorev1.ReasonCreating, Message: messageCreating}
+		}
 	}
 	inProgress := ""
 	if unknown != nil {
@@ -420,8 +431,8 @@ func (o *Observation) runningOperation() *Cause {
 // retriesExhausted returns the cause when an approved maintenance action kept
 // failing and is no longer retried: only a new approval re-arms it.
 func (o *Observation) retriesExhausted() *Cause {
-	c := o.find(v1alpha1.ConditionMaintenancePending)
-	if c == nil || c.Status != metav1.ConditionTrue || c.Reason != v1alpha1.ReasonRetriesExhausted {
+	c := o.find(oecorev1.ConditionMaintenancePending)
+	if c == nil || c.Status != metav1.ConditionTrue || c.Reason != oecorev1.ReasonRetriesExhausted {
 		return nil
 	}
 
@@ -431,7 +442,7 @@ func (o *Observation) retriesExhausted() *Cause {
 // problemSince is when the problem began: NeedsAttention stays True for as
 // long as one is observed, also through a stall.
 func (o *Observation) problemSince() time.Time {
-	if c := o.find(v1alpha1.ConditionNeedsAttention); c != nil && c.Status == metav1.ConditionTrue {
+	if c := o.find(oecorev1.ConditionNeedsAttention); c != nil && c.Status == metav1.ConditionTrue {
 		return c.LastTransitionTime.Time
 	}
 
@@ -440,7 +451,7 @@ func (o *Observation) problemSince() time.Time {
 
 // readyLost is when Ready last stopped being True.
 func (o *Observation) readyLost() time.Time {
-	if c := o.find(v1alpha1.ConditionReady); c != nil && c.Status != metav1.ConditionTrue {
+	if c := o.find(oecorev1.ConditionReady); c != nil && c.Status != metav1.ConditionTrue {
 		return c.LastTransitionTime.Time
 	}
 
@@ -452,13 +463,13 @@ func (o *Observation) readyLost() time.Time {
 // progress deadline again. A stall set by the progress deadline itself has
 // not ended: it holds until one of the other times moves.
 func (o *Observation) stallEnded() time.Time {
-	c := o.find(v1alpha1.ConditionStalled)
+	c := o.find(oecorev1.ConditionStalled)
 	switch {
 	case c == nil:
 		return time.Time{}
 	case c.Status != metav1.ConditionTrue:
 		return c.LastTransitionTime.Time
-	case c.Reason == v1alpha1.ReasonProgressDeadlineExceeded:
+	case c.Reason == oecorev1.ReasonProgressDeadlineExceeded:
 		return time.Time{}
 	default:
 		return o.Now
@@ -485,13 +496,13 @@ func (o *Observation) operationEnded() time.Time {
 // has first been available, and unknown otherwise, so it never claims an
 // outage it cannot see.
 func (o *Observation) availability() Availability {
-	seed := o.find(v1alpha1.ConditionDataSourceReady)
-	prior := o.find(v1alpha1.ConditionAvailable)
+	seed := o.find(oecorev1.ConditionDataSourceReady)
+	prior := o.find(oecorev1.ConditionAvailable)
 	switch {
 	case o.Deleting:
-		return Availability{Status: metav1.ConditionUnknown, Reason: v1alpha1.ReasonDeleting, Message: messageDeleting}
+		return Availability{Status: metav1.ConditionUnknown, Reason: oecorev1.ReasonDeleting, Message: messageDeleting}
 	case seed != nil && seed.Status != metav1.ConditionTrue:
-		a := Availability{Status: metav1.ConditionFalse, Reason: v1alpha1.ReasonLoadingData, Message: seed.Message}
+		a := Availability{Status: metav1.ConditionFalse, Reason: oecorev1.ReasonLoadingData, Message: seed.Message}
 		if a.Message == "" {
 			a.Message = messageLoadingData
 		}
@@ -499,15 +510,15 @@ func (o *Observation) availability() Availability {
 		return a
 	case o.Available.Status != "":
 		return o.reportedAvailability()
-	case !o.Reported && prior != nil && prior.Reason != v1alpha1.ReasonLoadingData && prior.Reason != v1alpha1.ReasonDeleting:
+	case !o.Reported && prior != nil && prior.Reason != oecorev1.ReasonLoadingData && prior.Reason != oecorev1.ReasonDeleting:
 		// Nobody looked in this pass, so the last observation stands.
 		return Availability{Status: prior.Status, Reason: prior.Reason, Message: prior.Message}
 	case o.Converged:
-		return Availability{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonAvailable}
-	case o.Phase != v1alpha1.InstancePhaseProvisioned:
-		return Availability{Status: metav1.ConditionFalse, Reason: v1alpha1.ReasonNotCreated, Message: messageNotCreated}
+		return Availability{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonAvailable}
+	case o.Phase != oecorev1.InstancePhaseProvisioned:
+		return Availability{Status: metav1.ConditionFalse, Reason: oecorev1.ReasonNotCreated, Message: messageNotCreated}
 	default:
-		return Availability{Status: metav1.ConditionUnknown, Reason: v1alpha1.ReasonNotReported, Message: messageNotReported}
+		return Availability{Status: metav1.ConditionUnknown, Reason: oecorev1.ReasonNotReported, Message: messageNotReported}
 	}
 }
 
@@ -518,11 +529,11 @@ func (o *Observation) reportedAvailability() Availability {
 	}
 	switch a.Status {
 	case metav1.ConditionTrue:
-		a.Reason = v1alpha1.ReasonAvailable
+		a.Reason = oecorev1.ReasonAvailable
 	case metav1.ConditionFalse:
-		a.Reason = v1alpha1.ReasonNotAvailable
+		a.Reason = oecorev1.ReasonNotAvailable
 	case metav1.ConditionUnknown:
-		a.Reason = v1alpha1.ReasonNotReported
+		a.Reason = oecorev1.ReasonNotReported
 	}
 
 	return a
@@ -531,14 +542,14 @@ func (o *Observation) reportedAvailability() Availability {
 // phase moves forward only: Pending until the database is first available,
 // then Provisioned, and Terminating once deletion is requested. It is rebuilt
 // the same way when the stored value is lost.
-func (o *Observation) phase(available metav1.ConditionStatus) v1alpha1.InstancePhase {
+func (o *Observation) phase(available metav1.ConditionStatus) oecorev1.InstancePhase {
 	switch {
 	case o.Deleting:
-		return v1alpha1.InstancePhaseTerminating
-	case o.Phase == v1alpha1.InstancePhaseProvisioned || available == metav1.ConditionTrue:
-		return v1alpha1.InstancePhaseProvisioned
+		return oecorev1.InstancePhaseTerminating
+	case o.Phase == oecorev1.InstancePhaseProvisioned || available == metav1.ConditionTrue:
+		return oecorev1.InstancePhaseProvisioned
 	default:
-		return v1alpha1.InstancePhasePending
+		return oecorev1.InstancePhasePending
 	}
 }
 

@@ -15,7 +15,7 @@
 // Package handlers contains the interface and types for the Everest API handlers.
 package handlers
 
-//go:generate go tool mockery --name=Handler --case=snake --inpackage
+//go:generate go tool -modfile=../../../hack/tools/go.mod mockery --name=Handler --case=snake --inpackage
 
 import (
 	"context"
@@ -25,9 +25,9 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/watch"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
@@ -63,7 +63,6 @@ type Handler interface {
 	EventHandler
 	StorageClassHandler
 
-	GetUserPermissions(ctx context.Context) (*api.UserPermissions, error)
 	GetSettings(ctx context.Context) (*api.Settings, error)
 
 	SelfAccessHandler
@@ -78,9 +77,11 @@ type SelfAccessHandler interface {
 	CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error)
 	// GetWhoAmI tells the caller who the server takes it to be.
 	GetWhoAmI(ctx context.Context) (*api.WhoAmI, error)
+	// GetAuthorizationRevision returns the caller's authorization revision.
+	GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error)
 }
 
-// EventHandler provides the lifecycle events (see pkg/events).
+// EventHandler provides the lifecycle events (see internal/events).
 type EventHandler interface {
 	// ListEvents lists the lifecycle events in namespaces, or in all namespaces when
 	// namespaces is empty.
@@ -98,20 +99,20 @@ type NamespacesHandler interface {
 
 // BackupStorageHandler provides methods for handling operations on backup storages.
 type BackupStorageHandler interface {
-	CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error)
-	UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error)
-	PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error)
-	ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error)
-	GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupStorage, error)
+	CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error)
+	UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1.BackupStorage) (*backupv1.BackupStorage, error)
+	PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1.BackupStorage, error)
+	ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1.BackupStorageList, error)
+	GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupStorage, error)
 	DeleteBackupStorage(ctx context.Context, cluster, namespace, name string) error
-	ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error)
-	GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupStorageClass, error)
+	ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1.BackupStorageClassList, error)
+	GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1.BackupStorageClass, error)
 }
 
 // ProviderHandler provides methods for handling operations on providers.
 type ProviderHandler interface {
-	ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error)
-	GetProvider(ctx context.Context, cluster, name string) (*corev1alpha1.Provider, error)
+	ListProviders(ctx context.Context, cluster string) (*oecorev1.ProviderList, error)
+	GetProvider(ctx context.Context, cluster, name string) (*oecorev1.Provider, error)
 }
 
 // PluginHandler provides methods for handling generic plugin discovery.
@@ -122,27 +123,27 @@ type PluginHandler interface {
 
 // InstanceHandler provides methods for handling operations on instances.
 type InstanceHandler interface {
-	ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error)
-	GetInstance(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.Instance, error)
-	CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error)
-	UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error)
-	PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1alpha1.Instance, error)
+	ListInstances(ctx context.Context, cluster, namespace string) (*oecorev1.InstanceList, error)
+	GetInstance(ctx context.Context, cluster, namespace, name string) (*oecorev1.Instance, error)
+	CreateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error)
+	UpdateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error)
+	PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*oecorev1.Instance, error)
 	DeleteInstance(ctx context.Context, cluster, namespace, name string, params *api.DeleteInstanceParams) error
 	GetInstanceConnection(ctx context.Context, cluster, namespace, name string) (*api.InstanceConnectionDetails, error)
 }
 
 // ClusterInstancePresetHandler provides methods for handling operations on cluster instance presets.
 type ClusterInstancePresetHandler interface {
-	ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*corev1alpha1.ClusterInstancePresetList, error)
-	GetClusterInstancePreset(ctx context.Context, cluster, name string) (*corev1alpha1.ClusterInstancePreset, error)
+	ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*oecorev1.ClusterInstancePresetList, error)
+	GetClusterInstancePreset(ctx context.Context, cluster, name string) (*oecorev1.ClusterInstancePreset, error)
 }
 
 // InstancePresetHandler provides methods for handling operations on namespace-scoped instance presets.
 type InstancePresetHandler interface {
-	ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error)
-	GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.InstancePreset, error)
-	CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error)
-	UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error)
+	ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*oecorev1.InstancePresetList, error)
+	GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*oecorev1.InstancePreset, error)
+	CreateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error)
+	UpdateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error)
 	DeleteInstancePreset(ctx context.Context, cluster, namespace, name string) error
 }
 
@@ -154,36 +155,36 @@ type ClusterHandler interface {
 
 // BackupClassHandler provides methods for handling operations on backup classes.
 type BackupClassHandler interface {
-	ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1alpha1.BackupClassList, error)
-	GetBackupClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupClass, error)
+	ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1.BackupClassList, error)
+	GetBackupClass(ctx context.Context, cluster, name string) (*backupv1.BackupClass, error)
 }
 
 // BackupHandler provides methods for handling operations on backups.
 type BackupHandler interface {
-	ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error)
-	GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error)
-	CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error)
+	ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1.BackupList, error)
+	GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1.Backup, error)
+	CreateBackup(ctx context.Context, cluster string, backup *backupv1.Backup) (*backupv1.Backup, error)
 	DeleteBackup(ctx context.Context, cluster, namespace, name string, params *api.DeleteBackupParams) error
 }
 
 // BackupImportHandler provides methods for handling operations on backup imports.
 type BackupImportHandler interface {
-	ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupImportList, error)
-	GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupImport, error)
-	CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error)
+	ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1.BackupImportList, error)
+	GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1.BackupImport, error)
+	CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1.BackupImport) (*backupv1.BackupImport, error)
 	DeleteBackupImport(ctx context.Context, cluster, namespace, name string) error
 }
 
 // RestoreHandler provides methods for handling operations on restores.
 type RestoreHandler interface {
-	GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Restore, error)
-	CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error)
+	GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1.Restore, error)
+	CreateRestore(ctx context.Context, cluster string, restore *backupv1.Restore) (*backupv1.Restore, error)
 	DeleteRestore(ctx context.Context, cluster, namespace, name string) error
 }
 
 // InstanceBackupHandler provides methods for handling operations on instance backups.
 type InstanceBackupHandler interface {
-	ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1alpha1.BackupList, error)
+	ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1.BackupList, error)
 }
 
 // StorageClassHandler provides methods for handling operations on Kubernetes storage classes.
@@ -194,29 +195,29 @@ type StorageClassHandler interface {
 
 // MonitoringClassHandler provides methods for handling operations on monitoring classes.
 type MonitoringClassHandler interface {
-	ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1alpha1.MonitoringClassList, error)
-	GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1alpha1.MonitoringClass, error)
+	ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1.MonitoringClassList, error)
+	GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1.MonitoringClass, error)
 }
 
 // MonitoringDestinationHandler provides methods for handling operations on monitoring destinations.
 // The namespace, and the name on update, come from the request path, never from the object.
 type MonitoringDestinationHandler interface {
-	ListMonitoringDestinations(ctx context.Context, cluster, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error)
-	GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringDestination, error)
-	CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error)
-	UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error)
+	ListMonitoringDestinations(ctx context.Context, cluster, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1.MonitoringDestinationList, error)
+	GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1.MonitoringDestination, error)
+	CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error)
+	UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error)
 	DeleteMonitoringDestination(ctx context.Context, cluster, namespace, name string) error
 }
 
 // MonitoringBindingHandler provides methods for handling operations on monitoring bindings.
 type MonitoringBindingHandler interface {
-	ListMonitoringBindings(ctx context.Context, cluster, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error)
-	GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringBinding, error)
+	ListMonitoringBindings(ctx context.Context, cluster, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1.MonitoringBindingList, error)
+	GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1.MonitoringBinding, error)
 }
 
 // InstanceRestoreHandler provides methods for handling operations on instance restores.
 type InstanceRestoreHandler interface {
-	ListInstanceRestores(ctx context.Context, cluster, namespace, instanceName string) (*backupv1alpha1.RestoreList, error)
+	ListInstanceRestores(ctx context.Context, cluster, namespace, instanceName string) (*backupv1.RestoreList, error)
 }
 
 // ConfigMapHandler provides methods for handling operations on configmaps.

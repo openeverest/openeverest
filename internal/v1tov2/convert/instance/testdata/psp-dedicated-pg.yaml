@@ -1,0 +1,17 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: PodSchedulingPolicy
+metadata:
+  name: dedicated-pg
+spec:
+  engineType: postgresql
+  affinityConfig:
+    postgresql:
+      engine:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.example.com/database
+                operator: In
+                values:
+                - postgresql

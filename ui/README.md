@@ -105,6 +105,19 @@ pnpm --filter <workspace> <command>
 
 More on filtering: https://pnpm.io/filtering
 
+## Packages for plugin authors
+
+Every package under `packages/` whose `package.json` isn't `private` is published to npm for plugin authors: today `@openeverest/plugin-sdk` and `@openeverest/plugin-theme`. Each keeps its own version; a maintainer publishes it with the [Publish npm packages](../.github/workflows/publish-npm.yml) workflow after a pull request bumps its version and CHANGELOG (see [RELEASE.md](../RELEASE.md#publishing-the-plugin-npm-packages)). Such a package needs `publishConfig.access: public`, a `repository` pointing at its directory, and no `dependencies` or `peerDependencies` on a private package; `node npm-packages.mjs list` checks these. To see what a publish would do:
+
+```bash
+node --test npm-packages.test.mjs
+node npm-packages.mjs check
+node npm-packages.mjs pack /tmp/npm
+node npm-packages.mjs publish /tmp/npm --dry-run   # --tag <dist-tag> to choose the tag
+```
+
+CI runs the same on every pull request that touches `ui/` or the workflows.
+
 ## E2E tests
 
 E2E setup and local execution details are documented in `apps/everest/.e2e/Readme.md`.

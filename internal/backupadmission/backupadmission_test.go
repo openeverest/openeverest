@@ -29,10 +29,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/v2/internal/backupadmission"
 )
 
@@ -41,26 +41,26 @@ const (
 	provider = "psmdb"
 )
 
-var s3 = &backupv1alpha1.BackupStorageClass{ //nolint:gochecknoglobals // shared test fixture
+var s3 = &backupv1.BackupStorageClass{ //nolint:gochecknoglobals // shared test fixture
 	ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-uid", Generation: 1},
 }
 
 // class returns a class executed by provider whose verdict for it, computed
 // at the class's generation, has compatibility and reason.
-func class(name string, compatibility backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
-	return &backupv1alpha1.BackupClass{
+func class(name string, compatibility common.Compatibility, reason string) *backupv1.BackupClass {
+	return &backupv1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid"), Generation: 1},
-		Spec: backupv1alpha1.BackupClassSpec{
-			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
-				ProviderRef:  common.ObjectRef{Name: provider},
-				SupportsPITR: true,
+		Spec: backupv1.BackupClassSpec{
+			ExecutionMode: backupv1.BackupExecutionModeProviderManaged,
+			ProviderManaged: &backupv1.ProviderManagedSpec{
+				ProviderRef: common.ObjectRef{Name: provider},
+				PITR:        backupv1.BackupCapabilitySupported,
 			},
-			SupportsImport:       true,
-			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: s3.Name}},
+			BackupImport:         backupv1.BackupCapabilitySupported,
+			BackupStorageClasses: []backupv1.BackupStorageClassSupport{{Name: s3.Name}},
 		},
-		Status: backupv1alpha1.BackupClassStatus{
-			Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
+		Status: backupv1.BackupClassStatus{
+			Providers: []common.ProviderVerdict{{
 				Name: provider, Compatibility: compatibility, Reason: reason, Message: "detail", ClassGeneration: 1,
 			}},
 		},
@@ -69,33 +69,33 @@ func class(name string, compatibility backupv1alpha1.Compatibility, reason strin
 
 // snapshotClass returns a Compatible class executed by provider that takes
 // only volume snapshots.
-func snapshotClass() *backupv1alpha1.BackupClass {
-	c := class("snapshots", backupv1alpha1.CompatibilityCompatible, "")
+func snapshotClass() *backupv1.BackupClass {
+	c := class("snapshots", common.CompatibilityCompatible, "")
 	c.Spec.BackupStorageClasses = nil
-	c.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
-	c.Spec.SupportsImport = false
-	c.Spec.ProviderManaged.SupportsPITR = false
+	c.Spec.VolumeSnapshot = &backupv1.BackupClassVolumeSnapshot{}
+	c.Spec.BackupImport = backupv1.BackupCapabilityNone
+	c.Spec.ProviderManaged.PITR = backupv1.BackupCapabilityNone
 	return c
 }
 
 // snapshotBackup returns a volume snapshot Backup of origin with the class
 // className.
-func snapshotBackup(className string, origin *common.ObjectRef) *backupv1alpha1.Backup {
+func snapshotBackup(className string, origin *common.ObjectRef) *backupv1.Backup {
 	b := backup("b", className, "", origin)
-	b.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
+	b.Spec.VolumeSnapshot = &backupv1.BackupVolumeSnapshot{}
 	return b
 }
 
 // storage returns an s3 storage whose verdict for c, computed from the
 // current objects, has compatibility and reason.
-func storage(name string, c *backupv1alpha1.BackupClass, compatibility backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupStorage {
-	return &backupv1alpha1.BackupStorage{
+func storage(name string, c *backupv1.BackupClass, compatibility common.Compatibility, reason string) *backupv1.BackupStorage {
+	return &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Generation: 1},
-		Spec:       backupv1alpha1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: s3.Name}},
-		Status: backupv1alpha1.BackupStorageStatus{
-			BackupClasses: []backupv1alpha1.BackupClassVerdict{{
+		Spec:       backupv1.BackupStorageSpec{BackupStorageClassRef: common.ObjectRef{Name: s3.Name}},
+		Status: backupv1.BackupStorageStatus{
+			BackupClasses: []backupv1.BackupClassVerdict{{
 				Name: c.Name, Compatibility: compatibility, Reason: reason, Message: "detail",
-				Observed: backupv1alpha1.BackupClassVerdictInputs{
+				Observed: backupv1.BackupClassVerdictInputs{
 					StorageGeneration: 1, ClassUID: c.UID, ClassGeneration: c.Generation,
 					StorageClassUID: s3.UID, StorageClassGeneration: s3.Generation,
 				},
@@ -104,24 +104,24 @@ func storage(name string, c *backupv1alpha1.BackupClass, compatibility backupv1a
 	}
 }
 
-func instance(name, providerName string, backup *corev1alpha1.InstanceBackupSpec) *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func instance(name, providerName string, backup *oecorev1.InstanceBackupSpec) *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: providerName}, Backup: backup},
+		Spec:       oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: providerName}, Backup: backup},
 	}
 }
 
-func backup(name, className, storageName string, origin *common.ObjectRef) *backupv1alpha1.Backup {
-	b := &backupv1alpha1.Backup{
+func backup(name, className, storageName string, origin *common.ObjectRef) *backupv1.Backup {
+	b := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeExternal},
+		Spec: backupv1.BackupSpec{
+			Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeExternal},
 			ClassRef:   common.ObjectRef{Name: className},
 			StorageRef: common.ObjectRef{Name: storageName},
 		},
 	}
 	if origin != nil {
-		b.Spec.Origin = backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: origin}
+		b.Spec.Origin = backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: origin}
 	}
 	return b
 }
@@ -129,8 +129,8 @@ func backup(name, className, storageName string, origin *common.ObjectRef) *back
 func reader(t *testing.T, objs ...client.Object) backupadmission.ClientReader {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	copies := make([]client.Object, 0, len(objs)+1)
 	copies = append(copies, s3.DeepCopy())
 	for _, o := range objs {
@@ -173,8 +173,10 @@ func TestBackup(t *testing.T) {
 	t.Parallel()
 
 	db := instance("mongo", provider, nil)
-	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
-	aws := storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")
+	stoppedDB := db.DeepCopy()
+	stoppedDB.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{RunPolicy: oecorev1.InstanceLifecycleRunPolicyStopped}
+	pbm := class("pbm", common.CompatibilityCompatible, "")
+	aws := storage("aws", pbm, common.CompatibilityCompatible, "")
 	onDB := &common.ObjectRef{Name: db.Name}
 
 	stalePBM := pbm.DeepCopy()
@@ -185,7 +187,7 @@ func TestBackup(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		backup  *backupv1alpha1.Backup
+		backup  *backupv1.Backup
 		objects []client.Object
 		want    outcome
 	}{
@@ -195,9 +197,18 @@ func TestBackup(t *testing.T) {
 			objects: []client.Object{db, pbm, aws},
 		},
 		{
+			name:    "stopped instance",
+			backup:  backup("b", "pbm", "aws", onDB),
+			objects: []client.Object{stoppedDB, pbm, aws},
+			want: outcome{
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
+			},
+		},
+		{
 			name:    "class pending",
 			backup:  backup("b", "pending", "aws", onDB),
-			objects: []client.Object{db, class("pending", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted), aws},
+			objects: []client.Object{db, class("pending", common.CompatibilityPending, backupv1.ReasonClassNotAccepted), aws},
 			want: outcome{warnings: []string{
 				`BackupClass "pending" is Pending for Provider "psmdb" (ClassNotAccepted): detail`,
 				`BackupStorage "aws" is Pending for BackupClass "pending" (VerdictPending)`,
@@ -206,7 +217,7 @@ func TestBackup(t *testing.T) {
 		{
 			name:    "class incompatible",
 			backup:  backup("b", "drift", "aws", onDB),
-			objects: []client.Object{db, class("drift", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift), aws},
+			objects: []client.Object{db, class("drift", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift), aws},
 			want: outcome{
 				denied: referents.ErrBackupClassIncompatible,
 				reason: `BackupClass "drift" is Incompatible with Provider "psmdb" (SpecDrift): detail`,
@@ -241,7 +252,7 @@ func TestBackup(t *testing.T) {
 		{
 			name:    "storage incompatible",
 			backup:  backup("b", "pbm", "gcs", onDB),
-			objects: []client.Object{db, pbm, storage("gcs", pbm, backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonParameterUnsupported)},
+			objects: []client.Object{db, pbm, storage("gcs", pbm, common.CompatibilityIncompatible, backupv1.ReasonParameterUnsupported)},
 			want: outcome{
 				denied: referents.ErrBackupStorageIncompatible,
 				reason: `BackupStorage "gcs" is Incompatible with BackupClass "pbm" (ParameterUnsupported): detail`,
@@ -250,7 +261,7 @@ func TestBackup(t *testing.T) {
 		{
 			name:    "storage pending",
 			backup:  backup("b", "pbm", "new", onDB),
-			objects: []client.Object{db, pbm, storage("new", pbm, backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonStorageNotAccepted)},
+			objects: []client.Object{db, pbm, storage("new", pbm, common.CompatibilityPending, backupv1.ReasonStorageNotAccepted)},
 			want:    outcome{warnings: []string{`BackupStorage "new" is Pending for BackupClass "pbm" (StorageNotAccepted)`}},
 		},
 		{
@@ -298,7 +309,7 @@ func TestBackup(t *testing.T) {
 		{
 			name:    "external backup is judged for the class's executor",
 			backup:  backup("b", "drift", "aws", nil),
-			objects: []client.Object{class("drift", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift), aws},
+			objects: []client.Object{class("drift", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift), aws},
 			want: outcome{
 				denied:   referents.ErrBackupClassIncompatible,
 				reason:   `Provider "psmdb" (SpecDrift)`,
@@ -319,48 +330,50 @@ func TestBackup(t *testing.T) {
 func TestRestore(t *testing.T) {
 	t.Parallel()
 
-	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
-	physical := class("physical", backupv1alpha1.CompatibilityCompatible, "")
-	noPITR := class("no-pitr", backupv1alpha1.CompatibilityCompatible, "")
-	noPITR.Spec.ProviderManaged.SupportsPITR = false
-	archiving := func(className, storageName string) *corev1alpha1.InstanceBackupSpec {
-		return &corev1alpha1.InstanceBackupSpec{
+	pbm := class("pbm", common.CompatibilityCompatible, "")
+	physical := class("physical", common.CompatibilityCompatible, "")
+	noPITR := class("no-pitr", common.CompatibilityCompatible, "")
+	noPITR.Spec.ProviderManaged.PITR = backupv1.BackupCapabilityNone
+	archiving := func(className, storageName string) *oecorev1.InstanceBackupSpec {
+		return &oecorev1.InstanceBackupSpec{
 			Enabled:  true,
 			ClassRef: common.ObjectRef{Name: className},
-			Storages: []corev1alpha1.InstanceBackupStorage{{
+			Storages: []oecorev1.InstanceBackupStorage{{
 				StorageRef: common.ObjectRef{Name: storageName},
-				PITR:       &corev1alpha1.InstanceBackupStoragePITR{Enabled: true},
+				PITR:       &oecorev1.InstanceBackupStoragePITR{Enabled: true},
 			}},
 		}
 	}
 	// The target writes with physical; the source Backup was written with pbm.
 	target := instance("mongo", provider, archiving("physical", "aws"))
-	succeeded := func(b *backupv1alpha1.Backup, state backupv1alpha1.BackupState) *backupv1alpha1.Backup {
+	stoppedTarget := target.DeepCopy()
+	stoppedTarget.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{RunPolicy: oecorev1.InstanceLifecycleRunPolicyStopped}
+	succeeded := func(b *backupv1.Backup, state backupv1.BackupState) *backupv1.Backup {
 		b.Status.State = state
 		return b
 	}
-	fromBackup := func(name string) *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	fromBackup := func(name string) *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: ns},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: common.ObjectRef{Name: target.Name},
-				DataSource: backupv1alpha1.DataSource{
-					Type:   backupv1alpha1.DataSourceTypeBackup,
-					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: name}},
+				DataSource: backupv1.DataSource{
+					Type:   backupv1.DataSourceTypeBackup,
+					Backup: &backupv1.DataSourceBackup{BackupRef: common.ObjectRef{Name: name}},
 				},
 			},
 		}
 	}
-	pointInTime := func(source, storageName string) *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	pointInTime := func(source, storageName string) *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: ns},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: common.ObjectRef{Name: target.Name},
-				DataSource: backupv1alpha1.DataSource{
-					Type: backupv1alpha1.DataSourceTypePointInTime,
-					PointInTime: &backupv1alpha1.DataSourcePointInTime{
-						Source:         backupv1alpha1.StreamSource{InstanceRef: &common.ObjectRef{Name: source}, StorageRef: common.ObjectRef{Name: storageName}},
-						RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
+				DataSource: backupv1.DataSource{
+					Type: backupv1.DataSourceTypePointInTime,
+					PointInTime: &backupv1.DataSourcePointInTime{
+						Source:         backupv1.StreamSource{InstanceRef: &common.ObjectRef{Name: source}, StorageRef: common.ObjectRef{Name: storageName}},
+						RecoveryTarget: backupv1.RecoveryTargetLatest,
 					},
 				},
 			},
@@ -368,29 +381,29 @@ func TestRestore(t *testing.T) {
 	}
 
 	latest := time.Date(2026, time.January, 1, 11, 0, 0, 0, time.UTC)
-	toDate := func(source string, date time.Time) *backupv1alpha1.Restore {
+	toDate := func(source string, date time.Time) *backupv1.Restore {
 		r := pointInTime(source, "aws")
-		r.Spec.DataSource.PointInTime.RecoveryTarget = backupv1alpha1.RecoveryTargetDate
+		r.Spec.DataSource.PointInTime.RecoveryTarget = backupv1.RecoveryTargetDate
 		r.Spec.DataSource.PointInTime.Date = &metav1.Time{Time: date}
 		return r
 	}
 	// restorableUntil publishes a one-hour window on aws that ends at end.
-	restorableUntil := func(in *corev1alpha1.Instance, end time.Time) *corev1alpha1.Instance {
+	restorableUntil := func(in *oecorev1.Instance, end time.Time) *oecorev1.Instance {
 		in = in.DeepCopy()
-		in.Status.Backup = &corev1alpha1.InstanceBackupStatus{Storages: []corev1alpha1.InstanceBackupStorageStatus{{
+		in.Status.Backup = &oecorev1.InstanceBackupStatus{Storages: []oecorev1.InstanceBackupStorageStatus{{
 			Name: "aws",
-			PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
-				State:                  corev1alpha1.PITRStateAvailable,
+			PITR: &oecorev1.InstanceBackupStoragePITRStatus{
+				State:                  oecorev1.PITRStateAvailable,
 				EarliestRestorableTime: &metav1.Time{Time: end.Add(-time.Hour)},
 				LatestRestorableTime:   &metav1.Time{Time: end},
 			},
 		}}}
 		return in
 	}
-	unavailable := func(in *corev1alpha1.Instance) *corev1alpha1.Instance {
-		in.Status.Backup = &corev1alpha1.InstanceBackupStatus{Storages: []corev1alpha1.InstanceBackupStorageStatus{{
+	unavailable := func(in *oecorev1.Instance) *oecorev1.Instance {
+		in.Status.Backup = &oecorev1.InstanceBackupStatus{Storages: []oecorev1.InstanceBackupStorageStatus{{
 			Name: "aws",
-			PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{State: corev1alpha1.PITRStateUnavailable, Reason: "NoBackups"},
+			PITR: &oecorev1.InstanceBackupStoragePITRStatus{State: oecorev1.PITRStateUnavailable, Reason: "NoBackups"},
 		}}}
 		return in
 	}
@@ -402,28 +415,37 @@ func TestRestore(t *testing.T) {
 	notSeeded.UID = "not-seeded-uid"
 	other := instance("other", provider, nil)
 	other.UID = "other-uid"
-	controlledBy := func(r *backupv1alpha1.Restore, in *corev1alpha1.Instance) *backupv1alpha1.Restore {
-		r.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(in, corev1alpha1.GroupVersion.WithKind("Instance"))}
+	controlledBy := func(r *backupv1.Restore, in *oecorev1.Instance) *backupv1.Restore {
+		r.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(in, oecorev1.GroupVersion.WithKind("Instance"))}
 		return r
 	}
 
 	tests := []struct {
 		name    string
-		restore *backupv1alpha1.Restore
+		restore *backupv1.Restore
 		objects []client.Object
 		want    outcome
 	}{
 		{
 			name:    "the class the source backup was written with",
 			restore: fromBackup("old"),
-			objects: []client.Object{target, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
+			objects: []client.Object{target, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1.BackupStateSucceeded)},
+		},
+		{
+			name:    "target instance is stopped",
+			restore: fromBackup("old"),
+			objects: []client.Object{stoppedTarget, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1.BackupStateSucceeded)},
+			want: outcome{
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
+			},
 		},
 		{
 			name:    "source backup's class incompatible",
 			restore: fromBackup("old"),
 			objects: []client.Object{
-				target, physical, class("pbm", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonUnknownClass),
-				succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded),
+				target, physical, class("pbm", common.CompatibilityIncompatible, backupv1.ReasonUnknownClass),
+				succeeded(backup("old", "pbm", "aws", nil), backupv1.BackupStateSucceeded),
 			},
 			want: outcome{denied: referents.ErrBackupClassIncompatible, reason: `BackupClass "pbm" is Incompatible with Provider "psmdb" (UnknownClass)`},
 		},
@@ -432,7 +454,7 @@ func TestRestore(t *testing.T) {
 			restore: fromBackup("old"),
 			objects: []client.Object{
 				instance("mongo", "percona-postgresql", nil), pbm,
-				succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded),
+				succeeded(backup("old", "pbm", "aws", nil), backupv1.BackupStateSucceeded),
 			},
 			want: outcome{denied: referents.ErrBackupClassIncompatible, reason: "(ProviderUnsupported)"},
 		},
@@ -440,15 +462,15 @@ func TestRestore(t *testing.T) {
 			name:    "source backup's class pending",
 			restore: fromBackup("old"),
 			objects: []client.Object{
-				target, class("pbm", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonProviderNotFound),
-				succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded),
+				target, class("pbm", common.CompatibilityPending, backupv1.ReasonProviderNotFound),
+				succeeded(backup("old", "pbm", "aws", nil), backupv1.BackupStateSucceeded),
 			},
 			want: outcome{warnings: []string{`BackupClass "pbm" is Pending for Provider "psmdb" (ProviderNotFound)`}},
 		},
 		{
 			name:    "source backup not succeeded",
 			restore: fromBackup("running"),
-			objects: []client.Object{target, pbm, succeeded(backup("running", "pbm", "aws", nil), backupv1alpha1.BackupStateRunning)},
+			objects: []client.Object{target, pbm, succeeded(backup("running", "pbm", "aws", nil), backupv1.BackupStateRunning)},
 			want:    outcome{denied: referents.ErrBackupNotSucceeded, reason: "'running' is in state 'Running'"},
 		},
 		{
@@ -465,14 +487,14 @@ func TestRestore(t *testing.T) {
 		{
 			name:    "point in time from a compatible source storage",
 			restore: pointInTime("source", "aws"),
-			objects: []client.Object{target, instance("source", provider, archiving("pbm", "aws")), pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{target, instance("source", provider, archiving("pbm", "aws")), pbm, storage("aws", pbm, common.CompatibilityCompatible, "")},
 		},
 		{
 			name:    "point in time from an incompatible source storage",
 			restore: pointInTime("source", "aws"),
 			objects: []client.Object{
 				target, instance("source", provider, archiving("pbm", "aws")), pbm,
-				storage("aws", pbm, backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonTLSOptionUnsupported),
+				storage("aws", pbm, common.CompatibilityIncompatible, backupv1.ReasonTLSOptionUnsupported),
 			},
 			want: outcome{denied: referents.ErrBackupStorageIncompatible, reason: `BackupStorage "aws" is Incompatible with BackupClass "pbm" (TLSOptionUnsupported)`},
 		},
@@ -488,24 +510,24 @@ func TestRestore(t *testing.T) {
 		{
 			name:    "point in time of the target's own stream",
 			restore: pointInTime("mongo", "aws"),
-			objects: []client.Object{target, physical, storage("aws", physical, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{target, physical, storage("aws", physical, common.CompatibilityCompatible, "")},
 		},
 		{
 			name:    "point in time from a storage the stream does not archive to",
 			restore: pointInTime("source", "gcs"),
-			objects: []client.Object{target, instance("source", provider, archiving("pbm", "aws")), pbm, storage("gcs", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{target, instance("source", provider, archiving("pbm", "aws")), pbm, storage("gcs", pbm, common.CompatibilityCompatible, "")},
 			want:    outcome{denied: referents.ErrRestorePITRUnsupported, reason: `storage "gcs" is not a PITR-enabled storage`},
 		},
 		{
 			name:    "point in time with a class that does not support it",
 			restore: pointInTime("source", "aws"),
-			objects: []client.Object{target, instance("source", provider, archiving("no-pitr", "aws")), noPITR, storage("aws", noPITR, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{target, instance("source", provider, archiving("no-pitr", "aws")), noPITR, storage("aws", noPITR, common.CompatibilityCompatible, "")},
 			want:    outcome{denied: referents.ErrRestorePITRUnsupported, reason: `BackupClass "no-pitr"`},
 		},
 		{
 			name:    "point in time after the window of the target's own stream",
 			restore: toDate("mongo", latest.Add(time.Second)),
-			objects: []client.Object{restorableUntil(target, latest), physical, storage("aws", physical, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{restorableUntil(target, latest), physical, storage("aws", physical, common.CompatibilityCompatible, "")},
 			want:    outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2026-01-01T11:00:00Z"},
 		},
 		{
@@ -514,7 +536,7 @@ func TestRestore(t *testing.T) {
 			objects: []client.Object{
 				restorableUntil(target, latest.Add(-24*time.Hour)),
 				restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
-				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+				pbm, storage("aws", pbm, common.CompatibilityCompatible, ""),
 			},
 		},
 		{
@@ -523,14 +545,14 @@ func TestRestore(t *testing.T) {
 			objects: []client.Object{
 				restorableUntil(target, latest),
 				restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest.Add(-24*time.Hour)),
-				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+				pbm, storage("aws", pbm, common.CompatibilityCompatible, ""),
 			},
 			want: outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2025-12-31T11:00:00Z"},
 		},
 		{
 			name:    "point in time while the source's window is unavailable",
 			restore: pointInTime("source", "aws"),
-			objects: []client.Object{target, unavailable(instance("source", provider, archiving("pbm", "aws"))), pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{target, unavailable(instance("source", provider, archiving("pbm", "aws"))), pbm, storage("aws", pbm, common.CompatibilityCompatible, "")},
 			want:    outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "the window is Unavailable (NoBackups)"},
 		},
 		{
@@ -538,7 +560,7 @@ func TestRestore(t *testing.T) {
 			restore: controlledBy(toDate("source", latest.Add(time.Second)), seeded),
 			objects: []client.Object{
 				seeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
-				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+				pbm, storage("aws", pbm, common.CompatibilityCompatible, ""),
 			},
 		},
 		{
@@ -546,7 +568,7 @@ func TestRestore(t *testing.T) {
 			restore: controlledBy(toDate("source", latest.Add(time.Second)), notSeeded),
 			objects: []client.Object{
 				notSeeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
-				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+				pbm, storage("aws", pbm, common.CompatibilityCompatible, ""),
 			},
 			want: outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2026-01-01T11:00:00Z"},
 		},
@@ -555,14 +577,14 @@ func TestRestore(t *testing.T) {
 			restore: controlledBy(toDate("source", latest.Add(time.Second)), other),
 			objects: []client.Object{
 				seeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
-				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+				pbm, storage("aws", pbm, common.CompatibilityCompatible, ""),
 			},
 			want: outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2026-01-01T11:00:00Z"},
 		},
 		{
 			name:    "point in time from an instance without a backup class",
 			restore: pointInTime("source", "aws"),
-			objects: []client.Object{target, instance("source", provider, nil), storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{target, instance("source", provider, nil), storage("aws", pbm, common.CompatibilityCompatible, "")},
 			want:    outcome{denied: referents.ErrInvalidReference, reason: "instance 'source' has no backup class configured"},
 		},
 	}
@@ -579,15 +601,15 @@ func TestRestore(t *testing.T) {
 func TestImport(t *testing.T) {
 	t.Parallel()
 
-	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
-	noImport := class("no-import", backupv1alpha1.CompatibilityCompatible, "")
-	noImport.Spec.SupportsImport = false
+	pbm := class("pbm", common.CompatibilityCompatible, "")
+	noImport := class("no-import", common.CompatibilityCompatible, "")
+	noImport.Spec.BackupImport = backupv1.BackupCapabilityNone
 	stalePBM := pbm.DeepCopy()
 	stalePBM.Generation = 2
-	newImport := func(className, storageName string) *backupv1alpha1.BackupImport {
-		return &backupv1alpha1.BackupImport{
+	newImport := func(className, storageName string) *backupv1.BackupImport {
+		return &backupv1.BackupImport{
 			ObjectMeta: metav1.ObjectMeta{Name: "i", Namespace: ns},
-			Spec: backupv1alpha1.BackupImportSpec{
+			Spec: backupv1.BackupImportSpec{
 				ClassRef:   common.ObjectRef{Name: className},
 				StorageRef: common.ObjectRef{Name: storageName},
 			},
@@ -596,25 +618,25 @@ func TestImport(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		imp     *backupv1alpha1.BackupImport
+		imp     *backupv1.BackupImport
 		objects []client.Object
 		want    outcome
 	}{
 		{
 			name:    "compatible",
 			imp:     newImport("pbm", "aws"),
-			objects: []client.Object{pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{pbm, storage("aws", pbm, common.CompatibilityCompatible, "")},
 		},
 		{
 			name:    "class does not support import",
 			imp:     newImport("no-import", "aws"),
-			objects: []client.Object{noImport, storage("aws", noImport, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{noImport, storage("aws", noImport, common.CompatibilityCompatible, "")},
 			want:    outcome{denied: referents.ErrBackupImportUnsupported, reason: "class 'no-import'"},
 		},
 		{
 			name:    "class incompatible for its executor",
 			imp:     newImport("drift", "aws"),
-			objects: []client.Object{class("drift", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift), storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{class("drift", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift), storage("aws", pbm, common.CompatibilityCompatible, "")},
 			want: outcome{
 				denied:   referents.ErrBackupClassIncompatible,
 				reason:   `BackupClass "drift" is Incompatible with Provider "psmdb" (SpecDrift)`,
@@ -624,7 +646,7 @@ func TestImport(t *testing.T) {
 		{
 			name:    "class verdict for an older generation",
 			imp:     newImport("pbm", "aws"),
-			objects: []client.Object{stalePBM, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			objects: []client.Object{stalePBM, storage("aws", pbm, common.CompatibilityCompatible, "")},
 			want: outcome{warnings: []string{
 				`BackupClass "pbm" is Pending for Provider "psmdb" (VerdictPending)`,
 				`BackupStorage "aws" is Pending for BackupClass "pbm" (VerdictPending)`,
@@ -633,7 +655,7 @@ func TestImport(t *testing.T) {
 		{
 			name:    "storage incompatible",
 			imp:     newImport("pbm", "gcs"),
-			objects: []client.Object{pbm, storage("gcs", pbm, backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonParameterUnsupported)},
+			objects: []client.Object{pbm, storage("gcs", pbm, common.CompatibilityIncompatible, backupv1.ReasonParameterUnsupported)},
 			want:    outcome{denied: referents.ErrBackupStorageIncompatible, reason: "(ParameterUnsupported)"},
 		},
 		{
@@ -664,7 +686,7 @@ func TestReadError(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	unavailable := errors.New("etcd unavailable")
 	c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
@@ -672,9 +694,9 @@ func TestReadError(t *testing.T) {
 		},
 	}).Build()
 
-	_, err := backupadmission.Import(context.Background(), backupadmission.ClientReader{Reader: c}, &backupv1alpha1.BackupImport{
+	_, err := backupadmission.Import(context.Background(), backupadmission.ClientReader{Reader: c}, &backupv1.BackupImport{
 		ObjectMeta: metav1.ObjectMeta{Name: "i", Namespace: ns},
-		Spec:       backupv1alpha1.BackupImportSpec{ClassRef: common.ObjectRef{Name: "pbm"}},
+		Spec:       backupv1.BackupImportSpec{ClassRef: common.ObjectRef{Name: "pbm"}},
 	})
 	require.ErrorIs(t, err, unavailable)
 	require.NotErrorIs(t, err, referents.ErrInvalidReference)
