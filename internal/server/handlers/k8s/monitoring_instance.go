@@ -85,6 +85,9 @@ func (h *k8sHandler) UpdateMonitoringInstance(ctx context.Context, namespace, na
 	if err != nil {
 		return nil, err
 	}
+	if req.Url != "" {
+		m.Spec.PMM.URL = req.Url
+	}
 	var apiKey string
 	if req.Pmm != nil && req.Pmm.ApiKey != "" {
 		apiKey = req.Pmm.ApiKey
@@ -112,9 +115,6 @@ func (h *k8sHandler) UpdateMonitoringInstance(ctx context.Context, namespace, na
 		if err != nil {
 			return nil, fmt.Errorf("could not update k8s secret %s: %w", name, err)
 		}
-	}
-	if req.Url != "" {
-		m.Spec.PMM.URL = req.Url
 	}
 	if req.AllowedNamespaces != nil {
 		m.Spec.AllowedNamespaces = *req.AllowedNamespaces
