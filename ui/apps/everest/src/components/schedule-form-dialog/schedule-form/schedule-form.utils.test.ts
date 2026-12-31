@@ -251,7 +251,7 @@ describe('getSchedulesPayload', () => {
         enabled: false,
         cron: '30 2 * * *',
         storageName: 'storage-b',
-        retention: { type: 'count', count: 7 },
+        retention: { type: 'Count', count: 7 },
       });
       const result = getSchedulesPayload({
         formData: makeFormData({
@@ -263,7 +263,7 @@ describe('getSchedulesPayload', () => {
       });
 
       expect(result).toEqual([
-        { ...disabledSchedule, retention: { type: 'count', count: 8 } },
+        { ...disabledSchedule, retention: { type: 'Count', count: 8 } },
       ]);
     });
 
