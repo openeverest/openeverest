@@ -34,7 +34,7 @@ const makeSchedule = (
   enabled: true,
   cron: '0 0 * * *',
   storageName: 'storage-a',
-  retention: { type: 'count', count: 3 },
+  retention: { type: 'Count', count: 3 },
   ...overrides,
 });
 

@@ -36,10 +36,10 @@ import (
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // The schemas the API server checks the converted objects against,
@@ -73,7 +73,7 @@ type schemaValidator struct {
 // crdSchema compiles the schema at path within the openAPIV3Schema of the
 // CRD core ships in file.
 func crdSchema(file string, path ...string) (*schemaValidator, error) {
-	data, err := bases.CRDs.ReadFile(file)
+	data, err := crds.CRDs.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (v *schemaValidator) validate(fldPath *field.Path, obj any) (field.ErrorLis
 
 // checkClass checks that class has the ServiceAccountToken authentication
 // mode, and that the one key the token Secret has is all it requires.
-func checkClass(class *monitoringv1alpha1.MonitoringClass) error {
+func checkClass(class *monitoringv1.MonitoringClass) error {
 	mode := class.Spec.FindAuthMode(AuthModeServiceAccountToken)
 	if mode == nil {
 		return fmt.Errorf("the MonitoringClass %s has no authentication mode %s, the one a v1 MonitoringConfig's token converts to; it has %s",
@@ -158,7 +158,7 @@ func checkClass(class *monitoringv1alpha1.MonitoringClass) error {
 // destination parameters schema, which makes the destination Accepted.
 // The token Secret doesn't exist yet: the class's authentication mode is
 // checked once, by checkClass.
-func checkDestination(d *monitoringv1alpha1.MonitoringDestination, class *monitoringv1alpha1.MonitoringClass) error {
+func checkDestination(d *monitoringv1.MonitoringDestination, class *monitoringv1.MonitoringClass) error {
 	v, err := destinationSpecSchema()
 	if err != nil {
 		return err
@@ -185,7 +185,7 @@ func checkDestination(d *monitoringv1alpha1.MonitoringDestination, class *monito
 // against the Instance CRD's schema and rules and, with class, the
 // parameters of each entry against the class's instance parameters schema,
 // as core does before it binds the Instance to a destination.
-func checkInstanceMonitoring(spec *corev1alpha1.InstanceMonitoringSpec, class *monitoringv1alpha1.MonitoringClass) error {
+func checkInstanceMonitoring(spec *oecorev1.InstanceMonitoringSpec, class *monitoringv1.MonitoringClass) error {
 	v, err := instanceMonitoringSchema()
 	if err != nil {
 		return err

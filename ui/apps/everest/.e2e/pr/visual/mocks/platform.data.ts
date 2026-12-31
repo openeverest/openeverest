@@ -19,12 +19,12 @@
 // FAKE_JWT is an unsigned, decode-only token. The app never verifies the
 // signature client-side (jwt-decode only base64-decodes the payload); every API
 // call is mocked, so the token is never validated server-side. Claims:
-//   iss = 'everest' (must equal EVEREST_JWT_ISSUER, see src/consts.ts),
+//   iss = 'openeverest' (must equal EVEREST_JWT_ISSUER, see src/consts.ts),
 //   sub = 'admin:'  (username is the substring before ':' -> 'admin'),
 //   exp far in the future so no refresh is scheduled.
 
 export const FAKE_JWT =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJldmVyZXN0Iiwic3ViIjoiYWRtaW46IiwiZXhwIjo5OTk5OTk5OTk5LCJpYXQiOjE3NTIwMDAwMDB9.c2lnbmF0dXJl';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJvcGVuZXZlcmVzdCIsInN1YiI6ImFkbWluOiIsImV4cCI6OTk5OTk5OTk5OSwiaWF0IjoxNzUyMDAwMDAwfQ.c2lnbmF0dXJl';
 
 // POST /v1/auth/token response (AuthTokenResponse).
 export const mockAuthTokenResponse = {

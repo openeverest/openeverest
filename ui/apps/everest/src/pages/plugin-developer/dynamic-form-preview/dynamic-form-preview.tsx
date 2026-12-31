@@ -15,7 +15,7 @@
 import { FormProvider, useForm } from 'react-hook-form';
 import { UIGenerator } from 'components/ui-generator/ui-generator';
 import { useState, useEffect, useMemo } from 'react';
-import { SelectInput, Stepper } from '@percona/ui-lib';
+import { SelectInput, Stepper } from '@openeverest/ui-lib';
 import { TopologyUISchemas } from 'components/ui-generator/ui-generator.types';
 import { MenuItem, Stack, Step, StepLabel } from '@mui/material';
 import { zodResolver } from '@hookform/resolvers/zod';

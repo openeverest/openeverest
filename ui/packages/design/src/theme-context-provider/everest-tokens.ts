@@ -14,7 +14,7 @@
 
 import type { Theme } from '@mui/material';
 
-// The `--everest-*` custom properties published on :root are the *public design
+// The `--openeverest-*` custom properties published on :root are the *public design
 // contract* plugins build against (they bundle their own MUI and read these
 // instead of MUI's internal `--mui-*` names, which a host MUI upgrade could
 // rename). Keep the names below stable; changing one is a breaking change for
@@ -45,7 +45,7 @@ const TYPOGRAPHY_VARIANTS = [
   'overline',
 ] as const;
 
-// Publishes the host design tokens as `--everest-*` CSS variables on :root so
+// Publishes the host design tokens as `--openeverest-*` CSS variables on :root so
 // plugins inherit the palette, typography, shape and dark mode through the CSS
 // cascade without reading the host React context or MUI internals.
 export function writeEverestTokens(theme: Theme): void {
@@ -65,18 +65,21 @@ export function writeEverestTokens(theme: Theme): void {
     if (!color) {
       continue;
     }
-    set(`--everest-color-${name}-main`, color.main);
-    set(`--everest-color-${name}-dark`, color.dark);
-    set(`--everest-color-${name}-light`, color.light);
+    set(`--openeverest-color-${name}-main`, color.main);
+    set(`--openeverest-color-${name}-dark`, color.dark);
+    set(`--openeverest-color-${name}-light`, color.light);
   }
 
-  set('--everest-color-text-primary', theme.palette.text?.primary);
-  set('--everest-color-text-secondary', theme.palette.text?.secondary);
-  set('--everest-color-text-disabled', theme.palette.text?.disabled);
-  set('--everest-color-background-default', theme.palette.background?.default);
-  set('--everest-color-background-paper', theme.palette.background?.paper);
-  set('--everest-color-divider', theme.palette.divider);
-  set('--everest-radius', theme.shape?.borderRadius);
+  set('--openeverest-color-text-primary', theme.palette.text?.primary);
+  set('--openeverest-color-text-secondary', theme.palette.text?.secondary);
+  set('--openeverest-color-text-disabled', theme.palette.text?.disabled);
+  set(
+    '--openeverest-color-background-default',
+    theme.palette.background?.default
+  );
+  set('--openeverest-color-background-paper', theme.palette.background?.paper);
+  set('--openeverest-color-divider', theme.palette.divider);
+  set('--openeverest-radius', theme.shape?.borderRadius);
 
   for (const variant of TYPOGRAPHY_VARIANTS) {
     const style = theme.typography[variant];
@@ -86,11 +89,11 @@ export function writeEverestTokens(theme: Theme): void {
     // Each property is published separately so plugins never parse a `font`
     // shorthand, and textTransform/letterSpacing (which the shorthand can't
     // carry) cross the boundary too.
-    set(`--everest-font-${variant}-family`, style.fontFamily);
-    set(`--everest-font-${variant}-size`, style.fontSize);
-    set(`--everest-font-${variant}-weight`, style.fontWeight);
-    set(`--everest-font-${variant}-line-height`, style.lineHeight);
-    set(`--everest-font-${variant}-letter-spacing`, style.letterSpacing);
-    set(`--everest-font-${variant}-transform`, style.textTransform);
+    set(`--openeverest-font-${variant}-family`, style.fontFamily);
+    set(`--openeverest-font-${variant}-size`, style.fontSize);
+    set(`--openeverest-font-${variant}-weight`, style.fontWeight);
+    set(`--openeverest-font-${variant}-line-height`, style.lineHeight);
+    set(`--openeverest-font-${variant}-letter-spacing`, style.letterSpacing);
+    set(`--openeverest-font-${variant}-transform`, style.textTransform);
   }
 }

@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,11 @@ func monitored(t *testing.T, objs []client.Object, url string, withKey bool) []c
 	if withKey {
 		keys = append(keys, inventory.MonitoringConfigAPIKey)
 	}
+	// The users Secret holds the PMM token: it replaces the fixtures'.
+	objs = slices.DeleteFunc(objs, func(o client.Object) bool {
+		_, ok := o.(*corev1.Secret)
+		return ok && o.GetName() == "everest-secrets-mig-pxc"
+	})
 	return append(objs,
 		v1test.NewSecret(v1test.DBNamespace, "everest-secrets-mig-pxc", "pmmservertoken"),
 		v1test.NewSecret(v1test.DBNamespace, "mig-pmm", keys...),
@@ -106,8 +112,17 @@ func pmmVersionServer(t *testing.T, version string) *httptest.Server {
 func TestAssessAsksThePMMServer(t *testing.T) {
 	t.Parallel()
 
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
+	// down accepts connections and drops them without an answer. It stays
+	// up, holding its port: a closed server's port can be handed to one of
+	// the version servers below, which then answers in its place.
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if h, ok := w.(http.Hijacker); ok {
+			if conn, _, err := h.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+	}))
+	t.Cleanup(down.Close)
 	inCluster := pmmVersionServer(t, "3.5.0")
 	testCases := []struct {
 		name        string

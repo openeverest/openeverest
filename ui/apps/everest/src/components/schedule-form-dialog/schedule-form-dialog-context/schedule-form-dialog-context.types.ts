@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { ScheduleFormData } from '../schedule-form/schedule-form-schema';
-import { kebabize } from '@percona/utils';
+import { kebabize } from '@openeverest/utils';
 import { ScheduleWizardMode, WizardMode } from 'shared-types/wizard.types';
 import { BackupClass, InstanceSchedule } from 'shared-types/backups.types';
 import { Instance } from 'shared-types/api.types';

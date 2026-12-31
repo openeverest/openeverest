@@ -75,7 +75,10 @@ export const useBackupClassesList = (
 export const useImportBackupClasses = (clusterName: string) => {
   const { data: backupClasses, isLoading } = useBackupClassesList(clusterName);
   const importClasses = useMemo(
-    () => (backupClasses ?? []).filter((bc) => bc.spec.supportsImport),
+    () =>
+      (backupClasses ?? []).filter(
+        (bc) => bc.spec.backupImport === 'Supported'
+      ),
     [backupClasses]
   );
 

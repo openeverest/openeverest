@@ -28,7 +28,7 @@ import { ScheduleContent } from './schedule-body';
 import { ScheduleFormDialog } from 'components/schedule-form-dialog';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
 import { ScheduleFormData } from 'components/schedule-form-dialog/schedule-form/schedule-form-schema';
-import { ActionableLabeledContent } from '@percona/ui-lib';
+import { ActionableLabeledContent } from '@openeverest/ui-lib';
 import { useDatabasePageMode } from '../../../hooks/use-database-page-mode';
 import {
   dbWizardToScheduleFormDialogMap,

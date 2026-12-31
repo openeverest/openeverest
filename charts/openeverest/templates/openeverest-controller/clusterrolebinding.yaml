@@ -1,0 +1,18 @@
+{{- if .Values.controller.enabled }}
+# This file is auto-generated from the openeverest repo's config/rbac/ via kustomize.
+# Do not edit manually. Run: make generate-chart
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
+  name: openeverest-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: openeverest-controller
+subjects:
+- kind: ServiceAccount
+  name: openeverest-controller
+  namespace: {{ .Release.Namespace }}
+{{- end }}

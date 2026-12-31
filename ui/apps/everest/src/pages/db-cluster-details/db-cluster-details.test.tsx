@@ -62,7 +62,7 @@ const instanceWith = (
   const metadata = { name: 'my-test-db', generation };
 
   return {
-    apiVersion: 'core.openeverest.io/v1alpha1',
+    apiVersion: 'core.openeverest.io/v1',
     kind: 'Instance',
     metadata,
     spec: {

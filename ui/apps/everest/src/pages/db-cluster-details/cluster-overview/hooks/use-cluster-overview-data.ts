@@ -37,6 +37,7 @@ import { collectAllSchemaPaths } from 'components/ui-generator/utils/schema-walk
 import { getOrderedSectionKeys } from 'components/ui-generator/utils/section-order';
 import { getInstanceTopology } from 'utils/default-topology';
 import { hasConnectionDetails } from 'utils/instance-gating';
+import { getProvisionedSizes } from 'utils/provisioned-storage';
 
 export interface SchemaSectionCard {
   key: string;
@@ -124,6 +125,7 @@ export const useClusterOverviewData = () => {
 
   const schemaSectionCards: SchemaSectionCard[] = useMemo(() => {
     if (!instance || !sections) return [];
+    const provisionedSizes = getProvisionedSizes(instance);
 
     return sectionsOrder
       .map((sectionKey) => {
@@ -137,7 +139,8 @@ export const useClusterOverviewData = () => {
             section.components,
             instanceAsRecord,
             section.componentsOrder,
-            widgetSummaryRegistry
+            widgetSummaryRegistry,
+            provisionedSizes
           ),
         };
       })

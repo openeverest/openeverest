@@ -26,16 +26,18 @@ import (
 	"go.uber.org/zap"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
-// delegatedUserHeader carries the delegated user token the plugin proxy mints
+// delegatedTokenHeader carries the delegated user token the plugin proxy mints
 // for each request it forwards to a plugin backend (spec 003 §10.2).
-const delegatedUserHeader = "X-Everest-User"
+const delegatedTokenHeader = contract.DelegatedTokenHeader
 
 // delegatedTokenMiddleware resolves the authenticated principal. It runs
 // after the JWT and blocklist middleware, so the token is already verified.
@@ -61,7 +63,7 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 			if !ok {
 				return next(c)
 			}
-			kind, err := plugintoken.PrincipalType(claims)
+			kind, err := plugintoken.PrincipalTypeOf(token)
 			if err != nil {
 				l.Infow("token principal rejected", "reason", err, "path", c.Request().URL.Path)
 				return errInvalidDelegatedToken
@@ -148,7 +150,7 @@ func admitDelegatedToken(ctx context.Context, tokens *plugintoken.Service, kc ku
 	if !isDelegated {
 		return rbac.Delegation{}, fmt.Errorf("%w: invalid actor", errDelegatedTokenRejected)
 	}
-	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, plugintoken.DelegatedAudience) {
+	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, session.APIAudience) {
 		return rbac.Delegation{}, fmt.Errorf("%w: not issued for the API", errDelegatedTokenRejected)
 	}
 	if actor.Cluster != common.LocalClusterName {
@@ -162,7 +164,7 @@ func admitDelegatedToken(ctx context.Context, tokens *plugintoken.Service, kc ku
 		return rbac.Delegation{}, fmt.Errorf("get plugin %q: %w", actor.Name, err)
 	case string(plugin.UID) != actor.UID:
 		return rbac.Delegation{}, fmt.Errorf("%w: plugin %q was replaced", errDelegatedTokenRejected, actor.Name)
-	case !plugin.Spec.Enabled:
+	case !plugin.Spec.IsEnabled():
 		return rbac.Delegation{}, fmt.Errorf("%w: plugin %q is disabled", errDelegatedTokenRejected, actor.Name)
 	}
 	groups, err := tokens.UnsealGroups(claims)
@@ -174,7 +176,7 @@ func admitDelegatedToken(ctx context.Context, tokens *plugintoken.Service, kc ku
 
 // delegatedPermissions returns the API permissions a plugin declares for
 // delegated user tokens.
-func delegatedPermissions(plugin *pluginv1alpha1.Plugin) []plugintoken.Permission {
+func delegatedPermissions(plugin *pluginv1.Plugin) []plugintoken.Permission {
 	if plugin.Spec.Access == nil || plugin.Spec.Access.Delegated == nil {
 		return nil
 	}
@@ -197,7 +199,7 @@ func admitWorkloadToken(ctx context.Context, kc kubernetes.KubernetesConnector, 
 	if !ok {
 		return rbac.Workload{}, rejectWorkloadToken("invalid plugin principal")
 	}
-	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, plugintoken.DelegatedAudience) {
+	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, session.APIAudience) {
 		return rbac.Workload{}, rejectWorkloadToken("not issued for the API")
 	}
 	if ref.Cluster != common.LocalClusterName {
@@ -211,7 +213,7 @@ func admitWorkloadToken(ctx context.Context, kc kubernetes.KubernetesConnector, 
 		return rbac.Workload{}, fmt.Errorf("get plugin %q: %w", ref.Name, err)
 	case string(plugin.UID) != ref.UID:
 		return rbac.Workload{}, rejectWorkloadToken("plugin %q was replaced", ref.Name)
-	case !plugin.Spec.Enabled:
+	case !plugin.Spec.IsEnabled():
 		return rbac.Workload{}, rejectWorkloadToken("plugin %q is disabled", ref.Name)
 	case !plugin.DeletionTimestamp.IsZero():
 		return rbac.Workload{}, rejectWorkloadToken("plugin %q is being deleted", ref.Name)
@@ -223,7 +225,7 @@ func admitWorkloadToken(ctx context.Context, kc kubernetes.KubernetesConnector, 
 
 // workloadPermissions returns the API permissions a plugin declares for its
 // workload, never its delegated ones.
-func workloadPermissions(plugin *pluginv1alpha1.Plugin) []plugintoken.Permission {
+func workloadPermissions(plugin *pluginv1.Plugin) []plugintoken.Permission {
 	if plugin.Spec.Access == nil || plugin.Spec.Access.Workload == nil {
 		return nil
 	}

@@ -62,6 +62,9 @@ export const withStoragePitr = (
           ...instance.spec,
           backup: {
             ...backup,
+            // Turning PITR on means the user wants backups; a provider can
+            // leave `enabled: false` behind, which would keep PITR off.
+            enabled: backup.enabled || pitr?.enabled === true,
             storages: setStoragePitr(backup.storages ?? [], storageName, pitr),
           },
         },

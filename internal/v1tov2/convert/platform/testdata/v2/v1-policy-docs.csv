@@ -16,7 +16,7 @@ p, role:namespaceAadmin, instances, read, main/namespace-a/*
 p, role:namespaceAadmin, instances, update, main/namespace-a/*
 p, role:namespaceAadmin, instances, delete, main/namespace-a/*
 p, role:namespaceAadmin, instances, read-events, main/namespace-a/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:namespaceAadmin, storage-classes, read, main/*
 p, role:namespaceAadmin, backup-classes, read, main/*
 p, role:namespaceAadmin, backups, create, main/namespace-a/*
@@ -35,7 +35,7 @@ p, role:namespaceAadmin, backup-storages, read, main/namespace-a/*
 p, role:namespaceAadmin, backup-storages, update, main/namespace-a/*
 p, role:namespaceAadmin, backup-storages, delete, main/namespace-a/*
 p, role:namespaceAadmin, backup-storages, read-events, main/namespace-a/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:namespaceAadmin, backup-storage-classes, read, main/*
 p, role:namespaceAadmin, secrets, read, main/namespace-a/*
 p, role:namespaceAadmin, secrets, use, main/namespace-a/*
@@ -44,11 +44,11 @@ p, role:namespaceAadmin, monitoring-destinations, read, main/namespace-a/*
 p, role:namespaceAadmin, monitoring-destinations, update, main/namespace-a/*
 p, role:namespaceAadmin, monitoring-destinations, delete, main/namespace-a/*
 p, role:namespaceAadmin, monitoring-destinations, read-events, main/namespace-a/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:namespaceAadmin, monitoring-classes, read, main/*
-# everest-v1-to-v2: v2 has no load balancer configs
+# openeverest-v1-to-v2: v2 has no load balancer configs
 # p, role:namespaceAadmin, load-balancer-configs, *, *
-# everest-v1-to-v2: v2 has no pod scheduling policies
+# openeverest-v1-to-v2: v2 has no pod scheduling policies
 # p, role:namespaceAadmin, pod-scheduling-policies, *, *
 
 # Read only role without access to the database credentials.
@@ -59,9 +59,9 @@ p, role:readonly, backups, read, main/*/*
 p, role:readonly, restores, read, main/*/*
 p, role:readonly, backup-storages, read, main/*/*
 p, role:readonly, monitoring-destinations, read, main/*/*
-# everest-v1-to-v2: v2 has no load balancer configs
+# openeverest-v1-to-v2: v2 has no load balancer configs
 # p, role:readonly, load-balancer-configs, read, *
-# everest-v1-to-v2: v2 has no pod scheduling policies
+# openeverest-v1-to-v2: v2 has no pod scheduling policies
 # p, role:readonly, pod-scheduling-policies, read, *
 
 # Read only role with access to the database credentials.
@@ -73,9 +73,9 @@ p, role:readonlywithcreds, restores, read, main/*/*
 p, role:readonlywithcreds, backup-storages, read, main/*/*
 p, role:readonlywithcreds, monitoring-destinations, read, main/*/*
 p, role:readonlywithcreds, instances, read-connection, main/*/*
-# everest-v1-to-v2: v2 has no load balancer configs
+# openeverest-v1-to-v2: v2 has no load balancer configs
 # p, role:readonlywithcreds, load-balancer-configs, read, *
-# everest-v1-to-v2: v2 has no pod scheduling policies
+# openeverest-v1-to-v2: v2 has no pod scheduling policies
 # p, role:readonlywithcreds, pod-scheduling-policies, read, *
 
 # Database admin role with read access to certain resources.
@@ -87,7 +87,7 @@ p, role:dbadmin, instances, read, main/*/*
 p, role:dbadmin, instances, update, main/*/*
 p, role:dbadmin, instances, delete, main/*/*
 p, role:dbadmin, instances, read-events, main/*/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:dbadmin, storage-classes, read, main/*
 p, role:dbadmin, backup-classes, read, main/*
 p, role:dbadmin, backups, create, main/*/*
@@ -113,7 +113,7 @@ p, role:dbadminDatabaseA, instances, read, main/namespace-a/database-a
 p, role:dbadminDatabaseA, instances, update, main/namespace-a/database-a
 p, role:dbadminDatabaseA, instances, delete, main/namespace-a/database-a
 p, role:dbadminDatabaseA, instances, read-events, main/namespace-a/database-a
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:dbadminDatabaseA, storage-classes, read, main/*
 p, role:dbadminDatabaseA, backup-classes, read, main/*
 p, role:dbadminDatabaseA, backups, create, main/namespace-a/database-a
@@ -140,10 +140,10 @@ p, role:exampleA, restores, read, main/namespace-a/*
 p, role:exampleA, backup-storages, read, main/namespace-a/*
 p, role:exampleA, monitoring-destinations, read, main/namespace-a/*
 p, role:exampleA, backups, create, main/namespace-a/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:exampleA, backup-classes, read, main/*
 p, role:exampleA, instances, update, main/namespace-a/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:exampleA, storage-classes, read, main/*
 p, role:exampleA, restores, create, main/namespace-a/*
 p, role:exampleA, instances, read-connection, main/namespace-a/*
@@ -154,19 +154,19 @@ p, role:team-dev, namespaces, read, main/dev
 p, role:team-dev, providers, read, main/*
 p, role:team-dev, instances, read, main/dev/*
 p, role:team-dev, instances, update, main/dev/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:team-dev, storage-classes, read, main/*
 p, role:team-dev, backup-classes, read, main/*
 p, role:team-dev, instances, create, main/dev/*
 p, role:team-dev, instances, delete, main/dev/*
 p, role:team-dev, instances, read-connection, main/dev/*
-# everest-v1-to-v2: v2 has no pod scheduling policies
+# openeverest-v1-to-v2: v2 has no pod scheduling policies
 # p, role:team-dev, pod-scheduling-policies, read, *
 
 # Pod scheduling policies.
-# everest-v1-to-v2: v2 has no pod scheduling policies
+# openeverest-v1-to-v2: v2 has no pod scheduling policies
 # p, alice, pod-scheduling-policies, *, *
-# everest-v1-to-v2: v2 has no pod scheduling policies
+# openeverest-v1-to-v2: v2 has no pod scheduling policies
 # p, bob, pod-scheduling-policies, read, pod-scheduling-policy-1
 
 # Database imports.
@@ -177,7 +177,7 @@ p, role:importer, instances, read, main/a2/*
 p, role:importer, instances, update, main/a2/*
 p, role:importer, instances, delete, main/a2/*
 p, role:importer, instances, read-events, main/a2/*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+# openeverest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:importer, storage-classes, read, main/*
 p, role:importer, backup-classes, read, main/*
 p, role:importer, backup-storages, read, main/a2/*
@@ -187,9 +187,9 @@ p, role:importer, backups, update, main/a2/*
 p, role:importer, backups, delete, main/a2/*
 p, role:importer, backups, read-events, main/a2/*
 p, role:importer, monitoring-destinations, read, main/a2/*
-# everest-v1-to-v2: v2 has no data importers
+# openeverest-v1-to-v2: v2 has no data importers
 # p, role:importer, data-importers, read, everest-percona-pxc-operator
-# everest-v1-to-v2: v2 has no data import jobs
+# openeverest-v1-to-v2: v2 has no data import jobs
 # p, role:importer, data-import-jobs, read, a2/*
 
 g, admin, role:admin

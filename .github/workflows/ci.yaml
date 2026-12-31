@@ -41,6 +41,8 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       workflows: ${{ steps.filter.outputs.workflows }}
+      cli: ${{ steps.filter.outputs.cli }}
+      scaffolding: ${{ steps.filter.outputs.scaffolding }}
     steps:
       - name: Classify changed files
         id: filter
@@ -52,6 +54,8 @@ jobs:
             echo "backend=true"   >> "$GITHUB_OUTPUT"
             echo "frontend=true"  >> "$GITHUB_OUTPUT"
             echo "workflows=true" >> "$GITHUB_OUTPUT"
+            echo "cli=true"       >> "$GITHUB_OUTPUT"
+            echo "scaffolding=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -61,6 +65,8 @@ jobs:
             echo "backend=true"   >> "$GITHUB_OUTPUT"
             echo "frontend=true"  >> "$GITHUB_OUTPUT"
             echo "workflows=true" >> "$GITHUB_OUTPUT"
+            echo "cli=true"       >> "$GITHUB_OUTPUT"
+            echo "scaffolding=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -68,15 +74,26 @@ jobs:
             --paginate --jq '.[].filename')
           echo "$FILES"
 
-          backend=false; frontend=false; workflows=false
+          backend=false; frontend=false; workflows=false; cli=false; scaffolding=false
           while IFS= read -r f; do
             [ -z "$f" ] && continue
+            # What `kubebuilder create` reads, edits or runs: see api/README.md.
+            case "$f" in
+              cmd/*|config/*|PROJECT|api/*|Makefile|go.mod|go.sum|hack/*|internal/controller/*|internal/webhook/*|.github/workflows/ci.yaml)
+                scaffolding=true ;;
+            esac
             case "$f" in
               docs/*|*.md|LICENSE|CODEOWNERS|.github/ISSUE_TEMPLATE/*|.github/labels.yml) ;;
               ui/*) frontend=true ;;
               # The pipeline itself, shared actions, and files both areas build with.
-              .github/workflows/ci.yaml|.github/workflows/dev-fe-browser-tests.yaml|.github/workflows/dev-fe-e2e.yaml|.github/actions/*|Makefile|dev/*)
+              .github/workflows/ci.yaml)
+                backend=true; frontend=true; workflows=true; cli=true ;;
+              .github/workflows/dev-fe-browser-tests.yaml|.github/workflows/dev-fe-e2e.yaml|.github/actions/*|Makefile|dev/*)
                 backend=true; frontend=true; workflows=true ;;
+              # What the CLI is built from, and how it reads a kubeconfig:
+              # the Windows job builds and runs it.
+              cmd/openeverest/*|internal/cli/*|internal/kubernetes/*|go.mod|go.sum)
+                backend=true; cli=true ;;
               # UI schema cases tested by both the Go validator and the UI.
               provider-runtime/uischema/testdata/*) backend=true; frontend=true ;;
               # Other automation: lint it, but don't run the product suites.
@@ -87,18 +104,20 @@ jobs:
           echo "backend=$backend"   >> "$GITHUB_OUTPUT"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
-          echo "backend=$backend frontend=$frontend workflows=$workflows"
+          echo "cli=$cli"           >> "$GITHUB_OUTPUT"
+          echo "scaffolding=$scaffolding" >> "$GITHUB_OUTPUT"
+          echo "backend=$backend frontend=$frontend workflows=$workflows cli=$cli scaffolding=$scaffolding"
 
       # Frontend-only PRs need the images too: FE E2E deploys the server image.
       - name: Check out code
         if: steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontend == 'true'
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
         if: steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontend == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -131,7 +150,7 @@ jobs:
     runs-on: cncf-ubuntu-8-32-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -176,12 +195,12 @@ jobs:
     runs-on: cncf-ubuntu-8-32-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -207,6 +226,76 @@ jobs:
           pwd
           git status
 
+  provider_sdk:
+    name: provider-sdk
+    needs: prepare
+    if: needs.prepare.outputs.backend == 'true'
+    timeout-minutes: 20
+    runs-on: cncf-ubuntu-8-32-x86
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Normalize XDG_CONFIG_HOME
+        run: echo "XDG_CONFIG_HOME=$HOME/.config" >> "$GITHUB_ENV"
+
+      # The templates generate writes into provider charts check compatibility
+      # with OpenEverest at render time: they must decide every case
+      # OpenEverest publishes exactly as OpenEverest does. make test checks
+      # that their committed copies match the generator.
+      - name: Run the helm-unittest suites of the provider chart templates
+        run: |
+          make -C provider-sdk test-helm HELM="$(GOWORK=off go tool -modfile="$PWD/hack/tools/go.mod" -n helm)"
+
+      # A provider scaffolded from this checkout must generate, build and pass
+      # its tests against this checkout's modules, so a change to core,
+      # provider-runtime or the scaffold cannot break a new provider unseen.
+      - name: Scaffold, generate, build and test a provider
+        run: |
+          make -C provider-sdk scaffold-e2e
+
+  # The team adds kinds, versions and webhooks with kubebuilder, which assumes
+  # its own layout: a layout change must not break that (api/README.md).
+  kubebuilder_scaffolding:
+    name: kubebuilder scaffolding
+    needs: prepare
+    if: needs.prepare.outputs.scaffolding == 'true'
+    timeout-minutes: 30
+    runs-on: cncf-ubuntu-8-32-x86
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Normalize XDG_CONFIG_HOME
+        run: echo "XDG_CONFIG_HOME=$HOME/.config" >> "$GITHUB_ENV"
+
+      # make generate writes the UI's and api-tests' TypeScript types.
+      - name: Setup Node and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          cache-dependency-path: |
+            ui/pnpm-lock.yaml
+            api-tests/pnpm-lock.yaml
+
+      - name: Scaffold a kind, a version, a controller and a webhook, then build and test
+        run: make kubebuilder-scaffold-e2e
+
   check:
     name: Check
     needs: prepare
@@ -221,14 +310,14 @@ jobs:
       # Head sha (not the merge ref): the lint step maps findings onto the PR
       # diff, and line numbers must match what the contributor sees.
       - name: Check out code into the Go module directory
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -250,8 +339,17 @@ jobs:
         run: |
           # Stub the embedded UI build output so `//go:embed dist/*` typechecks (see `make build`/`make test`).
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          go tool golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false \
-            | go tool reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
+          # ./... stops at a nested module, so each module is linted from its
+          # own directory, its paths prefixed to match the diff.
+          tool="$PWD/hack/tools/go.mod"
+          for m in $(make -s lint-modules); do
+            (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false --path-prefix="$m")
+          done | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
+
+      # The whole of api/, not only the diff: a CRD field is public API, and
+      # kube-api-linter has no backlog to ratchet.
+      - name: Run kube-api-linter on the CRD types
+        run: make check-api
 
       - name: Run go-consistent on changed code
         if: ${{ github.event_name == 'pull_request' }}
@@ -263,9 +361,12 @@ jobs:
           # go-consistent cannot exclude files, so controller-gen output is
           # dropped here: every new pointer field makes it emit a `new(T)`.
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          go tool go-consistent ./... \
+          tool="$PWD/hack/tools/go.mod"
+          for m in $(make -s lint-modules); do
+            (cd "$m" && GOWORK=off go tool -modfile="$tool" go-consistent ./... | sed "s|^\./|$m/|")
+          done \
             | { grep -v '/zz_generated\.' || true; } \
-            | go tool reviewdog -efm='%f:%l:%c: %m' -reporter="$REPORTER" -filter-mode=added -fail-level=any
+            | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -efm='%f:%l:%c: %m' -reporter="$REPORTER" -filter-mode=added -fail-level=any
 
       # Full-tree lint as a nightly ratchet input (and toolchain-bump canary):
       # advisory only, the PR gate stays incremental. Not on merge groups - it
@@ -275,29 +376,41 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          go tool golangci-lint run --show-stats=false
+          tool="$PWD/hack/tools/go.mod"
+          for m in $(make -s lint-modules); do
+            (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --show-stats=false --path-prefix="$m") || status=1
+          done
+          exit "${status:-0}"
 
       - name: Check that there are no source code changes
         run: |
-          make gen
-          go mod tidy -v
+          make generate
+          make mod-tidy
           # Stale go.sum removals are expected (Dependabot PRs); additions mean
           # the PR forgot to commit go.sum entries and must fail.
-          added=$(git diff --numstat -- go.sum | awk '{s+=$1} END {print s+0}')
+          added=$(git diff --numstat -- '*go.sum' | awk '{s+=$1} END {print s+0}')
           if [ "$added" -gt 0 ]; then
-            echo "go.sum is missing $added entr(y/ies); run 'go mod tidy' and commit"
-            git diff -- go.sum
+            echo "go.sum is missing $added entr(y/ies); run 'make mod-tidy' and commit"
+            git diff -- '*go.sum'
             exit 1
           fi
-          git checkout go.sum
+          git checkout -- '*go.sum'
           git status
           git diff --exit-code
+          # git diff misses new files: those generate-chart writes for a new
+          # CRD must be committed too.
+          untracked=$(git ls-files --others --exclude-standard -- charts)
+          if [ -n "$untracked" ]; then
+            echo "make generate wrote files that are not committed:"
+            echo "$untracked"
+            exit 1
+          fi
 
       # A patch release must not change what core and its extensions share,
       # so once release-X.Y has a final release, a pull request into it keeps
       # the contract that release was cut with; before, after a pre-release,
       # the check passes with a notice. It prints the diff when the tag of the
-      # latest release is here. See contract/MAINTAINING.md.
+      # latest release is here. See api/contract/MAINTAINING.md.
       - name: Check that a patch release would keep the contract
         if: ${{ (github.event_name == 'pull_request' && startsWith(github.base_ref, 'release-')) || (github.event_name == 'merge_group' && startsWith(github.event.merge_group.base_ref, 'refs/heads/release-')) }}
         env:
@@ -306,15 +419,6 @@ jobs:
           tag="v$(go run ./hack/gen-contract latest)"
           git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag" || true
           make check-contract-release CONTRACT_BRANCH="${BASE_REF#refs/heads/}"
-
-      # Intentional on push/nightly: merging a chart/pending-labelled PR turns
-      # main red until the go.mod pin bump lands, which must follow immediately
-      # after any helm-charts merge - the postsubmit is the reminder. Merge
-      # groups skip it: the label is invisible there, so a labelled PR would be
-      # ejected from the queue.
-      - name: Check that the pinned dev Helm chart is on the tracked branch
-        if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'chart/pending')) }}
-        run: make check-dev-chart
 
       - name: Check the Makefile references dev version
         run: |
@@ -338,14 +442,21 @@ jobs:
     if: needs.prepare.outputs.backend == 'true'
     timeout-minutes: 90
     runs-on: cncf-ubuntu-16-64-x86
+    env:
+      # Core in a namespace of its own per run, under a Service name that
+      # isn't the default, so that a name hard-coded in core, the chart or the
+      # tests fails here (#4205). make deploy, the CLI that make ci-init runs
+      # and the tests read both.
+      OPENEVEREST_NAMESPACE: oe-${{ github.run_id }}-${{ github.run_attempt }}
+      OPENEVEREST_SERVER_SERVICE: oe-api
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -405,16 +516,14 @@ jobs:
     if: needs.prepare.outputs.backend == 'true'
     timeout-minutes: 45
     runs-on: cncf-ubuntu-16-64-x86
-    env:
-      PERCONA_VERSION_SERVICE_URL: https://check-dev.percona.com/versions/v1
     steps:
       - name: Check out code into the Go module directory
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -462,6 +571,44 @@ jobs:
           path: cli-tests/test-report
           overwrite: true
 
+  # The CLI ships a Windows binary, which no other job builds or runs: build
+  # it on Windows, run its unit tests there, and smoke-test the binary.
+  cli_windows:
+    name: CLI on Windows
+    needs: prepare
+    if: needs.prepare.outputs.cli == 'true'
+    timeout-minutes: 30
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      # The version flags of the Makefile's build-cli, which needs make.
+      - name: Build the CLI
+        run: |
+          $commit = git rev-parse HEAD
+          $short = git rev-parse --short HEAD
+          $pkg = 'github.com/openeverest/openeverest/v2/internal/version'
+          go build -ldflags "-X '$pkg.ProjectName=openeverest' -X '$pkg.Version=v0.0.0-$short' -X '$pkg.FullCommit=$commit'" -o openeverest.exe ./cmd/openeverest
+
+      - name: Run the CLI's unit tests
+        timeout-minutes: 20
+        run: go test -timeout=15m ./cmd/openeverest/... ./internal/cli/... ./internal/kubernetes/...
+
+      - name: Smoke-test the binary
+        run: ./hack/cli-windows-smoke.ps1 -Binary ./openeverest.exe
+
   integration_tests_controller:
     name: Controller Integration Tests (${{ matrix.make_target }})
     needs: prepare
@@ -478,12 +625,12 @@ jobs:
     runs-on: cncf-ubuntu-16-64-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -519,8 +666,8 @@ jobs:
       - name: Run debug commands on failure
         if: ${{ failure() }}
         run: |
-          kubectl describe pod -n openeverest-system -l control-plane=controller-manager
-          kubectl get events -n openeverest-system --sort-by='.lastTimestamp'
+          kubectl describe pod --all-namespaces -l control-plane=controller-manager
+          kubectl get events --all-namespaces --sort-by='.lastTimestamp'
 
   compat_e2e:
     # Install, upgrade and rollback with Helm, and the provider startup gate,
@@ -533,12 +680,12 @@ jobs:
     runs-on: cncf-ubuntu-16-64-x86
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -565,6 +712,8 @@ jobs:
       - name: Run compat e2e tests
         timeout-minutes: 15
         env:
+          # A namespace of its own per run, as the API lane: test/compat/README.md.
+          OPENEVEREST_NAMESPACE: oe-${{ github.run_id }}-${{ github.run_attempt }}
           CLUSTER_PROVIDER: kind
           SKIP_IMAGE_BUILD: 1
           COMPAT_E2E_TIMEOUT: 10m
@@ -574,7 +723,7 @@ jobs:
   fe_checks:
     name: FE Checks
     needs: prepare
-    # Also on backend changes: `make gen` regenerates UI TypeScript from the
+    # Also on backend changes: `make generate` regenerates UI TypeScript from the
     # OpenAPI spec, and only these jobs compile it.
     if: needs.prepare.outputs.frontend == 'true' || needs.prepare.outputs.backend == 'true'
     timeout-minutes: 20
@@ -585,7 +734,7 @@ jobs:
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -615,7 +764,7 @@ jobs:
     env:
       NODE_OPTIONS: "--max-old-space-size=4096"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -626,9 +775,43 @@ jobs:
 
       - name: Unit tests
         run: |
-          pnpm --filter "@percona/utils" test
-          pnpm --filter "@percona/ui-lib" test
-          pnpm --filter "@percona/everest" test:unit
+          pnpm --filter "@openeverest/utils" test
+          pnpm --filter "@openeverest/ui-lib" test
+          pnpm --filter "@openeverest/plugin-theme" test
+          pnpm --filter "@openeverest/everest" test:unit
+
+  # Publish npm packages (publish-npm.yml) publishes the npm packages for
+  # plugins (ui/npm-packages.mjs). Packing them and publishing as a dry run
+  # here proves on every pull request that touches them, or the workflows,
+  # that a publish can, and check fails on a final version older than npm's
+  # latest, a forgotten bump.
+  npm_packages:
+    name: npm packages
+    needs: prepare
+    if: needs.prepare.outputs.frontend == 'true' || needs.prepare.outputs.workflows == 'true'
+    timeout-minutes: 15
+    runs-on: cncf-ubuntu-8-32-x86
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Test the dist-tag rules
+        run: node --test ui/npm-packages.test.mjs
+
+      # A release-* branch may carry an older version line on purpose.
+      - name: Check the versions against npm
+        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        run: node ui/npm-packages.mjs check
+
+      - name: Pack and publish as a dry run
+        run: |
+          set -euo pipefail
+          node ui/npm-packages.mjs pack "$RUNNER_TEMP/npm"
+          node ui/npm-packages.mjs publish "$RUNNER_TEMP/npm" --dry-run
 
   fe_browser_tests:
     name: FE Browser Tests
@@ -654,7 +837,7 @@ jobs:
       # Head sha (not the merge ref): the check runs on the files exactly as the
       # contributor wrote them, including for pull requests from forks.
       - name: Checkout PR branch
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -696,13 +879,17 @@ jobs:
       - prepare
       - lint_workflows
       - test
+      - provider_sdk
+      - kubebuilder_scaffolding
       - check
       - integration_tests_api
       - integration_tests_cli
+      - cli_windows
       - integration_tests_controller
       - compat_e2e
       - fe_checks
       - fe_unit_tests
+      - npm_packages
       - fe_browser_tests
       - fe_e2e_tests
       - copyright

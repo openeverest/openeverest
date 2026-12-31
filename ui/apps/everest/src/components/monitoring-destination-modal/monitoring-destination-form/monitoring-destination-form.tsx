@@ -15,7 +15,7 @@
 import { useMemo, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { Alert } from '@mui/material';
-import { AutoCompleteInput, TextInput } from '@percona/ui-lib';
+import { AutoCompleteInput, TextInput } from '@openeverest/ui-lib';
 import {
   getCredentialsSecretErrorMessage,
   getSecretUseProblem,

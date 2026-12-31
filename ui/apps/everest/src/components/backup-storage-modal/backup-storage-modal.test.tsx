@@ -250,7 +250,7 @@ const S3_CREDENTIALS_LABELS = {
 
 const storedS3 = (): BackupStorageCRD => {
   const stored: BackupStorageCRD = {
-    apiVersion: 'backup.openeverest.io/v1alpha1',
+    apiVersion: 'backup.openeverest.io/v1',
     kind: 'BackupStorage',
     metadata: { name: 's3-prod', namespace: 'team-a', resourceVersion: '5' },
     spec: {

@@ -21,7 +21,7 @@ The `Context` struct is the main interface for provider code:
 type Context struct {
     ctx          context.Context
     client       client.Client
-    in           *v1alpha1.Instance
+    in           *oecorev1.Instance
     providerName string
 }
 
@@ -30,6 +30,7 @@ c.Name()             // Instance name
 c.Namespace()        // Instance namespace
 c.Spec()             // Instance spec
 c.Apply(obj)         // Create/update an object the Instance controls
+c.Apply(obj, controller.WithoutOwner()) // ... one it manages but must not own
 c.ApplyShared(obj)   // Write fields into an object someone else created
 c.Get(obj, name)     // Read resource
 c.Delete(obj)        // Delete resource
@@ -45,7 +46,8 @@ are left alone.
 
 `Apply` never takes over an object the Instance does not control. If `obj`
 exists already and its controller owner is not the Instance, for example a
-cluster of the same name created by OpenEverest v1, by hand or by GitOps,
+cluster of the same name created by OpenEverest v1, by hand or by GitOps, and
+it is not an object `WithoutOwner` manages for the Instance (see below),
 `Apply` changes nothing and returns a `*controller.ResourceNotControlledError`
 naming the object and its current controller, if any. Return it from `Sync`,
 wrapped with `%w` if you like: the Instance then reports `Synced=False` at once
@@ -60,7 +62,7 @@ controller, and from then on it is deleted with the Instance:
 ```yaml
 metadata:
   ownerReferences:
-  - apiVersion: core.openeverest.io/v1alpha1
+  - apiVersion: core.openeverest.io/v1
     kind: Instance
     name: orders
     uid: <the Instance's metadata.uid>
@@ -73,15 +75,48 @@ object's kind with `WatchOwned`, adding the reference enqueues the Instance and
 the handover takes effect at once; otherwise the next one-minute check picks it
 up.
 
+To manage an object that must not be deleted with the Instance, apply it with
+`c.Apply(obj, controller.WithoutOwner())`. A foreground deletion of the
+Instance deletes everything it owns before `Cleanup` runs, so an object whose
+deletion would take data with it, such as an engine cluster whose volumes are
+to be kept, must not be owned. `WithoutOwner` adds no owner reference, and marks
+the object with the Instance's UID in the `core.openeverest.io/instance-uid`
+annotation (`controller.InstanceUIDAnnotation`) instead. It writes an existing
+object only if the Instance controls it, or if it has no controller and carries
+that annotation with this Instance's UID, so like `Apply` it never takes over an
+object created outside the Instance, nor one left behind by an earlier Instance
+of the same name. Delete the object, or keep it, in `Cleanup` yourself:
+
+```go
+if retainVolumes {
+    err = c.Apply(cluster, controller.WithoutOwner())
+} else {
+    err = c.Apply(cluster)
+}
+```
+
+The two write the same object in turn, so the choice can change with the spec:
+`WithoutOwner` removes every owner reference to the Instance the object has, the
+one an earlier `Apply` added included, and a later `Apply` without it makes the
+Instance the controller owner again and removes the annotation. Don't remove the
+owner reference yourself before the first `WithoutOwner` apply: an object with
+neither the reference nor the annotation is refused like any object created
+elsewhere. To hand an object created elsewhere over to `WithoutOwner`, set its
+`core.openeverest.io/instance-uid` annotation to the Instance's `metadata.uid`.
+`WatchOwned` does not see an object without an owner reference: map events of
+its kind to the Instance with `WatchExternal`, by `controller.InstanceLabel` or
+by name.
+
 To write fields into an object that someone else creates and keeps, such as a
 key in a Secret the engine operator generates, use `c.ApplyShared(obj)`. It
 applies only the fields `obj` sets, with the same field manager as `Apply`, and
-neither requires nor adds an owner reference, so an object the Instance does
-not own is not deleted with it: remove what you wrote in `Cleanup` if it must
-not outlive the Instance. An owner reference to the Instance that the object
-already has is kept. `ApplyShared` never creates the object. When it does not
-exist yet, it returns an error for which `apierrors.IsNotFound` is true, so
-wait for it, after you have applied whatever makes the operator create it:
+neither requires nor adds an owner reference, so an object the Instance does not
+own is not deleted with it: remove what you wrote in `Cleanup` if it must not
+outlive the Instance. An owner reference to the Instance that the object already
+has is kept, and so is the `WithoutOwner` annotation for the Instance.
+`ApplyShared` never creates the object. When it does not exist yet, it returns
+an error for which `apierrors.IsNotFound` is true, so wait for it, after you
+have applied whatever makes the operator create it:
 
 ```go
 err := c.ApplyShared(&corev1.Secret{
@@ -167,7 +202,7 @@ func (p *MyProvider) Status(c *controller.Context) (controller.Status, error) {
     case db.Status.Upgrading:
         return controller.Progressing("Rolling out the new version").
             WithAvailable(controller.Available).
-            WithOperation(v1alpha1.ConditionUpgrading, "RollingUpdate", db.Status.Message), nil
+            WithOperation(oecorev1.ConditionUpgrading, "RollingUpdate", db.Status.Message), nil
     case db.Status.Error != "":
         return controller.Progressing("Waiting for the cluster").
             WithProblem("ReplicationBroken", db.Status.Error), nil

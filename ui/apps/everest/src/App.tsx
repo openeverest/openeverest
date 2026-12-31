@@ -16,8 +16,8 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3';
 import createCache from '@emotion/cache';
 import { CacheProvider } from '@emotion/react';
-import { ThemeContextProvider, everestThemeOptions } from '@percona/design';
-import { NotistackMuiSnackbar } from '@percona/ui-lib';
+import { ThemeContextProvider, everestThemeOptions } from '@openeverest/design';
+import { NotistackMuiSnackbar } from '@openeverest/ui-lib';
 import { SnackbarProvider } from 'notistack';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
@@ -91,7 +91,7 @@ const App = () => {
     '';
 
   const cache = createCache({
-    key: 'percona-css',
+    key: 'openeverest',
     nonce,
     prepend: true,
   });
@@ -133,11 +133,14 @@ const App = () => {
                       if (user?.id_token) {
                         const lifecycleVersion =
                           getAuthorizationLifecycleVersion();
-                        const everestToken = await exchangeSsoToken(
+                        const openeverestToken = await exchangeSsoToken(
                           user.id_token
                         );
                         if (
-                          !commitSsoAccessToken(everestToken, lifecycleVersion)
+                          !commitSsoAccessToken(
+                            openeverestToken,
+                            lifecycleVersion
+                          )
                         ) {
                           window.location.href = '/login';
                           return;

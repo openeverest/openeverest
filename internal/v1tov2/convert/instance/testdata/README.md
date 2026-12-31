@@ -4,15 +4,15 @@
 
 ## Providers
 
-`provider-<engine>.yaml` is the Provider each provider's chart installs, built from `charts/<chart>/generated/provider-spec.yaml` at the provider's latest release, without the UI schemas, which the conversion doesn't read (`yq 'del(.. | select(tag=="!!map") | .uiSchema)'`). `metadata.name` is the chart's default `provider.name`.
+`provider-<engine>.yaml` is the Provider each provider's chart installs, built from `charts/<chart>/generated/provider-spec.yaml` at the provider's latest release, without the UI schemas, which the conversion doesn't read (`yq 'del(.. | select(tag=="!!map") | .uiSchema)'`). `metadata.name` is the chart's default `provider.name`, except in `provider-pg.yaml`, which carries the bare `percona-postgresql` that the provider's Provider is named after the rename (openeverest/provider-percona-postgresql#188), instead of v0.8.0's `provider-percona-postgresql`.
 
 | File | Repository | Release | Commit |
 |---|---|---|---|
 | `provider-pxc.yaml` | openeverest/provider-percona-xtradb-cluster | v0.6.0 | a5301ac |
-| `provider-psmdb.yaml` | openeverest/provider-percona-server-mongodb | v0.7.0 | 1579250 |
+| `provider-psmdb.yaml` | openeverest/provider-percona-server-mongodb | v0.8.0, pending: built from the head of openeverest/provider-percona-server-mongodb#222 until the release exists, with `spec.release.version` set to 0.8.0 | aeb8fd0 |
 | `provider-pg.yaml` | openeverest/provider-percona-postgresql | v0.8.0 | 82d74d2 |
 
-`adoption_test.go` renders Instances into Percona custom resources the way those releases' `Sync` does, and `internal/v1tov2/providers/minimums.go` carries the MongoDB provider's admission rules and minimums by release, which `psmdb_admission.go` and assess both read. Refresh them together.
+`adoption_test.go` renders Instances into Percona custom resources the way those releases' `Sync` does, and `internal/v1tov2/providers/minimums.go`, `resource_rules.go` and `scheduling.go` carry the providers' admission rules, minimums, resource rules and scheduling defaults by release, which the conversion (`psmdb_admission.go`, `resource_rules.go`, `component.go`) and assess read. Refresh them together. The affinity is rendered by the release the Provider names, so a test that sets `spec.release.version` renders that release's: before PSMDB 0.8.0 and PXC 0.7.0, a component without a scheduling policy gets the operator's required anti-affinity (none for mongos and the PXC proxies), and from them a preferred anti-affinity, which is why the conversion writes the operator's out for those releases.
 
 ## Hand-written clusters
 

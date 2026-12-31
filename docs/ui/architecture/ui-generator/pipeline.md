@@ -1,6 +1,6 @@
 # UI Generator (modules, functions, principles)
 
-Last updated: 2026-12-27
+Last updated: 2026-12-31
 
 > Mirrors the code in `components/ui-generator/` and the types in `ui-generator.types.ts`.
 
@@ -262,7 +262,7 @@ flowchart TD
   registered field view; consumers that only navigate to a step use the step view.
 - **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
   while the switch is on; turning it on focuses the first field without validating untouched ones.
-- **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
+- **`UIComponent`** — maps `uiType` to a concrete input (`@openeverest/ui-lib`: SelectInput / TextInput /
   SwitchInput …). `quantity` reuses the number TextInput; the adornment is `unitLabel ?? unit`,
   and omitting `step` applies HTML `step="any"`.
 
@@ -352,6 +352,9 @@ Read-only and disabled fields keep their value.
     `quantity` fields (they use `unit`, not `badge` / `badgeToApi`).
   - **`getInactiveToggleablePaths`** — returns the `childPaths` of switched-off toggleable groups;
     they are deleted together with the form-only `toggleable-switches` key.
+  - **`mergeSectionEdit(..., apiDefaults)`** — section edit applies those deletes to the saved spec.
+    An object they leave with nothing but `apiDefaults` that no other field writes is removed too.
+    The host passes the defaults, so UI Generator knows no component names.
   - **`removeEmptyFieldValues`** — strip `undefined` / `null` / `""`, and the objects that leaves
     empty. It doesn't look inside the value of a field that owns it whole (`getWholeValuePaths`),
     a map or a list: in a map an empty string is an entry, like a label with an empty value.
@@ -392,19 +395,21 @@ flowchart TD
   OVERVIEW["Overview page<br/>(polls the instance)"] --> EDITABLE["isSectionEditable(section, Edit)"]
   EDITABLE --> MODAL["SectionEditModal<br/>keeps the instance it opened with"]
   MODAL --> MODE["applyModeOverrides(sections, Edit)"]
-  MODE --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
-  VALUES --> ORIGINAL["originalDataForCel =<br/>stripBadges(deepMerge(instance, defaultValues))"]
+  MODE --> SIZES["getMissingSizes + withSizes:<br/>unset storage sizes from the status"]
+  SIZES --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
+  VALUES --> ORIGINAL["originalDataForCel =<br/>withProvisionedOriginals(<br/>stripBadges(deepMerge(instance, defaultValues)))"]
   ORIGINAL --> ZOD_EDIT["buildSectionZodSchema(…, { originalData })"]
   MODE --> ZOD_EDIT
   ZOD_EDIT --> FORM["FormDialog + UIGenerator"]
   VALUES --> FORM
   FORM --> SUBMIT["submit"]
-  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
+  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>→ remove objects left with only API defaults<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
   MERGE --> CHANGED["rebaseEdits(form as opened → form as submitted,<br/>onto the opened instance):<br/>only what the user changed"]
   CHANGED --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
   UPDATE -->|"409"| LATEST["read the latest instance,<br/>rebaseEdits the change onto it"]
   LATEST -->|"no conflicts"| UPDATE
   LATEST -->|"the same value changed"| REFUSED["InstanceConflictAlert names the fields,<br/>the form stays open"]
+  UPDATE -->|"422"| INVALID["SectionEditValidationAlert shows the API message<br/>and what keeps a switched-off component"]
   REFUSED -->|"Load latest values"| MODAL
   UPDATE -->|"saved"| CLOSED["the form closes"]
 ```
@@ -417,13 +422,52 @@ CEL's `original` is built from the same read as the form (`extractInstanceValues
 `quantity` disk rule like `size >= original.size` compares numbers (`10 >= 10`), not
 `10 >= "10240Mi"`. Legacy `badgeToApi` fields are still stripped on top.
 
+A storage size is the exception: `withProvisionedOriginals` lowers `original` to the size the
+volumes have when they are smaller than the spec asks for. After an expansion that failed, the
+user can then go back to the size the volumes kept, and a provider's no-shrink rule needs no
+change for it. A volume larger than requested keeps the requested size as `original`, so an
+untouched field stays valid.
+
+When a component's storage class doesn't expand volumes, `applyRuntimeOverrides` locks its size
+field: always for the engine, and for another component once the provider reports its size, since
+until then it may have no volumes.
+
+While the volumes are smaller than requested, the modal shows both sizes above the fields. When the
+storage class doesn't expand volumes, the field stays editable and `withStorageSizeCheck` accepts
+only the size the volumes have, or the requested one left as it is, so that the user can still save
+the other fields. It checks what the form would write rather than the schema, so a provider has
+nothing to declare.
+
+An instance stored before `storage.size` was required may have none, and the provider applies no
+change to it until the size is set. So the modal fills it with the size the volumes have
+(`status.components[].storage.size`, `utils/provisioned-storage/` of the app) when the storage has
+no size or its field is `required`, says so above the fields, and writes it with the edit of any
+section. Any other empty size stays empty: a provider may give it a meaning, such as "the same as
+the engine". When the provider reports no size, nothing is filled and the user enters it: for a
+`required` size, `withUnknownSizesAsZero` puts zero in CEL's `original`, so that a no-shrink rule
+accepts any size instead of failing on the missing one.
+
+Edits made outside the modal (monitoring, backups) need the size as much, so
+`useUpdateDbInstanceWithConflictRetry`, which saves every edit of an instance, adds it to a storage
+that has none and says so once saved. A size the edit itself removed, such as with a switched-off
+toggle, isn't put back. The hook has no schema to look at, so a component with no storage
+at all is filled by the modal only, when its field is `required`.
+
 The form shows the instance and no defaults, so `withEmptyFormValues` gives a map or a list the
 instance has no value for its one empty row. A rule reads such a field as unset, in the form and
 in `original` alike.
 
 The update replaces the whole instance and `deepMerge` keeps keys missing from the form, so
 `mergeSectionEdit` deletes the paths of switched-off toggleable groups explicitly, with parents
-left empty. Widget, map and list values are written whole for the same reason: a map entry removed
+left empty or with nothing but API defaults (`INSTANCE_COMPONENT_API_DEFAULTS`, which a test checks
+against the CRD).
+
+A 422 is shown in the form until the user changes it. `getSectionEditValidationIssue` blames a toggle
+only if the API refuses to lose a value this save removed, the value belongs to that toggle, and the
+topology marks the component `optional`. The alert then lists what is left in the component. For any
+other 422 it shows the API message alone.
+
+Widget, map and list values are written whole for the same reason: a map entry removed
 in the form would otherwise survive the merge. The merge gets the same mode-applied sections the
 form was read and rendered with: a field the edit mode hides isn't in the form, so it is neither
 replaced nor deleted.
@@ -538,7 +582,8 @@ Left to the server:
 **Files:** `utils/field-overrides/`
 
 Runtime field behaviour comes from what the consumer knows, not from the schema. For example, the
-disk size can't change when the storage class doesn't expand volumes. The consumer computes
+disk size can't change when the storage class doesn't expand volumes, unless the volumes are smaller
+than the spec asks for: the user may then go back to their size only. The consumer computes
 `FieldOverrides` (`{ [path]: { disabled?, tooltip? } }`, keyed by the field's path, by the first one
 when a field writes several). **`applyFieldOverrides(sections, overrides)`** merges them into the
 fields' `fieldParams` of the preprocessed sections. Render internals never check paths
@@ -630,4 +675,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-25
+- Last updated: 2026-12-31

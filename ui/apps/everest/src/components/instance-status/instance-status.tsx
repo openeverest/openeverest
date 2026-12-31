@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Box, Tooltip } from '@mui/material';
-import { PendingIcon } from '@percona/ui-lib';
+import { PendingIcon } from '@openeverest/ui-lib';
 import StatusField from 'components/status-field';
 import { InstanceStatusSource } from 'shared-types/instance.types';
 import { getInstanceStatusDisplay } from 'utils/instance-status';

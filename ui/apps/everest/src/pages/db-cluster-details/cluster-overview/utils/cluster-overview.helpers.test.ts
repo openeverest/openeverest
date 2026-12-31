@@ -387,3 +387,30 @@ describe('collectSectionFields', () => {
     });
   });
 });
+
+describe('collectSectionFields storage size', () => {
+  const path = 'spec.components.engine.storage.size';
+
+  it.each([
+    ['smaller than requested', '25Gi', '10Gi', '10 Gi, 25 Gi requested'],
+    ['as requested', '10Gi', '10240Mi', '10 Gi'],
+    ['larger than requested', '10Gi', '12Gi', '10 Gi'],
+    ['known, with none requested', undefined, '10Gi', '10 Gi'],
+  ])('shows a size that is %s', (_case, requested, provisioned, expected) => {
+    const [field] = collectSectionFields(
+      // In a group, as providers nest it.
+      {
+        group: {
+          uiType: 'group',
+          components: { disk: quantityField(path, 'Disk', { unit: 'Gi' }) },
+        },
+      },
+      { spec: { components: { engine: { storage: { size: requested } } } } },
+      undefined,
+      undefined,
+      [{ componentName: 'engine', path, size: provisioned }]
+    );
+
+    expect(field.value).toBe(expected);
+  });
+});

@@ -33,8 +33,8 @@ const (
 	// ReleaseNotDeployed (blocker): the latest revision of the v1 Helm
 	// release isn't deployed, e.g. an upgrade failed or is under way.
 	ReleaseNotDeployed Code = "ReleaseNotDeployed"
-	// V1VersionUnknown (blocker): the chart version of the v1 Helm release
-	// isn't a version.
+	// V1VersionUnknown (blocker): the chart of the v1 Helm release has no
+	// appVersion, or one that isn't a version.
 	V1VersionUnknown Code = "V1VersionUnknown"
 	// V1TooOld (blocker): v1 is older than providers.MinimumV1Version, which
 	// the advice about provider releases never goes below either.

@@ -17,7 +17,7 @@ package metrics
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 const (
@@ -141,19 +141,19 @@ var (
 	conditionStatuses = []string{"true", "false", "unknown"}
 
 	instancePhases = []string{
-		string(corev1alpha1.InstancePhasePending),
-		string(corev1alpha1.InstancePhaseProvisioned),
-		string(corev1alpha1.InstancePhaseTerminating),
+		string(oecorev1.InstancePhasePending),
+		string(oecorev1.InstancePhaseProvisioned),
+		string(oecorev1.InstancePhaseTerminating),
 	}
 
 	// instanceConditions are the summary conditions every client reads; the
 	// checks and operations behind them would multiply the series per
 	// Instance without adding an alertable signal.
 	instanceConditions = map[string]bool{
-		corev1alpha1.ConditionReady:          true,
-		corev1alpha1.ConditionAvailable:      true,
-		corev1alpha1.ConditionStalled:        true,
-		corev1alpha1.ConditionNeedsAttention: true,
-		corev1alpha1.ConditionUnattended:     true,
+		oecorev1.ConditionReady:          true,
+		oecorev1.ConditionAvailable:      true,
+		oecorev1.ConditionStalled:        true,
+		oecorev1.ConditionNeedsAttention: true,
+		oecorev1.ConditionUnattended:     true,
 	}
 )

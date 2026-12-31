@@ -31,6 +31,7 @@ import { Messages } from '../backups.messages';
 import {
   applySchedulesToStorages,
   removeUnusedStorages,
+  withBackupStorages,
 } from '../backups.utils';
 
 export const ScheduledBackupModal = () => {
@@ -116,22 +117,13 @@ export const ScheduledBackupModal = () => {
       });
     }
 
-    const updatedInstance: Instance = {
-      ...instance,
-      spec: {
-        ...instance.spec,
-        backup: {
-          ...instance.spec?.backup,
-          classRef: classRef
-            ? { name: classRef }
-            : { name: data.backupClassName ?? '' },
-          enabled: instance.spec?.backup?.enabled ?? true,
-          storages: updatedStorages,
-        },
-      },
-    };
-
-    updateInstance(updatedInstance);
+    updateInstance(
+      withBackupStorages(
+        instance,
+        classRef || (data.backupClassName ?? ''),
+        updatedStorages
+      )
+    );
   };
 
   const handleClose = () => setOpenScheduleModal(false);

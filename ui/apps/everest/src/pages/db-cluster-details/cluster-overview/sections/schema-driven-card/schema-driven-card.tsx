@@ -18,7 +18,7 @@ import {
   EditIconButton,
   KeyValueSummary,
   OverviewCard,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import type { SchemaDrivenCardProps } from './schema-driven-card.types';
 import { segmentCardFields } from './schema-driven-card.utils';
 import OverviewSectionRow from '../../overview-section-row';

@@ -33,7 +33,7 @@ const (
 
 // WriteTable writes a for people: the v1 installation, a table of its
 // engines, the provider releases chosen and why, a table of its databases,
-// each finding with its remedy, and the result.
+// the names that change, each finding with its remedy, and the result.
 func (a *Assessment) WriteTable(w io.Writer) error {
 	a.writeInstallation(w)
 	if err := a.writeEngines(w); err != nil {
@@ -45,6 +45,9 @@ func (a *Assessment) WriteTable(w io.Writer) error {
 	if err := a.writeDatabases(w); err != nil {
 		return err
 	}
+	if err := a.writeNames(w); err != nil {
+		return err
+	}
 	a.writeFindings(w)
 	a.writeResult(w)
 	return nil
@@ -54,7 +57,7 @@ func (a *Assessment) writeInstallation(w io.Writer) {
 	inv := a.Inventory
 	if rel := inv.Release; rel != nil {
 		fmt.Fprintf(w, "OpenEverest v1 %s: Helm release %s in %s, revision %d, %s.\n",
-			rel.ChartVersion, rel.Name, rel.Namespace, rel.Revision, rel.Status,
+			rel.AppVersion, rel.Name, rel.Namespace, rel.Revision, rel.Status,
 		)
 	} else {
 		fmt.Fprintf(w, "OpenEverest v1: no Helm release found in %s.\n", inv.Namespace)

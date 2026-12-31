@@ -55,8 +55,10 @@ type Result struct {
 	// Deleted are the v1 objects finalize deleted.
 	Deleted []string `json:"deleted,omitempty"`
 	// CRDs are the CRDs it deleted.
-	CRDs  []string `json:"crds,omitempty"`
-	Notes []string `json:"notes,omitempty"`
+	CRDs []string `json:"crds,omitempty"`
+	// Unmarked are the namespaces it removed v1's marks from.
+	Unmarked []string `json:"unmarked,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
 }
 
 // Steps returns the steps of finalize, which record what they did in res.
@@ -92,9 +94,19 @@ func Steps(o Options, r *Readiness, res *Result) []steps.Step {
 			Run: f.removeOLMCRDs,
 		},
 		{
+			ID: StepRemoveV1Platform, Title: "Delete v1's platform Secrets and ConfigMaps, and remove v1's marks from the namespaces",
+			Impact: impactGone,
+			Run:    f.removeV1Platform,
+		},
+		{
 			ID: StepVerify, Title: "Check v1 is gone and the databases are unchanged",
 			Timeout: o.ReadyTimeout + 5*time.Minute, Impact: impactGone,
 			Run: f.verify,
+		},
+		{
+			ID: StepRemoveV1Credentials, Title: "Delete v1's credentials Secret of each database, once its cluster reads v2's",
+			Impact: impactGone,
+			Run:    f.removeV1Credentials, Verify: f.verifyV1Credentials,
 		},
 		{
 			ID: StepCleanup, Title: "Delete the copy of v1's state the tool kept in the cluster",
@@ -150,9 +162,9 @@ func (f *finalizer) stripFinalizers(ctx context.Context, sc *steps.Context) erro
 	}
 	for _, o := range withFinalizers {
 		ops := []jsonOp{
-			{Op: opTest, Path: "/metadata/uid", Value: string(o.GetUID())},
+			{Op: opTest, Path: pathUID, Value: string(o.GetUID())},
 			{Op: opTest, Path: "/metadata/finalizers", Value: o.GetFinalizers()},
-			{Op: "remove", Path: "/metadata/finalizers"},
+			{Op: opRemove, Path: "/metadata/finalizers"},
 		}
 		if err := patch(ctx, sc.Client, o, ops); err != nil {
 			return fmt.Errorf("remove the finalizers of %s: %w", describe(o), err)
@@ -184,11 +196,11 @@ func (f *finalizer) auditOwners(ctx context.Context, sc *steps.Context, v1 []uns
 	for _, o := range owned {
 		keep := splitOwners(o, false)
 		ops := []jsonOp{
-			{Op: opTest, Path: "/metadata/uid", Value: string(o.GetUID())},
+			{Op: opTest, Path: pathUID, Value: string(o.GetUID())},
 			{Op: opTest, Path: pathOwnerRefs, Value: o.GetOwnerReferences()},
 		}
 		if len(keep) == 0 {
-			ops = append(ops, jsonOp{Op: "remove", Path: pathOwnerRefs})
+			ops = append(ops, jsonOp{Op: opRemove, Path: pathOwnerRefs})
 		} else {
 			ops = append(ops, jsonOp{Op: "replace", Path: pathOwnerRefs, Value: keep})
 		}
@@ -245,11 +257,23 @@ func splitOwners(o *unstructured.Unstructured, v1 bool) []metav1.OwnerReference 
 }
 
 // namespaces returns the namespaces to audit: the system namespace, the
-// DB namespaces, and those of v1's objects and of the databases.
+// DB namespaces, and those of v1's objects and of the databases. The DB
+// namespaces are those v1's label marks and those the ledger recorded:
+// remove-v1-platform takes the label off, and a DB namespace with no
+// database would then go unchecked.
 func (f *finalizer) namespaces(ctx context.Context, sc *steps.Context, v1 []unstructured.Unstructured) ([]string, error) {
 	nss, err := inventory.DBNamespaces(ctx, sc.Client)
 	if err != nil {
 		return nil, err
+	}
+	l, err := sc.Ledger.Load(ctx)
+	if err != nil && !errors.Is(err, state.ErrNoLedger) {
+		return nil, err
+	}
+	if l != nil {
+		for _, ns := range l.DBNamespaces {
+			nss = append(nss, ns.Name)
+		}
 	}
 	nss = append(nss, f.opts.SystemNamespace)
 	for i := range v1 {
@@ -270,6 +294,8 @@ func (f *finalizer) namespaces(ctx context.Context, sc *steps.Context, v1 []unst
 const (
 	impactGone    = "v1 is gone; the databases run under v2."
 	opTest        = "test"
+	opRemove      = "remove"
+	pathUID       = "/metadata/uid"
 	pathOwnerRefs = "/metadata/ownerReferences"
 	pxcGroup      = "pxc.percona.com"
 	psmdbGroup    = "psmdb.percona.com"
@@ -723,6 +749,11 @@ func (f *finalizer) v1Remains(ctx context.Context, sc *steps.Context) ([]string,
 			}
 		}
 	}
+	left, err := f.v1PlatformRemains(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	problems = append(problems, left...)
 	ledger, err := sc.Ledger.Load(ctx)
 	if err != nil && !errors.Is(err, state.ErrNoLedger) {
 		return nil, err

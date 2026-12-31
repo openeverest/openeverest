@@ -3,10 +3,10 @@
 # (dev/resources/dex.yaml) and points OpenEverest at it.
 #
 # Expects the kind cluster from dev/kind_config.yaml, which maps Dex's NodePort
-# to http://localhost:5556, with OpenEverest installed in EVEREST_NAMESPACE.
+# to http://localhost:5556, with OpenEverest installed in OPENEVEREST_NAMESPACE.
 set -euo pipefail
 
-EVEREST_NAMESPACE="${EVEREST_NAMESPACE:-everest-system}"
+OPENEVEREST_NAMESPACE="${OPENEVEREST_NAMESPACE:-openeverest-system}"
 ISSUER_URL="http://dex.localhost:5556/dex"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -25,14 +25,14 @@ fi
 kubectl -n kube-system rollout status deployment/coredns --timeout=2m
 kubectl -n dex rollout status deployment/dex --timeout=2m
 
-# What `everestctl settings oidc configure` does, without its reachability
+# What `openeverest settings oidc configure` does, without its reachability
 # check: that runs on this host, where dex.localhost need not resolve.
 # The value is the YAML the CLI writes; "\n" in the JSON patch are its newlines.
-kubectl -n "${EVEREST_NAMESPACE}" patch configmap everest-settings --type merge \
+kubectl -n "${OPENEVEREST_NAMESPACE}" patch configmap openeverest-settings --type merge \
   -p '{"data":{"oidc.config":"issuerUrl: '"${ISSUER_URL}"'\nclientId: everest\nscopes:\n- openid\n- profile\n- email\n"}}'
 # The API server reads the OIDC settings at startup.
-kubectl -n "${EVEREST_NAMESPACE}" rollout restart deployment/everest-server
-kubectl -n "${EVEREST_NAMESPACE}" rollout status deployment/everest-server --timeout=5m
+kubectl -n "${OPENEVEREST_NAMESPACE}" rollout restart deployment/openeverest-server
+kubectl -n "${OPENEVEREST_NAMESPACE}" rollout status deployment/openeverest-server --timeout=5m
 
 # Dex through the kind port mapping, as the browser reaches it.
 curl -fsS -o /dev/null "http://localhost:5556/dex/.well-known/openid-configuration"

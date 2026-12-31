@@ -29,8 +29,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func componentPod(name, instance, component string, ready bool, mutate ...func(*corev1.Pod)) *corev1.Pod {
@@ -88,11 +88,11 @@ func TestSetPodStatus(t *testing.T) {
 	).Build()
 	r := &ProviderReconciler{}
 	r.pods.Store(client.Reader(pods))
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
 
 	recheck := r.setPodStatus(t.Context(), in, []string{"configServer", "engine", "proxy"}, nil, nil, nil, now)
 
-	want := []corev1alpha1.ComponentStatus{
+	want := []oecorev1.ComponentStatus{
 		{
 			Name:          "configServer",
 			Selector:      "core.openeverest.io/component=configServer,core.openeverest.io/instance=db",
@@ -114,13 +114,13 @@ func TestSetPodStatus(t *testing.T) {
 	}
 	assert.Equal(t, want, in.Status.Components)
 	assert.Equal(t, 20*time.Second, recheck)
-	scheduled := meta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionPodsScheduled)
+	scheduled := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionPodsScheduled)
 	require.NotNil(t, scheduled)
 	assert.Equal(t, metav1.ConditionTrue, scheduled.Status)
-	readiness := meta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionPodsReady)
+	readiness := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionPodsReady)
 	require.NotNil(t, readiness)
 	assert.Equal(t, metav1.ConditionUnknown, readiness.Status, "a pod that is merely not ready yet is in progress")
-	assert.Equal(t, corev1alpha1.ReasonNotReady, readiness.Reason)
+	assert.Equal(t, oecorev1.ReasonNotReady, readiness.Reason)
 	assert.Equal(t, "engine: 1 of 2 pods are not ready", readiness.Message)
 
 	recheck = r.setPodStatus(t.Context(), in, nil, nil, nil, nil, now)
@@ -134,25 +134,25 @@ func TestSetPodStatus_BeforePodWatch(t *testing.T) {
 	t.Parallel()
 
 	r := &ProviderReconciler{}
-	in := &corev1alpha1.Instance{Status: corev1alpha1.InstanceStatus{
-		Components: []corev1alpha1.ComponentStatus{{Name: "engine"}},
+	in := &oecorev1.Instance{Status: oecorev1.InstanceStatus{
+		Components: []oecorev1.ComponentStatus{{Name: "engine"}},
 	}}
 
 	recheck := r.setPodStatus(t.Context(), in, []string{"engine"}, nil, nil, nil, time.Now())
 
-	assert.Equal(t, []corev1alpha1.ComponentStatus{{Name: "engine"}}, in.Status.Components)
+	assert.Equal(t, []oecorev1.ComponentStatus{{Name: "engine"}}, in.Status.Components)
 	assert.Empty(t, in.Status.Conditions)
 	assert.Zero(t, recheck)
 
 	// The desired replicas still follow what the provider reported.
-	in.Status.Components = []corev1alpha1.ComponentStatus{
+	in.Status.Components = []oecorev1.ComponentStatus{
 		{Name: "engine", Replicas: new(int32(3)), DesiredReplicas: new(int32(3))},
 		{Name: "proxy", Replicas: new(int32(1))},
 	}
 
 	r.setPodStatus(t.Context(), in, []string{"engine", "proxy"}, map[string]int32{"proxy": 2, "hidden": 1}, nil, nil, time.Now())
 
-	assert.Equal(t, []corev1alpha1.ComponentStatus{
+	assert.Equal(t, []oecorev1.ComponentStatus{
 		{Name: "engine", Replicas: new(int32(3))},
 		{Name: "proxy", Replicas: new(int32(1)), DesiredReplicas: new(int32(2))},
 	}, in.Status.Components,
@@ -161,7 +161,7 @@ func TestSetPodStatus_BeforePodWatch(t *testing.T) {
 
 	// So do the storage sizes.
 	tenGi := resource.MustParse("10Gi")
-	in.Status.Components[1].Storage = &corev1alpha1.ComponentStorageStatus{Size: &tenGi}
+	in.Status.Components[1].Storage = &oecorev1.ComponentStorageStatus{Size: &tenGi}
 
 	storage := map[string]resource.Quantity{"engine": resource.MustParse("25Gi"), "hidden": resource.MustParse("1Gi")}
 	r.setPodStatus(t.Context(), in, []string{"engine", "proxy"}, nil, storage, nil, time.Now())
@@ -185,7 +185,7 @@ func TestSetPodStatus_StorageSize(t *testing.T) {
 	).Build()
 	r := &ProviderReconciler{}
 	r.pods.Store(client.Reader(pods))
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
 	storage := map[string]resource.Quantity{"engine": resource.MustParse("10Gi"), "hidden": resource.MustParse("5Gi")}
 
 	r.setPodStatus(t.Context(), in, []string{"engine", "proxy"}, map[string]int32{"engine": 1}, storage, nil, now)
@@ -218,11 +218,11 @@ func TestSetPodStatus_DesiredReplicas(t *testing.T) {
 	).Build()
 	r := &ProviderReconciler{}
 	r.pods.Store(client.Reader(pods))
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
 
 	recheck := r.setPodStatus(t.Context(), in, []string{"engine"}, map[string]int32{"engine": 3, "hidden": 2, "arbiter": 0}, nil, nil, now)
 
-	want := []corev1alpha1.ComponentStatus{
+	want := []oecorev1.ComponentStatus{
 		{
 			Name:            "arbiter",
 			Selector:        "core.openeverest.io/component=arbiter,core.openeverest.io/instance=db",
@@ -247,8 +247,8 @@ func TestSetPodStatus_DesiredReplicas(t *testing.T) {
 	}
 	assert.Equal(t, want, in.Status.Components)
 	assert.Zero(t, recheck)
-	requireCondition(t, in, corev1alpha1.ConditionPodsScheduled, metav1.ConditionTrue, corev1alpha1.ReasonScheduled)
-	requireCondition(t, in, corev1alpha1.ConditionPodsReady, metav1.ConditionTrue, corev1alpha1.ReasonReady)
+	requireCondition(t, in, oecorev1.ConditionPodsScheduled, metav1.ConditionTrue, oecorev1.ReasonScheduled)
+	requireCondition(t, in, oecorev1.ConditionPodsReady, metav1.ConditionTrue, oecorev1.ReasonReady)
 
 	recheck = r.setPodStatus(t.Context(), in, nil, map[string]int32{"hidden": 2}, nil, nil, now)
 
@@ -304,8 +304,8 @@ func TestSetPodStatus_StorageRecords(t *testing.T) {
 		componentPod("db-rs0-0", "db", "engine", false),
 	).Build()
 	records := map[string]storageRecord{
-		"engine": {componentType: "valkey", storageType: corev1alpha1.StorageTypePersistent},
-		"cache":  {storageType: corev1alpha1.StorageTypeEphemeral},
+		"engine": {componentType: "valkey", storageType: oecorev1.StorageTypePersistent},
+		"cache":  {storageType: oecorev1.StorageTypeEphemeral},
 	}
 	storage := map[string]resource.Quantity{"engine": resource.MustParse("10Gi")}
 
@@ -316,7 +316,7 @@ func TestSetPodStatus_StorageRecords(t *testing.T) {
 			if watched {
 				r.pods.Store(client.Reader(pods))
 			}
-			in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+			in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
 
 			r.setPodStatus(t.Context(), in, []string{"engine"}, nil, storage, records, now)
 
@@ -324,19 +324,19 @@ func TestSetPodStatus_StorageRecords(t *testing.T) {
 			cache, engine := in.Status.Components[0], in.Status.Components[1]
 			assert.Equal(t, "cache", cache.Name)
 			assert.Empty(t, cache.Type)
-			assert.Equal(t, &corev1alpha1.ComponentStorageStatus{Type: corev1alpha1.StorageTypeEphemeral}, cache.Storage)
+			assert.Equal(t, &oecorev1.ComponentStorageStatus{Type: oecorev1.StorageTypeEphemeral}, cache.Storage)
 			assert.Nil(t, cache.Replicas, "the pods of a component listed for its record alone are not counted")
 			assert.Equal(t, "engine", engine.Name)
 			assert.Equal(t, "valkey", engine.Type)
 			require.NotNil(t, engine.Storage)
-			assert.Equal(t, corev1alpha1.StorageTypePersistent, engine.Storage.Type)
+			assert.Equal(t, oecorev1.StorageTypePersistent, engine.Storage.Type)
 			assert.Equal(t, "10Gi", engine.Storage.Size.String())
 			if !watched {
 				assert.Empty(t, in.Status.Conditions)
 				return
 			}
 			assert.Equal(t, new(int32(1)), engine.Replicas)
-			ready := meta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionPodsReady)
+			ready := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionPodsReady)
 			require.NotNil(t, ready)
 			assert.NotContains(t, ready.Message, "cache")
 		})

@@ -21,7 +21,7 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { HttpApi } from '@generated/api-types';
-import { LabeledContent } from '@percona/ui-lib';
+import { LabeledContent } from '@openeverest/ui-lib';
 import { Messages } from './identity-page.messages';
 
 interface IdentityDetailsProps {

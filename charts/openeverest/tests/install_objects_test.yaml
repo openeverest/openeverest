@@ -1,0 +1,122 @@
+# The objects the chart renders only when values set them, then on every
+# install and upgrade, with nothing generated at render time.
+suite: objects values manage
+templates:
+  - templates/openeverest-server/rbac.configmap.yaml
+  - templates/openeverest-server/settings.configmap.yaml
+  - templates/openeverest-server/jwt.secret.yaml
+  - templates/openeverest-server/deployment.yaml
+release:
+  name: oe
+  namespace: oe-system
+tests:
+  - it: renders none of them by default
+    templates:
+      - templates/openeverest-server/rbac.configmap.yaml
+      - templates/openeverest-server/settings.configmap.yaml
+      - templates/openeverest-server/jwt.secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders none of them by default on upgrade either
+    release:
+      upgrade: true
+    templates:
+      - templates/openeverest-server/rbac.configmap.yaml
+      - templates/openeverest-server/jwt.secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders openeverest-rbac on upgrade when rbac.enabled is set, false included
+    release:
+      upgrade: true
+    template: templates/openeverest-server/rbac.configmap.yaml
+    set:
+      server.rbac.enabled: false
+    asserts:
+      - equal:
+          path: data.enabled
+          value: "false"
+      - equal:
+          path: data["policy.csv"]
+          value: "g, admin, role:admin\n"
+      - equal:
+          path: metadata.annotations
+          value:
+            helm.sh/resource-policy: keep
+            argocd.argoproj.io/sync-options: Prune=false
+
+  - it: renders the policy rbac.policy sets
+    template: templates/openeverest-server/rbac.configmap.yaml
+    set:
+      server.rbac.enabled: true
+      server.rbac.policy: "g, alice, role:admin\n"
+    asserts:
+      - equal:
+          path: data.enabled
+          value: "true"
+      - equal:
+          path: data["policy.csv"]
+          value: "g, alice, role:admin\n"
+
+  - it: renders openeverest-settings when server.oidc is set
+    release:
+      upgrade: true
+    template: templates/openeverest-server/settings.configmap.yaml
+    set:
+      server.oidc:
+        issuerUrl: https://idp.example.com
+        clientId: oe
+    asserts:
+      - equal:
+          path: data["oidc.config"]
+          value: |
+            clientId: oe
+            issuerUrl: https://idp.example.com
+
+  - it: renders openeverest-jwt from server.jwtKey on upgrade
+    release:
+      upgrade: true
+    template: templates/openeverest-server/jwt.secret.yaml
+    set:
+      server.jwtKey: KEY
+    asserts:
+      - equal:
+          path: data.id_rsa
+          value: S0VZ
+
+  - it: mounts the TLS Secret optionally, and names it, when the server may create it
+    template: templates/openeverest-server/deployment.yaml
+    set:
+      server.tls.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0].secret.optional
+          value: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TLS_SECRET_NAME
+            value: openeverest-server-tls
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HELM_RELEASE
+            value: oe
+
+  - it: waits for the Secret cert-manager issues
+    template: templates/openeverest-server/deployment.yaml
+    set:
+      server.tls.enabled: true
+      server.tls.certificate.create: true
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0].secret.optional
+          value: false
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: TLS_SECRET_NAME

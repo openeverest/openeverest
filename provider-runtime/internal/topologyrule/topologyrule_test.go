@@ -19,32 +19,32 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/topologyrule"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/topologyrule"
 )
 
-func instance(specType, recorded string) *v1alpha1.Instance {
-	in := &v1alpha1.Instance{}
+func instance(specType, recorded string) *oecorev1.Instance {
+	in := &oecorev1.Instance{}
 	if specType != "" {
-		in.Spec.Topology = &v1alpha1.TopologySpec{Type: specType}
+		in.Spec.Topology = &oecorev1.TopologySpec{Type: specType}
 	}
 	if recorded != "" {
-		in.Status.Topology = &v1alpha1.TopologyStatus{Type: recorded}
+		in.Status.Topology = &oecorev1.TopologyStatus{Type: recorded}
 	}
 	return in
 }
 
 func TestResolved(t *testing.T) {
 	t.Parallel()
-	spec := &v1alpha1.ProviderSpec{DefaultTopology: "replicaSet"}
+	spec := &oecorev1.ProviderSpec{DefaultTopology: "replicaSet"}
 
 	set := instance("sharded", "")
 	assert.Same(t, set, topologyrule.Resolved(spec, set), "a set type needs no copy")
 	none := instance("", "")
-	assert.Same(t, none, topologyrule.Resolved(&v1alpha1.ProviderSpec{}, none), "nothing to fill in needs no copy")
+	assert.Same(t, none, topologyrule.Resolved(&oecorev1.ProviderSpec{}, none), "nothing to fill in needs no copy")
 
 	unset := instance("", "sharded")
-	unset.Spec.Topology = &v1alpha1.TopologySpec{}
+	unset.Spec.Topology = &oecorev1.TopologySpec{}
 	resolved := topologyrule.Resolved(spec, unset)
 	assert.Equal(t, "sharded", resolved.GetTopologyType())
 	assert.Empty(t, unset.GetTopologyType(), "the Instance passed in is not mutated")
@@ -52,11 +52,11 @@ func TestResolved(t *testing.T) {
 
 func TestCheck(t *testing.T) {
 	t.Parallel()
-	spec := &v1alpha1.ProviderSpec{DefaultTopology: "replicaSet"}
+	spec := &oecorev1.ProviderSpec{DefaultTopology: "replicaSet"}
 
 	tests := []struct {
 		name string
-		in   *v1alpha1.Instance
+		in   *oecorev1.Instance
 		from string
 		want string
 	}{

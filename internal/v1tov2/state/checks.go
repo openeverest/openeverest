@@ -22,7 +22,7 @@ import (
 	goversion "github.com/hashicorp/go-version"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 // CheckCluster returns an error that wraps report.ErrPrecondition unless

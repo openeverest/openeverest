@@ -48,6 +48,8 @@ func exportFiles(t *testing.T) Files {
 		"platform/configmap/everest-rbac.yaml":                        []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-rbac\n  namespace: everest-system\n"),
 		"namespaces/everest.yaml":                                     []byte("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: everest\n  labels:\n    app.kubernetes.io/managed-by: everest\n"),
 		"objects/everest/pxc.percona.com/PerconaXtraDBCluster/a.yaml": []byte("kind: PerconaXtraDBCluster\n"),
+		"objects/everest-system/core/service/everest.yaml":            []byte("metadata:\n  name: everest\n  namespace: everest-system\n"),
+		"objects/everest-system/apps/deployment/everest-server.yaml":  []byte("kind: Deployment\n"),
 	}
 }
 
@@ -74,6 +76,8 @@ func TestParseExport(t *testing.T) {
 	require.Len(t, e.Platform, 2)
 	assert.Equal(t, "Secret", e.Platform[1].GetKind(), "the kind of its directory")
 	assert.Equal(t, "everest", e.Namespace("everest").GetLabels()["app.kubernetes.io/managed-by"])
+	require.Len(t, e.Services, 1, "of the objects, only the Services")
+	assert.Equal(t, "Service", e.Services[0].GetKind(), "the kind of its directory")
 
 	_, err = ParseExport(Files{"releases/ns/name/v1.json": []byte(`{"kind":"ConfigMap"}`)})
 	require.ErrorContains(t, err, "export/releases/ns/name/v1.json")

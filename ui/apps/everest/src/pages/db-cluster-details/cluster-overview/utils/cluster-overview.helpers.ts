@@ -29,6 +29,7 @@ import type {
 import {
   getByPath,
   formatDisplayValue,
+  isEmptyFieldValue,
 } from 'components/ui-generator/utils/object-path';
 import {
   isPasswordField,
@@ -51,6 +52,10 @@ import {
   readWidgetTargetValues,
 } from 'components/ui-generator/utils/widget-targets';
 import { orderComponents } from 'components/ui-generator/utils/component-renderer/order-components';
+import {
+  isBelowRequested,
+  type ProvisionedSize,
+} from 'utils/provisioned-storage';
 import { Messages } from '../cluster-overview.messages';
 
 export type SectionField = {
@@ -103,11 +108,29 @@ const formatFieldDisplayValue = (
   return formatBadgedValue(rawValue, component.fieldParams?.badge);
 };
 
+// The requested size alone would pass for the size the instance has. A volume
+// larger than requested still gives what was asked for, so it isn't mentioned.
+const formatStorageSize = (
+  component: Component,
+  requested: unknown,
+  provisioned: string
+): string => {
+  const current = formatFieldDisplayValue(component, provisioned);
+  if (isEmptyFieldValue(requested)) {
+    return current;
+  }
+  const wanted = formatFieldDisplayValue(component, requested);
+  return isBelowRequested(provisioned, requested)
+    ? Messages.fields.requestedSize(current, wanted)
+    : wanted;
+};
+
 export const collectSectionFields = (
   components: Record<string, Component | ComponentGroup>,
   instance: Record<string, unknown>,
   componentsOrder?: string[],
-  summaryRegistry?: WidgetSummaryRegistry
+  summaryRegistry?: WidgetSummaryRegistry,
+  provisionedSizes: ProvisionedSize[] = []
 ): SectionField[] => {
   const fields: SectionField[] = [];
   for (const [key, comp] of orderComponents(components, componentsOrder)) {
@@ -128,7 +151,8 @@ export const collectSectionFields = (
             group.components,
             instance,
             group.componentsOrder,
-            summaryRegistry
+            summaryRegistry,
+            provisionedSizes
           )
         );
       }
@@ -179,10 +203,14 @@ export const collectSectionFields = (
       continue;
     }
 
+    const value = getByPath(instance, path);
+    const provisioned = provisionedSizes.find((size) => size.path === path);
     fields.push({
       label: component.fieldParams?.label ?? key,
       path,
-      value: formatFieldDisplayValue(component, getByPath(instance, path)),
+      value: provisioned
+        ? formatStorageSize(component, value, provisioned.size)
+        : formatFieldDisplayValue(component, value),
     });
   }
 

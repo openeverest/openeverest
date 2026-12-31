@@ -21,8 +21,8 @@ import {
   ModalProps,
   Typography,
 } from '@mui/material';
-import { DialogTitle, Dialog } from '@percona/ui-lib';
-import { kebabize } from '@percona/utils';
+import { DialogTitle, Dialog } from '@openeverest/ui-lib';
+import { kebabize } from '@openeverest/utils';
 import { useActiveBreakpoint } from 'hooks/utils/useActiveBreakpoint';
 import { useMemo } from 'react';
 import {

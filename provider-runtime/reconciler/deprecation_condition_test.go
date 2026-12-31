@@ -21,47 +21,47 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
-func deprecationTestProvider() *corev1alpha1.Provider {
-	return &corev1alpha1.Provider{
+func deprecationTestProvider() *oecorev1.Provider {
+	return &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
-		Spec: corev1alpha1.ProviderSpec{
-			Release: &corev1alpha1.Release{Version: "0.2"},
-			Components: map[string]corev1alpha1.Component{
+		Spec: oecorev1.ProviderSpec{
+			Release: &oecorev1.Release{Version: "0.2"},
+			Components: map[string]oecorev1.Component{
 				"engine": {Type: "mongod"},
 			},
-			ComponentTypes: map[string]corev1alpha1.ComponentType{
-				"mongod": {DefaultVersion: "8.0.12-4", Versions: []corev1alpha1.ComponentVersion{
-					{Version: "6.0.19-16", Deprecated: true, RemovedInVersion: "0.3"},
+			ComponentTypes: map[string]oecorev1.ComponentType{
+				"mongod": {DefaultVersion: "8.0.12-4", Versions: []oecorev1.ComponentVersion{
+					{Version: "6.0.19-16", Stage: oecorev1.ComponentVersionStageDeprecated, RemovedInVersion: "0.3"},
 					{Version: "8.0.12-4"},
 				}},
 			},
 			DefaultVersion: "8.0.12",
-			Versions: []corev1alpha1.VersionBundle{
+			Versions: []oecorev1.VersionBundle{
 				{Name: "8.0.12", Components: map[string]string{"engine": "8.0.12-4"}},
 			},
 		},
 	}
 }
 
-func deprecationTestInstance(engineVersion string) *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func deprecationTestInstance(engineVersion string) *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-db", Namespace: "default"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: "test-provider"},
-			Components: map[string]corev1alpha1.ComponentSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				"engine": {Version: engineVersion},
 			},
 		},
 	}
 }
 
-func findDeprecationCondition(in *corev1alpha1.Instance) *metav1.Condition {
+func findDeprecationCondition(in *oecorev1.Instance) *metav1.Condition {
 	for i := range in.Status.Conditions {
-		if in.Status.Conditions[i].Type == corev1alpha1.ConditionComponentVersionDeprecated {
+		if in.Status.Conditions[i].Type == oecorev1.ConditionComponentVersionDeprecated {
 			return &in.Status.Conditions[i]
 		}
 	}
@@ -82,7 +82,7 @@ func TestSetDeprecationCondition(t *testing.T) {
 		cond := findDeprecationCondition(in)
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionTrue, cond.Status)
-		assert.Equal(t, corev1alpha1.ReasonScheduledForRemoval, cond.Reason)
+		assert.Equal(t, oecorev1.ReasonScheduledForRemoval, cond.Reason)
 		assert.Contains(t, cond.Message, "6.0.19-16")
 		assert.Contains(t, cond.Message, "0.3")
 	})
@@ -103,9 +103,9 @@ func TestSetDeprecationCondition(t *testing.T) {
 
 		in := deprecationTestInstance("8.0.12-4")
 		in.Status.Conditions = []metav1.Condition{{
-			Type:   corev1alpha1.ConditionComponentVersionDeprecated,
+			Type:   oecorev1.ConditionComponentVersionDeprecated,
 			Status: metav1.ConditionTrue,
-			Reason: corev1alpha1.ReasonScheduledForRemoval,
+			Reason: oecorev1.ReasonScheduledForRemoval,
 		}}
 		r := &ProviderReconciler{Client: newFakeClient(newTestScheme(), deprecationTestProvider(), in)}
 
@@ -114,7 +114,7 @@ func TestSetDeprecationCondition(t *testing.T) {
 		cond := findDeprecationCondition(in)
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionFalse, cond.Status)
-		assert.Equal(t, corev1alpha1.ReasonVersionsSupported, cond.Reason)
+		assert.Equal(t, oecorev1.ReasonVersionsSupported, cond.Reason)
 	})
 
 	t.Run("frozen bundle version is resolved and flagged", func(t *testing.T) {
@@ -122,7 +122,7 @@ func TestSetDeprecationCondition(t *testing.T) {
 
 		provider := deprecationTestProvider()
 		provider.Spec.Versions = append(provider.Spec.Versions,
-			corev1alpha1.VersionBundle{Name: "6.0.19", Components: map[string]string{"engine": "6.0.19-16"}})
+			oecorev1.VersionBundle{Name: "6.0.19", Components: map[string]string{"engine": "6.0.19-16"}})
 		in := deprecationTestInstance("")
 		in.Status.Version = "6.0.19"
 		r := &ProviderReconciler{Client: newFakeClient(newTestScheme(), provider, in)}
@@ -140,16 +140,16 @@ func TestSetDeprecationCondition(t *testing.T) {
 		// A version past its removal release must never read as "all
 		// supported" — it is strictly worse than a deprecation.
 		provider := deprecationTestProvider()
-		provider.Spec.ComponentTypes["mongod"] = corev1alpha1.ComponentType{
+		provider.Spec.ComponentTypes["mongod"] = oecorev1.ComponentType{
 			DefaultVersion: provider.Spec.ComponentTypes["mongod"].DefaultVersion,
 			Versions: append(provider.Spec.ComponentTypes["mongod"].Versions,
-				corev1alpha1.ComponentVersion{Version: "5.0.0-1", Deprecated: true, RemovedInVersion: "0.2"}),
+				oecorev1.ComponentVersion{Version: "5.0.0-1", Stage: oecorev1.ComponentVersionStageDeprecated, RemovedInVersion: "0.2"}),
 		}
 		in := deprecationTestInstance("5.0.0-1")
 		in.Status.Conditions = []metav1.Condition{{
-			Type:   corev1alpha1.ConditionComponentVersionDeprecated,
+			Type:   oecorev1.ConditionComponentVersionDeprecated,
 			Status: metav1.ConditionTrue,
-			Reason: corev1alpha1.ReasonScheduledForRemoval,
+			Reason: oecorev1.ReasonScheduledForRemoval,
 		}}
 		r := &ProviderReconciler{Client: newFakeClient(newTestScheme(), provider, in)}
 
@@ -158,7 +158,7 @@ func TestSetDeprecationCondition(t *testing.T) {
 		cond := findDeprecationCondition(in)
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionTrue, cond.Status)
-		assert.Equal(t, corev1alpha1.ReasonVersionsUnsupported, cond.Reason)
+		assert.Equal(t, oecorev1.ReasonVersionsUnsupported, cond.Reason)
 		assert.Contains(t, cond.Message, "engine: ")
 	})
 
@@ -173,7 +173,7 @@ func TestSetDeprecationCondition(t *testing.T) {
 		cond := findDeprecationCondition(in)
 		require.NotNil(t, cond)
 		assert.Equal(t, metav1.ConditionTrue, cond.Status)
-		assert.Equal(t, corev1alpha1.ReasonVersionsUnsupported, cond.Reason)
+		assert.Equal(t, oecorev1.ReasonVersionsUnsupported, cond.Reason)
 	})
 
 	t.Run("missing provider is a no-op", func(t *testing.T) {

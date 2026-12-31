@@ -51,15 +51,10 @@ type minimumsSince struct {
 // 512Mi and storage of at least 1Gi in every release from 0.2.0 to 0.6.1
 // (internal/provider/validate.go). From 0.6.2 on, it admits the 512M of
 // memory and 1G of storage v1 accepted
-// (provider-percona-server-mongodb#188). The PXC and PostgreSQL providers
+// (provider-percona-server-mongodb#188). From 0.8.0 on, it admits an engine
+// without limits, as resources: {}, and checks only the limits that are set
+// (provider-percona-server-mongodb#222). The PXC and PostgreSQL providers
 // enforce no minimums.
-//
-// TODO(openeverest/openeverest#4098): the PSMDB release that ships
-// provider-percona-server-mongodb#222 makes the engine's limits optional:
-// add its row, with the same minimums and LimitsOptional, and refresh
-// convert/instance/testdata/provider-psmdb.yaml with it. Until then the
-// conversion refuses a MongoDB engine without limits that the release would
-// admit as resources: {}.
 func minimumsOf(e Extension) []minimumsSince {
 	if e != PSMDB {
 		return nil
@@ -79,6 +74,15 @@ func minimumsOf(e Extension) []minimumsSince {
 				CPU:     resource.MustParse("600m"),
 				Memory:  resource.MustParse("512M"),
 				Storage: resource.MustParse("1G"),
+			},
+		},
+		{
+			Since: psmdbGA,
+			Minimums: Minimums{
+				CPU:            resource.MustParse("600m"),
+				Memory:         resource.MustParse("512M"),
+				Storage:        resource.MustParse("1G"),
+				LimitsOptional: true,
 			},
 		},
 	}
@@ -123,10 +127,12 @@ func minimumsAt(e Extension, v *semver.Version) (Minimums, bool) {
 // the Provider's schemas, which the conversion runs (convert/instance).
 type AdmissionRule string
 
-// The admission rules. The PSMDB provider enforces them all, in every
-// release; the PXC and PostgreSQL providers none.
+// The admission rules. The Instance CRD enforces AdmitNameFormat whatever
+// the provider; the PSMDB provider enforces the others, in every release,
+// and the PXC and PostgreSQL providers none.
 const (
-	// AdmitNameFormat: the name is an RFC 1035 label.
+	// AdmitNameFormat: the name is an RFC 1035 label of at most 63
+	// characters.
 	AdmitNameFormat AdmissionRule = "NameFormat"
 	// AdmitNameLength: the name has at most Want characters.
 	AdmitNameLength AdmissionRule = "NameLength"
@@ -154,9 +160,14 @@ const psmdbMaxNameLength = 22
 // when the shards have more than one member.
 const minConfigServers = 3
 
-// psmdbName is the RFC 1035 label the PSMDB provider requires of an
-// Instance name.
-var psmdbName = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`)
+// instanceName is the RFC 1035 label of at most 63 characters the Instance
+// CRD requires of an Instance name.
+var instanceName = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// AdmitsInstanceName reports whether the Instance CRD admits name.
+func AdmitsInstanceName(name string) bool {
+	return instanceName.MatchString(name)
+}
 
 // Shape is what admission looks at of a database. A nil field isn't
 // checked, but the limits: a nil CPU or Memory is a limit that isn't set,
@@ -187,14 +198,18 @@ type Refusal struct {
 // database of shape s breaks, or nil. A version that isn't SemVer gets the
 // rules of the latest release.
 func Admit(e Extension, version string, s Shape) []Refusal {
+	var out []Refusal
+	if !AdmitsInstanceName(s.Name) {
+		out = append(out, Refusal{Rule: AdmitNameFormat})
+	}
 	if e != PSMDB {
-		return nil
+		return out
 	}
 	var v *semver.Version
 	if parsed, err := semver.ParseTolerant(version); err == nil {
 		v = &parsed
 	}
-	out := psmdbShapeRefusals(s)
+	out = append(out, psmdbShapeRefusals(s)...)
 	if m, ok := minimumsAt(e, v); ok {
 		out = append(out, minimumRefusals(m, s)...)
 	}
@@ -205,10 +220,7 @@ func Admit(e Extension, version string, s Shape) []Refusal {
 // numbers of members that s breaks.
 func psmdbShapeRefusals(s Shape) []Refusal {
 	var out []Refusal
-	switch {
-	case !psmdbName.MatchString(s.Name):
-		out = append(out, Refusal{Rule: AdmitNameFormat})
-	case len(s.Name) > psmdbMaxNameLength:
+	if AdmitsInstanceName(s.Name) && len(s.Name) > psmdbMaxNameLength {
 		out = append(out, Refusal{Rule: AdmitNameLength, Want: strconv.Itoa(psmdbMaxNameLength)})
 	}
 	if n := s.Members; n != nil && *n%2 == 0 {

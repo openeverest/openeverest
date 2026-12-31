@@ -23,9 +23,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
 
 // reasonValidationWarning is the reason of the Event that carries validation
@@ -34,8 +34,8 @@ const reasonValidationWarning = "ValidationWarning"
 
 // validate runs the validation pipeline on the Instance and records its
 // warnings. The error is for a Provider that cannot be read.
-func (r *ProviderReconciler) validate(ctx context.Context, in *v1alpha1.Instance) (field.ErrorList, error) {
-	provider := &v1alpha1.Provider{}
+func (r *ProviderReconciler) validate(ctx context.Context, in *oecorev1.Instance) (field.ErrorList, error) {
+	provider := &oecorev1.Provider{}
 	if err := r.Get(ctx, client.ObjectKey{Name: in.Spec.ProviderRef.Name}, provider); err != nil {
 		return nil, fmt.Errorf("fetching provider for validation: %w", err)
 	}
@@ -45,7 +45,7 @@ func (r *ProviderReconciler) validate(ctx context.Context, in *v1alpha1.Instance
 }
 
 // recordWarnings records the warnings as one Warning Event per generation.
-func (r *ProviderReconciler) recordWarnings(in *v1alpha1.Instance, warnings []string) {
+func (r *ProviderReconciler) recordWarnings(in *oecorev1.Instance, warnings []string) {
 	if len(warnings) == 0 || r.recorder == nil {
 		return
 	}

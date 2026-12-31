@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { pluralize } from '@percona/utils';
+import { pluralize } from '@openeverest/utils';
 import { PresetScope } from '../preset-selection.types';
 
 export const Messages = {

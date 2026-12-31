@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract"
 )
 
 const (
@@ -352,7 +352,7 @@ func TestDecideWithoutScheme(t *testing.T) {
 	for _, fps := range []map[string]string{digests(fpA), digests(fpB)} {
 		_, _, err = decide(releases, fps)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "the record of release 2.0.0-alpha.2, contract/releases/2.0.0-alpha.2.yaml, has no fingerprints under scheme "+scheme)
+		assert.Contains(t, err.Error(), "the record of release 2.0.0-alpha.2, api/contract/releases/2.0.0-alpha.2.yaml, has no fingerprints under scheme "+scheme)
 		assert.Contains(t, err.Error(), "\tgit fetch upstream --tags")
 		assert.Contains(t, err.Error(), "\tgo run ./hack/gen-contract rebaseline -version 2.0.0-alpha.2\n")
 
@@ -464,7 +464,7 @@ func TestReadReleasesErrors(t *testing.T) {
 		{
 			name:    "no fingerprints",
 			records: map[string]string{"2.0.0.yaml": record("2.0.0", "2.0.0", "2.0.0", "fresh-install", "[]", nil)},
-			wantErr: "fingerprints: missing; only the record of release 2.0.0-alpha.1 may have none. Restore the record from its tag: git show v2.0.0:contract/releases/2.0.0.yaml",
+			wantErr: "fingerprints: missing; only the record of release 2.0.0-alpha.1 may have none. Restore the record from its tag: git show v2.0.0:api/contract/releases/2.0.0.yaml",
 		},
 		{
 			name:    "empty fingerprints",

@@ -1,6 +1,6 @@
 # UI Generator
 
-Last updated: 2026-12-29
+Last updated: 2026-12-31
 
 ## Table of Contents
 
@@ -159,7 +159,6 @@ A **Component** represents a single form field with the following properties:
 - **`fieldParams`**: Configuration for the field (label, placeholder, defaultValue, etc.). Supports `modes` for documented per-mode overrides of shared field params
 - **`modes`** (optional): Per-mode component-level overrides (e.g. `uiType: hidden`)
 - **`validation`** (optional): Validation rules (min, max, etc.). Supports `modes` for per-mode overrides
-- **`techPreview`** (optional): Flag to indicate if the field is in technical preview
 
 Example:
 
@@ -191,7 +190,6 @@ The label and description display format may look different for different groups
 
 - **`components`**: Nested components (can include other groups)
 - **`componentsOrder`** (optional): Order of nested components
-- **`groupParams`** (optional): Reserved for group-specific settings; no group type reads it yet, so it currently has no effect.
 
 Example:
 
@@ -332,7 +330,7 @@ objects, is not supported yet — see [Known Limitations](known-limitations.md#m
 
 ### Components Order
 
-Last updated: 2026-11-28
+Last updated: 2026-12-31
 
 Both sections and groups can specify the order of their child elements using the `Order` suffix:
 
@@ -640,4 +638,4 @@ uiSchema:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-25
+- Last updated: 2026-12-31
