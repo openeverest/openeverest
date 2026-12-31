@@ -48,7 +48,7 @@ export const storageLocationScheduleFormSchema = (
   return {
     [ScheduleFormFields.storageLocation]: storageLocationZodObject.superRefine(
       (input, ctx) => {
-        // TODO revert next line check after https://jira.percona.com/browse/EVEREST-509
+        // TODO revert next line check after EVEREST-509, in v1's former issue tracker
         //  this is a temporary measure, as soon as PostgresSQL is implemented, the StorageLocation check
         //  will become mandatory everywhere and it will be possible to remove the null check at all,
         const checkNullStorage = mode !== 'dbWizard';

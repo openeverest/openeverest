@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
 
@@ -60,7 +60,7 @@ func TestValidate_PatchBackupStorage(t *testing.T) {
 
 			next := &handlers.MockHandler{}
 			next.On("PatchBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-				&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "bs1", Namespace: "ns1"}},
+				&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: "bs1", Namespace: "ns1"}},
 				nil,
 			)
 

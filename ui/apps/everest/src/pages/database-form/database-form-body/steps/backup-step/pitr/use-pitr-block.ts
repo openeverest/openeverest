@@ -78,7 +78,7 @@ export const usePitrBlock = (): WizardPitrBlock => {
     [backupClasses, selectedClassName]
   );
   const providerManaged = selectedClass?.spec?.providerManaged;
-  const supported = providerManaged?.supportsPITR ?? false;
+  const supported = providerManaged?.pitr === 'Supported';
   const maxEnabled = providerManaged?.limits?.maxPITREnabledStorages;
   const { sections } = useBackupClassUiSchema(selectedClass);
   const hasSchema = !!sections?.pitr;

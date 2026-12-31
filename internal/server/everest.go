@@ -27,7 +27,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -45,10 +44,16 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clientgo "k8s.io/client-go/kubernetes"
 	"k8s.io/utils/clock"
-	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/cmd/config"
+	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/config"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/oidc"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/secretdefinition"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -57,15 +62,9 @@ import (
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 	"github.com/openeverest/openeverest/v2/internal/server/inflight"
+	"github.com/openeverest/openeverest/v2/internal/session"
 	"github.com/openeverest/openeverest/v2/internal/tokenregistry"
-	"github.com/openeverest/openeverest/v2/pkg/accounts"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/oidc"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 	"github.com/openeverest/openeverest/v2/public"
 )
 
@@ -91,7 +90,11 @@ type EverestServer struct {
 	authEventSlots chan struct{}
 	// ssoAttemptsStore is separate so SSO renewals neither consume nor penalize password logins.
 	ssoAttemptsStore *RateLimiterMemoryStore
-	handler          handlers.Handler
+	// workloadAttemptsStore limits plugin workload token exchanges, apart from user logins.
+	workloadAttemptsStore *RateLimiterMemoryStore
+	// pluginTokens mints the delegated user tokens and workload tokens of plugins.
+	pluginTokens *plugintoken.Service
+	handler      handlers.Handler
 	// authorizer is the replica's one Authorizer: the handler chain, the
 	// plugin proxy and the event filter all check with it.
 	authorizer   rbac.Authorizer
@@ -105,7 +108,7 @@ type EverestServer struct {
 	clock clock.WithTicker
 	// metrics are served by metricsServer, which is nil when disabled.
 	metrics       *apiMetrics
-	metricsServer *http.Server
+	metricsServer *metricsServer
 }
 
 var errFailedToReadRequestBody = errors.New("failed to read request body")
@@ -155,9 +158,12 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed creating Kubernetes client"))
 	}
-	signingKey, err := ensureBootstrapSecrets(ctx, kubeConnector, kubeConnector.Namespace())
+	signingKey, err := ensureBootstrapSecrets(ctx, kubeConnector, kubeConnector.Namespace(), c.HelmRelease)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed ensuring API server secrets"))
+	}
+	if err := ensureDefaultConfigMaps(ctx, kubeConnector, kubeConnector.Namespace(), c.HelmRelease); err != nil {
+		return nil, errors.Join(err, errors.New("failed ensuring API server ConfigMaps"))
 	}
 
 	kubeStreamer := clientgo.NewForConfigOrDie(kubeConnector.Config())
@@ -188,7 +194,14 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	store := newGrantRateLimiter(c.LoginRateLimit)
 	ssoStore := newGrantRateLimiter(c.SSOTokenExchangeRateLimit)
 
-	sessionManagerClient, err := createSessionManagerClient(ctx, l, kubeConnector.Namespace())
+	metrics := newAPIMetrics()
+	// Every login verifies one hash, of its user or a dummy one; computing
+	// the dummy hash now keeps its cost out of the first login.
+	if _, err := password.DummyHash(); err != nil {
+		return nil, fmt.Errorf("failed to compute the dummy password hash: %w", err)
+	}
+	hasher := password.NewLimiter(metrics.timedHasher(password.Local), c.PasswordHashConcurrency, passwordHashWait)
+	sessionManagerClient, err := createSessionManagerClient(ctx, l, kubeConnector.Namespace(), hasher)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed creating session manager client"))
 	}
@@ -220,35 +233,38 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
 	}
 
-	e := &EverestServer{
-		config:           c,
-		l:                l,
-		echo:             echoServer,
-		kubeConnector:    kubeConnector,
-		kubeStreamer:     kubeStreamer,
-		sessionMgr:       sessMgr,
-		tokenBlocklist:   sessMgr,
-		clock:            clock.RealClock{},
-		tokenRegistry:    tokenRegistry,
-		attemptsStore:    store,
-		authEventSlots:   make(chan struct{}, maxConcurrentAuthEventWrites),
-		ssoAttemptsStore: ssoStore,
-		authorizer:       authorizer,
-		oidcProvider:     oidcProvider,
-		signingKey:       signingKey,
-		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
-		metrics:          newAPIMetrics(),
+	if err := checkWorkloadTokenAudience(l, c.WorkloadTokenAudience); err != nil {
+		return nil, err
 	}
-	if c.MetricsEnabled() {
-		e.metricsServer = &http.Server{
-			Addr:              c.MetricsBindAddress,
-			Handler:           e.metrics.handler(),
-			ReadHeaderTimeout: httpReadHeaderTimeout,
-		}
+	pluginTokens := plugintoken.NewServiceWithKey(signingKey)
+
+	e := &EverestServer{
+		config:                c,
+		l:                     l,
+		echo:                  echoServer,
+		kubeConnector:         kubeConnector,
+		kubeStreamer:          kubeStreamer,
+		sessionMgr:            sessMgr,
+		tokenBlocklist:        sessMgr,
+		clock:                 clock.RealClock{},
+		tokenRegistry:         tokenRegistry,
+		attemptsStore:         store,
+		authEventSlots:        make(chan struct{}, maxConcurrentAuthEventWrites),
+		ssoAttemptsStore:      ssoStore,
+		authorizer:            authorizer,
+		oidcProvider:          oidcProvider,
+		signingKey:            signingKey,
+		pluginTokens:          pluginTokens,
+		workloadAttemptsStore: newGrantRateLimiter(c.WorkloadTokenExchangeRateLimit),
+		ssoTokenVerifier:      newSSOTokenVerifier(ctx, l, oidcProvider),
+		metrics:               metrics,
+	}
+	if e.metricsServer, err = newMetricsServer(c, e.metrics.handler(), kubeConnector.Config(), l); err != nil {
+		return nil, err
 	}
 	e.echo.HTTPErrorHandler = e.errorHandlerChain()
 
-	if err := e.setupHandlers(l, kubeConnector, c.VersionServiceURL); err != nil {
+	if err := e.setupHandlers(l, kubeConnector); err != nil {
 		return nil, err
 	}
 
@@ -262,7 +278,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 func (e *EverestServer) Start(ctx context.Context) error {
 	// Periodically prune expired API token records.
 	go e.pruneExpiredTokens(ctx)
-	go e.serveMetrics()
+	go e.serveMetrics(ctx)
 
 	addr := fmt.Sprintf("0.0.0.0:%d", e.config.ListenPort)
 	if e.config.TLSCertsPath != "" {
@@ -274,7 +290,7 @@ func (e *EverestServer) Start(ctx context.Context) error {
 // Shutdown gracefully stops the Everest server.
 func (e *EverestServer) Shutdown(ctx context.Context) error {
 	if e.metricsServer != nil {
-		if err := e.metricsServer.Shutdown(ctx); err != nil {
+		if err := e.metricsServer.shutdown(ctx); err != nil {
 			e.l.Error(fmt.Errorf("could not shut down metrics server: %w", err))
 		}
 	}
@@ -289,12 +305,11 @@ func (e *EverestServer) Shutdown(ctx context.Context) error {
 }
 
 // serveMetrics serves the metrics until the server shuts down, if enabled.
-func (e *EverestServer) serveMetrics() {
+func (e *EverestServer) serveMetrics(ctx context.Context) {
 	if e.metricsServer == nil {
 		return
 	}
-	e.l.Infof("Serving metrics on %s/metrics", e.metricsServer.Addr)
-	if err := e.metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := e.metricsServer.serve(ctx); err != nil {
 		e.l.Error(fmt.Errorf("metrics server failed: %w", err))
 	}
 }
@@ -311,17 +326,16 @@ func (t *Template) Render(w io.Writer, name string, data any, _ echo.Context) er
 
 // initHTTPServer configures http server for the current EverestServer instance.
 func (e *EverestServer) initHTTPServer(ctx context.Context) error {
-	delegatedTokens := plugintoken.NewServiceWithKey(e.signingKey)
 	e.echo.Server.ReadHeaderTimeout = httpReadHeaderTimeout
 	e.echo.Server.ReadTimeout = httpReadTimeout
 	e.echo.Server.IdleTimeout = httpIdleTimeout
-	return e.registerRoutes(delegatedTokens) //nolint:contextcheck // the middlewares use the per-request context by design
+	return e.registerRoutes() //nolint:contextcheck // the middlewares use the per-request context by design
 }
 
 // registerRoutes registers every route the server serves, with its
 // middlewares. Each must be in the requirements table
 // (TestEveryRouteIsInTheRequirementsTable).
-func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) error {
+func (e *EverestServer) registerRoutes() error {
 	if err := e.registerUIRoutes(); err != nil {
 		return err
 	}
@@ -359,7 +373,7 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	apiGroup.Use(blocklistMW)
 
 	// After authentication and the blocklist, so the token is already verified.
-	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
+	apiGroup.Use(delegatedTokenMiddleware(e.l, e.pluginTokens, e.kubeConnector, basePath))
 
 	// Every RBAC check of a request answers from the policy pinned here, and
 	// every response from here on carries the caller's revision in it.
@@ -378,12 +392,11 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
 
-	apiGroup.Use(e.checkOperatorUpgradeState)
 	apiGroup.Use(kubernetesWarnings)
 	api.RegisterHandlers(apiGroup, e)
 
 	// Setup plugin proxy routes (outside OpenAPI validation).
-	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: delegatedTokens}
+	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: e.pluginTokens}
 	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW, pinPolicy) //nolint:contextcheck // the handlers use the per-request context by design
 
 	return nil
@@ -466,9 +479,8 @@ func (e *EverestServer) requestLoggerMiddleware() echo.MiddlewareFunc {
 func (e *EverestServer) setupHandlers(
 	log *zap.SugaredLogger,
 	kubeConnector kubernetes.KubernetesConnector,
-	vsURL string,
 ) error {
-	k8sH := k8shandler.New(log, kubeConnector, vsURL)
+	k8sH := k8shandler.New(log, kubeConnector)
 	valH := valhandler.New(log, kubeConnector)
 	rbacH := rbachandler.New(log, e.authorizer)
 	// RBAC runs first: the validation handler dials request-supplied endpoints with request-supplied credentials.
@@ -530,7 +542,7 @@ func (e *EverestServer) jwtMiddleWare() (echo.MiddlewareFunc, error) {
 			// The user key exists only in the echo.Context object.
 			// We will copy it to the context.Context as well.
 			ctx := c.Request().Context()
-			newCtx := context.WithValue(ctx, common.UserCtxKey, c.Get(common.UserCtxKey)) //nolint:staticcheck // common.UserCtxKey is a shared string key read via ctx.Value in pkg/common (out of scope); changing its type requires coordinated changes
+			newCtx := context.WithValue(ctx, common.UserCtxKey, c.Get(common.UserCtxKey)) //nolint:staticcheck // common.UserCtxKey is a shared string key read via ctx.Value in internal/common (out of scope); changing its type requires coordinated changes
 			newReq := c.Request().WithContext(newCtx)
 			c.SetRequest(newReq)
 		},
@@ -582,28 +594,15 @@ func newSkipperFunc() (echomiddleware.Skipper, error) {
 }
 
 func (e *EverestServer) startHTTPS(ctx context.Context, addr string) error {
-	// The certwatcher will watch the certificate and key files
-	// and reload the certificate if they change.
-	watcher, err := certwatcher.New(
-		path.Join(e.config.TLSCertsPath, "tls.crt"),
-		path.Join(e.config.TLSCertsPath, "tls.key"),
-	)
+	getCertificate, err := e.serverCertificate(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to create cert watcher: %w", err)
+		return err
 	}
-
-	// blocking operation, run in background.
-	go func() {
-		if err := watcher.Start(ctx); err != nil {
-			e.l.Error(errors.Join(err, errors.New("failed to start cert watcher")))
-		}
-	}()
-
-	e.echo.TLSServer = e.newTLSServer(addr, watcher)
+	e.echo.TLSServer = e.newTLSServer(addr, getCertificate)
 	return e.echo.StartServer(e.echo.TLSServer)
 }
 
-func (e *EverestServer) newTLSServer(addr string, watcher *certwatcher.CertWatcher) *http.Server {
+func (e *EverestServer) newTLSServer(addr string, getCertificate getCertificateFunc) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		ReadHeaderTimeout: httpReadHeaderTimeout,
@@ -611,7 +610,7 @@ func (e *EverestServer) newTLSServer(addr string, watcher *certwatcher.CertWatch
 		IdleTimeout:       httpIdleTimeout,
 		TLSConfig: &tls.Config{
 			// server periodically calls GetCertificate and reloads the certificate.
-			GetCertificate: watcher.GetCertificate,
+			GetCertificate: getCertificate,
 		},
 	}
 }
@@ -882,12 +881,13 @@ func secretManagedElsewhere(err error) (apiErrorBody, bool) {
 	}
 }
 
-// createSessionManagerClient creates a k8s client for a session manager.
-func createSessionManagerClient(ctx context.Context, l *zap.SugaredLogger, namespace string) (accounts.Interface, error) {
+// createSessionManagerClient creates a k8s client for a session manager,
+// hashing passwords with hasher.
+func createSessionManagerClient(ctx context.Context, l *zap.SugaredLogger, namespace string, hasher password.Hasher) (accounts.Interface, error) {
 	sessionMgrClientCacheOptions := session.ClientCacheOptions(namespace)
 	sessionMgrClient, err := kubernetes.NewInCluster(ctx, l, sessionMgrClientCacheOptions, namespace)
 	if err != nil {
 		return nil, err
 	}
-	return sessionMgrClient.Accounts(), nil
+	return sessionMgrClient.AccountsWithHasher(hasher), nil
 }

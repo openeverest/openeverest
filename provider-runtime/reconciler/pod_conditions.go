@@ -22,7 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // unschedulableGrace keeps short scheduling waits, such as a volume still
@@ -51,13 +51,13 @@ const (
 // notReadyRank orders the PodsReady reasons from least to most severe.
 func notReadyRank(reason string) int {
 	switch reason {
-	case v1alpha1.ReasonNotReady:
+	case oecorev1.ReasonNotReady:
 		return 1
-	case v1alpha1.ReasonCreateContainerConfigError:
+	case oecorev1.ReasonCreateContainerConfigError:
 		return 2
-	case v1alpha1.ReasonImagePullBackOff:
+	case oecorev1.ReasonImagePullBackOff:
 		return 3
-	case v1alpha1.ReasonCrashLoopBackOff:
+	case oecorev1.ReasonCrashLoopBackOff:
 		return 4
 	}
 
@@ -124,12 +124,12 @@ func podsScheduled(components []string, pods map[string][]corev1.Pod, now time.T
 	}
 
 	if len(problems) == 0 {
-		return metav1.Condition{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonScheduled}, recheck
+		return metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonScheduled}, recheck
 	}
 
 	return metav1.Condition{
 		Status:  metav1.ConditionFalse,
-		Reason:  v1alpha1.ReasonUnschedulable,
+		Reason:  oecorev1.ReasonUnschedulable,
 		Message: strings.Join(problems, "\n"),
 	}, recheck
 }
@@ -169,8 +169,8 @@ func podsReady(components []string, pods map[string][]corev1.Pod, now time.Time)
 	status := metav1.ConditionFalse
 	switch worst {
 	case "":
-		return metav1.Condition{Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonReady}, recheck
-	case v1alpha1.ReasonNotReady:
+		return metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonReady}, recheck
+	case oecorev1.ReasonNotReady:
 		status = metav1.ConditionUnknown
 	}
 
@@ -184,11 +184,11 @@ func podsReady(components []string, pods map[string][]corev1.Pod, now time.Time)
 func notReadyMessage(component, reason string, count, total int, detail string) string {
 	problem := "are not ready"
 	switch reason {
-	case v1alpha1.ReasonCrashLoopBackOff:
+	case oecorev1.ReasonCrashLoopBackOff:
 		problem = "keep crashing"
-	case v1alpha1.ReasonImagePullBackOff:
+	case oecorev1.ReasonImagePullBackOff:
 		problem = "cannot pull their image"
-	case v1alpha1.ReasonCreateContainerConfigError:
+	case oecorev1.ReasonCreateContainerConfigError:
 		problem = "cannot create their containers"
 	}
 	message := fmt.Sprintf("%s: %d of %d pods %s", component, count, total, problem)
@@ -219,7 +219,7 @@ func podFailure(pod *corev1.Pod, now time.Time) (string, string, time.Duration) 
 		}
 	}
 	if reason == "" && !podReady(pod) {
-		reason = v1alpha1.ReasonNotReady
+		reason = oecorev1.ReasonNotReady
 	}
 
 	return reason, detail, recheck
@@ -229,7 +229,7 @@ func podFailure(pod *corev1.Pod, now time.Time) (string, string, time.Duration) 
 // report yet, and how long until that changes with no change to the pod.
 func containerBackOff(pod *corev1.Pod, status *corev1.ContainerStatus, now time.Time) (string, string, time.Duration) {
 	if looping, clears := crashLooping(status, now); looping {
-		return v1alpha1.ReasonCrashLoopBackOff, crashDetail(status), clears
+		return oecorev1.ReasonCrashLoopBackOff, crashDetail(status), clears
 	}
 
 	waiting := status.State.Waiting
@@ -238,10 +238,10 @@ func containerBackOff(pod *corev1.Pod, status *corev1.ContainerStatus, now time.
 	}
 	var reason string
 	switch waiting.Reason {
-	case v1alpha1.ReasonImagePullBackOff, "ErrImagePull":
-		reason = v1alpha1.ReasonImagePullBackOff
-	case v1alpha1.ReasonCreateContainerConfigError:
-		reason = v1alpha1.ReasonCreateContainerConfigError
+	case oecorev1.ReasonImagePullBackOff, "ErrImagePull":
+		reason = oecorev1.ReasonImagePullBackOff
+	case oecorev1.ReasonCreateContainerConfigError:
+		reason = oecorev1.ReasonCreateContainerConfigError
 	default:
 		return "", "", 0
 	}
@@ -266,7 +266,7 @@ func crashLooping(status *corev1.ContainerStatus, now time.Time) (bool, time.Dur
 		// An init container that finished, however many attempts it took.
 		return false, 0
 	}
-	if waiting := status.State.Waiting; waiting != nil && waiting.Reason == v1alpha1.ReasonCrashLoopBackOff {
+	if waiting := status.State.Waiting; waiting != nil && waiting.Reason == oecorev1.ReasonCrashLoopBackOff {
 		return true, 0
 	}
 	last := lastStartOrExit(status)

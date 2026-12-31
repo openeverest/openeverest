@@ -19,7 +19,7 @@ import { EVEREST_CI_CLUSTER } from '@e2e/constants';
 // The spec of an Instance: a preset carries it as is.
 export type PresetSpec = Record<string, unknown>;
 
-const API_VERSION = 'core.openeverest.io/v1alpha1';
+const API_VERSION = 'core.openeverest.io/v1';
 
 const instancePresetsUrl = (namespace: string) =>
   `/v1/clusters/${EVEREST_CI_CLUSTER}/namespaces/${namespace}/instance-presets`;

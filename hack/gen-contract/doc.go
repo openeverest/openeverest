@@ -20,7 +20,7 @@
 // Nobody picks the version. The command computes a digest of each input of
 // the contract (see inputs) under the current fingerprint scheme, and
 // compares them with the digests the latest release record in
-// contract/releases holds under that scheme: while every input the record
+// api/contract/releases holds under that scheme: while every input the record
 // holds is the same, the version is that release's contract version, and
 // once one differs it is the development value after that release. The
 // minimum moves only at a release. It fails, rather than guess, when the
@@ -43,7 +43,7 @@
 //	show           print a fact of the contract, such as its version, the
 //	               scheme or whether a version is a development value,
 //	               for tools that do not build Go (see runShow)
-//	release        record a core release in contract/releases, with the
+//	release        record a core release in api/contract/releases, with the
 //	               fingerprints of its contract and the window and upgrade
 //	               path the person who cuts it chooses; the release
 //	               workflow runs it, then the command itself, before it
@@ -51,7 +51,7 @@
 //
 //	gen-contract release -version 2.1.0 -type upgradable -min 2.0.0 -upgradable-from 2.0.0,2.0.1 -tag-repo .
 //
-// Commands that read a tag use git, and none fetches: make gen never needs
+// Commands that read a tag use git, and none fetches: make generate never needs
 // the network. It imports nothing from this module, so it runs whatever
 // state the contract package is in, the file it generates included.
 package main

@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
 )
 
 // referentAppearedOrGone passes only creations and deletions: an operation
@@ -39,17 +39,17 @@ func referentAppearedOrGone() predicate.Funcs {
 	}
 }
 
-func backupUnfinished(b *backupv1alpha1.Backup) bool {
-	return b.Status.State != backupv1alpha1.BackupStateSucceeded && b.Status.State != backupv1alpha1.BackupStateFailed
+func backupUnfinished(b *backupv1.Backup) bool {
+	return b.Status.State != backupv1.BackupStateSucceeded && b.Status.State != backupv1.BackupStateFailed
 }
 
-func restoreUnfinished(rs *backupv1alpha1.Restore) bool {
-	return rs.Status.State != backupv1alpha1.RestoreStateSucceeded && rs.Status.State != backupv1alpha1.RestoreStateFailed
+func restoreUnfinished(rs *backupv1.Restore) bool {
+	return rs.Status.State != backupv1.RestoreStateSucceeded && rs.Status.State != backupv1.RestoreStateFailed
 }
 
-func importUnfinished(imp *backupv1alpha1.BackupImport) bool {
-	return imp.Status.State != backupv1alpha1.BackupImportStateSucceeded &&
-		imp.Status.State != backupv1alpha1.BackupImportStateFailed
+func importUnfinished(imp *backupv1.BackupImport) bool {
+	return imp.Status.State != backupv1.BackupImportStateSucceeded &&
+		imp.Status.State != backupv1.BackupImportStateFailed
 }
 
 // operationsFor enqueues the operations of list type L that keep selects for
@@ -86,7 +86,7 @@ func operationsFor[L any, PL interface { //nolint:ireturn
 }
 
 func backupNamesClass(o, class client.Object) bool {
-	b, ok := o.(*backupv1alpha1.Backup)
+	b, ok := o.(*backupv1.Backup)
 	return ok && backupUnfinished(b) && b.Spec.ClassRef.Name == class.GetName()
 }
 
@@ -94,23 +94,23 @@ func backupNamesClass(o, class client.Object) bool {
 // class is reached through the source Backup or Instance, so it cannot be
 // matched by name.
 func restoreWaitsForClass(o, _ client.Object) bool {
-	rs, ok := o.(*backupv1alpha1.Restore)
-	return ok && (rs.Status.State == "" || rs.Status.State == backupv1alpha1.RestoreStatePending)
+	rs, ok := o.(*backupv1.Restore)
+	return ok && (rs.Status.State == "" || rs.Status.State == backupv1.RestoreStatePending)
 }
 
 func restoreNamesBackup(o, backup client.Object) bool {
-	rs, ok := o.(*backupv1alpha1.Restore)
+	rs, ok := o.(*backupv1.Restore)
 	return ok && restoreUnfinished(rs) &&
 		rs.Spec.DataSource.Backup != nil && rs.Spec.DataSource.Backup.BackupRef.Name == backup.GetName()
 }
 
 func restoreNamesInstance(o, instance client.Object) bool {
-	rs, ok := o.(*backupv1alpha1.Restore)
+	rs, ok := o.(*backupv1.Restore)
 	return ok && restoreUnfinished(rs) &&
 		(rs.Spec.InstanceRef.Name == instance.GetName() || referents.RestoreStreamInstanceName(rs) == instance.GetName())
 }
 
 func importNamesClass(o, class client.Object) bool {
-	imp, ok := o.(*backupv1alpha1.BackupImport)
+	imp, ok := o.(*backupv1.BackupImport)
 	return ok && importUnfinished(imp) && imp.Spec.ClassRef.Name == class.GetName()
 }

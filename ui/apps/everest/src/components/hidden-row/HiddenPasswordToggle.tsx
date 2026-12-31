@@ -19,7 +19,7 @@ import { Box, IconButton, Typography } from '@mui/material';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { Messages } from './HiddenPasswordToggle.messages';
-import { CopyToClipboardButton } from '@percona/ui-lib';
+import { CopyToClipboardButton } from '@openeverest/ui-lib';
 
 type HideRowProps = {
   value: string;

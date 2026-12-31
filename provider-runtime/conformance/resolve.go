@@ -22,8 +22,8 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // ProviderUnderTest is the contract a conformance run exercises.
@@ -40,7 +40,11 @@ const (
 	leafQuantity leafKind = "quantity"
 	// leafStringMap is a map of strings, which a `map` UI field writes whole.
 	leafStringMap leafKind = "stringMap"
-	leafUnknown   leafKind = ""
+	// leafStringList is a list of strings, which a `list` UI field writes whole.
+	leafStringList  leafKind = "stringList"
+	leafIntegerList leafKind = "integerList"
+	leafNumberList  leafKind = "numberList"
+	leafUnknown     leafKind = ""
 )
 
 // quantityTypeName is a struct in Go but a string on the wire.
@@ -53,13 +57,13 @@ const componentsSegment = "components"
 // parameters payload are resolved against the Instance types; below one they
 // are resolved against the schema the provider declared, since those types live
 // in the provider's own module.
-func resolveLeaf(spec *corev1alpha1.ProviderSpec, topology, path string) (leafKind, error) {
+func resolveLeaf(spec *oecorev1.ProviderSpec, topology, path string) (leafKind, error) {
 	rest, ok := strings.CutPrefix(path, "spec.")
 	if !ok {
 		return leafUnknown, fmt.Errorf("path %q does not address the Instance spec", path)
 	}
 
-	current := reflect.TypeFor[corev1alpha1.InstanceSpec]()
+	current := reflect.TypeFor[oecorev1.InstanceSpec]()
 	var walked []string
 
 	for i, segment := range strings.Split(rest, ".") {
@@ -92,17 +96,37 @@ func resolveLeaf(spec *corev1alpha1.ProviderSpec, topology, path string) (leafKi
 	}
 
 	// goLeaf stays scalar-only: supportedFields expands a declaration with it
-	// and stops at a map, which has no fixed member to probe. A UI field bound
-	// to the map sets it as one value, so here the map itself is the leaf.
+	// and stops at a map or a list, which has no fixed member to probe. A UI
+	// field bound to one sets it as one value, so here it is itself the leaf.
 	leaf := deref(current)
 	if isStringMap(leaf) {
 		return leafStringMap, nil
+	}
+	if leaf.Kind() == reflect.Slice {
+		if scalar, err := goLeaf(leaf.Elem()); err == nil {
+			if list := listLeaf(scalar); list != leafUnknown {
+				return list, nil
+			}
+		}
 	}
 	return goLeaf(leaf)
 }
 
 func isStringMap(t reflect.Type) bool {
 	return t.Kind() == reflect.Map && t.Key().Kind() == reflect.String && t.Elem().Kind() == reflect.String
+}
+
+func listLeaf(item leafKind) leafKind {
+	switch item {
+	case leafString:
+		return leafStringList
+	case leafInteger:
+		return leafIntegerList
+	case leafNumber:
+		return leafNumberList
+	case leafUnknown, leafBool, leafQuantity, leafStringMap, leafStringList, leafIntegerList, leafNumberList:
+	}
+	return leafUnknown
 }
 
 func goLeaf(t reflect.Type) (leafKind, error) {
@@ -140,6 +164,12 @@ func schemaLeaf(schema *apiextensionsv1.JSONSchemaProps, segments []string) (lea
 		if isStringMapSchema(current) {
 			return leafStringMap, nil
 		}
+	case "array":
+		if items := current.Items; items != nil && items.Schema != nil {
+			if list := listLeaf(leafKind(items.Schema.Type)); list != leafUnknown {
+				return list, nil
+			}
+		}
 	}
 	return leafUnknown, fmt.Errorf("cannot generate a value for schema type %q", current.Type)
 }
@@ -152,7 +182,7 @@ func isStringMapSchema(schema *apiextensionsv1.JSONSchemaProps) bool {
 }
 
 // parametersSchema returns the schema governing the payload at this position.
-func parametersSchema(spec *corev1alpha1.ProviderSpec, topology string, walked []string) *apiextensionsv1.JSONSchemaProps {
+func parametersSchema(spec *oecorev1.ProviderSpec, topology string, walked []string) *apiextensionsv1.JSONSchemaProps {
 	switch {
 	case len(walked) == 3 && walked[0] == componentsSegment:
 		if c, ok := spec.Components[walked[1]]; ok && c.ParametersSchema != nil {
@@ -175,13 +205,14 @@ func parametersSchema(spec *corev1alpha1.ProviderSpec, topology string, walked [
 // alternative and looks for the component versions it pulls in.
 const versionPath = "spec.version"
 
-// stringToken is the text a string probe carries, alone or as a map's entry.
+// stringToken is the text a string probe carries, alone or as the entry of a
+// map or a list.
 const stringToken = "everest-conformance-7919"
 
 // sentinel returns a value recognisable wherever it surfaces, and the token to
 // search for. Integers get a distinctive prime so a bare number is unlikely to
 // collide with an unrelated default.
-func sentinel(spec *corev1alpha1.ProviderSpec, path string, kind leafKind) (any, string, error) {
+func sentinel(spec *oecorev1.ProviderSpec, path string, kind leafKind) (any, string, error) {
 	if path == versionPath {
 		alternative := nonDefaultBundle(spec)
 		if alternative == "" {
@@ -204,6 +235,12 @@ func sentinel(spec *corev1alpha1.ProviderSpec, path string, kind leafKind) (any,
 		// One entry with the token as key and value: a provider may surface
 		// only one of the two, e.g. the keys of an environment.
 		return map[string]any{stringToken: stringToken}, stringToken, nil
+	case leafStringList:
+		return []any{stringToken}, stringToken, nil
+	case leafIntegerList:
+		return []any{int64(7919)}, "7919", nil
+	case leafNumberList:
+		return []any{79.19}, "79.19", nil
 	case leafQuantity:
 		// Must parse as a quantity, so the magnitude carries the signal.
 		return "7919", "7919", nil
@@ -219,7 +256,7 @@ func sentinel(spec *corev1alpha1.ProviderSpec, path string, kind leafKind) (any,
 }
 
 // nonDefaultBundle returns a bundle the baseline render would not have used.
-func nonDefaultBundle(spec *corev1alpha1.ProviderSpec) string {
+func nonDefaultBundle(spec *oecorev1.ProviderSpec) string {
 	for _, bundle := range spec.Versions {
 		if bundle.Name != spec.DefaultVersion {
 			return bundle.Name
@@ -243,7 +280,7 @@ func componentVersion(path string) (string, bool) {
 // nonDefaultComponentVersion returns a catalog version of the component's type
 // that neither the type's default nor the default bundle selects, so the
 // baseline render would not have used it.
-func nonDefaultComponentVersion(spec *corev1alpha1.ProviderSpec, component string) string {
+func nonDefaultComponentVersion(spec *oecorev1.ProviderSpec, component string) string {
 	componentType := spec.ComponentTypes[spec.Components[component].Type]
 	baseline := map[string]bool{componentType.DefaultVersion: true}
 	if bundle := controller.GetDefaultVersionBundle(spec); bundle != nil {

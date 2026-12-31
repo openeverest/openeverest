@@ -1,0 +1,62 @@
+OpenEverest v1 1.17.1: Helm release everest in everest-system, revision 2, deployed.
+DB namespaces: everest.
+
+ENGINE      OPERATOR  PROVIDER                               DATABASES  BLOCKERS  WARNINGS
+postgresql  3.1.0     none                                   1          1         0
+psmdb       1.23.1    none                                   1          1         0
+pxc         1.20.0    provider-percona-xtradb-cluster 0.6.0  1          0         0
+
+Provider releases, from the index ../providers/testdata/index.json, generated 2026-12-19T05:44:50Z, for OpenEverest contract versions 2.0.0-alpha.2 to 2.0.0-alpha.2:
+  postgresql  none: no release meets every rule.
+  psmdb       none: no release meets every rule.
+  pxc         provider-percona-xtradb-cluster 0.6.0: the newest release, and it meets every rule.
+
+DATABASE           ENGINE      VERSION    CRVERSION  STATUS  PROVIDER                               BLOCKERS  WARNINGS
+everest/mig-pg     postgresql  17.11.1-3  3.1.0      ready   none                                   0         0
+everest/mig-psmdb  psmdb       7.0.43-23  1.23.1     ready   none                                   1         0
+everest/mig-pxc    pxc         8.4.8-8.1  1.20.0     ready   provider-percona-xtradb-cluster 0.6.0  0         0
+
+Names that change, and those a migrated install keeps:
+V1                                                               V2                                                                CHANGE                                         WHY
+Namespace everest-system                                         Namespace everest-system                                          kept                                           v2 runs where v1 ran: the server's Service and Ingresses are there, and keep their addresses.
+Helm release everest-system/everest                              Helm release everest-system/everest-system                        not carried over; v1's deleted at switch       switch takes v1's release apart object by object, and installs v2's core chart as a release named after the namespace.
+Deployment everest-system/everest-server                         Deployment everest-system/openeverest-server                      not carried over; v1's deleted at switch       v2's chart installs v2's server.
+Deployment everest-system/everest-operator                       Deployment everest-system/openeverest-controller                  not carried over; v1's deleted at switch       v2's controller takes over from v1's operator.
+Service everest-system/everest                                   Service everest-system/everest                                    kept                                           its cluster IP, node ports and load balancer stay, so clients and Ingresses keep reaching the server; v2's controller points it at v2's server, which v2's chart also exposes as openeverest-server.
+Secret everest-system/everest-accounts                           Secret everest-system/openeverest-accounts                        copied at switch; v1's deleted at finalize     the users and their passwords: each v1 hash keeps its salt, and is rehashed at the user's next login.
+Secret everest-system/everest-accounts                           Secret everest-system/openeverest-initial-admin-password          copied at switch; v1's deleted at finalize     v1 keeps admin's generated password in plain text with the accounts; v2 keeps it apart until it is changed.
+Secret everest-system/everest-jwt                                Secret everest-system/openeverest-jwt                             not carried over; v1's deleted at finalize     v2 signs sessions with a new key: every user logs in once more after switch.
+Secret everest-system/everest-blocklist                          Secret everest-system/openeverest-session-blocklist               not carried over; v1's deleted at finalize     it lists sessions of v1's key, which v2 doesn't accept anyway.
+ConfigMap everest-system/everest-rbac                            ConfigMap everest-system/openeverest-rbac                         copied at switch; v1's deleted at finalize     the RBAC policy, translated to v2's resources.
+ConfigMap everest-system/everest-settings                        ConfigMap everest-system/openeverest-settings                     copied at switch; v1's deleted at finalize     the settings: OIDC.
+Label app.kubernetes.io/managed-by=everest on Namespace everest  Label openeverest.io/managed-namespace=true on Namespace everest  copied at switch; v1's deleted at finalize     v2 finds the namespaces it manages by its own label.
+Secret everest/everest-secrets-mig-psmdb                         Secret everest/mig-psmdb-credentials                              copied at adopt; v1's deleted at finalize      the database users' credentials, which the provider has the operator read under v2's name; finalize deletes v1's once the cluster no longer reads it.
+Secret everest/everest-secrets-mig-pxc                           Secret everest/mig-pxc-credentials                                copied at adopt; v1's deleted at finalize      the database users' credentials, which the provider has the operator read under v2's name; finalize deletes v1's once the cluster no longer reads it.
+Secret everest/everest-secrets-mig-pg                            Secret everest/mig-pg-pguser-postgres                             copied at adopt; v1's deleted at finalize      the postgres user's credentials, which the operator carries over, password and all, when the provider names the operator's default Secret; finalize deletes v1's once the cluster no longer reads it.
+DatabaseEngine percona-xtradb-cluster                            Provider percona-xtradb-cluster                                   not carried over; v1's deleted at finalize     the provider's chart installs a Provider for the engine, for the whole cluster.
+DatabaseEngine percona-server-mongodb                            Provider percona-server-mongodb                                   not carried over; v1's deleted at finalize     the provider's chart installs a Provider for the engine, for the whole cluster.
+DatabaseEngine percona-postgresql                                Provider percona-postgresql                                       not carried over; v1's deleted at finalize     the provider's chart installs a Provider for the engine, for the whole cluster.
+Kind DatabaseCluster.everest.percona.com                         Kind Instance.core.openeverest.io                                 converted at adopt; v1's deleted at finalize   adopt makes an Instance of each database, under its name.
+Kind DatabaseClusterBackup.everest.percona.com                   Kind Backup.backup.openeverest.io                                 converted at adopt; v1's deleted at finalize   adopt makes a Backup of each of the database's backups, under its name.
+Kind DatabaseClusterRestore.everest.percona.com                  -                                                                 not carried over; v1's deleted at finalize     a restore is history; v2's Restores record those made in v2.
+Kind BackupStorage.everest.percona.com                           Kind BackupStorage.backup.openeverest.io                          converted at switch; v1's deleted at finalize  switch makes a v2 BackupStorage of each one in use, under its name.
+Kind MonitoringConfig.everest.percona.com                        Kind MonitoringDestination.monitoring.openeverest.io              converted at switch; v1's deleted at finalize  switch makes a MonitoringDestination of each one in use, under its name.
+Kind DatabaseEngine.everest.percona.com                          Kind Provider.core.openeverest.io                                 not carried over; v1's deleted at finalize     the providers' charts install the Providers.
+Kind PodSchedulingPolicy.everest.percona.com                     -                                                                 converted at adopt; v1's deleted at finalize   adopt carries the policy of each database into its Instance.
+Kind LoadBalancerConfig.everest.percona.com                      -                                                                 converted at adopt; v1's deleted at finalize   adopt carries the annotations of each database's load balancer into its Instance.
+Kind DataImporter.everest.percona.com                            -                                                                 not carried over; v1's deleted at finalize     v2 has no data importers.
+Kind DataImportJob.everest.percona.com                           -                                                                 not carried over; v1's deleted at finalize     v2 has no data import jobs; the data they imported is in the databases.
+
+Engine postgresql:
+  blocker  NoProviderRelease: No release of provider-percona-postgresql can take over the postgresql databases. 0.8.0: older than 0.8.1, the first release adoption works with. 0.7.3 to 0.1.0 (12 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118); older than 0.8.1, the first release adoption works with.
+           Remedy: Wait for a release of provider-percona-postgresql at 0.8.1 or later, the first release adoption works with. To migrate anyway with a release that isn't adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the newest that runs on OpenEverest 2.0.0-alpha.2 (--provider postgresql=0.8.0). Adoption may fail or change the clusters. Then run assess again.
+
+Engine psmdb:
+  blocker  NoProviderRelease: No release of provider-percona-server-mongodb can take over the psmdb databases. 0.7.0: bundles the PSMDB operator 1.24.0, but v1 runs 1.23.1 in namespace everest. 0.6.2: does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-server-mongodb/pull/181). 0.6.1 to 0.2.0 (7 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-server-mongodb/pull/181); older than 0.6.2, the first release adoption works with.
+           Remedy: No release of provider-percona-server-mongodb can take over namespace everest yet: provider-percona-server-mongodb 0.7.0 bundles the PSMDB operator 1.24.0, namespace everest runs 1.23.1, no OpenEverest v1 release offers an operator provider-percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts only a provider whose operator is on the minor v1 runs. Wait for a version of this tool that accepts provider-percona-server-mongodb 0.7.0: https://github.com/openeverest/openeverest/issues/3924 tracks it. Then run assess again.
+
+Database everest/mig-psmdb:
+  blocker  ResourcesBelowProviderMinimum: provider-percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M and a storage size of at least 1G; the database has a CPU limit of 500m.
+           Remedy: In v1, raise its CPU limit to at least 600m. Then run assess again.
+
+Result: the upgrade is blocked (3 blockers, 0 warnings).

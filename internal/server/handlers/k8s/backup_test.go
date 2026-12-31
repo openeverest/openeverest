@@ -25,54 +25,54 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 func TestK8s_ListBackups(t *testing.T) {
 	t.Parallel()
 
-	newBackup := func(name, namespace, class, storage string, origin backupv1alpha1.BackupOriginType) *backupv1alpha1.Backup {
-		b := &backupv1alpha1.Backup{
+	newBackup := func(name, namespace, class, storage string, origin backupv1.BackupOriginType) *backupv1.Backup {
+		b := &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Spec: backupv1alpha1.BackupSpec{
+			Spec: backupv1.BackupSpec{
 				ClassRef:   common.ObjectRef{Name: class},
 				StorageRef: common.ObjectRef{Name: storage},
-				Origin:     backupv1alpha1.BackupOrigin{Type: origin},
+				Origin:     backupv1.BackupOrigin{Type: origin},
 			},
 		}
-		if origin == backupv1alpha1.BackupOriginTypeInstance {
+		if origin == backupv1.BackupOriginTypeInstance {
 			b.Spec.Origin.InstanceRef = &common.ObjectRef{Name: "instance-1"}
 		} else {
-			b.Spec.Origin.External = &backupv1alpha1.BackupOriginExternal{Path: name}
+			b.Spec.Origin.External = &backupv1.BackupOriginExternal{Path: name}
 		}
 		return b
 	}
 
 	newHandler := func() *k8sHandler {
-		backup := &backupv1alpha1.Backup{}
+		backup := &backupv1.Backup{}
 		fakeClient := fake.NewClientBuilder().
 			WithScheme(kubernetes.CreateScheme()).
 			WithIndex(backup, "spec.classRef.name", func(o ctrlclient.Object) []string {
-				b, _ := o.(*backupv1alpha1.Backup)
+				b, _ := o.(*backupv1.Backup)
 				return []string{b.Spec.ClassRef.Name}
 			}).
 			WithIndex(backup, "spec.storageRef.name", func(o ctrlclient.Object) []string {
-				b, _ := o.(*backupv1alpha1.Backup)
+				b, _ := o.(*backupv1.Backup)
 				return []string{b.Spec.StorageRef.Name}
 			}).
 			WithIndex(backup, "spec.origin.type", func(o ctrlclient.Object) []string {
-				b, _ := o.(*backupv1alpha1.Backup)
+				b, _ := o.(*backupv1.Backup)
 				return []string{string(b.Spec.Origin.Type)}
 			}).
 			WithObjects(
-				newBackup("storage1-s3-instance", "ns1", "storage1", "s3", backupv1alpha1.BackupOriginTypeInstance),
-				newBackup("storage2-s3-instance", "ns1", "storage2", "s3", backupv1alpha1.BackupOriginTypeInstance),
-				newBackup("storage1-s3-external", "ns1", "storage1", "s3", backupv1alpha1.BackupOriginTypeExternal),
-				newBackup("storage1-gcs-external", "ns1", "storage1", "gcs", backupv1alpha1.BackupOriginTypeExternal),
-				newBackup("other-namespace", "ns2", "storage1", "s3", backupv1alpha1.BackupOriginTypeExternal),
+				newBackup("storage1-s3-instance", "ns1", "storage1", "s3", backupv1.BackupOriginTypeInstance),
+				newBackup("storage2-s3-instance", "ns1", "storage2", "s3", backupv1.BackupOriginTypeInstance),
+				newBackup("storage1-s3-external", "ns1", "storage1", "s3", backupv1.BackupOriginTypeExternal),
+				newBackup("storage1-gcs-external", "ns1", "storage1", "gcs", backupv1.BackupOriginTypeExternal),
+				newBackup("other-namespace", "ns2", "storage1", "s3", backupv1.BackupOriginTypeExternal),
 			).
 			Build()
 		return &k8sHandler{

@@ -100,28 +100,45 @@ export const buildCreateInstanceSpec = (
   };
 };
 
-export const useCreateDbInstance = (
-  options?: UseMutationOptions<
-    unknown,
-    unknown,
-    CreateInstanceHookArgType,
-    unknown
-  >
+type CreateMutationOptions = UseMutationOptions<
+  unknown,
+  unknown,
+  CreateInstanceHookArgType,
+  unknown
+> & {
+  // Only a caller that renders the refusal itself may silence the 403 toast.
+  suppressForbiddenNotifications?: boolean;
+};
+
+export const createDbInstance = (
+  clusterName: string,
+  { formValue, annotations }: CreateInstanceHookArgType,
+  suppressForbiddenNotifications = false
 ) => {
+  const { dbName, namespace } = parseDbWizardCore(formValue);
+
+  return createDbInstanceFn(
+    clusterName,
+    dbName,
+    namespace,
+    buildCreateInstanceSpec(formValue),
+    annotations,
+    {
+      disableNotifications: (error) =>
+        suppressForbiddenNotifications && error.response?.status === 403,
+    }
+  );
+};
+
+export const useCreateDbInstance = ({
+  suppressForbiddenNotifications = false,
+  ...options
+}: CreateMutationOptions = {}) => {
   const clusterName = useClusterName();
 
   return useMutation({
-    mutationFn: ({ formValue, annotations }: CreateInstanceHookArgType) => {
-      const { dbName, namespace } = parseDbWizardCore(formValue);
-
-      return createDbInstanceFn(
-        clusterName,
-        dbName,
-        namespace,
-        buildCreateInstanceSpec(formValue),
-        annotations
-      );
-    },
+    mutationFn: (args: CreateInstanceHookArgType) =>
+      createDbInstance(clusterName, args, suppressForbiddenNotifications),
     ...options,
   });
 };

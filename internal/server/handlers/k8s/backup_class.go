@@ -21,12 +21,12 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // ListBackupClasses returns the backup classes, only those that provider
 // executes when it is set.
-func (h *k8sHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1alpha1.BackupClassList, error) {
+func (h *k8sHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1.BackupClassList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -35,7 +35,7 @@ func (h *k8sHandler) ListBackupClasses(ctx context.Context, cluster, provider st
 	if err != nil || provider == "" {
 		return list, err
 	}
-	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
+	filtered := make([]backupv1.BackupClass, 0, len(list.Items))
 	for _, bc := range list.Items {
 		if bc.Spec.ExecutorProvider() == provider {
 			filtered = append(filtered, bc)
@@ -46,7 +46,7 @@ func (h *k8sHandler) ListBackupClasses(ctx context.Context, cluster, provider st
 }
 
 // GetBackupClass returns backup class that matches the criteria.
-func (h *k8sHandler) GetBackupClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupClass, error) {
+func (h *k8sHandler) GetBackupClass(ctx context.Context, cluster, name string) (*backupv1.BackupClass, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err

@@ -12,70 +12,58 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo } from 'react';
-import { useRBACAction, useRBACPermissions } from 'hooks/rbac';
-import { useCanRestore } from './useCanRestore';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 
 interface CanCreateClusterFromBackupOptions {
   hasSchedules?: boolean;
-  // Destinations the source sends monitoring data to; the clone lists them
-  // too, which needs read on each.
   monitoringDestinations?: string[];
 }
 
+const BACKUP_STORAGES_FIELD = 'spec.backup.storages';
 const NO_DESTINATIONS: string[] = [];
 
-// A user may clone an instance into a new database (restore-to-new-DB) when they
-// can restore the source, read its connection details and create instances in
-// its namespace. Single source of truth for this combined gate, shared by the
-// instance and backup-row action menus.
+// A clone form has no target name yet, so the review answers a scope. `some`
+// means the user may choose a name the selected operation can authorize.
 export const useCanCreateClusterFromBackup = (
   namespace: string,
   instanceName: string,
   options: CanCreateClusterFromBackupOptions = {}
 ) => {
-  const { hasSchedules = false, monitoringDestinations = NO_DESTINATIONS } =
-    options;
-  // Keyed by the names so a new array with the same destinations keeps the
-  // permission check stable.
-  const destinationsKey = monitoringDestinations.join(',');
-  const destinationObjects = useMemo(
-    () =>
-      destinationsKey
-        ? destinationsKey.split(',').map((name) => `${namespace}/${name}`)
-        : NO_DESTINATIONS,
-    [namespace, destinationsKey]
-  );
-  const canRestore = useCanRestore(namespace, instanceName);
-  // The provider copies the source's users secret into the clone, so cloning
-  // reveals the source credentials.
-  const { isAllowed: canReadSourceConnection } = useRBACAction(
-    'read-connection',
-    'instances',
-    `${namespace}/${instanceName}`
-  );
-  const { canCreate: canCreateClusters } = useRBACPermissions(
-    'instances',
-    `${namespace}/*`
-  );
-  const { canCreate: canCreateBackups } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
-  );
-  const { canRead: canReadMonitoring } = useRBACPermissions(
-    'monitoring-destinations',
-    destinationObjects
+  const cluster = useClusterName();
+  const monitoringDestinations =
+    options.monitoringDestinations ?? NO_DESTINATIONS;
+  const requests: OperationReviewRequest[] = [
+    {
+      operation: 'createInstance',
+      params: {
+        cluster,
+        namespace,
+        sourceInstance: instanceName,
+      },
+    },
+    ...monitoringDestinations.map<OperationReviewRequest>((name) => ({
+      operation: 'getMonitoringDestination',
+      params: { cluster, namespace, name },
+    })),
+  ];
+  const reviews = useOperationReviews(requests, {
+    enabled: Boolean(namespace && instanceName),
+  });
+  const review = reviews[0];
+  const canReadDestinations = reviews
+    .slice(1)
+    .every((destinationReview) => destinationReview.isAllowed);
+  const hasSchedulableName = !review.answer?.conditions?.some(
+    (condition) =>
+      condition.field === BACKUP_STORAGES_FIELD && condition.scope === 'none'
   );
 
-  let canCreateClusterFromBackup =
-    canRestore && canReadSourceConnection && canCreateClusters;
-  if (hasSchedules) {
-    canCreateClusterFromBackup = canCreateClusterFromBackup && canCreateBackups;
-  }
-  if (destinationObjects.length > 0) {
-    canCreateClusterFromBackup =
-      canCreateClusterFromBackup && canReadMonitoring;
-  }
-
-  return canCreateClusterFromBackup;
+  return (
+    canReadDestinations &&
+    review.answerKind === 'scope' &&
+    (review.scope === 'all' || review.scope === 'some') &&
+    (!options.hasSchedules || hasSchedulableName)
+  );
 };

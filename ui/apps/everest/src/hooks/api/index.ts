@@ -14,14 +14,10 @@
 
 export * from './backups';
 export * from './backup-storages';
-export * from './db-cluster';
-export * from './db-clusters';
-export * from './db-engines';
+
 export * from './restores';
 export * from './namespaces';
 export * from './version';
-export * from './pod-scheduling-policies';
-export * from './splitHorizon';
 export * from './schema/useSchema';
 export * from './db-instances';
 export * from './db-instance';

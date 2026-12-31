@@ -27,18 +27,21 @@ package controller
 import (
 	"slices"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // MaintenanceSeverity re-exports the Instance API severity scale for provider
 // ergonomics.
-type MaintenanceSeverity = v1alpha1.MaintenanceSeverity
+type MaintenanceSeverity = oecorev1.MaintenanceSeverity
 
 // Severity levels, ordered by observable impact.
 const (
-	MaintenanceNonDisruptive  = v1alpha1.MaintenanceNonDisruptive
-	MaintenanceRollingRestart = v1alpha1.MaintenanceRollingRestart
-	MaintenanceDowntime       = v1alpha1.MaintenanceDowntime
+	MaintenanceNonDisruptive  = oecorev1.MaintenanceNonDisruptive
+	MaintenanceRollingRestart = oecorev1.MaintenanceRollingRestart
+	MaintenanceDowntime       = oecorev1.MaintenanceDowntime
 )
 
 // severityRank orders severities for tolerance comparison. Unknown values
@@ -74,23 +77,40 @@ func severityRank(s MaintenanceSeverity) int {
 // retries: the runtime then holds it despite the approval, so a
 // crash-looping provider cannot repeatedly disrupt the database. Clearing
 // and re-setting spec.maintenance.approved re-arms the retries.
+//
+// While the Instance is stopping, stopped, or starting, every action above
+// NonDisruptive is held, whatever the tolerance or approval. This keeps a
+// start from also rolling an unrelated change before the engine converges.
 func (c *Context) RequestMaintenance(token, description string, severity MaintenanceSeverity) bool {
 	c.maintenanceRequested = true
-	if c.maintenanceApproved(token, severity) {
+	disruptive := severityRank(severity) > severityRank(MaintenanceNonDisruptive)
+	switch {
+	case disruptive && lifecycleTransitioning(c.in):
+		c.maintenanceStopHeld = true
+	case c.maintenanceApproved(token, severity):
 		if _, blocked := c.blockedMaintenance[token]; !blocked {
-			if severityRank(severity) > severityRank(MaintenanceNonDisruptive) && !slices.Contains(c.approvedMaintenance, token) {
+			if disruptive && !slices.Contains(c.approvedMaintenance, token) {
 				c.approvedMaintenance = append(c.approvedMaintenance, token)
 			}
 			return true
 		}
 		c.maintenanceBreakerHeld = true
 	}
-	c.pendingMaintenance = append(c.pendingMaintenance, v1alpha1.PendingMaintenanceAction{
+	c.pendingMaintenance = append(c.pendingMaintenance, oecorev1.PendingMaintenanceAction{
 		Description:   description,
 		Severity:      severity,
 		ApprovalToken: token,
 	})
 	return false
+}
+
+func lifecycleTransitioning(in *oecorev1.Instance) bool {
+	if in.StopRequested() {
+		return true
+	}
+	stopped := meta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionStopped)
+	return stopped != nil &&
+		(stopped.Status == metav1.ConditionTrue || stopped.Reason == oecorev1.ReasonStarting)
 }
 
 // maintenanceApproved reports whether an action is within the Instance's
@@ -113,7 +133,7 @@ func (c *Context) maintenanceApproved(token string, severity MaintenanceSeverity
 // GetPendingMaintenance returns the actions RequestMaintenance held this
 // reconcile pass, in request order. Used by the reconciler to flush
 // status.pendingMaintenance.
-func (c *Context) GetPendingMaintenance() []v1alpha1.PendingMaintenanceAction {
+func (c *Context) GetPendingMaintenance() []oecorev1.PendingMaintenanceAction {
 	return c.pendingMaintenance
 }
 
@@ -141,6 +161,13 @@ func (c *Context) BlockMaintenance(tokens ...string) {
 // to pick the MaintenancePending condition reason).
 func (c *Context) MaintenanceBreakerHeld() bool {
 	return c.maintenanceBreakerHeld
+}
+
+// MaintenanceStopHeld reports whether at least one action was held this
+// pass because the Instance is stopped (used internally by the reconciler
+// to pick the MaintenancePending condition reason).
+func (c *Context) MaintenanceStopHeld() bool {
+	return c.maintenanceStopHeld
 }
 
 // MaintenanceRequested reports whether the provider invoked

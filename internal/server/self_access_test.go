@@ -35,15 +35,15 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // reviewBody returns a review request with n items, the first expanded of
@@ -81,12 +81,12 @@ func newReviewServer(t *testing.T, policy string, objects ...ctrlclient.Object) 
 	authorizer, err := rbac.NewAuthorizer(t.Context(), kc, log)
 	require.NoError(t, err)
 
-	s := &EverestServer{l: log, handler: newHandlerChain(rbachandler.New(log, authorizer), valhandler.New(log, nil), k8shandler.New(log, kc, ""))}
+	s := &EverestServer{l: log, handler: newHandlerChain(rbachandler.New(log, authorizer), valhandler.New(log, nil), k8shandler.New(log, kc))}
 	e := echo.New()
 	e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
 	signedIn := func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			token := &jwt.Token{Claims: jwt.MapClaims{"sub": "alice", "iss": "test"}}
+			token := verifiedToken(jwt.MapClaims{"sub": "alice", "iss": "test"})
 			ctx := context.WithValue(c.Request().Context(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 			c.SetRequest(c.Request().WithContext(ctx))
 			return next(c)
@@ -229,7 +229,7 @@ g, alice, role:dev`
 		]},
 		{"id": "mine", "decision": "allowed"},
 		{"id": "external", "scope": "some"},
-		{"id": "plugin", "decision": "error", "error": {"reason": "InvalidRequest", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
+		{"id": "plugin", "decision": "error", "error": {"reason": "NotImplemented", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
 	]}`
 	assert.JSONEq(t, want, rec.Body.String())
 }
@@ -244,10 +244,10 @@ func TestCreateSelfAccessReview_PresetCopy(t *testing.T) {
 p, role:preset, instance-presets, read, main/presets/small
 p, role:preset, instance-presets, read, main/presets/gone
 g, alice, role:preset`
-	preset := func(name string) *corev1alpha1.InstancePreset {
-		return &corev1alpha1.InstancePreset{
+	preset := func(name string) *oecorev1.InstancePreset {
+		return &oecorev1.InstancePreset{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "presets", Name: name},
-			Spec: corev1alpha1.InstancePresetSpec{InstanceSpec: corev1alpha1.InstanceSpec{
+			Spec: oecorev1.InstancePresetSpec{InstanceSpec: oecorev1.InstanceSpec{
 				ProviderRef: apicommon.ObjectRef{Name: "mysql"},
 			}},
 		}
@@ -283,16 +283,16 @@ func reviewJourneyObjects() []ctrlclient.Object {
 	namespace := func(name string) ctrlclient.Object {
 		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
 	}
-	spec := corev1alpha1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
+	spec := oecorev1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
 	instance := func(namespace, name string) ctrlclient.Object {
-		return &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
+		return &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: spec}
 	}
 	return []ctrlclient.Object{
 		namespace("default"), namespace("team-a"), namespace("team-b"), namespace("empty"),
 		instance("default", "my-db"), instance("default", "other-db"), instance("team-b", "db1"),
-		&corev1alpha1.InstancePreset{
+		&oecorev1.InstancePreset{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "small"},
-			Spec:       corev1alpha1.InstancePresetSpec{InstanceSpec: spec},
+			Spec:       oecorev1.InstancePresetSpec{InstanceSpec: spec},
 		},
 	}
 }
@@ -402,7 +402,7 @@ func TestCreateSelfAccessReview_ExpandIsReserved(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	require.Len(t, got.Items, 1)
 	require.NotNil(t, got.Items[0].Error)
-	assert.Equal(t, "InvalidRequest", got.Items[0].Error.Reason)
+	assert.Equal(t, "NotImplemented", got.Items[0].Error.Reason)
 	assert.Equal(t, "expand", deref(got.Items[0].Error.Field))
 }
 

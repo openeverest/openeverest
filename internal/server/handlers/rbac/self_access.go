@@ -19,9 +19,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // CreateSelfAccessReview answers, for each item, whether the caller may
@@ -49,8 +49,12 @@ func (h *rbacHandler) CreateSelfAccessReview(ctx context.Context, review *api.Se
 		return res, nil
 	}
 	r := &reviewer{authorizer: h.authorizer, user: user, presets: h.next}
+	results := r.reviewAll(ctx, review.Items)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("the self-access review was cancelled: %w", err)
+	}
 	res.Items = make([]api.SelfAccessReviewAnswer, 0, len(review.Items))
-	for i, result := range r.reviewAll(ctx, review.Items) {
+	for i, result := range results {
 		answer := oneVerdict(result.answer)
 		if answer.Error != nil && (answer.Error.Reason == reviewInternalError || answer.Error.Reason == reviewUnavailable) {
 			h.log.Errorf("Failed to answer review item %q of %s: %s", review.Items[i].Id, user.Subject, answer.Error.Message)
@@ -115,7 +119,7 @@ func (h *rbacHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
 
 // GetAuthorizationRevision answers with the caller's authorization
 // revision, from the policy snapshot ctx pins: the one the
-// Everest-Authz-Revision header of the response carries. It needs no
+// OpenEverest-Authz-Revision header of the response carries. It needs no
 // grant, and a plugin acting for the user gets its delegated token's own
 // revision. The answer has no revision when the authorizer computes none.
 func (h *rbacHandler) GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error) {

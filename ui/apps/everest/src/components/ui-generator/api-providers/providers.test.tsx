@@ -15,12 +15,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import rbacModel from '/src/static/model.conf?raw';
 import type { StorageClass } from 'shared-types/kubernetes.types';
-import {
-  initializeAuthorizerFetchLoop,
-  stopAuthorizerFetchLoop,
-} from 'utils/rbac';
 import { TestWrapper } from 'utils/test';
 import { UiGeneratorProvider } from '../ui-generator-context';
 import { type Component, FieldType, FormMode } from '../ui-generator.types';
@@ -34,22 +29,27 @@ import { Messages as DataSourceMessages } from './data-source-field/data-source-
 import { Messages } from './providers.messages';
 import './providers';
 
-// Only the network is mocked: the storageClasses provider, its query, the
-// default-class sort, the RBAC hook and the Casbin authorizer all run for real.
-const { mockGetStorageClasses, mockGetRBACPolicies } = vi.hoisted(() => ({
+const { mockGetStorageClasses, storageReview } = vi.hoisted(() => ({
   mockGetStorageClasses: vi.fn(),
-  mockGetRBACPolicies: vi.fn(),
+  storageReview: {
+    isAllowed: true,
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+    answerKind: 'scope',
+  },
 }));
 
 vi.mock('api/storageClassesApi', () => ({
   getStorageClassesFn: (cluster: string) => mockGetStorageClasses(cluster),
 }));
 
-vi.mock('api/policies', () => ({
-  getRBACPolicies: () => mockGetRBACPolicies(),
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+  isOperationReviewAvailable: () => storageReview.scope !== 'none',
+  useOperationReview: () => storageReview,
 }));
 
-const USER = 'dev';
 const FIELD = 'spec.storageClass';
 
 const ITEM: ComponentWithDataSource = {
@@ -74,12 +74,11 @@ const storageClass = (name: string, isDefault = false): StorageClass => ({
 });
 
 const givenPolicies = async (enabled: boolean, policies: string[][] = []) => {
-  mockGetRBACPolicies.mockResolvedValue({
-    enabled,
-    m: rbacModel,
-    p: policies.map((policy) => ['p', USER, ...policy]),
-  });
-  await initializeAuthorizerFetchLoop(USER);
+  storageReview.scope = !enabled
+    ? 'all'
+    : policies.some(([resource]) => resource === 'storage-classes')
+      ? 'some'
+      : 'none';
 };
 
 const SelectedValue = () => (
@@ -134,11 +133,6 @@ const renderStorageClassField = ({
 describe('storageClasses data source', () => {
   beforeEach(() => {
     mockGetStorageClasses.mockReset();
-    mockGetRBACPolicies.mockReset();
-  });
-
-  afterEach(() => {
-    stopAuthorizerFetchLoop();
   });
 
   it('preselects the default class even when the API lists it last', async () => {

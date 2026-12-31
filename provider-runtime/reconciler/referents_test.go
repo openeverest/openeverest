@@ -22,9 +22,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func TestReconcile_ProviderNotFound(t *testing.T) {
@@ -35,44 +35,44 @@ func TestReconcile_ProviderNotFound(t *testing.T) {
 	got, err := reconcileAndGet(t, r)
 	require.NoError(t, err)
 
-	c := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonProviderNotFound)
+	c := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonProviderNotFound)
 	assert.Equal(t, "provider test-provider not found", c.Message)
-	assert.Equal(t, v1alpha1.InstancePhasePending, got.Status.Phase)
+	assert.Equal(t, oecorev1.InstancePhasePending, got.Status.Phase)
 	assert.Zero(t, p.calls, "the provider must not be called")
-	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionFalse, v1alpha1.ReasonProviderNotFound)
+	requireCondition(t, got, oecorev1.ConditionReferencesResolved, metav1.ConditionFalse, oecorev1.ReasonProviderNotFound)
 }
 
 func TestReconcile_UserSecretNotFound(t *testing.T) {
 	t.Parallel()
 	p := &readyTestProvider{status: controller.Ready()}
-	provider := &v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
-	in := readyTestInstance(func(in *v1alpha1.Instance) {
+	provider := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}
+	in := readyTestInstance(func(in *oecorev1.Instance) {
 		in.Spec.UserSecretRef = &common.SecretRef{Name: "orders-users"}
 	})
 	r := newReadyTestReconciler(p, provider, in)
 
 	got, err := reconcileAndGet(t, r)
 	require.NoError(t, err)
-	c := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonUserSecretNotFound)
+	c := requireReady(t, got, metav1.ConditionFalse, oecorev1.ReasonUserSecretNotFound)
 	assert.Equal(t, "secret orders-users named by spec.userSecretRef not found in team-a", c.Message)
-	assert.Equal(t, v1alpha1.InstancePhasePending, got.Status.Phase)
+	assert.Equal(t, oecorev1.InstancePhasePending, got.Status.Phase)
 	assert.Zero(t, p.calls, "the provider must not be called")
-	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionFalse, v1alpha1.ReasonUserSecretNotFound)
+	requireCondition(t, got, oecorev1.ConditionReferencesResolved, metav1.ConditionFalse, oecorev1.ReasonUserSecretNotFound)
 
 	require.NoError(t, r.Create(t.Context(), &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders-users", Namespace: "team-a"},
 	}))
 	got, err = reconcileAndGet(t, r)
 	require.NoError(t, err)
-	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
 	assert.Equal(t, 1, p.calls)
-	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionTrue, v1alpha1.ReasonResolved)
+	requireCondition(t, got, oecorev1.ConditionReferencesResolved, metav1.ConditionTrue, oecorev1.ReasonResolved)
 }
 
 func TestInstancesForSecret(t *testing.T) {
 	t.Parallel()
-	withSecret := func(ns, provider, secret string) func(*v1alpha1.Instance) {
-		return func(in *v1alpha1.Instance) {
+	withSecret := func(ns, provider, secret string) func(*oecorev1.Instance) {
+		return func(in *oecorev1.Instance) {
 			in.Namespace = ns
 			in.Spec.ProviderRef.Name = provider
 			if secret != "" {
@@ -80,7 +80,7 @@ func TestInstancesForSecret(t *testing.T) {
 			}
 		}
 	}
-	named := func(name string, mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
+	named := func(name string, mutate func(*oecorev1.Instance)) *oecorev1.Instance {
 		in := readyTestInstance(mutate)
 		in.Name = name
 		return in

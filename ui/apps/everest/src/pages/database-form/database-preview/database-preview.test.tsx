@@ -18,7 +18,7 @@
 import React from 'react';
 import { screen, render, fireEvent, waitFor } from '@testing-library/react';
 import { FormProvider, useForm, useFormContext } from 'react-hook-form';
-import { DbType } from '@percona/types';
+import { DbType } from '@openeverest/types';
 import { TestWrapper } from 'utils/test';
 import { DatabasePreview } from './database-preview.tsx';
 import { DbWizardType } from '../database-form-schema.ts';

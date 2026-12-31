@@ -15,7 +15,7 @@
 import {expect, test} from '@fixtures'
 import {CliHelper} from '@helpers/cliHelper'
 import {APIRequestContext, APIResponse} from '@playwright/test'
-import {EVEREST_CI_NAMESPACE, TIMEOUTS} from '@root/constants';
+import {ABSENT_MONITORING_CLASS, EVEREST_CI_NAMESPACE, TIMEOUTS} from '@root/constants';
 import * as th from '@tests/utils/api';
 
 const secretName1 = 'test-secret-name-1'
@@ -721,7 +721,7 @@ test.describe.parallel('Secrets in use', () => {
     // The class need not exist: a destination uses the Secrets it names as soon as it is created.
     createDestination = async (request: APIRequestContext, name: string, ca: string) => {
       await th.checkError(await request.post(destinationsURL, {
-        data: {metadata: {name}, spec: {classRef: {name: 'pmm'}, tls: {ca: {secretKeyRef: {name: ca, key: 'ca.crt'}}}}},
+        data: {metadata: {name}, spec: {classRef: {name: ABSENT_MONITORING_CLASS}, tls: {ca: {secretKeyRef: {name: ca, key: 'ca.crt'}}}}},
       }))
     },
     deleteDestination = async (request: APIRequestContext, name: string) => {

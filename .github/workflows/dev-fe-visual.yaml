@@ -27,7 +27,7 @@ jobs:
       # and auth) is mocked at the network layer, so NO Kubernetes cluster or
       # Everest backend is needed — only the built UI served by Vite.
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
@@ -40,7 +40,7 @@ jobs:
           cd ui
           make init
           make build
-          pnpm --filter "@percona/everest" dev &
+          pnpm --filter "@openeverest/everest" dev &
           # Wait for the Vite dev server to serve the SPA. No backend is needed:
           # the visual suite intercepts every /v1 call before it leaves the page.
           timeout 120 bash -c 'until curl -sf http://localhost:3000 >/dev/null; do sleep 2; done'
@@ -54,15 +54,15 @@ jobs:
       - name: Run visual screenshot tests
         shell: bash
         env:
-          EVEREST_URL: "http://localhost:3000"
+          OPENEVEREST_URL: "http://localhost:3000"
         run: |
           cd ui
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.update_baselines }}" = "true" ]; then
             echo "Regenerating baseline screenshots (update mode)"
-            pnpm --filter "@percona/everest" e2e:visual:update
+            pnpm --filter "@openeverest/everest" e2e:visual:update
           else
             echo "Comparing against committed baseline screenshots"
-            pnpm --filter "@percona/everest" e2e:visual
+            pnpm --filter "@openeverest/everest" e2e:visual
           fi
 
       - name: Upload regenerated baselines

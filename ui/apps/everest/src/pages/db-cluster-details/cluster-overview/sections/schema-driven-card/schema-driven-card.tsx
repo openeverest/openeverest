@@ -18,7 +18,7 @@ import {
   EditIconButton,
   KeyValueSummary,
   OverviewCard,
-} from '@percona/ui-lib';
+} from '@openeverest/ui-lib';
 import type { SchemaDrivenCardProps } from './schema-driven-card.types';
 import { segmentCardFields } from './schema-driven-card.utils';
 import OverviewSectionRow from '../../overview-section-row';
@@ -79,7 +79,7 @@ const SchemaDrivenCard = ({
               loading={loading}
             >
               {segment.fields.map((field) =>
-                field.mapEntries ? (
+                field.entries ? (
                   <OverviewSectionRow
                     key={`${card.key}:${field.path}`}
                     label={field.label}
@@ -87,7 +87,7 @@ const SchemaDrivenCard = ({
                       // The count takes the text style of its row.
                       <Typography variant="body2" component="div">
                         <KeyValueSummary
-                          entries={field.mapEntries}
+                          entries={field.entries}
                           label={field.label}
                           dataTestId={`${card.key}-${field.path}`}
                         />

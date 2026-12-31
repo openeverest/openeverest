@@ -23,13 +23,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListBackups returns backups in the namespace that match all provided filters.
 // Filters are evaluated server-side via the CRD's selectable fields.
-func (h *k8sHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
+func (h *k8sHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1.BackupList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func (h *k8sHandler) ListBackups(ctx context.Context, cluster, namespace string,
 }
 
 // GetBackup returns backup that matches the criteria.
-func (h *k8sHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error) {
+func (h *k8sHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1.Backup, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -70,7 +70,7 @@ func (h *k8sHandler) GetBackup(ctx context.Context, cluster, namespace, name str
 }
 
 // CreateBackup creates a backup.
-func (h *k8sHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+func (h *k8sHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1.Backup) (*backupv1.Backup, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (h *k8sHandler) DeleteBackup(ctx context.Context, cluster, namespace, name 
 	actorChanged := stampActor(ctx, backup)
 	policyChanged := false
 	if params != nil && params.DeletionPolicy != nil {
-		policy := backupv1alpha1.BackupDeletionPolicy(*params.DeletionPolicy)
+		policy := backupv1.BackupDeletionPolicy(*params.DeletionPolicy)
 		if backup.Spec.DeletionPolicy != policy {
 			backup.Spec.DeletionPolicy = policy
 			policyChanged = true

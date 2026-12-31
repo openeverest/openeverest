@@ -6,6 +6,9 @@ metadata:
 spec:
   # Two impersonated users may write MonitoringDestinations: no-secrets may
   # get no Secret, credentials-only may get pmm-credentials but not pmm-ca.
+  # The same policy covers the user Secret an Instance names: two more users
+  # may write Instances, instance-writer may get no Secret, users-owner may
+  # get db-users.
   steps:
   - name: setup
     try:
@@ -81,7 +84,7 @@ spec:
     # Created by the test's own identity, which may get every Secret.
     - apply:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: shared
@@ -99,13 +102,87 @@ spec:
                   key: ca.crt
             parameters:
               url: https://pmm.example.com
+    - apply:
+        resource:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: db-users
+          stringData:
+            MONGODB_DATABASE_ADMIN_USER: databaseAdmin
+            MONGODB_DATABASE_ADMIN_PASSWORD: not-a-password
+    - apply:
+        resource:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: instance-editor
+          rules:
+          - apiGroups: ["core.openeverest.io"]
+            resources: ["instances"]
+            verbs: ["get", "list", "watch", "create", "update", "patch"]
+    - apply:
+        resource:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: users-reader
+          rules:
+          - apiGroups: [""]
+            resources: ["secrets"]
+            resourceNames: ["db-users"]
+            verbs: ["get"]
+    - apply:
+        resource:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: instance-editors
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: instance-editor
+          subjects:
+          - apiGroup: rbac.authorization.k8s.io
+            kind: User
+            name: instance-writer
+          - apiGroup: rbac.authorization.k8s.io
+            kind: User
+            name: users-owner
+    - apply:
+        resource:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: users-readers
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: users-reader
+          subjects:
+          - apiGroup: rbac.authorization.k8s.io
+            kind: User
+            name: users-owner
+    # Created by the test's own identity, which may get every Secret.
+    - apply:
+        resource:
+          apiVersion: core.openeverest.io/v1
+          kind: Instance
+          metadata:
+            name: seeded
+          spec:
+            providerRef:
+              name: secret-reference-test
+            version: "8.0"
+            userSecretRef:
+              name: db-users
 
   - name: creating-a-reference-needs-get-on-the-secret
     try:
     - script:
         content: |
           kubectl create -n $NAMESPACE --as=no-secrets -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: borrowed
@@ -123,7 +200,7 @@ spec:
     - script:
         content: |
           kubectl create -n $NAMESPACE --as=no-secrets -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: borrowed-ca
@@ -143,7 +220,7 @@ spec:
     - script:
         content: |
           kubectl create -n $NAMESPACE --as=credentials-only -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: borrowed-ca
@@ -165,13 +242,13 @@ spec:
           (contains($stderr, 'you need get on Secret pmm-ca to reference it or to change an object that uses it')): true
     - error:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: borrowed
     - error:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: borrowed-ca
@@ -182,7 +259,7 @@ spec:
     - script:
         content: |
           kubectl create -n $NAMESPACE --as=no-secrets -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: anonymous
@@ -198,7 +275,7 @@ spec:
     - script:
         content: |
           kubectl create -n $NAMESPACE --as=credentials-only -f - <<'EOF'
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: own
@@ -226,7 +303,7 @@ spec:
           ($error): ~
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: shared
@@ -251,7 +328,7 @@ spec:
           (contains($stderr, 'you need get on Secret pmm-ca to reference it or to change an object that uses it')): true
     - assert:
         resource:
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: shared
@@ -267,10 +344,97 @@ spec:
         check:
           ($error): ~
 
+  - name: an-instance-user-secret-needs-get-on-the-secret
+    try:
+    - script:
+        content: |
+          kubectl create -n $NAMESPACE --as=instance-writer -f - <<'EOF'
+          apiVersion: core.openeverest.io/v1
+          kind: Instance
+          metadata:
+            name: borrowed-users
+          spec:
+            providerRef:
+              name: secret-reference-test
+            userSecretRef:
+              name: db-users
+          EOF
+        check:
+          ($error != null): true
+          (contains($stderr, 'you need get on Secret db-users to reference it')): true
+    - error:
+        resource:
+          apiVersion: core.openeverest.io/v1
+          kind: Instance
+          metadata:
+            name: borrowed-users
+    - script:
+        content: |
+          kubectl create -n $NAMESPACE --as=users-owner -f - <<'EOF'
+          apiVersion: core.openeverest.io/v1
+          kind: Instance
+          metadata:
+            name: own-users
+          spec:
+            providerRef:
+              name: secret-reference-test
+            userSecretRef:
+              name: db-users
+          EOF
+        check:
+          ($error): ~
+    # Without a user Secret the provider generates the credentials.
+    - script:
+        content: |
+          kubectl create -n $NAMESPACE --as=instance-writer -f - <<'EOF'
+          apiVersion: core.openeverest.io/v1
+          kind: Instance
+          metadata:
+            name: generated-users
+          spec:
+            providerRef:
+              name: secret-reference-test
+          EOF
+        check:
+          ($error): ~
+
+  - name: only-setting-an-instance-user-secret-needs-get
+    try:
+    # The reference is immutable once set, and the rest of the spec does not
+    # move the credentials, so a spec change that keeps it is admitted.
+    - script:
+        content: kubectl patch instance seeded -n $NAMESPACE --as=instance-writer --type=merge -p '{"spec":{"version":"8.4"}}'
+        check:
+          ($error): ~
+    - assert:
+        resource:
+          apiVersion: core.openeverest.io/v1
+          kind: Instance
+          metadata:
+            name: seeded
+          spec:
+            version: "8.4"
+            userSecretRef:
+              name: db-users
+    # Setting the reference on an Instance created without one is checked.
+    - script:
+        content: kubectl patch instance generated-users -n $NAMESPACE --as=instance-writer --type=merge -p '{"spec":{"userSecretRef":{"name":"db-users"}}}'
+        check:
+          ($error != null): true
+          (contains($stderr, 'you need get on Secret db-users to reference it')): true
+    - assert:
+        resource:
+          apiVersion: core.openeverest.io/v1
+          kind: Instance
+          metadata:
+            name: generated-users
+          spec:
+            (userSecretRef == null): true
+
   catch:
   - script:
-      content: kubectl get monitoringdestinations,roles,rolebindings -n $NAMESPACE -o yaml
+      content: kubectl get monitoringdestinations,instances,roles,rolebindings -n $NAMESPACE -o yaml
   - podLogs:
-      namespace: openeverest-system
+      namespace: ($values.coreNamespace)
       selector: control-plane=controller-manager
       tail: 100
