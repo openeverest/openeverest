@@ -32,6 +32,10 @@ export type BackupListFilter = NonNullable<
   HttpApi.operations['listBackups']['parameters']['query']
 >;
 
+export type BackupClassFilters = NonNullable<
+  HttpApi.operations['listBackupClasses']['parameters']['query']
+>;
+
 export type InstanceSchedule = NonNullable<
   NonNullable<
     NonNullable<
@@ -87,20 +91,4 @@ export type BackupClassUiSchemaSections = {
   backup?: Section;
   pitr?: Section;
   restore?: Section;
-};
-
-export type DatabaseClusterPitrPayload =
-  | {
-      earliestDate: string;
-      latestDate: string;
-      latestBackupName: string;
-      gaps: boolean;
-    }
-  | Record<string, never>;
-
-export type DatabaseClusterPitr = {
-  earliestDate: Date;
-  latestDate: Date;
-  latestBackupName: string;
-  gaps: boolean;
 };

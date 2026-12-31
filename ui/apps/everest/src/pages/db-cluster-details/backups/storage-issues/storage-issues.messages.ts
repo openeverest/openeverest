@@ -27,10 +27,10 @@ export const Messages = {
     BackupStorageLocationChanged:
       "The storage now points to another location than the one this instance's backups are in.",
     UnsupportedParameter:
-      "The database engine doesn't support one of the storage's settings.",
+      "The provider doesn't support one of the storage's settings.",
     ImplementationUnsupported:
-      "The database engine doesn't support the storage's implementation.",
+      "The provider doesn't support the storage's implementation.",
     TLSOptionUnsupported:
-      "The database engine doesn't support the storage's TLS settings.",
+      "The provider doesn't support the storage's TLS settings.",
   } satisfies Record<string, string>,
 };

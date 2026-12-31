@@ -15,6 +15,7 @@
 package rbac
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -28,19 +29,21 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
 	"github.com/openeverest/openeverest/v2/internal/controller/lifecycleevents"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func lifecycleEvent(namespace, object string) eventsv1.Event {
 	return eventsv1.Event{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: object + ".created"},
 		Regarding: corev1.ObjectReference{
-			APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Instance", Namespace: namespace, Name: object,
+			APIVersion: oecorev1.GroupVersion.String(), Kind: "Instance", Namespace: namespace, Name: object,
 		},
 	}
 }
@@ -99,32 +102,32 @@ var eventPolicyCases = []struct {
 func allLifecycleEvents() []eventsv1.Event {
 	provider := lifecycleEvent("", "my-provider")
 	provider.Namespace = "default"
-	provider.Regarding.APIVersion = corev1alpha1.GroupVersion.String()
+	provider.Regarding.APIVersion = oecorev1.GroupVersion.String()
 	provider.Regarding.Kind = "Provider"
 	provider.Regarding.Namespace = ""
 	return []eventsv1.Event{
 		lifecycleEvent("team-a", "db1"),
 		lifecycleEvent("team-b", "db2"),
 		provider,
-		lifecycleEvent("everest-system", "my-plugin"),
+		lifecycleEvent("openeverest-system", "my-plugin"),
 	}
 }
 
 func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 	t.Parallel()
 
-	events := []eventsv1.Event{
+	evs := []eventsv1.Event{
 		lifecycleEvent("team-a", "db1"),
 		{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "prod-provider.created"},
 			Regarding: corev1.ObjectReference{
-				APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Provider", Name: "prod-provider",
+				APIVersion: oecorev1.GroupVersion.String(), Kind: "Provider", Name: "prod-provider",
 			},
 		},
 		{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "prod-plugin.created"},
 			Regarding: corev1.ObjectReference{
-				APIVersion: extensionsv1alpha1.GroupVersion.String(), Kind: "Plugin", Name: "prod-plugin",
+				APIVersion: extensionsv1.GroupVersion.String(), Kind: "Plugin", Name: "prod-plugin",
 			},
 		},
 		{
@@ -132,8 +135,8 @@ func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 			Regarding:  corev1.ObjectReference{APIVersion: "v1", Kind: "Namespace", Name: "team-a"},
 		},
 		{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "everest-system", Name: "alice.login"},
-			Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "everest-system", Name: "alice"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "openeverest-system", Name: "alice.login"},
+			Regarding:  corev1.ObjectReference{Kind: "User", Namespace: "openeverest-system", Name: "alice"},
 		},
 		{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "widget.created"},
@@ -187,12 +190,152 @@ func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
 			next := &handlers.MockHandler{}
 			next.On("ListEvents", mock.Anything, "prod", mock.Anything, int64(100), "").
-				Return(&eventsv1.EventList{Items: events}, nil)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+				Return(&eventsv1.EventList{Items: evs}, nil)
+			h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
+
+			list, err := h.ListEvents(ctx, "prod", nil, 100, "")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, eventNames(list.Items))
+		})
+	}
+}
+
+// backupEvent returns an event about the Backup or Restore name in team-a, with the
+// instance and storage annotations the recorder writes when they are not empty.
+func backupEvent(kind, name, instance, storage string) eventsv1.Event {
+	annotations := make(map[string]string)
+	if instance != "" {
+		annotations[events.AnnotationInstance] = instance
+	}
+	if storage != "" {
+		annotations[events.AnnotationBackupStorage] = storage
+	}
+	return eventsv1.Event{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "team-a", Name: name + "." + strings.ToLower(kind), Annotations: annotations,
+		},
+		Regarding: corev1.ObjectReference{
+			APIVersion: backupv1.GroupVersion.String(), Kind: kind, Namespace: "team-a", Name: name,
+		},
+	}
+}
+
+func TestRBAC_ListEventsAuthorizesBackupsAndRestoresOnTheirInstance(t *testing.T) {
+	t.Parallel()
+
+	evs := []eventsv1.Event{
+		backupEvent("Backup", "b1", "orders", "s3-a"),
+		backupEvent("Restore", "r1", "orders", ""),
+		// Named like the orders Instance, but belong to payments.
+		backupEvent("Backup", "orders", "payments", "s3-a"),
+		backupEvent("Restore", "orders", "payments", ""),
+		// External backups belong to no Instance.
+		backupEvent("Backup", "ext1", "", "s3-a"),
+		backupEvent("Backup", "ext2", "", "s3-b"),
+		// Recorded before events named the storage.
+		backupEvent("Backup", "ext3", "", ""),
+		// Restores always name their Instance; one that doesn't isn't keyed on its own name.
+		backupEvent("Restore", "orphan", "", ""),
+	}
+	cases := []struct {
+		name   string
+		policy string
+		want   []string
+	}{
+		{
+			name:   "admin reads every event",
+			policy: newPolicy("g, bob, role:admin"),
+			want: []string{
+				"b1.backup", "r1.restore", "orders.backup", "orders.restore",
+				"ext1.backup", "ext2.backup", "ext3.backup", "orphan.restore",
+			},
+		},
+		{
+			name: "instance grant reads the events of that instance's backups and restores",
+			policy: newPolicy(
+				"p, role:test, backups, read-events, prod/team-a/orders",
+				"p, role:test, restores, read-events, prod/team-a/orders",
+				"g, bob, role:test",
+			),
+			want: []string{"b1.backup", "r1.restore"},
+		},
+		{
+			name:   "instance grant reads no backup named like the instance",
+			policy: newPolicy("p, role:test, backups, read-events, prod/team-a/payments", "g, bob, role:test"),
+			want:   []string{"orders.backup"},
+		},
+		{
+			name:   "grant on a backup's own name reads nothing",
+			policy: newPolicy("p, role:test, backups, read-events, prod/team-a/b1", "g, bob, role:test"),
+			want:   []string{},
+		},
+		{
+			name:   "restores grant reads no backup events",
+			policy: newPolicy("p, role:test, restores, read-events, prod/team-a/orders", "g, bob, role:test"),
+			want:   []string{"r1.restore"},
+		},
+		{
+			name:   "namespace-wide grant without storage read reads no external backup",
+			policy: newPolicy("p, role:test, backups, read-events, prod/team-a/*", "g, bob, role:test"),
+			want:   []string{"b1.backup", "orders.backup"},
+		},
+		{
+			name: "namespace-wide grant with storage read reads the external backups in that storage",
+			policy: newPolicy(
+				"p, role:test, backups, read-events, prod/team-a/*",
+				"p, role:test, backup-storages, read, prod/team-a/s3-a",
+				"g, bob, role:test",
+			),
+			want: []string{"b1.backup", "orders.backup", "ext1.backup"},
+		},
+		{
+			name: "external backup without a recorded storage needs read on every storage",
+			policy: newPolicy(
+				"p, role:test, backups, read-events, prod/team-a/*",
+				"p, role:test, backup-storages, read, prod/team-a/*",
+				"g, bob, role:test",
+			),
+			want: []string{"b1.backup", "orders.backup", "ext1.backup", "ext2.backup", "ext3.backup"},
+		},
+		{
+			name: "instance grant with storage read reads no external backup",
+			policy: newPolicy(
+				"p, role:test, backups, read-events, prod/team-a/orders",
+				"p, role:test, backup-storages, read, prod/team-a/*",
+				"g, bob, role:test",
+			),
+			want: []string{"b1.backup"},
+		},
+		{
+			name:   "restore without an instance needs the namespace-wide grant",
+			policy: newPolicy("p, role:test, restores, read-events, prod/team-a/*", "g, bob, role:test"),
+			want:   []string{"r1.restore", "orders.restore", "orphan.restore"},
+		},
+		{
+			name: "grant on another namespace reads nothing",
+			policy: newPolicy(
+				"p, role:test, backups, read-events, prod/team-b/*",
+				"p, role:test, restores, read-events, prod/team-b/*",
+				"p, role:test, backup-storages, read, prod/team-b/*",
+				"g, bob, role:test",
+			),
+			want: []string{},
+		},
+	}
+	ctx := testUserContext(rbac.User{Subject: "bob"})
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			require.NoError(t, err)
+			next := &handlers.MockHandler{}
+			next.On("ListEvents", mock.Anything, "prod", mock.Anything, int64(100), "").
+				Return(&eventsv1.EventList{Items: evs}, nil)
+			h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 			list, err := h.ListEvents(ctx, "prod", nil, 100, "")
 			require.NoError(t, err)
@@ -208,12 +351,12 @@ func TestRBAC_ListEvents(t *testing.T) {
 	for _, tc := range eventPolicyCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
 			next := &handlers.MockHandler{}
 			next.On("ListEvents", mock.Anything, "prod", mock.Anything, int64(100), "").
 				Return(&eventsv1.EventList{Items: allLifecycleEvents()}, nil)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 			list, err := h.ListEvents(ctx, "prod", nil, 100, "")
 			require.NoError(t, err)
@@ -229,12 +372,12 @@ func TestRBAC_WatchEvents(t *testing.T) {
 	for _, tc := range eventPolicyCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
 			source := watch.NewFake()
 			next := &handlers.MockHandler{}
 			next.On("WatchEvents", mock.Anything, "prod", mock.Anything, "42").Return(source, nil)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 			w, err := h.WatchEvents(ctx, "prod", nil, "42")
 			require.NoError(t, err)
@@ -277,9 +420,9 @@ func TestEventResourcesCoverRecordedKinds(t *testing.T) {
 	for _, kind := range lifecycleevents.DefaultKinds() {
 		gvk, err := apiutil.GVKForObject(kind.New(), scheme)
 		require.NoError(t, err)
-		resource, ok := eventResources[gvk.GroupKind()]
-		if assert.True(t, ok, "no RBAC resource for %s", gvk.GroupKind()) {
-			assert.Contains(t, rbac.AllResources, resource)
+		rule, ok := eventRules[gvk.GroupKind()]
+		if assert.True(t, ok, "no RBAC rule for %s", gvk.GroupKind()) {
+			assert.Contains(t, rbac.AllResources, rule.resource)
 		}
 	}
 }

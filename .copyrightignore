@@ -12,7 +12,12 @@ client/crds.gen.go
 client/everest-client.gen.go
 internal/server/api/crds.gen.go
 internal/server/handlers/mock_handler.go
-pkg/rbac/mocks/i_enforcer.go
-pkg/rbac/resources.gen.go
+internal/rbac/requirements.gen.go
+internal/rbac/resources.gen.go
+ui/api/authz.gen.ts
 ui/api/crds.gen.types.ts
 ui/api/http-api.types.ts
+
+# The provider-sdk scaffold: its files become a provider author's own, under
+# whatever license the author chooses.
+/provider-sdk/internal/scaffold/_template/**

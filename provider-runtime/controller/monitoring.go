@@ -25,26 +25,26 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
 )
 
 // ResolvedBinding is one MonitoringBinding of the Instance with the objects
 // it references resolved.
 type ResolvedBinding struct {
-	Binding *monitoringv1alpha1.MonitoringBinding
+	Binding *monitoringv1.MonitoringBinding
 	// Destination is nil when the referenced MonitoringDestination does not
 	// exist.
-	Destination *monitoringv1alpha1.MonitoringDestination
+	Destination *monitoringv1.MonitoringDestination
 	// Class is nil while the binding has no class or the class does not
 	// exist.
-	Class *monitoringv1alpha1.MonitoringClass
+	Class *monitoringv1.MonitoringClass
 	// Entry is the matching Instance.spec.monitoring.destinations[] entry,
 	// nil when the entry was removed and the binding is about to be deleted.
-	Entry *v1alpha1.InstanceMonitoringDestination
+	Entry *oecorev1.InstanceMonitoringDestination
 	// Apply is true when the binding is ProviderManaged, its entry is still
 	// listed and names the binding's destination, it is Accepted for its
 	// current generation and its destination and class exist: the provider
@@ -55,7 +55,7 @@ type ResolvedBinding struct {
 }
 
 // Mode returns the binding's execution mode, empty until core resolves it.
-func (b ResolvedBinding) Mode() v1alpha1.MonitoringExecutionMode {
+func (b ResolvedBinding) Mode() oecorev1.MonitoringExecutionMode {
 	return b.Binding.Spec.ExecutionMode
 }
 
@@ -96,7 +96,7 @@ func (c *Context) MonitoringCredentials(rb ResolvedBinding) (string, map[string]
 
 // bindingResult is a per-binding outcome staged during Sync.
 type bindingResult struct {
-	reason  monitoringv1alpha1.ConfiguredReason
+	reason  monitoringv1.ConfiguredReason
 	message string
 }
 
@@ -107,7 +107,7 @@ func (c *Context) MonitoringBindings() ([]ResolvedBinding, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries := make(map[string]*v1alpha1.InstanceMonitoringDestination)
+	entries := make(map[string]*oecorev1.InstanceMonitoringDestination)
 	if c.in.Spec.Monitoring != nil {
 		for i := range c.in.Spec.Monitoring.Destinations {
 			entries[c.in.Spec.Monitoring.Destinations[i].Name] = &c.in.Spec.Monitoring.Destinations[i]
@@ -119,23 +119,23 @@ func (c *Context) MonitoringBindings() ([]ResolvedBinding, error) {
 		b := &bindings[i]
 		rb := ResolvedBinding{
 			Binding: b,
-			Entry:   entries[b.Labels[monitoringv1alpha1.BindingEntryLabel]],
+			Entry:   entries[b.Labels[monitoringv1.BindingEntryLabel]],
 		}
-		dst := &monitoringv1alpha1.MonitoringDestination{}
+		dst := &monitoringv1.MonitoringDestination{}
 		if err := c.client.Get(c.ctx, client.ObjectKey{Namespace: b.Namespace, Name: b.Spec.DestinationRef.Name}, dst); err == nil {
 			rb.Destination = dst
 		} else if !apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("get MonitoringDestination %q: %w", b.Spec.DestinationRef.Name, err)
 		}
 		if b.Spec.ClassRef != nil {
-			class := &monitoringv1alpha1.MonitoringClass{}
+			class := &monitoringv1.MonitoringClass{}
 			if err := c.client.Get(c.ctx, client.ObjectKey{Name: b.Spec.ClassRef.Name}, class); err == nil {
 				rb.Class = class
 			} else if !apierrors.IsNotFound(err) {
 				return nil, fmt.Errorf("get MonitoringClass %q: %w", b.Spec.ClassRef.Name, err)
 			}
 		}
-		rb.Apply = b.Spec.ExecutionMode == v1alpha1.MonitoringExecutionModeProviderManaged && rb.Entry != nil &&
+		rb.Apply = b.Spec.ExecutionMode == oecorev1.MonitoringExecutionModeProviderManaged && rb.Entry != nil &&
 			kindDefaulted(b.Spec.DestinationRef) == kindDefaulted(rb.Entry.DestinationRef) &&
 			contractmonitoring.IsAccepted(b) && rb.Destination != nil && rb.Class != nil
 		out = append(out, rb)
@@ -185,13 +185,13 @@ func (r Requirement) Else(current bool) bool {
 	return current
 }
 
-// RequiredSources is what the Instance's metrics source policy and the
-// classes bound to it need from it.
+// RequiredSources is what the Instance's source policies and the classes
+// bound to it need from it.
 // Bindings whose entry was removed from spec.monitoring.destinations are
 // ignored: only removing the entry removes what it asked for.
 type RequiredSources struct {
 	// Metrics is Required when spec.monitoring.sources.metrics.policy is
-	// Always or an ExtensionManaged binding's class requires metrics.
+	// Always or an ExtensionManaged binding's class consumes metrics.
 	// Acceptance is deliberately not looked at: a binding that is
 	// not Accepted still records that the user asked for metrics, and the
 	// exporter must not flap with it. Otherwise it is Unresolved while an
@@ -202,6 +202,12 @@ type RequiredSources struct {
 	// requires connections; the provider then publishes connection
 	// endpoints and the monitor credential. Resolved like Metrics.
 	Connections Requirement
+	// Logs is Required when spec.monitoring.sources.logs.policy is Always or
+	// an ExtensionManaged binding's class consumes logs; the provider then
+	// runs the tailers of its logs: Sidecar component types. The streams
+	// being written, Native ones included, are published whatever the
+	// value. Resolved like Metrics.
+	Logs Requirement
 	// Integrations has one key per integration the Provider declares in
 	// spec.monitoring.integrations or the provider returns from
 	// MonitoringIntegrations. An integration is Required while one of its
@@ -217,7 +223,7 @@ type RequiredSources struct {
 
 // RequiredSources tells the provider which sources and integrations the
 // Instance needs, so it runs exporters and agents only while the metrics
-// source policy or a bound class asks for them.
+// source policy or a bound class consumes them.
 func (c *Context) RequiredSources() (RequiredSources, error) {
 	bindings, err := c.MonitoringBindings()
 	if err != nil {
@@ -227,18 +233,27 @@ func (c *Context) RequiredSources() (RequiredSources, error) {
 	if err != nil {
 		return RequiredSources{}, err
 	}
-	var entries []v1alpha1.InstanceMonitoringDestination
+	var entries []oecorev1.InstanceMonitoringDestination
 	if c.in.Spec.Monitoring != nil {
 		entries = c.in.Spec.Monitoring.Destinations
 	}
 	metrics := Required
-	if c.in.GetMetricsSourcePolicy() != v1alpha1.MonitoringSourcePolicyAlways {
-		metrics = sourceRequirement(bindings, entries, func(r monitoringv1alpha1.SourceRequirements) bool { return r.Metrics })
+	if c.in.GetMetricsSourcePolicy() != oecorev1.MonitoringSourcePolicyAlways {
+		metrics = sourceRequirement(bindings, entries, func(em *monitoringv1.ExtensionManagedFulfilment) bool {
+			return em.EffectiveSignals().Metrics != nil
+		})
+	}
+	logs := Required
+	if c.in.GetLogsSourcePolicy() != oecorev1.MonitoringSourcePolicyAlways {
+		logs = sourceRequirement(bindings, entries, func(em *monitoringv1.ExtensionManagedFulfilment) bool {
+			return em.EffectiveSignals().Logs != nil
+		})
 	}
 	return RequiredSources{
 		Metrics: metrics,
-		Connections: sourceRequirement(bindings, entries, func(r monitoringv1alpha1.SourceRequirements) bool {
-			return r.Connection
+		Logs:    logs,
+		Connections: sourceRequirement(bindings, entries, func(em *monitoringv1.ExtensionManagedFulfilment) bool {
+			return em.Requires.Connection != nil
 		}),
 		Integrations: integrationRequirements(c.knownIntegrations(spec), bindings, entries),
 	}, nil
@@ -246,8 +261,8 @@ func (c *Context) RequiredSources() (RequiredSources, error) {
 
 func sourceRequirement(
 	bindings []ResolvedBinding,
-	entries []v1alpha1.InstanceMonitoringDestination,
-	requires func(monitoringv1alpha1.SourceRequirements) bool,
+	entries []oecorev1.InstanceMonitoringDestination,
+	needs func(em *monitoringv1.ExtensionManagedFulfilment) bool,
 ) Requirement {
 	resolved := make(map[string]bool)
 	for _, rb := range bindings {
@@ -255,14 +270,14 @@ func sourceRequirement(
 			continue
 		}
 		switch rb.Mode() {
-		case v1alpha1.MonitoringExecutionModeProviderManaged:
+		case oecorev1.MonitoringExecutionModeProviderManaged:
 			resolved[rb.Entry.Name] = true
-		case v1alpha1.MonitoringExecutionModeExtensionManaged:
+		case oecorev1.MonitoringExecutionModeExtensionManaged:
 			if rb.Class == nil {
 				continue
 			}
 			resolved[rb.Entry.Name] = true
-			if em := rb.Class.Spec.ExtensionManaged; em != nil && requires(em.Requires) {
+			if em := rb.Class.Spec.ExtensionManaged; em != nil && needs(em) {
 				return Required
 			}
 		}
@@ -273,16 +288,16 @@ func sourceRequirement(
 	return NotRequired
 }
 
-func integrationRequirements(integrations map[string]Requirement, bindings []ResolvedBinding, entries []v1alpha1.InstanceMonitoringDestination) map[string]Requirement {
+func integrationRequirements(integrations map[string]Requirement, bindings []ResolvedBinding, entries []oecorev1.InstanceMonitoringDestination) map[string]Requirement {
 	resolved := make(map[string]bool)
 	for _, rb := range bindings {
 		if rb.Entry == nil {
 			continue
 		}
 		switch rb.Mode() {
-		case v1alpha1.MonitoringExecutionModeExtensionManaged:
+		case oecorev1.MonitoringExecutionModeExtensionManaged:
 			resolved[rb.Entry.Name] = true
-		case v1alpha1.MonitoringExecutionModeProviderManaged:
+		case oecorev1.MonitoringExecutionModeProviderManaged:
 			if rb.Class == nil {
 				continue
 			}
@@ -311,7 +326,7 @@ func integrationRequirements(integrations map[string]Requirement, bindings []Res
 
 // knownIntegrations returns the integrations the Provider declares or the
 // provider renders, all NotRequired.
-func (c *Context) knownIntegrations(spec *v1alpha1.ProviderSpec) map[string]Requirement {
+func (c *Context) knownIntegrations(spec *oecorev1.ProviderSpec) map[string]Requirement {
 	integrations := make(map[string]Requirement)
 	if spec.Monitoring != nil {
 		for name := range spec.Monitoring.Integrations {
@@ -325,8 +340,8 @@ func (c *Context) knownIntegrations(spec *v1alpha1.ProviderSpec) map[string]Requ
 }
 
 // anyUnresolved reports whether an entry has no binding in resolved.
-func anyUnresolved(entries []v1alpha1.InstanceMonitoringDestination, resolved map[string]bool) bool {
-	return slices.ContainsFunc(entries, func(e v1alpha1.InstanceMonitoringDestination) bool { return !resolved[e.Name] })
+func anyUnresolved(entries []oecorev1.InstanceMonitoringDestination, resolved map[string]bool) bool {
+	return slices.ContainsFunc(entries, func(e oecorev1.InstanceMonitoringDestination) bool { return !resolved[e.Name] })
 }
 
 // SetMonitoringIntegrations records the integrations the provider renders,
@@ -340,7 +355,7 @@ func (c *Context) SetMonitoringIntegrations(names ...string) {
 // binding, keyed by binding name. After Sync the runtime writes it on the
 // binding's Configured condition with the status the reason implies; it never
 // fails Sync. Bindings without a staged result are reported Configured.
-func (c *Context) SetMonitoringBindingResult(bindingName string, reason monitoringv1alpha1.ConfiguredReason, message string) {
+func (c *Context) SetMonitoringBindingResult(bindingName string, reason monitoringv1.ConfiguredReason, message string) {
 	if c.monitoringResults == nil {
 		c.monitoringResults = make(map[string]bindingResult)
 	}
@@ -349,7 +364,7 @@ func (c *Context) SetMonitoringBindingResult(bindingName string, reason monitori
 
 // MonitoringBindingResult returns the result staged for a binding, if any
 // (used internally by the reconciler).
-func (c *Context) MonitoringBindingResult(bindingName string) (monitoringv1alpha1.ConfiguredReason, string, bool) {
+func (c *Context) MonitoringBindingResult(bindingName string) (monitoringv1.ConfiguredReason, string, bool) {
 	r, ok := c.monitoringResults[bindingName]
 	return r.reason, r.message, ok
 }
@@ -393,11 +408,11 @@ func (c *Context) MonitoringPodAnnotations(component string) (map[string]string,
 }
 
 func contributesPodMetadata(rb ResolvedBinding) bool {
-	if rb.Entry == nil || rb.Mode() != v1alpha1.MonitoringExecutionModeExtensionManaged ||
+	if rb.Entry == nil || rb.Mode() != oecorev1.MonitoringExecutionModeExtensionManaged ||
 		rb.Class == nil || rb.Class.Spec.ExtensionManaged == nil || rb.Class.Spec.ExtensionManaged.PodMetadata == nil {
 		return false
 	}
-	accepted := meta.FindStatusCondition(rb.Binding.Status.Conditions, monitoringv1alpha1.MonitoringBindingConditionAccepted)
+	accepted := meta.FindStatusCondition(rb.Binding.Status.Conditions, monitoringv1.MonitoringBindingConditionAccepted)
 	rejected := accepted != nil && accepted.Status == metav1.ConditionFalse && accepted.ObservedGeneration == rb.Binding.Generation
 	return !rejected
 }

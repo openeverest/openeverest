@@ -32,6 +32,19 @@ export interface paths {
          *       disabled in the IdP loses access at the latest 5 minutes plus one access JWT lifetime
          *       later.
          *
+         *       The same grant with `subject_token_type` `urn:ietf:params:oauth:token-type:jwt`
+         *       exchanges the projected, pod-bound Kubernetes ServiceAccount token of an in-cluster
+         *       plugin daemon for the plugin's own access JWT (spec 005 §4.12). It works whether or not
+         *       OIDC is configured, and has its own rate limit. The server verifies the token with a
+         *       Kubernetes TokenReview for the installation's workload-token audience, requires it to
+         *       be bound to a pod, and resolves its ServiceAccount to the one enabled Plugin whose
+         *       `spec.access.workload.serviceAccountRef` names it; the pod and ServiceAccount must
+         *       still exist with the UIDs the token was issued for. The access JWT identifies
+         *       `plugin:<cluster>/<name>`, is bound to the Plugin's UID, lasts at most 15 minutes and
+         *       never outlives the exchanged token. No refresh token is issued: the daemon exchanges
+         *       its current projected token again. `subject_token_type` selects how `subject_token`
+         *       is verified; a token that fails verification is never tried as the other type.
+         *
          *     When `refresh_token_delivery` is set to `cookie`, the refresh token is returned in an
          *     `HttpOnly` cookie instead of the response body. For the `refresh_token` grant the
          *     refresh token may then be omitted from the request body; it is read from the cookie.
@@ -69,7 +82,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/permissions": {
+    "/self-access-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review what the caller may do
+         * @description Answers, for each item, whether the caller may perform an API operation, so a client decides what to render without evaluating policy itself (spec 013 §4.10).
+         *     Any authenticated caller may ask about itself; no grant is needed.
+         *     The answers are advisory: every request is still authorized when it is made.
+         *
+         *     An item names an `operation`, an `operationId` of this API or one of the pseudo-operations for actions with no endpoint of their own (`useSecret`, `usePlugin`, `createPlugin`, `readEvents`), and its `params`:
+         *     - the operation's path parameters;
+         *     - `name`, for a create;
+         *     - the role-named body fields the operation declares: `instance`, or `storage` for an External backup, as the owner; `sourceInstance`, and `sourceBackup` when the source is a backup, as the source of a clone or restore; `instancePreset` or `clusterInstancePreset` for a preset.
+         *
+         *     The answer depends on which params the item binds:
+         *     - An item that binds every param its check is keyed on gets a `decision`: `allowed`; `denied`, with `reasons`; `conditional`, allowed except that parts of the body need more, listed in `conditions`; or `error`, with `error`.
+         *     - An item that leaves one of them out asks about every object in that position and gets a `scope`: `all`, every object is allowed, each check the operation makes for the item's params being covered for the whole scope by a grant; `none`, no object can be allowed; or `some`, anything else, so ask per object. Only `all` and `none` are guarantees. An `all` or `some` answer lists in `conditions` the parts of the body not every object of the scope may set, each with its own `scope`: `none` when no object may, and `some` when it depends on the params left out, which a bound item then answers.
+         *
+         *     Every answer has exactly one of `decision` and `scope`: an item that can't be answered, whether or not it binds every param, is `decision: error`.
+         *
+         *     A `createInstance` scope that binds the namespace and names no preset also says, in `create`, whether the caller may create instances it builds (`full`), only exact copies of presets it can read (`presetOnly`), or neither. Which names it may use is answered by a bound item with a `name`.
+         *
+         *     The server answers from the params alone and reads nothing, except the presets an item names and, for a `create` mode, the presets of the cluster: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
+         *     An item that names a preset asks whether the caller may create an exact copy of it, with everything it pins. The server reads a request's presets after checking read on each, with one list per preset kind and cluster however many items name them, so a preset the caller can't read is `denied` like one that does not exist. A copy the caller may create only from the preset is `conditional`: editing any part of it needs `instances:create`, listed as a condition with no `field`.
+         *     `instances:create` opens the preset path too. A caller holding it has the copy checked as a create of it, so whatever the preset pins counts: a secret it seeds from, the destinations it sends to. When the create checks deny the copy, it is `conditional` if the preset path allows it, with what an edit needs from the caller's own grants as conditions, and `denied` as the create checks deny it if the preset path denies it too. On every path a preset is read, and one the caller can't read is `denied`.
+         *     An item that seeds from a backup, a clone or a restore naming `sourceBackup`, or a copy of a preset that does, is answered only given the instance the backup was taken from, as `sourceInstance`: the request reads the backup to check it, and a review reads none. Without one, such as for a backup of an External storage, it is answered `decision: error` with reason `NotImplemented` at `params.sourceInstance`, and a client dry-runs the request instead.
+         *     An item that names a preset and leaves a keyed param out, such as before a name is typed, is answered from grants alone: the preset is not read. It is `none` when no copy can be allowed, and `some` otherwise, never `all`, because what a copy needs depends on the preset's spec. It lists no `conditions`: the bound item, with a `name`, answers the copy's decision and conditions.
+         *     An item about a list asks whether the list may show anything, never whether one row is visible, which the list response decides: an item binding a row's params, such as `listInstances` with `name`, is answered `decision: error` with reason `InvalidRequest`.
+         *     An operation refused to a plugin's delegated token whatever the user holds, such as `getWhoAmI`, is `denied` with `PluginTokenDenied` and no `required`.
+         *     An item the server can't answer is answered in place with `decision: error`; the others are answered as usual. One naming an operation, param or `expand` this server does not know has reason `NotImplemented`, so a client newer than the server can tell it apart from a mistake of its own.
+         *     Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
+         *
+         *     *Example:* a caller with `instances:create` on `prod/dev/*`, `backups:create` on `prod/dev/team-*` and no `restores:create`:
+         *     ```
+         *     POST /v1/self-access-reviews
+         *     {"items": [
+         *       {"id": "create", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev"}},
+         *       {"id": "row", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-1", "instance": "db1"}}
+         *     ]}
+         *     ```
+         *     ```
+         *     {"items": [
+         *       {"id": "create", "scope": "all", "create": {"mode": "full"}, "conditions": [
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.storages", "scope": "some",
+         *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.volumeSnapshot", "scope": "some",
+         *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.dataSource", "scope": "none",
+         *           "required": [{"resource": "restores", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]}
+         *       ]},
+         *       {"id": "row", "decision": "denied", "reasons": [{"reason": "MissingPermission", "message": "...",
+         *         "required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db1"}]}]}
+         *     ]}
+         *     ```
+         *     A create form shows Create, never offers a data source, and offers backup schedules once a name is chosen that a bound item, such as `{"name": "team-a"}`, answers they need no more for.
+         */
+        post: operations["createSelfAccessReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/whoami": {
         parameters: {
             query?: never;
             header?: never;
@@ -77,58 +159,41 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get user permissions
-         * @description This API returns a list of permissions for the user that is currently logged in.
+         * Who the caller is
+         * @description Shows the caller who the server takes it to be: its subject, how it signed in, its groups, the roles the policy binds to it and the number of rules that apply to it.
+         *     It is the caller's own view, for diagnosing access, and it is never answered to a plugin acting for the user with a delegated token, which gets 403.
          *
-         *     *Example:*
-         *     Assume the following RBAC policy, and users `alice` and `bob`:
-         *     ```
-         *     p, role:dev, namespaces, read, *
-         *     p, role:dev, database-engines, *, *\/*
-         *     p, role:dev, database-clusters, *, *\/*
-         *     p, bob, database-clusters, *, *\/*
-         *     g, alice, role:dev
-         *     ```
-         *     The API will return the following permissions for `alice`:
-         *     ```
-         *     {
-         *       "permissions": [
-         *         [
-         *             "alice",
-         *             "namespaces",
-         *             "read",
-         *             "*"
-         *         ],
-         *         [
-         *             "alice",
-         *             "database-engines",
-         *             "*",
-         *             "*\/*"
-         *         ],
-         *         [
-         *             "alice",
-         *             "database-clusters",
-         *             "*",
-         *             "*\/*"
-         *         ]
-         *       ]
-         *     }
-         *     ```
-         *     And the following permissions for `bob`:
-         *     ```
-         *     {
-         *       "permissions": [
-         *         [
-         *             "bob",
-         *             "database-clusters",
-         *             "*",
-         *             "*\/*"
-         *         ]
-         *       ]
-         *     }
-         *     ```
+         *     `effectiveRules` counts the rules that apply to the caller, its own and those of its groups and roles, so zero means the caller holds nothing.
+         *     It is `null` when the server can't count them, such as when RBAC is disabled and every request is allowed; a client then tells what the caller may do from `POST /self-access-reviews`.
          */
-        get: operations["getUserPermissions"];
+        get: operations["getWhoAmI"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/authorization/revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's authorization revision
+         * @description Returns the caller's authorization revision, the `OpenEverest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+         *     Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
+         *     The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
+         *
+         *     The body is `{"revision": "<revision>"}`, or `{}` when the server computes no revision, such as when no revision key is configured; `{}` says nothing about the revision and is never a change.
+         *     The response is a conditional one: it carries the revision as a strong `ETag`, `"<revision>"`, and is answered `304` with no body when `If-None-Match` names it, so a client asks with the `ETag` it last got and most answers are a `304`.
+         *     `If-None-Match` takes a list of entity tags, compared weakly, so `W/"<revision>"` matches too, or `*`, which always matches.
+         *     Every `200` and `304` carries `Cache-Control: private, no-cache` and `Vary: Authorization`: a shared cache never stores it, and a private one revalidates it every time.
+         */
+        get: operations["getAuthorizationRevision"];
         put?: never;
         post?: never;
         delete?: never;
@@ -360,6 +425,7 @@ export interface paths {
          * Update instance preset
          * @description This API updates the instance preset specified by the `name` in the specified `namespace` and `cluster`,
          *     replacing the entire resource with the new one.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance preset changes in between. On 409, read the instance preset again and retry.
          */
         put: operations["updateInstancePreset"];
         post?: never;
@@ -470,10 +536,10 @@ export interface paths {
          *     when `watch=true`.
          *
          *     Lifecycle events are recorded for the objects OpenEverest manages (Instances,
-         *     Backups, Restores, BackupImports, BackupStorages, MonitoringDestinations, Plugins,
-         *     InstalledExtensions and managed Namespaces), whether they were changed through
-         *     this API, kubectl or a GitOps tool, and for logins and logouts. They use a small,
-         *     kind-independent set of reasons; `object.kind` tells what the event is about:
+         *     Backups, Restores, BackupImports, BackupStorages, MonitoringDestinations, Plugins
+         *     and managed Namespaces), whether they were changed through this API, kubectl or a
+         *     GitOps tool, and for logins and logouts. They use a small, kind-independent set
+         *     of reasons; `object.kind` tells what the event is about:
          *
          *     - `Created`, `Updated` (spec changed), `PhaseChanged` (with `phase.from` and
          *       `phase.to`), `DeletionRequested` and `Deleted`.
@@ -494,12 +560,28 @@ export interface paths {
          *     too old for the cluster to resume from, the stream sends an `error` event with
          *     code 410: relist all pages and stream from the new `resourceVersion`.
          *
+         *     A caller may hold only a few streams open at once on each API server replica,
+         *     set by `EVENT_STREAMS_PER_USER` (5 by default); a plugin acting with a delegated
+         *     token has a limit of its own. Above it, a stream is refused with `429` and
+         *     `Retry-After` before it opens: close another stream, or retry later. Listing is
+         *     not limited.
+         *
+         *     A stream lasts no longer than the access token that opened it. When the token
+         *     expires or is revoked, the stream sends an `error` event with code 401 and
+         *     ends: stream again with a valid token and `since` set to the last cursor
+         *     received. A stream opened with a plugin's token ends the same way within 30
+         *     seconds of its Plugin being disabled or removed, or declaring other
+         *     permissions.
+         *
+         *     Like every response, a stream carries the caller's `OpenEverest-Authz-Revision`
+         *     header when it opens. The stream does not report later changes to it: read
+         *     `GET /v1/authorization/revision` for the current revision.
+         *
          *     **Access.** The events about an object require `read-events` on the object's own
          *     resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
-         *     `plugins` for `{cluster}/{name}`; InstalledExtensions use `installed-extensions`.
-         *     `read` does not imply `read-events`. Login and logout events require `read` on the
-         *     global `platform-events`. These checks use the object the Event is about, not the
-         *     namespace where Kubernetes stores the Event.
+         *     `plugins` for `{cluster}/{name}`. `read` does not imply `read-events`. Login and
+         *     logout events require `read` on the global `platform-events`. These checks use the
+         *     object the Event is about, not the namespace where Kubernetes stores the Event.
          */
         get: operations["listEvents"];
         put?: never;
@@ -527,9 +609,13 @@ export interface paths {
          * Create instance
          * @description This API creates a new database instance in the specified namespace and cluster.
          *     Every monitoring destination listed in `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403.
+         *     Every storage class named in `spec.components.*.storage.storageClass` requires `read` on it; otherwise the request fails with 403. A component without a class gets the cluster's default and needs no `read`.
+         *     The Secret named in `spec.userSecretRef` requires `use` on it (`secrets:use`), also when the instance is created from a preset, since the instance's credentials are seeded from it; `read` on a Secret is not enough. Otherwise the request fails with 403.
          *
          *     `instances:create` allows any instance. Without it, `instances:create-from-preset` allows an instance only as an exact copy of the preset named by its `openeverest.io/instance-preset` or `openeverest.io/cluster-instance-preset` annotation, which also requires `read` on the preset: the preset's `spec`, and no metadata besides `name`, `generateName`, `namespace` and that annotation.
-         *     Any other difference fails with 403 and reason `PresetMismatch`, with a cause naming every field that differs; a 403 for a missing permission has no reason.
+         *     Any other difference fails with 403, with a `PresetMismatch` cause naming every field that differs, provided the caller may read the preset.
+         *
+         *     Once the caller may create the instance, every reference and setting is checked, and a 403 has a cause for each grant missing, with the field that needs it.
          */
         post: operations["createInstance"];
         delete?: never;
@@ -554,7 +640,9 @@ export interface paths {
          * Update instance
          * @description This API updates the database instance specified by the `instance` name in the specified `namespace` and `cluster`, replacing the entire resource with the new one.
          *     To change only specific fields, use PATCH instead.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance changes in between. On 409, read the instance again and retry.
          *     Every monitoring destination added to `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
+         *     A storage class a component names in `spec.components.*.storage.storageClass` requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
          */
         put: operations["updateInstance"];
         post?: never;
@@ -571,6 +659,7 @@ export interface paths {
          *     Members absent from the patch keep their current value, and a member set to `null` is removed. A path that does not exist on the Instance is
          *     rejected rather than ignored. Include `metadata.resourceVersion` to make the patch conditional, which fails with 409 if the instance has changed.
          *     A patch setting `spec.monitoring.destinations` replaces the whole list, and every monitoring destination it adds requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
+         *     A storage class a component names in `spec.components.*.storage.storageClass` after the patch requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
          */
         patch: operations["patchInstance"];
         trace?: never;
@@ -919,6 +1008,7 @@ export interface paths {
          * Update backup storage
          * @description This API updates the backup storage specified by the `name` in the specified `namespace` and `cluster`.
          *     It requires `read` on the backup storage class and, when the update changes `spec`, `use` (`secrets:use`) on every Secret the updated backup storage references, including those it already referenced. An update of labels or annotations only needs no `use`.
+         *     The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the backup storage changes in between. On 409, read the backup storage again and retry.
          */
         put: operations["updateBackupStorage"];
         post?: never;
@@ -933,7 +1023,7 @@ export interface paths {
          * Patch backup storage
          * @description This API applies Merge Patch to the backup storage specified by the `name` in the specified `namespace` and `cluster`.
          *     Members absent from the patch keep their current value, and a member set to `null` is removed. A path that does not exist on the BackupStorage
-         *     is rejected rather than ignored. The patch is conditional on `metadata.resourceVersion` when it includes one, and otherwise on the version the server checked it against; it fails with 409 if the backup storage has changed since.
+         *     is rejected rather than ignored. Include `metadata.resourceVersion` to make the patch conditional, which fails with 409 if the backup storage has changed.
          *     Credentials are never part of the payload: update the Secret named by `spec.authentication.credentialsSecretRef` with `PATCH .../secrets/{name}` instead.
          *     A patch that changes `spec` requires `use` (`secrets:use`) on every Secret the patched backup storage references, including those it already referenced, since changing parameters such as `endpointURL` sends their contents elsewhere. A patch of labels or annotations only needs no `use`.
          */
@@ -951,7 +1041,7 @@ export interface paths {
          * List monitoring classes
          * @description This API lists all monitoring classes in the specified cluster.
          *     Monitoring classes are installed with their extension and are read-only over this API.
-         *     Optionally filter by provider: only the classes whose `status.providers` entry for that provider carries a `mode` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
+         *     Optionally filter by provider: only the classes whose `status.providers` entry for that provider is `Compatible` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
          */
         get: operations["listMonitoringClasses"];
         put?: never;
@@ -1234,6 +1324,191 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The items to review, at most 256, of which at most 4 may set `expand`. */
+        SelfAccessReviewRequest: {
+            items: components["schemas"]["SelfAccessReviewItem"][];
+        };
+        /** @description One question about the caller, asked as an API operation and its params. */
+        SelfAccessReviewItem: {
+            /**
+             * @description Chosen by the client to match the answer, unique within the request.
+             * @example row-3-delete
+             */
+            id: string;
+            /**
+             * @description An `operationId` of this API, or a pseudo-operation for an action with no endpoint of its own: `useSecret`, `usePlugin`, `createPlugin` or `readEvents`.
+             *     An operation the server does not know is answered in place with `decision: error`.
+             * @example deleteBackup
+             */
+            operation: string;
+            /**
+             * @description The operation's path parameters, `name` for a create, and the role-named body fields the operation declares:
+             *     - owner: `instance`, or `storage` for an External backup;
+             *     - source: `sourceInstance`, and `sourceBackup` when the source is a backup;
+             *     - preset: `instancePreset` or `clusterInstancePreset`.
+             *
+             *     A param the check is keyed on that is left out asks about every object in that position, and gets a `scope`.
+             *     A param the operation does not take is answered in place with `decision: error`.
+             * @example {
+             *       "cluster": "prod",
+             *       "namespace": "dev",
+             *       "backup": "nightly-1",
+             *       "instance": "db1"
+             *     }
+             */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description Reserved: every value is answered in place with `decision: error` and reason `NotImplemented`. A client that needs an answer for each namespace lists the namespaces the caller may read (`listNamespaces`, filtered by `namespaces:read`) and asks one item per namespace.
+             *     At most 4 items of a request may set it.
+             * @example namespace
+             */
+            expand?: string;
+        };
+        /** @description The answer to every item of a review request. */
+        SelfAccessReview: {
+            /** @description The `OpenEverest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
+            revision?: string;
+            items: components["schemas"]["SelfAccessReviewAnswer"][];
+        };
+        /** @description The answer to one item. It has exactly one of `decision`, for an item that binds every param its check is keyed on, and `scope`, for one that leaves one out. An item of either kind that can't be answered is `decision: error`. */
+        SelfAccessReviewAnswer: {
+            /** @description The `id` of the item. */
+            id: string;
+            /**
+             * @description - `allowed`: the caller may perform the operation.
+             *     - `denied`: it may not; `reasons` says what it lacks.
+             *     - `conditional`: it may, except that the parts of the body `conditions` names need more, such as backup schedules needing `backups:create`.
+             *     - `error`: the item could not be answered, whether or not it binds every param; `error` says why.
+             * @enum {string}
+             */
+            decision?: "allowed" | "denied" | "conditional" | "error";
+            /**
+             * @description - `all`: every object in the scope is allowed: each check the operation makes for the item's params is covered, for the whole scope, by a grant. It says nothing of the body, so a bound item of an `all` scope may still be `conditional`.
+             *     - `none`: no object in the scope can be allowed.
+             *     - `some`: anything else; ask per object. It does not mean that any object is allowed.
+             *
+             *     The parts of the body a `conditional` decision lists are not part of the scope: under `all`, an object may still be `conditional`.
+             *     An owner left out also stands for an object without one, such as an External backup: such an object is allowed only on `all`.
+             *     An item that names a preset is never `all` and lists no `conditions`: a scope reads no preset, so it can't tell what a copy needs. `none` still holds.
+             * @enum {string}
+             */
+            scope?: "all" | "some" | "none";
+            /** @description On `denied`, what the caller lacks, as the causes of the 403 the request would get. */
+            reasons?: components["schemas"]["APIErrorCause"][];
+            /**
+             * @description On `conditional`, and on an `all` or `some` scope, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
+             *     A condition with no `field` is on the body as a whole, such as editing a preset copy at all.
+             *     `field` is a path of the core API at the granularity the server decides on, such as `spec.backup.storages` for every storage entry, and never holds an index: a client resolves it against the form of the provider it renders, such as its `uiSchema`.
+             *     A condition already met for the whole scope is not listed.
+             */
+            conditions?: components["schemas"]["SelfAccessReviewCondition"][];
+            create?: components["schemas"]["SelfAccessReviewCreate"];
+            error?: components["schemas"]["SelfAccessReviewError"];
+        };
+        /**
+         * @description On a `scope` answer of `createInstance` that binds `cluster` and `namespace` and names no preset, how the caller may create there, for a client to choose the create flow it offers:
+         *     - `full`: it may create instances it builds (`instances:create`); `scope` says for which;
+         *     - `presetOnly`: it may create only exact copies of presets (`instances:create-from-preset`), and may read at least one preset that applies to the namespace: an instance preset in it, or a cluster instance preset;
+         *     - `none`: neither.
+         *     A `presetOnly` caller's `scope` is `none`, since it may create no instance of its own; the bound item for a preset answers whether it may copy that one.
+         *     It is left out when the presets could not be read; the `scope` still stands.
+         *     Which names the caller may choose is not part of it: a bound item with a `name` answers whether one may be used.
+         */
+        SelfAccessReviewCreate: {
+            /** @enum {string} */
+            mode: "full" | "presetOnly" | "none";
+        };
+        /** @description A part of the body that needs more than the item is allowed. */
+        SelfAccessReviewCondition: components["schemas"]["APIErrorCause"] & {
+            /**
+             * @description Set when the condition is on an object the item leaves unbound, so it can differ between the objects of the scope:
+             *     - `none`: no object of the scope meets it, so no body may set the part;
+             *     - `some`: some objects may meet it; a bound item says for one.
+             *     A condition that every object meets is not listed.
+             * @enum {string}
+             */
+            scope?: "some" | "none";
+        };
+        /** @description Why an item could not be answered. */
+        SelfAccessReviewError: {
+            /**
+             * @description `InvalidRequest` for an item no version of the server answers, such as a list item binding a row's params: the client is wrong, and asking again unchanged gets the same answer.
+             *     `NotImplemented` for an item this version of the server does not answer, such as one naming an operation, param or `expand` it does not know: a newer server may answer it, and asking this one again gets the same answer.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `Unavailable` when an object the answer depends on, such as a preset, could not be read, or `InternalError` when the policy could not be evaluated.
+             *     No reason is a denial: a client renders what the item asks about as unknown.
+             * @example NotImplemented
+             */
+            reason: string;
+            /** @example unknown operation "deleteBackups" */
+            message: string;
+            /**
+             * @description The part of the item at fault, such as `operation` or `params.instance`.
+             * @example operation
+             */
+            field?: string;
+        };
+        /** @description The caller's authorization revision. */
+        AuthorizationRevision: {
+            /**
+             * @description The caller's `OpenEverest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+             *     Absent when the server computes no revision, which says nothing about the revision and is never a change.
+             * @example Z0n2Vt1xq8Q6sJm4bW3kTw
+             */
+            revision?: string;
+        };
+        /** @description Who the server takes the caller to be. */
+        WhoAmI: {
+            /**
+             * @description The caller's subject, as the policy names it.
+             * @example alice
+             */
+            subject: string;
+            /**
+             * @description How the caller signed in:
+             *     - `local`: with an OpenEverest account;
+             *     - `sso`: through the configured identity provider, whose groups are fixed for the lifetime of the access token.
+             * @enum {string}
+             */
+            kind: "local" | "sso";
+            /**
+             * @description Who vouches for the caller's identity, the identity provider's issuer URL for `sso`.
+             * @example https://idp.example.com
+             */
+            issuer: string;
+            /** @description The caller's groups, from its token. */
+            groups: string[];
+            /** @description The roles the policy binds to the caller, once for each subject they are bound through. */
+            roles: components["schemas"]["WhoAmIRole"][];
+            /**
+             * @description The number of rules that apply to the caller, its own and those of its groups and roles.
+             *     `null` when the server can't count them, such as when RBAC is disabled.
+             * @example 12
+             */
+            effectiveRules: number | null;
+            /**
+             * @description Where the administrator says to ask for access. Absent when none is configured.
+             * @example https://wiki.example.com/everest-access
+             */
+            accessHelp?: string;
+        };
+        /** @description A role the caller holds. */
+        WhoAmIRole: {
+            /** @example role:dev */
+            name: string;
+            /**
+             * @description How the caller holds the role: `user` when it is bound to the caller's subject, `group` when it is bound to one of its groups, named by `group`.
+             *     A role bound to a role the caller holds is held the same way as that role.
+             * @enum {string}
+             */
+            via: "user" | "group";
+            /**
+             * @description The group the role is bound to, when `via` is `group`.
+             * @example dev-team
+             */
+            group?: string;
+        };
         LifecycleEventList: {
             items: components["schemas"]["LifecycleEvent"][];
             /** @description Pass it as `since` with `watch=true` to stream the events recorded after the list. */
@@ -1320,7 +1595,15 @@ export interface components {
             /** @description Every field that failed validation, on a 422. */
             causes?: components["schemas"]["APIErrorCause"][];
         };
-        /** @description One field that failed validation, or that the request may not set. */
+        /**
+         * @description One reason a request failed: a field that failed validation or that the request may not set, or a grant the request lacks.
+         *     On a 403, `reason` is one of:
+         *     - `MissingPermission`: the caller lacks a grant on the object the request acts on, or on it because of the body field at `field`, such as `backups:create` on an instance for the schedules it declares. `required` names the grant.
+         *     - `ReferenceNotPermitted`: the reference at `field` names an object the caller may not use. `required` names the grant, unless the object was read from another object rather than named by the request.
+         *     - `PresetMismatch`: the instance, created with `instances:create-from-preset`, differs from its preset at `field`.
+         *     - `NotFoundOrDenied`: the object, or the one the reference at `field` names, does not exist or the caller may not see it. The two are answered alike, and `required` is never set.
+         *     - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds, or asked for what no plugin may have, such as who the user is (`required` is not set).
+         */
         APIErrorCause: {
             /**
              * @description Machine-readable kind of failure.
@@ -1337,19 +1620,42 @@ export interface components {
              * @example spec.components[hidden].replicas
              */
             field?: string;
+            /**
+             * @description On a 403, the grants that would lift the cause, all of them.
+             *     It names only objects the request names, and never a role or a group.
+             */
+            required?: components["schemas"]["PermissionRequirement"][];
+        };
+        /** @description A grant of `action` on `resource` for an object, given by its parts. */
+        PermissionRequirement: {
+            /** @example backup-storages */
+            resource: string;
+            /** @example read */
+            action: string;
+            /** @example prod */
+            cluster: string;
+            /**
+             * @description The namespace of a namespaced object.
+             * @example dev
+             */
+            namespace?: string;
+            /**
+             * @description The object's name, or `*` for every object of the namespace. Objects keyed by their instance, such as backups, give the instance's name.
+             * @example s3-primary
+             */
+            name?: string;
         };
         /**
-         * @description A 403. One answering a missing permission has only a `message`.
-         *     One answering a request the caller's permission covers only within limits has a `reason` and a cause for every field outside them:
-         *     `PresetMismatch` when `instances:create-from-preset` creates an instance that is not an exact copy of its preset.
+         * @description A 403. One the RBAC policy answers has reason `Forbidden` and a cause for everything the request lacks, so a client can tell the user every grant to ask for, or every input to change, at once.
+         *     A 403 from an admission policy has only a `message`.
          */
         ForbiddenError: components["schemas"]["Error"] & {
             /**
-             * @description Machine-readable reason for the error; absent for a missing permission.
-             * @example PresetMismatch
+             * @description Machine-readable reason for the error; absent for a denial by an admission policy.
+             * @example Forbidden
              */
             reason?: string;
-            /** @description Every field outside what the permission allows. */
+            /** @description Everything the request lacks. */
             causes?: components["schemas"]["APIErrorCause"][];
         };
         /** @description A list of labelled Secrets (metadata only). */
@@ -1361,10 +1667,6 @@ export interface components {
             items: components["schemas"]["Secret"][];
         };
         NamespaceList: string[];
-        UserPermissions: {
-            enabled: boolean;
-            permissions?: string[][];
-        };
         /** @description OAuth 2.0-style token request (RFC 6749, JSON-encoded) */
         AuthTokenRequest: {
             /** @enum {string} */
@@ -1379,16 +1681,20 @@ export interface components {
              */
             refresh_token?: string;
             /**
-             * @description The OIDC ID token to exchange.
+             * @description The token to exchange: an OIDC ID token, or a plugin daemon's projected
+             *     Kubernetes ServiceAccount token.
              *     Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
              */
             subject_token?: string;
             /**
-             * @description The type of `subject_token`. Only OIDC ID tokens are supported.
+             * @description The type of `subject_token`, which selects how it is verified:
+             *     `urn:ietf:params:oauth:token-type:id_token` for an OIDC ID token, or
+             *     `urn:ietf:params:oauth:token-type:jwt` for a plugin daemon's projected
+             *     Kubernetes ServiceAccount token.
              *     Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
              * @enum {string}
              */
-            subject_token_type?: "urn:ietf:params:oauth:token-type:id_token";
+            subject_token_type?: "urn:ietf:params:oauth:token-type:id_token" | "urn:ietf:params:oauth:token-type:jwt";
             /**
              * @description How the refresh token is returned to the client.
              *     `body` returns it in the response body; `cookie` sets an HttpOnly cookie
@@ -1417,214 +1723,6 @@ export interface components {
              */
             token?: string;
         };
-        /** @description Backup storage parameters */
-        CreateBackupStorageParams: {
-            /**
-             * @description A user defined string name of the storage in the DNS name format https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
-             * @example aws-dev
-             */
-            name: string;
-            description?: string;
-            /** @enum {string} */
-            type: "s3" | "azure";
-            /** @description The cloud storage bucket/container name */
-            bucketName: string;
-            accessKey: string;
-            secretKey: string;
-            url?: string;
-            region?: string;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this backup storage
-             */
-            allowedNamespaces?: string[];
-            /** @default true */
-            verifyTLS: boolean;
-            /** @default false */
-            forcePathStyle: boolean;
-        };
-        /** @description Backup storage parameters */
-        UpdateBackupStorageParams: {
-            description?: string;
-            /** @description The cloud storage bucket/container name */
-            bucketName?: string;
-            accessKey?: string;
-            secretKey?: string;
-            url?: string;
-            region?: string;
-            verifyTLS?: boolean;
-            forcePathStyle?: boolean;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this backup storage
-             */
-            allowedNamespaces?: string[];
-        };
-        /** @description Operator version checks for a single database */
-        OperatorVersionCheckForDatabase: {
-            /** @description Name of the database cluster */
-            name?: string;
-            message?: string;
-            /**
-             * @description Pending task for the database cluster
-             * @enum {string}
-             */
-            pendingTask?: "restart";
-        };
-        /** @description Operator version check results */
-        OperatorVersion: {
-            /** @description The current operator version */
-            currentVersion?: string;
-            databases?: components["schemas"]["OperatorVersionCheckForDatabase"][];
-        };
-        /**
-         * @deprecated
-         * @description Operator upgrade preflight check results for a database
-         */
-        OperatorUpgradePreflightForDatabase: {
-            /** @description Name of the database cluster */
-            name?: string;
-            message?: string;
-            /**
-             * @description Pending task for the database cluster
-             * @enum {string}
-             */
-            pendingTask?: "ready" | "notReady" | "restart" | "upgradeEngine";
-        };
-        UpgradeTask: {
-            /** @description Name of the database cluster */
-            name?: string;
-            message?: string;
-            /**
-             * @description Pending task for the database cluster
-             * @enum {string}
-             */
-            pendingTask?: "ready" | "notReady" | "restart" | "upgradeEngine";
-        };
-        Upgrade: {
-            /** @description Name of the operator */
-            name?: string;
-            /** @description The current operator version */
-            currentVersion?: string;
-            /** @description The next version of the operator to upgrade to. */
-            targetVersion?: string;
-        };
-        /** @description Operators upgrade plan */
-        UpgradePlan: {
-            upgrades?: components["schemas"]["Upgrade"][];
-            pendingActions?: components["schemas"]["UpgradeTask"][];
-        };
-        /**
-         * @deprecated
-         * @description Operator upgrade preflight check results
-         */
-        OperatorUpgradePreflight: {
-            /** @description The current operator version */
-            currentVersion?: string;
-            databases?: components["schemas"]["OperatorUpgradePreflightForDatabase"][];
-        };
-        /** @description Backup storage information */
-        BackupStorageV1: {
-            /** @enum {string} */
-            type: "s3" | "azure";
-            namespace?: string;
-            name: string;
-            description?: string;
-            bucketName: string;
-            url?: string;
-            region?: string;
-            /** @default true */
-            verifyTLS: boolean;
-            /** @default false */
-            forcePathStyle: boolean;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this backup storage
-             */
-            allowedNamespaces?: string[];
-        };
-        BackupStoragesListV1: components["schemas"]["BackupStorageV1"][];
-        /** @description Monitoring instance information */
-        MonitoringInstanceBase: {
-            /** @enum {string} */
-            type?: "pmm";
-            url?: string;
-            /**
-             * @deprecated
-             * @description List of namespaces allowed to use this monitoring instance
-             */
-            allowedNamespaces?: string[];
-            /** @description VerifyTLS is set to ensure TLS/SSL verification. */
-            verifyTLS?: boolean;
-        };
-        /** @description Monitoring instance information */
-        MonitoringInstanceBaseWithName: components["schemas"]["MonitoringInstanceBase"] & {
-            /**
-             * @description A user defined string name of the storage in the DNS name format https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
-             * @example pmm-instance
-             */
-            name?: string;
-            namespace?: string;
-        };
-        MonitoringInstancePMM: {
-            pmm?: {
-                /** @example admin */
-                user?: string;
-                /** @example password */
-                password?: string;
-                /** @example apikey */
-                apiKey?: string;
-            };
-        };
-        /** @description Monitoring instance create information */
-        MonitoringInstanceCreateParams: components["schemas"]["MonitoringInstanceBaseWithName"] & components["schemas"]["MonitoringInstancePMM"];
-        /** @description Monitoring instance update information */
-        MonitoringInstanceUpdateParams: components["schemas"]["MonitoringInstanceBase"] & components["schemas"]["MonitoringInstancePMM"];
-        /** @description Monitoring instance information */
-        MonitoringInstance: components["schemas"]["MonitoringInstanceBaseWithName"];
-        MonitoringInstancesList: components["schemas"]["MonitoringInstance"][];
-        /** @description kubernetes object */
-        DatabaseClusterCredential: {
-            /** @example postgres://user:secret@100.100.100.100:5432 */
-            connectionUrl?: string;
-            /** @example root */
-            username?: string;
-            /** @example root */
-            password?: string;
-        };
-        /** @description components related data */
-        DatabaseClusterComponents: {
-            status?: string;
-            name?: string;
-            type?: string;
-            started?: string;
-            restarts?: number;
-            ready?: string;
-            containers?: components["schemas"]["DatabaseClusterComponentContainer"][];
-        }[];
-        DatabaseClusterComponentContainer: {
-            name?: string;
-            started?: string;
-            ready?: boolean;
-            restarts?: number;
-            status?: string;
-        };
-        /** @description point-in-time recovery related data */
-        DatabaseClusterPitr: {
-            /**
-             * Format: date-time
-             * @example 2023-12-31T23:59:59Z
-             */
-            earliestDate?: string;
-            /**
-             * Format: date-time
-             * @example 2023-12-31T23:59:59Z
-             */
-            latestDate?: string;
-            latestBackupName?: string;
-            /** @description indicates if there are pitr logs gaps detected after this backup was taken */
-            gaps?: boolean;
-        };
         /** @description Everest version info */
         Version: {
             projectName: string;
@@ -1644,10 +1742,6 @@ export interface components {
             /** @description OIDC scopes */
             scopes: string[];
         };
-        /** @description sizeLimit is the total amount of local storage required for this EmptyDir volume. The size limit is also applicable for memory medium. The maximum usage on memory medium EmptyDir would be the minimum value between the SizeLimit specified here and the sum of memory limits of all containers in a pod. The default is nil which means that the limit is undefined. More info: http://kubernetes.io/docs/user-guide/volumes#emptydir */
-        SizeLimit: components["schemas"]["Integer"] | components["schemas"]["String"];
-        Integer: number;
-        String: string;
         /**
          * @description StorageClass describes the parameters for a class of storage for which PersistentVolumes can be dynamically provisioned.
          *
@@ -1693,28 +1787,6 @@ export interface components {
             metadata?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"];
             /** @description items is the list of StorageClasses */
             items: components["schemas"]["StorageClass"][];
-        };
-        /** @description Status is a return value for calls that don't return other objects. */
-        "io.k8s.apimachinery.pkg.apis.meta.v1.Status_v2": {
-            /** @description APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources */
-            apiVersion?: string;
-            /**
-             * Format: int32
-             * @description Suggested HTTP return code for this status, 0 if not set.
-             */
-            code?: number;
-            /** @description Extended data associated with the reason.  Each reason may define its own extended details. This field is optional and the data returned is not guaranteed to conform to any schema except that defined by the reason type. */
-            details?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.StatusDetails_v2"];
-            /** @description Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds */
-            kind?: string;
-            /** @description A human-readable description of the status of this operation. */
-            message?: string;
-            /** @description Standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds */
-            metadata?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"];
-            /** @description A machine-readable description of why this operation is in the "Failure" status. If this value is empty there is no information available. A Reason clarifies an HTTP status code but does not override it. */
-            reason?: string;
-            /** @description Status of the operation. One of: "Success" or "Failure". More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status */
-            status?: string;
         };
         /** @description Secret holds secret data of a certain type. The total bytes of the values in the Data field must be less than MaxSecretSize bytes. */
         Secret: {
@@ -1779,39 +1851,6 @@ export interface components {
              *     DEPRECATED Kubernetes will stop propagating this field in 1.20 release and the field is planned to be removed in 1.21 release.
              */
             selfLink?: string;
-        };
-        /** @description StatusDetails is a set of additional properties that MAY be set by the server to provide additional information about a response. The Reason field of a Status object defines what attributes will be set. Clients must ignore fields that do not match the defined type of each attribute, and should assume that any attribute may be empty, invalid, or under defined. */
-        "io.k8s.apimachinery.pkg.apis.meta.v1.StatusDetails_v2": {
-            /** @description The Causes array includes more details associated with the StatusReason failure. Not all StatusReasons may provide detailed causes. */
-            causes?: components["schemas"]["io.k8s.apimachinery.pkg.apis.meta.v1.StatusCause"][];
-            /** @description The group attribute of the resource associated with the status StatusReason. */
-            group?: string;
-            /** @description The kind attribute of the resource associated with the status StatusReason. On some operations may differ from the requested resource Kind. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds */
-            kind?: string;
-            /** @description The name attribute of the resource associated with the status StatusReason (when there is a single name which can be described). */
-            name?: string;
-            /**
-             * Format: int32
-             * @description If specified, the time in seconds before the operation should be retried. Some errors may indicate the client must take an alternate action - for those errors this field may indicate how long to wait before taking the alternate action.
-             */
-            retryAfterSeconds?: number;
-            /** @description UID of the resource. (when there is a single resource which can be described). More info: http://kubernetes.io/docs/user-guide/identifiers#uids */
-            uid?: string;
-        };
-        /** @description StatusCause provides more information about an api.Status failure, including cases when multiple errors are encountered. */
-        "io.k8s.apimachinery.pkg.apis.meta.v1.StatusCause": {
-            /**
-             * @description The field of the resource that has caused this error, as named by its JSON serialization. May include dot and postfix notation for nested attributes. Arrays are zero-indexed.  Fields may appear more than once in an array of causes due to fields having multiple errors. Optional.
-             *
-             *     Examples:
-             *       "name" - the field "name" on the current resource
-             *       "items[0].name" - the field "name" on the first array entry in "items"
-             */
-            field?: string;
-            /** @description A human-readable description of the cause of the error.  This field may be presented as-is to a reader. */
-            message?: string;
-            /** @description A machine-readable description of the cause of the error. If this value is empty there is no information available. */
-            reason?: string;
         };
         Cluster: {
             name: string;
@@ -1950,6 +1989,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -1990,8 +2033,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -2009,23 +2052,23 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -2038,11 +2081,77 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is Time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @enum {string}
+                                 */
+                                type?: "Count" | "Time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -2064,7 +2173,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -2109,15 +2221,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -2761,8 +2876,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -2920,31 +3035,45 @@ export interface components {
                                 [key: string]: string;
                             };
                             /**
-                             * @description LoadBalancerService contains LoadBalancer-specific configuration.
-                             *     Only applicable for "LoadBalancer" ServiceType.
+                             * @description LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                             *     allowed to reach the load balancer. Only applicable when Type is
+                             *     LoadBalancer. Unset, there is no restriction.
                              */
-                            loadBalancerService?: {
-                                /**
-                                 * @description SourceRanges lists IP source ranges (CIDR notation) that are
-                                 *     allowed to access the load balancer.
-                                 *     If unset, there is no limitations.
-                                 */
-                                sourceRanges?: string[];
-                            };
+                            loadBalancerSourceRanges?: string[];
                             /**
-                             * @description ServiceType defines how the component is exposed.
-                             *     The provider ultimately decides and validates supported service types.
-                             * @default ClusterIP
+                             * @description Type defines how the component is exposed. The provider ultimately
+                             *     decides and validates the service types it supports.
+                             * @enum {string}
                              */
-                            serviceType: string;
+                            type?: "ClusterIP" | "NodePort" | "LoadBalancer";
                         };
                         /**
                          * @description Storage requirements for this component.
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
+                             * @enum {string}
+                             */
+                            type?: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -2960,7 +3089,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -2979,7 +3109,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -2987,12 +3117,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -3041,10 +3171,30 @@ export interface components {
                  *     has started: switching policies after .metadata.deletionTimestamp
                  *     has been set is rejected so the cascade path cannot race with
                  *     itself.
-                 * @default Cascade
                  * @enum {string}
                  */
-                deletionPolicy: "Cascade" | "Orphan";
+                deletionPolicy?: "Cascade" | "Orphan";
+                /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
                 /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
@@ -3066,10 +3216,9 @@ export interface components {
                      *     below this impact applies automatically, anything above it is held on
                      *     status.pendingMaintenance. It is cause-agnostic — the tolerance applies
                      *     whether the action was raised by a provider upgrade or anything else.
-                     * @default NonDisruptive
                      * @enum {string}
                      */
-                    autoApproveUpTo: "NonDisruptive" | "RollingRestart" | "Downtime";
+                    autoApproveUpTo?: "NonDisruptive" | "RollingRestart" | "Downtime";
                 };
                 /**
                  * @description Monitoring configures where this Instance sends monitoring data. Core
@@ -3089,10 +3238,9 @@ export interface components {
                         destinationRef: {
                             /**
                              * @description Kind of the referenced object.
-                             * @default MonitoringDestination
                              * @enum {string}
                              */
-                            kind: "MonitoringDestination";
+                            kind?: "MonitoringDestination";
                             /**
                              * @description Name of the referenced object. At most 63 characters, since it is also
                              *     a label value on the MonitoringBinding.
@@ -3112,6 +3260,22 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider runs the tailers that stream the
+                             *     file-based logs (logs.source: Sidecar) of the Instance's components.
+                             *     OnDemand runs them while a destination's class consumes logs. Always
+                             *     runs them without a destination, for log collectors that OpenEverest
+                             *     does not configure. Logs a component already writes to its containers'
+                             *     stdout (logs.source: Native) are published whatever the policy. Which
+                             *     logs the engine writes (e.g. the slow log) stays with the engine
+                             *     configuration. The streams being written are listed in
+                             *     status.monitoring.sources.logs.
+                             * @enum {string}
+                             */
+                            policy?: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -3121,10 +3285,9 @@ export interface components {
                              *     without a destination, for scrapers that OpenEverest does not
                              *     configure. The serving endpoints are listed in
                              *     status.monitoring.sources.metrics.
-                             * @default OnDemand
                              * @enum {string}
                              */
-                            policy: "OnDemand" | "Always";
+                            policy?: "OnDemand" | "Always";
                         };
                     };
                 };
@@ -3156,7 +3319,11 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the topology recorded in status.topology.type is used, and
+                     *     before one is recorded the Provider's spec.defaultTopology.
+                     *
+                     *     provider-runtime refuses a change to another topology unless the
+                     *     provider supports it, and no provider supports one yet.
                      */
                     type?: string;
                 };
@@ -3296,6 +3463,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -3336,8 +3507,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -3355,23 +3526,23 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -3384,11 +3555,77 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is Time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @enum {string}
+                                 */
+                                type?: "Count" | "Time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -3410,7 +3647,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -3455,15 +3695,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -4107,8 +4350,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -4266,31 +4509,45 @@ export interface components {
                                 [key: string]: string;
                             };
                             /**
-                             * @description LoadBalancerService contains LoadBalancer-specific configuration.
-                             *     Only applicable for "LoadBalancer" ServiceType.
+                             * @description LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                             *     allowed to reach the load balancer. Only applicable when Type is
+                             *     LoadBalancer. Unset, there is no restriction.
                              */
-                            loadBalancerService?: {
-                                /**
-                                 * @description SourceRanges lists IP source ranges (CIDR notation) that are
-                                 *     allowed to access the load balancer.
-                                 *     If unset, there is no limitations.
-                                 */
-                                sourceRanges?: string[];
-                            };
+                            loadBalancerSourceRanges?: string[];
                             /**
-                             * @description ServiceType defines how the component is exposed.
-                             *     The provider ultimately decides and validates supported service types.
-                             * @default ClusterIP
+                             * @description Type defines how the component is exposed. The provider ultimately
+                             *     decides and validates the service types it supports.
+                             * @enum {string}
                              */
-                            serviceType: string;
+                            type?: "ClusterIP" | "NodePort" | "LoadBalancer";
                         };
                         /**
                          * @description Storage requirements for this component.
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
+                             * @enum {string}
+                             */
+                            type?: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -4306,7 +4563,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -4325,7 +4583,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -4333,12 +4591,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -4387,10 +4645,30 @@ export interface components {
                  *     has started: switching policies after .metadata.deletionTimestamp
                  *     has been set is rejected so the cascade path cannot race with
                  *     itself.
-                 * @default Cascade
                  * @enum {string}
                  */
-                deletionPolicy: "Cascade" | "Orphan";
+                deletionPolicy?: "Cascade" | "Orphan";
+                /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
                 /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
@@ -4412,10 +4690,9 @@ export interface components {
                      *     below this impact applies automatically, anything above it is held on
                      *     status.pendingMaintenance. It is cause-agnostic — the tolerance applies
                      *     whether the action was raised by a provider upgrade or anything else.
-                     * @default NonDisruptive
                      * @enum {string}
                      */
-                    autoApproveUpTo: "NonDisruptive" | "RollingRestart" | "Downtime";
+                    autoApproveUpTo?: "NonDisruptive" | "RollingRestart" | "Downtime";
                 };
                 /**
                  * @description Monitoring configures where this Instance sends monitoring data. Core
@@ -4435,10 +4712,9 @@ export interface components {
                         destinationRef: {
                             /**
                              * @description Kind of the referenced object.
-                             * @default MonitoringDestination
                              * @enum {string}
                              */
-                            kind: "MonitoringDestination";
+                            kind?: "MonitoringDestination";
                             /**
                              * @description Name of the referenced object. At most 63 characters, since it is also
                              *     a label value on the MonitoringBinding.
@@ -4458,6 +4734,22 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider runs the tailers that stream the
+                             *     file-based logs (logs.source: Sidecar) of the Instance's components.
+                             *     OnDemand runs them while a destination's class consumes logs. Always
+                             *     runs them without a destination, for log collectors that OpenEverest
+                             *     does not configure. Logs a component already writes to its containers'
+                             *     stdout (logs.source: Native) are published whatever the policy. Which
+                             *     logs the engine writes (e.g. the slow log) stays with the engine
+                             *     configuration. The streams being written are listed in
+                             *     status.monitoring.sources.logs.
+                             * @enum {string}
+                             */
+                            policy?: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -4467,10 +4759,9 @@ export interface components {
                              *     without a destination, for scrapers that OpenEverest does not
                              *     configure. The serving endpoints are listed in
                              *     status.monitoring.sources.metrics.
-                             * @default OnDemand
                              * @enum {string}
                              */
-                            policy: "OnDemand" | "Always";
+                            policy?: "OnDemand" | "Always";
                         };
                     };
                 };
@@ -4502,7 +4793,11 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the topology recorded in status.topology.type is used, and
+                     *     before one is recorded the Provider's spec.defaultTopology.
+                     *
+                     *     provider-runtime refuses a change to another topology unless the
+                     *     provider supports it, and no provider supports one yet.
                      */
                     type?: string;
                 };
@@ -4602,6 +4897,11 @@ export interface components {
             metadata?: components["schemas"]["ObjectMeta"];
             /** @description ProviderSpec defines the desired state of Provider */
             spec: {
+                /**
+                 * @description ComponentTypes is the catalog of the software the provider runs,
+                 *     keyed by type name (e.g. "mongod", "pgbouncer"): each type's kind and
+                 *     the versions, with their images, that the provider supports.
+                 */
                 componentTypes?: {
                     [key: string]: {
                         /**
@@ -4617,13 +4917,12 @@ export interface components {
                          *     allowed. A type without a kind matches no kind filter.
                          */
                         kind?: string;
+                        /**
+                         * @description Versions lists the versions of the type the provider supports, each
+                         *     with its container image. Versions are unique.
+                         */
                         versions?: {
-                            /**
-                             * @description Deprecated marks a version as still supported but scheduled for
-                             *     removal. Instances running on it get a proactive warning with a
-                             *     remediation runway instead of a blocked upgrade.
-                             */
-                            deprecated?: boolean;
+                            /** @description Image is the container image the provider runs for this version. */
                             image?: string;
                             /**
                              * @description RemovedInVersion is the provider version (P) in which this engine
@@ -4631,10 +4930,28 @@ export interface components {
                              *     an Instance still uses this engine version is a blocking error.
                              */
                             removedInVersion?: string;
-                            version?: string;
+                            /**
+                             * @description Stage says where the version is in its support lifecycle. Omitted
+                             *     means Supported. Deprecated marks a version as still supported but
+                             *     scheduled for removal: Instances running on it get a proactive warning
+                             *     with a remediation runway instead of a blocked upgrade. More stages may
+                             *     be added, so a client treats one it does not know as Supported.
+                             * @enum {string}
+                             */
+                            stage?: "Preview" | "Supported" | "Deprecated";
+                            /**
+                             * @description Version is the version an Instance selects in
+                             *     spec.components[].version (e.g. "8.0.12-4").
+                             */
+                            version: string;
                         }[];
                     };
                 };
+                /**
+                 * @description Components are the components an Instance of this provider can have,
+                 *     keyed by the name Instance.spec.components uses (e.g. "engine",
+                 *     "proxy"), each with the type it runs.
+                 */
                 components?: {
                     [key: string]: {
                         /**
@@ -4648,6 +4965,10 @@ export interface components {
                              */
                             openAPIV3Schema?: unknown;
                         };
+                        /**
+                         * @description Type names the entry in ProviderSpec.ComponentTypes the component
+                         *     runs.
+                         */
                         type?: string;
                     };
                 };
@@ -4667,10 +4988,45 @@ export interface components {
                     };
                 };
                 /**
+                 * @description DefaultTopology names the entry in Topologies that the provider runs
+                 *     for an Instance that sets no spec.topology.type, and that clients such
+                 *     as everestctl and the UI pre-select. It is not written into the
+                 *     Instance's spec: the provider-runtime records the topology an Instance
+                 *     resolves to in its status.topology before the provider is first
+                 *     called, and hands the provider an Instance whose spec.topology.type is
+                 *     filled in, so the provider needs no fallback of its own. Changing it
+                 *     moves no Instance whose topology is recorded.
+                 */
+                defaultTopology?: string;
+                /**
                  * @description DefaultVersion names the bundle in Versions used when an Instance
                  *     omits Spec.Version.
                  */
                 defaultVersion?: string;
+                /** @description Description is a short human-readable description of the provider. */
+                description?: string;
+                /**
+                 * @description DisplayName is the human-readable name of the provider (e.g.
+                 *     "Percona Server for MongoDB"). Clients fall back to the object's name.
+                 */
+                displayName?: string;
+                /**
+                 * @description IconData is the provider's icon, inlined as a PNG or WebP data URL so
+                 *     clients can show it without fetching anything.
+                 */
+                iconData?: string;
+                /**
+                 * @description Lifecycle declares the lifecycle operations supported by the provider.
+                 *     Unset means the provider cannot stop Instances, and Instances asking
+                 *     to stop are rejected.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description Stop declares that the provider can stop and start Instances through
+                     *     Instance.spec.lifecycle.runPolicy.
+                     */
+                    stop?: Record<string, never>;
+                };
                 /**
                  * @description Monitoring is the provider's monitoring contract: the operator-native
                  *     integrations it renders itself and what each component type exposes.
@@ -4689,6 +5045,30 @@ export interface components {
                              * @enum {string}
                              */
                             connection: "Supported" | "None";
+                            /**
+                             * @description Logs describes the container log streams the component provides.
+                             *     Omitted when the component has none.
+                             */
+                            logs?: {
+                                /**
+                                 * @description Source states how the component's logs reach a container stream.
+                                 * @enum {string}
+                                 */
+                                source: "Native" | "Sidecar";
+                                /**
+                                 * @description Types lists every kind of log that can appear in the component's
+                                 *     streams. Consumers must explicitly select sensitive types.
+                                 */
+                                types: {
+                                    /** @description Sensitive excludes this type from an unfiltered destination. */
+                                    sensitive?: boolean;
+                                    /**
+                                     * @description Type identifies the log using a shared name such as "audit", or an
+                                     *     engine-specific name such as "postgresql/pgbackrest".
+                                     */
+                                    type: string;
+                                }[];
+                            };
                             /**
                              * @description Metrics states how the component exposes OpenMetrics.
                              * @default None
@@ -4804,10 +5184,21 @@ export interface components {
                         uiSchema?: Record<string, never>;
                     };
                 };
+                /**
+                 * @description Topologies are the deployment shapes the provider supports, keyed by
+                 *     the name Instance.spec.topology.type uses (e.g. "replicaSet",
+                 *     "sharded"): which components each runs, and its parameters.
+                 */
                 topologies?: {
                     [key: string]: {
+                        /**
+                         * @description Components are the components the topology runs, keyed by their
+                         *     name in ProviderSpec.Components. An Instance of the topology must
+                         *     set every component that is not optional.
+                         */
                         components?: {
                             [key: string]: {
+                                /** @description Optional lets an Instance of the topology leave the component out. */
                                 optional?: boolean;
                                 /**
                                  * @description SupportedFields declares which ComponentSpec fields this component
@@ -4833,6 +5224,14 @@ export interface components {
                             };
                         };
                         /**
+                         * @description DefaultPreset names the ClusterInstancePreset that clients such as
+                         *     everestctl and the UI start from when they create an Instance of this
+                         *     topology. They copy its values into the Instance; the server never
+                         *     applies it. A name that matches no ClusterInstancePreset means the
+                         *     topology has no default preset.
+                         */
+                        defaultPreset?: string;
+                        /**
                          * @description ParametersSchema declares the OpenAPI v3 schema for topology-specific
                          *     parameters (Instance.spec.topology.parameters).
                          */
@@ -4847,11 +5246,14 @@ export interface components {
                 };
                 /** @description UISchema holds the UI rendering hints for each topology. */
                 uiSchema?: Record<string, never>;
+                /** @description Vendor is the name of the provider's author or organisation. */
+                vendor?: string;
                 /**
                  * @description Versions defines curated version bundles — named sets of component
                  *     versions that are known to be mutually compatible. Users reference
                  *     a bundle via Instance.Spec.Version. If the user does not set a version,
-                 *     the bundle named by DefaultVersion is used automatically.
+                 *     the bundle named by DefaultVersion is used automatically. Bundle
+                 *     names are unique.
                  */
                 versions?: {
                     /**
@@ -4905,6 +5307,21 @@ export interface components {
                     /** @description type of condition in CamelCase or in foo.example.com/CamelCase. */
                     type: string;
                 }[];
+                /**
+                 * @description ContractVersion is the contract version of the provider build that
+                 *     last started: the OpenEverest release that build was made against.
+                 *     The provider's runtime writes it from the version it links, once it
+                 *     is allowed to start. It is metadata for the compatibility checks,
+                 *     not something to set by hand.
+                 *
+                 *     It states what actually runs, which the openeverest.io/contract-version
+                 *     annotation, written by the chart, cannot do when an image is
+                 *     overridden. It also tells a restart from a new rollout: a build with
+                 *     this version starts without a check, so a pod restart or a node drain
+                 *     never stops a provider that already runs, while a build with another
+                 *     version waits, unready, until the installed OpenEverest supports it.
+                 */
+                contractVersion?: string;
             };
         };
         /** @description ProviderList is an object that contains the list of the existing providers. */
@@ -4919,7 +5336,11 @@ export interface components {
                 name?: string;
             };
         };
-        /** @description Instance is the Schema for the instances API */
+        /**
+         * @description Instance is the Schema for the instances API. Its name is an RFC 1035
+         *     label of at most 63 characters, as it names the Instance's Services and is
+         *     the value of the core.openeverest.io/instance label.
+         */
         Instance: {
             /**
              * @description APIVersion defines the versioned schema of this representation of an object.
@@ -4968,6 +5389,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -5008,8 +5433,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -5027,23 +5452,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -5056,11 +5482,78 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is Time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
+                                 * @enum {string}
+                                 */
+                                type: "Count" | "Time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
                  *     The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                 *     Which components are valid depends on the selected topology.
+                 *     Which components are valid depends on the selected topology. A name
+                 *     becomes a label value and part of object names, so it is at most 63
+                 *     characters, starts with a lowercase letter, ends with a letter or digit,
+                 *     and holds only letters, digits and hyphens.
                  */
                 components?: {
                     [key: string]: {
@@ -5082,7 +5575,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -5127,15 +5623,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -5779,8 +6278,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -5938,31 +6437,47 @@ export interface components {
                                 [key: string]: string;
                             };
                             /**
-                             * @description LoadBalancerService contains LoadBalancer-specific configuration.
-                             *     Only applicable for "LoadBalancer" ServiceType.
+                             * @description LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                             *     allowed to reach the load balancer. Only applicable when Type is
+                             *     LoadBalancer. Unset, there is no restriction.
                              */
-                            loadBalancerService?: {
-                                /**
-                                 * @description SourceRanges lists IP source ranges (CIDR notation) that are
-                                 *     allowed to access the load balancer.
-                                 *     If unset, there is no limitations.
-                                 */
-                                sourceRanges?: string[];
-                            };
+                            loadBalancerSourceRanges?: string[];
                             /**
-                             * @description ServiceType defines how the component is exposed.
-                             *     The provider ultimately decides and validates supported service types.
+                             * @description Type defines how the component is exposed. The provider ultimately
+                             *     decides and validates the service types it supports.
                              * @default ClusterIP
+                             * @enum {string}
                              */
-                            serviceType: string;
+                            type: "ClusterIP" | "NodePort" | "LoadBalancer";
                         };
                         /**
                          * @description Storage requirements for this component.
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -5978,7 +6493,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -5997,7 +6513,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -6005,12 +6521,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -6063,6 +6579,27 @@ export interface components {
                  * @enum {string}
                  */
                 deletionPolicy: "Cascade" | "Orphan";
+                /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
                 /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
@@ -6130,6 +6667,23 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider runs the tailers that stream the
+                             *     file-based logs (logs.source: Sidecar) of the Instance's components.
+                             *     OnDemand runs them while a destination's class consumes logs. Always
+                             *     runs them without a destination, for log collectors that OpenEverest
+                             *     does not configure. Logs a component already writes to its containers'
+                             *     stdout (logs.source: Native) are published whatever the policy. Which
+                             *     logs the engine writes (e.g. the slow log) stays with the engine
+                             *     configuration. The streams being written are listed in
+                             *     status.monitoring.sources.logs.
+                             * @default OnDemand
+                             * @enum {string}
+                             */
+                            policy: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -6174,7 +6728,11 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the topology recorded in status.topology.type is used, and
+                     *     before one is recorded the Provider's spec.defaultTopology.
+                     *
+                     *     provider-runtime refuses a change to another topology unless the
+                     *     provider supports it, and no provider supports one yet.
                      */
                     type?: string;
                 };
@@ -6263,8 +6821,25 @@ export interface components {
                          */
                         reason?: string;
                     }[];
+                    /**
+                     * @description VolumeSnapshot reports the volume snapshot configuration of
+                     *     spec.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /** @description Message explains Reason. */
+                        message?: string;
+                        /**
+                         * @description Reason is why the volume snapshot configuration is not applied to the
+                         *     engine as specified, empty when it is. The engine keeps its last
+                         *     configuration meanwhile.
+                         */
+                        reason?: string;
+                    };
                 };
-                /** @description Components reports how many pods each component has and how many are Ready. */
+                /**
+                 * @description Components reports how many pods each component has and how many are
+                 *     Ready, and the storage type each component runs.
+                 */
                 components?: {
                     /**
                      * Format: int32
@@ -6299,6 +6874,45 @@ export interface components {
                      *     the form kubectl get pods -l accepts.
                      */
                     selector?: string;
+                    /**
+                     * @description Storage describes the component's storage as it is provisioned. It is
+                     *     absent for components without storage.
+                     */
+                    storage?: {
+                        /**
+                         * @description Size is the size the component's volumes have, as the provider reports
+                         *     it: the smallest across its pods, since a resize can be partly done.
+                         *     It differs from spec.components[].storage.size while a resize is under
+                         *     way, when the volumes cannot grow to the size asked for, and when the
+                         *     spec has no size. Clients pre-fill a missing size from it and check
+                         *     that a new size does not shrink the volumes against it, not against
+                         *     the spec. It is absent for providers that don't report it.
+                         */
+                        size?: number | string;
+                        /**
+                         * @description Type is the storage type the component runs. Before the provider is
+                         *     first handed the component's storage, the provider-runtime writes
+                         *     spec.components[].storage.type here, and it refuses a spec whose
+                         *     storage type differs from it, as no provider supports changing it
+                         *     yet. The record does not bind a write that gives the component
+                         *     another type, which the runtime records again.
+                         *
+                         *     It is absent for a Persistent storage without a size, which only an
+                         *     Instance stored before the size was required has: such a storage may
+                         *     still take any type, and the runtime records the type once the
+                         *     storage has a size or is Ephemeral.
+                         * @enum {string}
+                         */
+                        type?: "Persistent" | "Ephemeral";
+                    };
+                    /**
+                     * @description Type is spec.components[].type as it was when the provider-runtime
+                     *     recorded storage.type. A write that gives the component another type
+                     *     may also change its storage type, so the runtime records both again
+                     *     before it calls the provider. It is absent when no storage type is
+                     *     recorded and when the spec set no type.
+                     */
+                    type?: string;
                 }[];
                 conditions?: {
                     /**
@@ -6471,8 +7085,14 @@ export interface components {
                                     /** @description Name of the referenced Secret. */
                                     name: string;
                                 };
-                                /** @description Required means the endpoint rejects connections without TLS. */
-                                required?: boolean;
+                                /**
+                                 * @description Mode says whether the endpoint rejects connections without TLS
+                                 *     (Required) or also accepts them (Optional). Omitted means Optional.
+                                 *     More modes may be added, so a client treats one it does not know as
+                                 *     Required.
+                                 * @enum {string}
+                                 */
+                                mode?: "Required" | "Optional";
                             };
                         }[];
                         /**
@@ -6507,6 +7127,44 @@ export interface components {
                                 [key: string]: string;
                             };
                         };
+                        /** @description Logs lists the log streams that are currently being written. */
+                        logs?: {
+                            /** @description Component is the Instance component name (e.g. "engine", "proxy"). */
+                            component: string;
+                            /**
+                             * @description Container is the name of the container whose stdout and stderr carry
+                             *     the stream.
+                             */
+                            container: string;
+                            /**
+                             * @description Format is how each record is encoded: JSON or Text.
+                             * @enum {string}
+                             */
+                            format: "JSON" | "Text";
+                            /**
+                             * @description Kind is the kind of the component's type
+                             *     (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+                             *     A provider may leave it empty; a stream it computes with another kind
+                             *     is not published.
+                             */
+                            kind: string;
+                            /**
+                             * @description MultilineStart is a regular expression (RE2) matching the first line
+                             *     of a record, for Text records that span several lines. Empty means
+                             *     one record per line. Only allowed with format Text.
+                             */
+                            multilineStart?: string;
+                            /** @description PodSelector selects the pods writing the stream. */
+                            podSelector: {
+                                [key: string]: string;
+                            };
+                            /**
+                             * @description Types lists what the stream carries. Until records can split a
+                             *     container, destinations receive the entire stream and therefore need to
+                             *     accept every sensitive type it lists.
+                             */
+                            types: string[];
+                        }[];
                         /** @description Metrics lists the OpenMetrics endpoints that are currently serving. */
                         metrics?: {
                             /** @description Auth names the credential profile the scraper must authenticate with. */
@@ -6619,6 +7277,30 @@ export interface components {
                  */
                 phase: "Pending" | "Provisioned" | "Terminating";
                 /**
+                 * @description Topology is the topology this Instance runs. Before the provider is
+                 *     first called, the provider-runtime writes the topology the Instance
+                 *     resolves to here: spec.topology.type, or the Provider's
+                 *     spec.defaultTopology when it is unset. On every later reconciliation
+                 *     it uses this value when spec.topology.type is empty, so a Provider
+                 *     upgrade that changes the default topology never silently changes the
+                 *     topology of an existing Instance. It refuses a spec.topology.type that
+                 *     differs from it, as no provider supports changing the topology of an
+                 *     Instance yet.
+                 *
+                 *     It is absent when no topology resolves: the Instance sets none and the
+                 *     Provider declares no default.
+                 *
+                 *     GitOps tools (ArgoCD, Flux) exclude status from diff calculations by
+                 *     default, so this field does not cause spurious out-of-sync alerts.
+                 */
+                topology?: {
+                    /**
+                     * @description Type is the name of the topology, one of the Provider's
+                     *     spec.topologies.
+                     */
+                    type?: string;
+                };
+                /**
                  * @description Version is the effective version bundle that is currently applied to this
                  *     Instance. On the first reconciliation the provider-runtime writes the
                  *     resolved default bundle name here and uses this value on every subsequent
@@ -6683,7 +7365,13 @@ export interface components {
              */
             kind?: string;
             metadata?: components["schemas"]["ObjectMeta"];
-            /** @description BackupSpec defines the desired state of Backup. */
+            /**
+             * @description BackupSpec defines the desired state of Backup.
+             *
+             *     A Backup is a one-shot operation, so its spec is immutable once created:
+             *     every field but deletionPolicy, which says what to do with the data when
+             *     the Backup is deleted, is fixed at creation.
+             */
             spec: {
                 /**
                  * @description ClassRef references the cluster-scoped BackupClass that defines how
@@ -6703,10 +7391,10 @@ export interface components {
                  *     engine-native backup resource but to leave the underlying data in
                  *     place, so it can be recovered later out-of-band.
                  *
-                 *     The field is mutable on a live Backup but is frozen once deletion
-                 *     has started: switching policies after .metadata.deletionTimestamp
-                 *     has been set is rejected so the cleanup path cannot race with
-                 *     itself.
+                 *     It is the only field of the spec that may change after creation,
+                 *     but it is frozen once deletion has started: switching policies
+                 *     after .metadata.deletionTimestamp has been set is rejected so the
+                 *     cleanup path cannot race with itself.
                  * @default Delete
                  * @enum {string}
                  */
@@ -6782,7 +7470,8 @@ export interface components {
                 };
                 /**
                  * @description Parameters is the backup-time structured configuration validated
-                 *     against the BackupClass's .spec.parametersSchema.
+                 *     against the BackupClass's .spec.parametersSchema. It is not used for
+                 *     volume snapshot backups.
                  */
                 parameters?: Record<string, never>;
                 /**
@@ -6797,12 +7486,22 @@ export interface components {
                  * @description StorageRef references a BackupStorage in the same namespace that
                  *     defines where the backup data is written. For ProviderManaged classes
                  *     the referenced storage must already be registered on the Instance via
-                 *     .spec.backup.storages so the engine can write to it.
+                 *     .spec.backup.storages so the engine can write to it. Exactly one of
+                 *     storageRef and volumeSnapshot is set; External backups always set
+                 *     storageRef.
                  */
-                storageRef: {
+                storageRef?: {
                     /** @description Name of the referenced object. */
                     name: string;
                 };
+                /**
+                 * @description VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                 *     VolumeSnapshots of the Instance's volumes rather than written to a
+                 *     BackupStorage. The BackupClass must support volume snapshots
+                 *     (spec.volumeSnapshot), and the snapshots are taken as configured in
+                 *     the Instance's spec.backup.volumeSnapshot.
+                 */
+                volumeSnapshot?: Record<string, never>;
             };
             /** @description BackupStatus defines the observed state of Backup. */
             status?: {
@@ -6812,6 +7511,11 @@ export interface components {
                  *     For external backups this mirrors spec.origin.external.completedAt.
                  */
                 completedAt?: string;
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -6853,13 +7557,14 @@ export interface components {
                  * @enum {string}
                  */
                 executionMode?: "ProviderManaged";
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the Backup CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the Backup the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description OperatorBackupRef points at the operator-native backup resource the
                  *     provider created (e.g., PerconaServerMongoDBBackup). Populated only
@@ -6885,10 +7590,11 @@ export interface components {
                  */
                 path?: string;
                 /**
-                 * @description Size is the size of the backup data as reported by the engine.
-                 *     Empty for external backups.
+                 * @description Size is the size of the backup data as reported by the engine, as a
+                 *     quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+                 *     when the engine does not report one.
                  */
-                size?: string;
+                size?: number | string;
                 /**
                  * @description SourceMetadata is the source Instance metadata recorded with the backup.
                  *     For external backups this mirrors spec.origin.external.sourceMetadata;
@@ -6962,7 +7668,10 @@ export interface components {
              */
             kind?: string;
             metadata?: components["schemas"]["ObjectMeta"];
-            /** @description RestoreSpec defines the desired state of Restore. */
+            /**
+             * @description RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+             *     operation, so its spec is immutable once created.
+             */
             spec: {
                 /**
                  * @description DataSource identifies the data to restore from. The same type is used
@@ -6986,7 +7695,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -6994,12 +7703,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -7052,6 +7761,11 @@ export interface components {
                  * @description CompletedAt is the time when the restore completed successfully.
                  */
                 completedAt?: string;
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -7093,13 +7807,14 @@ export interface components {
                  * @enum {string}
                  */
                 executionMode?: "ProviderManaged";
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the Restore CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the Restore the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description OperatorRestoreRef points at the operator-native restore resource the
                  *     provider created (e.g., PerconaServerMongoDBRestore). Populated only
@@ -7163,12 +7878,20 @@ export interface components {
             /** @description BackupClassSpec defines the desired state of BackupClass. */
             spec: {
                 /**
+                 * @description BackupImport is whether the executor of this class can discover and
+                 *     import restorable backups already sitting in a BackupStorage, through
+                 *     a BackupImport. Absent means None.
+                 * @enum {string}
+                 */
+                backupImport?: "Supported" | "None";
+                /**
                  * @description BackupStorageClasses lists the BackupStorageClasses the class's executor
                  *     can write to, each with the authentication modes it supports. A
                  *     BackupStorage is usable with the class only when both its class and
-                 *     its authentication mode are listed.
+                 *     its authentication mode are listed. Optional for a class that takes
+                 *     only volume snapshots; a class needs this, volumeSnapshot, or both.
                  */
-                backupStorageClasses: {
+                backupStorageClasses?: {
                     /**
                      * @description AuthModes are the authentication modes of that class the executor
                      *     supports.
@@ -7226,18 +7949,6 @@ export interface components {
                  */
                 executionMode: "ProviderManaged";
                 /**
-                 * @description InstanceConstraints defines compatibility requirements that must be
-                 *     satisfied by an Instance before this backup class can be used with it.
-                 */
-                instanceConstraints?: {
-                    /**
-                     * @description RequiredFields contains a list of fields that must be set in the Instance spec.
-                     *     Each key is a JSON path expressions that points to a field in the Instance spec.
-                     *     For example, ".spec.engine.type" or ".spec.dataSource.dataImport.config.someField".
-                     */
-                    requiredFields?: string[];
-                };
-                /**
                  * @description ParametersSchema declares the OpenAPI v3 schema describing the
                  *     backup-time parameters accepted by this class. Backup.spec.parameters
                  *     and InstanceBackupSchedule.parameters are both validated against it.
@@ -7287,6 +7998,13 @@ export interface components {
                         maxStorages?: number;
                     };
                     /**
+                     * @description PITR is whether this class supports point-in-time recovery: whether
+                     *     an Instance may enable spec.backup.storages[].pitr and a Restore may
+                     *     set a recovery target. Absent means None.
+                     * @enum {string}
+                     */
+                    pitr?: "Supported" | "None";
+                    /**
                      * @description PITRParametersSchema declares the OpenAPI v3 schema for per-storage
                      *     PITR parameters (InstanceBackupStoragePITR.Parameters). The provider
                      *     validates Instance.spec.backup PITR payloads against it inside
@@ -7308,11 +8026,6 @@ export interface components {
                         /** @description Name of the referenced object. */
                         name: string;
                     };
-                    /**
-                     * @description SupportsPITR indicates whether this class supports point-in-time recovery.
-                     *     Used by Restore validation when Restore.spec.dataSource.pitr is set.
-                     */
-                    supportsPITR?: boolean;
                 };
                 /**
                  * @description RestoreParametersSchema declares the OpenAPI v3 schema describing the
@@ -7327,11 +8040,6 @@ export interface components {
                     openAPIV3Schema?: unknown;
                 };
                 /**
-                 * @description SupportsImport indicates whether the owner of this class can discover and
-                 *     import restorable backups already sitting in a BackupStorage.
-                 */
-                supportsImport?: boolean;
-                /**
                  * @description UISchema contains free-form rendering hints for the frontend forms that
                  *     configure backup, restore, and PITR for an Instance using this class.
                  *     The runtime treats this field as opaque; only the UI consumes it. The
@@ -7339,6 +8047,24 @@ export interface components {
                  *     (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
                  */
                 uiSchema?: Record<string, never>;
+                /**
+                 * @description VolumeSnapshot, when set, means the class's executor can back up an
+                 *     Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+                 *     copied anywhere: the storage system keeps them next to the volumes. An
+                 *     Instance enables them under spec.backup.volumeSnapshot, and a Backup
+                 *     asks for one with spec.volumeSnapshot instead of spec.storageRef.
+                 */
+                volumeSnapshot?: {
+                    /**
+                     * @description ClassName is whether an Instance can choose the VolumeSnapshotClass
+                     *     with spec.backup.volumeSnapshot.className. None means the executor
+                     *     always uses the default VolumeSnapshotClass of each volume's CSI
+                     *     driver.
+                     * @default None
+                     * @enum {string}
+                     */
+                    className: "Supported" | "None";
+                };
             };
             /**
              * @description BackupClassStatus defines the observed state of BackupClass. It has two
@@ -7478,6 +8204,11 @@ export interface components {
             };
             /** @description status defines the observed state of BackupImport */
             status?: {
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -7525,18 +8256,19 @@ export interface components {
                  *     storage.
                  */
                 discoveredCount?: number;
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the BackupImport CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the BackupImport the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description State is the current state of the backup import.
                  * @enum {string}
                  */
-                state?: "Pending" | "Succeeded" | "Failed" | "Error";
+                state?: "Pending" | "Running" | "Succeeded" | "Failed" | "Error";
             };
         };
         /** @description BackupImportList is an object that contains the list of the existing backupimports. */
@@ -7658,7 +8390,12 @@ export interface components {
                 name?: string;
             };
         };
-        /** @description BackupStorage is the Schema for the backupstorages API. */
+        /**
+         * @description BackupStorage is the Schema for the backupstorages API. Its name is at
+         *     most 63 characters: an Instance's providers use it as the storage key on
+         *     the engine (for example the PBM and XtraBackup storage names), and a
+         *     label value holds at most 63.
+         */
         BackupStorage: {
             /**
              * @description APIVersion defines the versioned schema of this representation of an object.
@@ -7946,7 +8683,7 @@ export interface components {
                          * @description Connection requires the component to accept native-protocol
                          *     connections from monitoring agents (connection: Supported).
                          */
-                        connection?: boolean;
+                        connection?: Record<string, never>;
                         /**
                          * @description Kinds, when set, makes only the components whose type's kind
                          *     (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
@@ -7954,10 +8691,29 @@ export interface components {
                          */
                         kinds?: string[];
                         /**
+                         * @description Logs requires the component to publish log streams
+                         *     (logs.source: Native or Sidecar).
+                         */
+                        logs?: Record<string, never>;
+                        /**
                          * @description Metrics requires the component to expose OpenMetrics
                          *     (metrics: Native or Exporter).
                          */
-                        metrics?: boolean;
+                        metrics?: Record<string, never>;
+                    };
+                    /**
+                     * @description Signals lists the source signals this class consumes when a provider
+                     *     publishes them, in addition to those Requires names. When omitted,
+                     *     the signals are those Requires names. Put a signal in Requires
+                     *     instead only when the class cannot work without every eligible
+                     *     provider publishing it: a class that merely can use logs lists them
+                     *     here, or it drops every provider without logs.
+                     */
+                    signals?: {
+                        /** @description Logs consumes container log streams. */
+                        logs?: Record<string, never>;
+                        /** @description Metrics consumes OpenMetrics endpoints. */
+                        metrics?: Record<string, never>;
                     };
                 };
                 /**
@@ -7984,7 +8740,8 @@ export interface components {
                      */
                     agentImage: string;
                     /**
-                     * @description AgentVersion is the semantic version of AgentImage, matched against
+                     * @description AgentVersion is the semantic version (SemVer 2.0, without a "v"
+                     *     prefix, e.g. "3.8.0") of AgentImage, matched against
                      *     Provider.spec.monitoring.integrations.<integration>.agentVersions.
                      */
                     agentVersion: string;
@@ -8060,27 +8817,34 @@ export interface components {
                 providers?: {
                     /**
                      * Format: int64
-                     * @description ClassGeneration is the class's metadata.generation the entry was
-                     *     computed for. An entry computed for another generation is stale.
+                     * @description ClassGeneration is the generation of the class the entry was computed
+                     *     for. An entry for another generation counts as Pending.
                      */
                     classGeneration?: number;
                     /**
+                     * @description Compatibility is whether Instances of the Provider can use the class.
+                     * @enum {string}
+                     */
+                    compatibility: "Compatible" | "Pending" | "Incompatible";
+                    /**
                      * @description Disruption is the worst that enabling the class does to the pods of
-                     *     one of the Provider's Instances. Set when Mode is set.
+                     *     one of the Provider's Instances. Set when, and only when,
+                     *     Compatibility is Compatible.
                      * @enum {string}
                      */
                     disruption?: "None" | "RollingRestart";
-                    /** @description Message is the human-readable detail for Reason. */
+                    /** @description Message is the human-readable detail of Reason. */
                     message?: string;
                     /**
                      * @description Mode is the execution mode a binding of this class gets for the
-                     *     Provider's Instances. Empty when the Provider is incompatible.
+                     *     Provider's Instances. Set when, and only when, Compatibility is
+                     *     Compatible.
                      * @enum {string}
                      */
                     mode?: "ProviderManaged" | "ExtensionManaged";
                     /** @description Name is the Provider name. */
                     name: string;
-                    /** @description Reason explains an empty Mode. */
+                    /** @description Reason is why the class is not Compatible. */
                     reason?: string;
                 }[];
             };
@@ -8407,10 +9171,41 @@ export interface components {
             };
         };
     };
-    responses: never;
+    responses: {
+        /** @description With `dryRun=Authorization`, the write would be authorized. Nothing was written. */
+        AuthorizedDryRun: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /** @description With `dryRun=Authorization`, too many of the caller's self-access reviews and authorization dry runs are in flight on the API server replica that received it */
+        TooManyInFlight: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+    };
     parameters: {
-        /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
-        DryRun: "All";
+        /**
+         * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+         *
+         *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+         *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+         *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+         *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+         *     Reads the checks need, such as the stored object an update changes, are made as usual.
+         *     A write that would be authorized is answered `204` with no body.
+         *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+         *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+         *
+         *     The two values can't be combined.
+         */
+        DryRun: "All" | "Authorization";
     };
     requestBodies: never;
     headers: {
@@ -8420,6 +9215,31 @@ export interface components {
          * @example 299 - "secret \"db-credentials\" named by spec.userSecretRef not found"
          */
         Warning: string;
+        /**
+         * @description The number of seconds to wait before asking again.
+         * @example 1
+         */
+        RetryAfter: number;
+        /**
+         * @description The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
+         * @example Z0n2Vt1xq8Q6sJm4bW3kTw
+         */
+        OpenEverestAuthzRevision: string;
+        /**
+         * @description The caller's authorization revision as a strong entity tag, `"<revision>"`. Absent when the server computes none.
+         * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
+         */
+        AuthorizationRevisionETag: string;
+        /**
+         * @description `private, no-cache`: a shared cache never stores the response, and a private one revalidates it before every use.
+         * @example private, no-cache
+         */
+        PrivateNoCache: string;
+        /**
+         * @description Includes `Authorization`, as the answer depends on the token presented.
+         * @example Authorization
+         */
+        VaryAuthorization: string;
     };
     pathItems: never;
 }
@@ -8493,6 +9313,21 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /**
+             * @description `password` grant: the API server replica that received it was already verifying as many
+             *     passwords as it runs at once (`PASSWORD_HASH_CONCURRENCY`, 1 by default), and none
+             *     finished within about two seconds. No password was verified, and the attempt does not
+             *     count against the client's login rate limit: retry after `Retry-After`.
+             */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     revokeAuthToken: {
@@ -8536,7 +9371,86 @@ export interface operations {
             };
         };
     };
-    getUserPermissions: {
+    createSelfAccessReview: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The items to review */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfAccessReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Every item, answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfAccessReview"];
+                };
+            };
+            204: components["responses"]["AuthorizedDryRun"];
+            /** @description Malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many of the caller's review requests and authorization dry runs are in flight on the API server replica that received it */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getWhoAmI: {
         parameters: {
             query?: never;
             header?: never;
@@ -8551,11 +9465,88 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserPermissions"];
+                    "application/json": components["schemas"]["WhoAmI"];
                 };
             };
-            /** @description Unsuccessful operation */
-            400: {
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A plugin acting for the user asked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForbiddenError"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAuthorizationRevision: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The entity tags the client holds, such as the `ETag` it last got, or `*`.
+                 * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
+                 */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's revision */
+            200: {
+                headers: {
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
+                    ETag: components["headers"]["AuthorizationRevisionETag"];
+                    "Cache-Control": components["headers"]["PrivateNoCache"];
+                    Vary: components["headers"]["VaryAuthorization"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRevision"];
+                };
+            };
+            /** @description The revision is the one `If-None-Match` names. No body. */
+            304: {
+                headers: {
+                    "OpenEverest-Authz-Revision": components["headers"]["OpenEverestAuthzRevision"];
+                    ETag: components["headers"]["AuthorizationRevisionETag"];
+                    "Cache-Control": components["headers"]["PrivateNoCache"];
+                    Vary: components["headers"]["VaryAuthorization"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The token is missing, invalid, expired or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8670,7 +9661,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Cluster not found */
@@ -8754,7 +9745,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Storage class not found */
@@ -8864,7 +9855,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Cluster instance preset not found */
@@ -8926,7 +9917,23 @@ export interface operations {
     };
     createInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -8952,6 +9959,7 @@ export interface operations {
                     "application/json": components["schemas"]["InstancePreset"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -8967,7 +9975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -8997,6 +10005,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9039,7 +10048,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance preset not found */
@@ -9064,7 +10073,23 @@ export interface operations {
     };
     updateInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9092,6 +10117,7 @@ export interface operations {
                     "application/json": components["schemas"]["InstancePreset"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -9107,7 +10133,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance preset not found */
@@ -9137,6 +10163,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9150,7 +10177,23 @@ export interface operations {
     };
     deleteInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9177,7 +10220,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance preset not found */
@@ -9198,6 +10241,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9270,7 +10314,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Provider not found */
@@ -9406,6 +10450,16 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description With `watch=true`, the caller already holds as many event streams open on this API server replica as it may */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Error */
             default: {
                 headers: {
@@ -9454,7 +10508,20 @@ export interface operations {
     createInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9493,7 +10560,8 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
-            /** @description A permission is missing, or the instance is not an exact copy of its preset (reason `PresetMismatch`) */
+            204: components["responses"]["AuthorizedDryRun"];
+            /** @description A permission is missing, or the instance is not an exact copy of its preset (causes with reason `PresetMismatch`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9530,6 +10598,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9572,7 +10641,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9598,7 +10667,20 @@ export interface operations {
     updateInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9629,13 +10711,14 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9666,6 +10749,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9687,6 +10771,21 @@ export interface operations {
                  *     When omitted, the existing value on the Instance CR is used.
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
             path: {
@@ -9723,7 +10822,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9744,6 +10843,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9758,7 +10858,20 @@ export interface operations {
     patchInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9791,13 +10904,14 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9837,6 +10951,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9879,7 +10994,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance or connection details not found */
@@ -9933,7 +11048,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Error */
@@ -9978,7 +11093,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Error */
@@ -10056,7 +11171,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup class not found */
@@ -10131,7 +11246,23 @@ export interface operations {
     };
     createBackup: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10157,13 +11288,14 @@ export interface operations {
                     "application/json": components["schemas"]["Backup"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -10193,6 +11325,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10235,7 +11368,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup not found */
@@ -10268,6 +11401,21 @@ export interface operations {
                  *     When omitted, the existing value on the Backup CR is used.
                  */
                 deletionPolicy?: "Delete" | "Retain";
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
             path: {
@@ -10304,7 +11452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup not found */
@@ -10325,6 +11473,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10372,7 +11521,23 @@ export interface operations {
     };
     createBackupImport: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10398,6 +11563,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupImport"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -10413,7 +11579,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -10443,6 +11609,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10485,7 +11652,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup import not found */
@@ -10510,7 +11677,23 @@ export interface operations {
     };
     deleteBackupImport: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10537,7 +11720,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Conflict */
@@ -10549,6 +11732,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10562,7 +11746,23 @@ export interface operations {
     };
     createRestore: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10588,13 +11788,14 @@ export interface operations {
                     "application/json": components["schemas"]["Restore"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -10624,6 +11825,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10666,7 +11868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Restore not found */
@@ -10691,7 +11893,23 @@ export interface operations {
     };
     deleteRestore: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10727,7 +11945,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Restore not found */
@@ -10748,6 +11966,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10820,7 +12039,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage class not found */
@@ -10899,7 +12118,20 @@ export interface operations {
     createBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -10927,6 +12159,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -10942,7 +12175,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -10972,6 +12205,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -11023,7 +12257,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage not found */
@@ -11049,7 +12283,20 @@ export interface operations {
     updateBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11079,6 +12326,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11094,7 +12342,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage not found */
@@ -11124,6 +12372,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11138,7 +12387,20 @@ export interface operations {
     deleteBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11176,7 +12438,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Conflict */
@@ -11188,6 +12450,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11202,7 +12465,20 @@ export interface operations {
     patchBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11234,6 +12510,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11249,7 +12526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage not found */
@@ -11288,6 +12565,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11302,7 +12580,7 @@ export interface operations {
     listMonitoringClasses: {
         parameters: {
             query?: {
-                /** @description Return only the monitoring classes compatible with the provider with this name, as published in `status.providers` */
+                /** @description Return only the monitoring classes `Compatible` with the provider with this name, as published in `status.providers` */
                 provider?: string;
             };
             header?: never;
@@ -11363,7 +12641,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring class not found */
@@ -11431,7 +12709,20 @@ export interface operations {
     createMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11459,6 +12750,7 @@ export interface operations {
                     "application/json": components["schemas"]["MonitoringDestination"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11474,7 +12766,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -11504,6 +12796,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11546,7 +12839,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring destination not found */
@@ -11572,7 +12865,20 @@ export interface operations {
     updateMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11602,6 +12908,7 @@ export interface operations {
                     "application/json": components["schemas"]["MonitoringDestination"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11617,7 +12924,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring destination not found */
@@ -11647,6 +12954,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11661,7 +12969,20 @@ export interface operations {
     deleteMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11690,7 +13011,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring destination not found */
@@ -11711,6 +13032,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11799,7 +13121,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Error */
@@ -11854,7 +13176,23 @@ export interface operations {
     };
     createConfigMap: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -11880,6 +13218,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConfigMap"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11895,7 +13234,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -11925,6 +13264,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -11967,7 +13307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description ConfigMap not found */
@@ -11992,7 +13332,23 @@ export interface operations {
     };
     deleteConfigMap: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -12019,7 +13375,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description ConfigMap not found */
@@ -12040,6 +13396,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12097,7 +13454,20 @@ export interface operations {
     createSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12125,6 +13495,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12140,7 +13511,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -12170,6 +13541,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12212,7 +13584,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Secret not found, or not labelled */
@@ -12238,7 +13610,20 @@ export interface operations {
     deleteSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12267,7 +13652,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Secret not found, or not labelled */
@@ -12288,6 +13673,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12302,7 +13688,20 @@ export interface operations {
     patchSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12334,6 +13733,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12349,7 +13749,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Secret not found, or not labelled */
@@ -12388,6 +13788,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {

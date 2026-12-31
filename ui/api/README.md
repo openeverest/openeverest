@@ -14,7 +14,7 @@ Generation is managed from `ui/Makefile` using [`openapi-typescript`](https://op
 make generate-openapi-types
 
 # or from the repository root
-make gen-openapi-ts-types
+make generate-openapi-ts-types
 ```
 
 This produces:

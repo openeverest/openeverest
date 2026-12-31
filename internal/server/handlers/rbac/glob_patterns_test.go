@@ -24,10 +24,10 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // TestRBAC_GlobPatterns tests edge cases for the globMatch-based RBAC matcher.
@@ -39,19 +39,19 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 	mockHandler := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListInstances", mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.InstanceList{
-				Items: []corev1alpha1.Instance{
+			&oecorev1.InstanceList{
+				Items: []oecorev1.Instance{
 					{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "db2", Namespace: "ns1"}},
 				},
 			}, nil,
 		)
 		h.On("GetInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
+			&oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
 			nil,
 		)
 		h.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
+			&oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}},
 			nil,
 		)
 		return h
@@ -134,16 +134,16 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstances(ctx, tc.cluster, tc.ns)
 				require.NoError(t, err)
@@ -182,18 +182,18 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
-				instance := &corev1alpha1.Instance{
+				instance := &oecorev1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
 				}
 				_, err = h.CreateInstance(ctx, "prod", instance)
@@ -236,16 +236,16 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				_, err = h.GetInstance(ctx, "prod", "ns1", "db1")
 				if tc.wantErr != nil {
@@ -299,16 +299,16 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstances(ctx, "prod", "ns1")
 				require.NoError(t, err)
@@ -329,7 +329,7 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 			"p, role:test, instances, read, prod/ns1/db2, deny",
 			"g, bob, role:test",
 		))
-		_, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+		_, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 		require.Error(t, err, "5-field deny rules are not supported by the adapter")
 	})
 }
@@ -344,6 +344,6 @@ func TestRBAC_RejectsQuestionMarkWildcard(t *testing.T) {
 		"p, role:test, instances, read, prod/ns1/db?",
 		"g, bob, role:test",
 	))
-	_, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+	_, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 	require.ErrorContains(t, err, "invalid policy term")
 }

@@ -62,6 +62,9 @@ const digestPrefix = "sha256:"
 type input struct {
 	name  string
 	parts []part
+	// absent, when set, are the entries of the input in a tree that holds
+	// none of its artifacts, which is then not absent.
+	absent []entry
 }
 
 // A part is a set of contract artifacts of an input.
@@ -85,23 +88,35 @@ type part struct {
 // whenever the class changed. The BackupStorageClass and BackupStorage
 // kinds are core contract, which crds covers.
 //
+// Nor are the cases of api/contract/vectors.json, which every other
+// implementation of the rules runs: they test the rules rather than define
+// them, so adding one changes no rule. A change to a rule, or to the result
+// a case expects, is a contract change no artifact shows, which
+// api/contract/CHANGES records.
+//
 //nolint:gochecknoglobals // immutable list, the one place the inputs are declared
 var inputs = []input{
 	// The CRDs, which the API server serves to every client.
-	{name: "crds", parts: []part{{pattern: "config/crd/bases/*.yaml", entries: yamlEntries(canonicalCRD)}}},
+	{name: "crds", parts: []part{
+		{pattern: "api/crds/*.openeverest.io_*.yaml", entries: yamlEntries(canonicalCRD)},
+		{pattern: legacyContractDirs["api/crds"] + "/*.yaml", entries: yamlEntries(canonicalCRD)},
+	}},
 	// The HTTP API, and the CRD-derived schemas it refers to.
 	{name: "http-api", parts: []part{
 		{pattern: "api/openapi/http-api.yaml", entries: yamlEntries(canonicalOpenAPI("http-api"))},
 		{pattern: "api/openapi/crds.gen.yaml", entries: yamlEntries(canonicalOpenAPI("crd-schemas"))},
 	}},
 	// The Go identifiers and rules both sides link.
-	{name: "go-api", parts: []part{{pattern: "contract/...", entries: goAPIEntries}}},
-	// The cases every implementation of the rules runs, which extensions
-	// turn into checks of their own.
-	{name: "vectors", parts: []part{{pattern: vectorsFile, entries: vectorsEntries}}},
+	{name: "go-api", parts: []part{
+		{pattern: contractDir + "/...", entries: goAPIEntries},
+		{pattern: legacyContractDirs[contractDir] + "/...", entries: goAPIEntries},
+	}},
 	// The changes no artifact shows. It is never absent: a tree without
 	// the log has the empty one.
-	{name: "changes", parts: []part{{pattern: changesFile, entries: changesEntries}}},
+	{name: "changes", parts: []part{
+		{pattern: changesFile, entries: changesEntries},
+		{pattern: legacyContractDirs[contractDir] + "/CHANGES", entries: changesEntries},
+	}, absent: []entry{{key: changesKey, data: []byte{}}}},
 }
 
 // inputNames returns the names of the inputs, in the order they are
@@ -184,6 +199,9 @@ func (in input) entries(root string) ([]entry, error) {
 			return nil, fmt.Errorf("%s: %s: %w", in.name, p.pattern, err)
 		}
 		entries = append(entries, e...)
+	}
+	if len(entries) == 0 {
+		entries = slices.Clone(in.absent)
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.key, b.key) })
 	for j := 1; j < len(entries); j++ {
@@ -487,45 +505,10 @@ func stripOpenAPI(node any, names bool) {
 	}
 }
 
-// vectorsFile holds the cases of contract.OrderVectors, and vectorsKey is
-// the key of its entry.
-const (
-	vectorsFile = "contract/vectors.json"
-	vectorsKey  = "vectors"
-)
-
-// vectorsEntries returns the entry of the vectors file: its JSON document,
-// compact, with the keys of every object sorted and the order of every
-// array kept, so that only a change to a case changes the digest. Numbers
-// keep their exact text. A missing file has none.
-func vectorsEntries(root, pattern string) ([]entry, error) {
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(pattern))) //nolint:gosec // a file of this repository
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var doc any
-	if err := dec.Decode(&doc); err != nil {
-		return nil, err
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("holds more than one JSON value")
-	}
-	canonical, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	return []entry{{key: vectorsKey, data: canonical, json: true}}, nil
-}
-
 // changesFile is the log of contract changes no artifact shows, and
 // changesKey the key of its entry.
 const (
-	changesFile = "contract/CHANGES"
+	changesFile = contractDir + "/CHANGES"
 	changesKey  = "changes"
 )
 
@@ -534,11 +517,15 @@ const (
 var changeEntry = regexp.MustCompile(`^- (#[1-9][0-9]*: \S.*)$`)
 
 // changesEntries returns the entry of the CHANGES log: its entries, in the
-// order of the file. A missing log has no entries, the same as a log with
-// only comments, so a tag that predates the log hashes as the empty one.
+// order of the file, or none when there is no log at pattern. The changes
+// input is never absent: a tree without the log, such as a tag that
+// predates it, has the empty one, the same as a log with only comments.
 func changesEntries(root, pattern string) ([]entry, error) {
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(pattern))) //nolint:gosec // a file of this repository
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	changes, err := parseChanges(data)

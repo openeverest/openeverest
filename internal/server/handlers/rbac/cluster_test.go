@@ -23,10 +23,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_Cluster(t *testing.T) {
@@ -123,16 +123,16 @@ func TestRBAC_Cluster(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockClusters()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListClusters(ctx)
 				require.NoError(t, err)
@@ -193,16 +193,16 @@ func TestRBAC_Cluster(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockClusters()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetCluster(ctx, "prod-us")
 				if tc.wantErr != nil {

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { DbType, DbEngineType, ProxyType } from '@percona/types';
+import { DbType, DbEngineType, ProxyType } from '@openeverest/types';
 
 export const dbTypeToDbEngine = (dbType: DbType): DbEngineType => {
   switch (dbType) {

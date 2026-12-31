@@ -46,6 +46,9 @@ type fileChange struct {
 	path string
 	// from is the path before a rename or copy.
 	from string
+	// identical is whether a rename or copy kept the content: a score of
+	// 100.
+	identical bool
 }
 
 // statusPresent is the status of a file -all checks.
@@ -77,7 +80,7 @@ func parseFileChanges(r io.Reader) ([]fileChange, error) {
 		if !ok {
 			return nil, fmt.Errorf("line %d: unknown status %q", n, fields[0])
 		}
-		c := fileChange{status: status}
+		c := fileChange{status: status, identical: fields[0][1:] == "100"}
 		switch {
 		case (status == 'R' || status == 'C') && len(fields) == 3:
 			c.from, c.path = fields[1], fields[2]
@@ -142,7 +145,7 @@ func runCheckRecords(root string, args []string, notices io.Writer) (string, err
 	}
 	if len(errs) > 0 {
 		return "", fmt.Errorf("release records are frozen: only a new record, as the tag of its release carries it, "+
-			"or fingerprints of a new scheme computed from that tag may be added (see contract/MAINTAINING.md):\n%w", errors.Join(errs...),
+			"or fingerprints of a new scheme computed from that tag may be added (see api/contract/MAINTAINING.md):\n%w", errors.Join(errs...),
 		)
 	}
 	if checked == 0 {
@@ -182,6 +185,15 @@ func readFileChanges(root, file string, all bool) ([]fileChange, error) {
 
 // checkChange checks one change to the releases directory.
 func checkChange(root string, c fileChange, notices io.Writer) error {
+	// The records moved once, with the contract, into the api module: such
+	// a move is checked as the record it leaves at the new path, unchanged
+	// or modified.
+	if legacy, ok := legacyPath(c.path); ok && c.status == 'R' && c.from == legacy {
+		c.status = 'M'
+		if c.identical {
+			c.status = statusPresent
+		}
+	}
 	switch c.status {
 	case 'D':
 		return fmt.Errorf("%s: deleted; a release record is never deleted", c.path)
@@ -302,7 +314,7 @@ func differentFields(a, b release) []string {
 
 // errNotRecord is returned for a file of the releases directory that is
 // not a release record.
-var errNotRecord = errors.New("contract/releases holds only release records, named <version>.yaml")
+var errNotRecord = errors.New("api/contract/releases holds only release records, named <version>.yaml")
 
 // recordVersion returns the release a record path names.
 func recordVersion(file string) (string, error) {

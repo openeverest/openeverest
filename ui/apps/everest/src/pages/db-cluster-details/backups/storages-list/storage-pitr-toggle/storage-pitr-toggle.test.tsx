@@ -26,18 +26,23 @@ import {
   ScheduleModalContextType,
 } from '../../backups.types';
 import { Messages } from './storage-pitr-toggle.messages';
+import { Messages as BackupMessages } from '../../backups.messages';
 
 const mockUpdateInstance = vi.fn();
 const mockUseActiveBackupClass = vi.fn();
 const mockUseBackupClassUiSchema = vi.fn();
-const mockUseRBACPermissions = vi.fn();
+const mockUseOperationReview = vi.fn();
+const mockUseBackupsList = vi.fn();
 
 vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
   useActiveBackupClass: () => mockUseActiveBackupClass(),
   useBackupClassUiSchema: () => mockUseBackupClassUiSchema(),
 }));
-vi.mock('hooks/rbac', () => ({
-  useRBACPermissions: () => mockUseRBACPermissions(),
+vi.mock('hooks/api/backups/useBackups', () => ({
+  useBackupsList: () => mockUseBackupsList(),
+}));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview: () => mockUseOperationReview(),
 }));
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
   useUpdateDbInstanceWithConflictRetry: () => ({
@@ -76,14 +81,15 @@ beforeEach(() => {
   mockUpdateInstance.mockClear();
   mockUseActiveBackupClass.mockReturnValue(buildProviderClass());
   mockUseBackupClassUiSchema.mockReturnValue({ sections: undefined });
-  mockUseRBACPermissions.mockReturnValue({ canUpdate: true });
+  mockUseOperationReview.mockReturnValue({ isAllowed: true });
+  mockUseBackupsList.mockReturnValue({ data: [] });
 });
 
 describe('StoragePitrToggle', () => {
   it('renders nothing when the provider does not support PITR', () => {
     mockUseActiveBackupClass.mockReturnValue(
       buildProviderClass(BACKUP_CLASS_NAME, {
-        supportsPITR: false,
+        pitr: 'None',
         limits: { maxPITREnabledStorages: 1 },
       })
     );
@@ -97,7 +103,7 @@ describe('StoragePitrToggle', () => {
   });
 
   it('shows a disabled toggle when the user cannot update the instance', async () => {
-    mockUseRBACPermissions.mockReturnValue({ canUpdate: false });
+    mockUseOperationReview.mockReturnValue({ isAllowed: false });
 
     renderToggle({
       storageRef: { name: 's1' },
@@ -180,6 +186,65 @@ describe('StoragePitrToggle', () => {
     expect(patched.spec?.backup?.storages?.[0].pitr?.enabled).toBe(false);
   });
 
+  describe('turning PITR off on a storage without schedules', () => {
+    const pitrStorage: InstanceBackupStorage = {
+      storageRef: { name: 's1' },
+      pitr: { enabled: true },
+    };
+    const backupOn = (name: string) => ({ spec: { storageRef: { name } } });
+
+    const turnOff = (instance = buildBackupInstance([pitrStorage])) => {
+      renderToggle(pitrStorage, instance);
+      fireEvent.click(screen.getByRole('switch'));
+      const dialogText = screen.getByRole('dialog').textContent;
+      fireEvent.click(screen.getByTestId('confirm-dialog-disable'));
+      const patched: Instance = mockUpdateInstance.mock.calls[0][0];
+      return { dialogText, backup: patched.spec?.backup };
+    };
+
+    it('removes only that storage when no backup uses it, and says so', () => {
+      const otherInUse = {
+        storageRef: { name: 's2' },
+        schedules: withSchedule(true),
+      };
+      mockUseBackupsList.mockReturnValue({ data: [backupOn('s3')] });
+
+      const { dialogText, backup } = turnOff(
+        buildBackupInstance([pitrStorage, otherInUse])
+      );
+
+      expect(backup?.storages).toEqual([otherInUse]);
+      expect(dialogText).toContain(Messages.disable.bodyStorageRemoved('s1'));
+      expect(dialogText).toContain(BackupMessages.storagesRemoved(['s1']));
+    });
+
+    it('drops the backup settings along with the last storage', () => {
+      expect(turnOff().backup).toBeUndefined();
+    });
+
+    it.each([
+      ['a backup uses it', { data: [backupOn('s1')] }, {}],
+      ['the backups are not known', { data: undefined }, {}],
+      [
+        'the instance was created from a backup',
+        { data: [] },
+        { dataSource: { type: 'Backup' } },
+      ],
+    ])('keeps the storage when %s', (_, backups, extraSpec) => {
+      mockUseBackupsList.mockReturnValue(backups);
+      const instance = buildBackupInstance([pitrStorage]);
+      Object.assign(instance.spec!, extraSpec);
+
+      const { dialogText, backup } = turnOff(instance);
+
+      expect(backup?.storages).toEqual([
+        { ...pitrStorage, pitr: { enabled: false } },
+      ]);
+      expect(dialogText).toContain(Messages.disable.body('s1'));
+      expect(dialogText).not.toContain('restart');
+    });
+  });
+
   it('shows a config button that opens the modal when enabled with a schema', () => {
     mockUseBackupClassUiSchema.mockReturnValue({
       sections: { pitr: { label: 'PITR', components: {} } },
@@ -210,7 +275,7 @@ describe('StoragePitrToggle', () => {
   });
 
   it('keeps the config button disabled when the user cannot update', () => {
-    mockUseRBACPermissions.mockReturnValue({ canUpdate: false });
+    mockUseOperationReview.mockReturnValue({ isAllowed: false });
     mockUseBackupClassUiSchema.mockReturnValue({
       sections: { pitr: { label: 'PITR', components: {} } },
     });

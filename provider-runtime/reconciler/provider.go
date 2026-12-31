@@ -27,6 +27,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -48,19 +49,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/instanceprep"
-	"github.com/openeverest/openeverest/v2/provider-runtime/server"
-	"github.com/openeverest/openeverest/v2/provider-runtime/summary"
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/instanceprep"
+	"github.com/openeverest/openeverest/provider-runtime/v2/server"
+	"github.com/openeverest/openeverest/provider-runtime/v2/summary"
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
-
-const finalizerName = contract.ProviderFinalizer
 
 // conflictRequeue gives the cache time to catch up with the write that won
 // the optimistic lock.
@@ -94,6 +93,7 @@ type ProviderReconciler struct {
 	legacyFieldManager string
 
 	tracker          tracker
+	startupGate      startupGateOptions
 	problemDeadline  time.Duration
 	progressDeadline time.Duration
 	clock            func() time.Time         // time.Now unless a test sets it
@@ -132,6 +132,7 @@ type reconcilerOptions struct {
 	admissionCertDir   string // set by WithAdmission
 	problemDeadline    time.Duration
 	progressDeadline   time.Duration
+	startupGate        startupGateOptions
 }
 
 // WithProblemDeadline sets how long a problem that may clear by itself, such
@@ -207,19 +208,19 @@ func newReconciler(ctx context.Context, p providerAdapter, opts ...ReconcilerOpt
 	}
 
 	// Register core types
-	if err := v1alpha1.AddToScheme(scheme); err != nil {
-		return nil, fmt.Errorf("failed to add v1alpha1 scheme: %w", err)
+	if err := oecorev1.AddToScheme(scheme); err != nil {
+		return nil, fmt.Errorf("failed to add core v1 scheme: %w", err)
 	}
 
 	// Register backup types so providers and the runtime can read/write
 	// BackupClass/Backup/Restore/BackupStorage CRs without requiring each
 	// provider to register them explicitly.
-	if err := backupv1alpha1.AddToScheme(scheme); err != nil {
-		return nil, fmt.Errorf("failed to add backup v1alpha1 scheme: %w", err)
+	if err := backupv1.AddToScheme(scheme); err != nil {
+		return nil, fmt.Errorf("failed to add backup v1 scheme: %w", err)
 	}
 
-	if err := monitoringv1alpha1.AddToScheme(scheme); err != nil {
-		return nil, fmt.Errorf("failed to add monitoring v1alpha1 scheme: %w", err)
+	if err := monitoringv1.AddToScheme(scheme); err != nil {
+		return nil, fmt.Errorf("failed to add monitoring v1 scheme: %w", err)
 	}
 
 	// Register provider-specific types
@@ -278,8 +279,8 @@ func newReconciler(ctx context.Context, p providerAdapter, opts ...ReconcilerOpt
 	// Setup field indexes required by BackupProvider helpers (Backups/Restores
 	// for an Instance) when the provider opts in.
 	if _, isBackupProvider := p.(controller.BackupProvider); isBackupProvider {
-		if err := mgr.GetFieldIndexer().IndexField(ctx, &backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			b, ok := obj.(*backupv1alpha1.Backup)
+		if err := mgr.GetFieldIndexer().IndexField(ctx, &backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			b, ok := obj.(*backupv1.Backup)
 			if !ok || b.Spec.Origin.InstanceRef == nil {
 				return nil
 			}
@@ -287,8 +288,8 @@ func newReconciler(ctx context.Context, p providerAdapter, opts ...ReconcilerOpt
 		}); err != nil {
 			return nil, fmt.Errorf("failed to register backup instanceName index: %w", err)
 		}
-		if err := mgr.GetFieldIndexer().IndexField(ctx, &backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
-			rs, ok := obj.(*backupv1alpha1.Restore)
+		if err := mgr.GetFieldIndexer().IndexField(ctx, &backupv1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+			rs, ok := obj.(*backupv1.Restore)
 			if !ok || rs.Spec.InstanceRef.Name == "" {
 				return nil
 			}
@@ -299,7 +300,7 @@ func newReconciler(ctx context.Context, p providerAdapter, opts ...ReconcilerOpt
 	}
 
 	if _, ok := p.(controller.MonitoringIntegrationsProvider); ok {
-		if err := mgr.GetFieldIndexer().IndexField(ctx, &monitoringv1alpha1.MonitoringDestination{},
+		if err := mgr.GetFieldIndexer().IndexField(ctx, &monitoringv1.MonitoringDestination{},
 			indexDestinationSecrets, destinationSecrets,
 		); err != nil {
 			return nil, fmt.Errorf("failed to register monitoring destination credentials index: %w", err)
@@ -314,6 +315,7 @@ func newReconciler(ctx context.Context, p providerAdapter, opts ...ReconcilerOpt
 		legacyFieldManager: defaultFieldManager(mgr.GetConfig().UserAgent),
 		problemDeadline:    options.problemDeadline,
 		progressDeadline:   options.progressDeadline,
+		startupGate:        options.startupGate,
 		Client:             mgr.GetClient(),
 	}
 
@@ -366,26 +368,33 @@ func (r *ProviderReconciler) GetManager() ctrl.Manager {
 }
 
 // Start starts the reconciler and server (blocking).
+//
+// The server starts first. A build of the provider that the installed
+// OpenEverest does not support then waits, alive and unready, until it does,
+// before the manager starts the controllers and the webhook and metrics
+// servers; a build with the contract version that last started is not
+// held, so a restart never waits. Start returns nil when ctx is done while
+// the build waits, as it does when ctx is done after the manager started.
 func (r *ProviderReconciler) Start(ctx context.Context) error {
 	if err := r.startServer(ctx); err != nil {
 		return err
 	}
+	if !r.awaitCompatibleCore(ctx) {
+		return nil
+	}
 	return r.manager.Start(ctx)
 }
 
-// StartWithSignalHandler starts the reconciler and server with OS signal handling.
+// StartWithSignalHandler starts the reconciler and server with OS signal
+// handling, as Start does.
 func (r *ProviderReconciler) StartWithSignalHandler() error {
-	ctx := ctrl.SetupSignalHandler()
-	if err := r.startServer(ctx); err != nil {
-		return err
-	}
-	return r.manager.Start(ctx)
+	return r.Start(ctrl.SetupSignalHandler())
 }
 
 func (r *ProviderReconciler) setup() error {
 	// Filter to only handle Instance for this provider
 	filter := predicate.NewPredicateFuncs(func(object client.Object) bool {
-		in, ok := object.(*v1alpha1.Instance)
+		in, ok := object.(*oecorev1.Instance)
 		if !ok {
 			return false
 		}
@@ -393,8 +402,8 @@ func (r *ProviderReconciler) setup() error {
 	})
 
 	b := ctrl.NewControllerManagedBy(r.manager).
-		For(&v1alpha1.Instance{}, builder.WithPredicates(filter)).
-		Watches(&v1alpha1.Provider{},
+		For(&oecorev1.Instance{}, builder.WithPredicates(filter)).
+		Watches(&oecorev1.Provider{},
 			handler.EnqueueRequestsFromMapFunc(r.instancesForProvider),
 			builder.WithPredicates(
 				predicate.NewPredicateFuncs(func(o client.Object) bool { return o.GetName() == r.provider.Name() }),
@@ -417,11 +426,11 @@ func (r *ProviderReconciler) setup() error {
 		Named(r.provider.Name() + "-controller")
 
 	if r.isBackupProvider() {
-		b.Watches(&backupv1alpha1.BackupClass{},
+		b.Watches(&backupv1.BackupClass{},
 			handler.EnqueueRequestsFromMapFunc(r.instancesForBackupClass),
 			builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}, providersChanged())),
 		)
-		b.Watches(&backupv1alpha1.BackupStorage{},
+		b.Watches(&backupv1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.instancesForBackupStorage),
 			builder.WithPredicates(predicate.Or[client.Object](
 				predicate.GenerationChangedPredicate{}, acceptanceChanged(), verdictsChanged(),
@@ -430,6 +439,14 @@ func (r *ProviderReconciler) setup() error {
 		// Engines that mirror a storage's Secrets re-mirror on any change.
 		b.WatchesMetadata(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.instancesForBackupStorageSecret),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
+		)
+		b.Watches(&backupv1.Backup{},
+			handler.EnqueueRequestsFromMapFunc(instanceForBackup),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
+		)
+		b.Watches(&backupv1.Restore{},
+			handler.EnqueueRequestsFromMapFunc(instanceForRestore),
 			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		)
 	}
@@ -482,7 +499,7 @@ func (r *ProviderReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	ctx = log.IntoContext(ctx, logger)
 
 	// Fetch the Instance
-	in := &v1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	if err := r.Client.Get(ctx, req.NamespacedName, in); err != nil {
 		if apierrors.IsNotFound(err) {
 			r.tracker.forget(req.NamespacedName)
@@ -501,7 +518,7 @@ func (r *ProviderReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 
 	// Create the Context handle
-	inCtx := newContext(ctx, r.Client, in, r.provider, r.provider.Name())
+	inCtx := newContext(ctx, r.Client, r.apiReader, in, r.provider, r.provider.Name())
 
 	// Handle deletion
 	if !in.GetDeletionTimestamp().IsZero() {
@@ -519,8 +536,7 @@ func (r *ProviderReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		in.Labels[contract.ProviderLabel] = r.provider.Name()
 		needsUpdate = true
 	}
-	if !controllerutil.ContainsFinalizer(in, finalizerName) {
-		controllerutil.AddFinalizer(in, finalizerName)
+	if instanceFinalizer.ensure(in) {
 		needsUpdate = true
 	}
 	if needsUpdate {
@@ -568,8 +584,40 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 	if ok, err := r.checkReferents(ctx, p); !ok {
 		return err
 	}
+	if ok, err := r.checkTopology(ctx, p); !ok {
+		return err
+	}
+	if !checkStorageTypes(ctx, p) {
+		return nil
+	}
 	if ok, err := r.checkSpec(ctx, p, inCtx); !ok {
 		return err
+	}
+	if ok, err := r.recordShape(ctx, p); !ok {
+		return err
+	}
+	blocked, err := r.stopBlockedByOperation(ctx, p.in)
+	if err != nil {
+		return err
+	}
+	if blocked != "" {
+		p.stoppingFor(blocked)
+		observeCtx, err := r.syncContext(ctx, p)
+		if err != nil {
+			return err
+		}
+		backupStorages, volumeSnapshot, err := r.judgeBackupConfiguration(observeCtx, p.in)
+		if err != nil {
+			return err
+		}
+		p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
+		if err := r.observe(ctx, p, observeCtx, p.storedLabelledComponents()); err != nil {
+			return err
+		}
+		// Observation reports the engine, while this pass still waits for the
+		// operation to finish before it asks the provider to stop it.
+		p.stoppingFor(blocked)
+		return nil
 	}
 	syncCtx, err := r.syncContext(ctx, p)
 	if err != nil {
@@ -579,7 +627,7 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 		return err
 	}
 
-	return r.observe(ctx, p, syncCtx)
+	return r.observe(ctx, p, syncCtx, syncCtx.LabelledComponents())
 }
 
 // checkReferents reports whether the objects the Instance names exist and
@@ -595,7 +643,7 @@ func (r *ProviderReconciler) checkReferents(ctx context.Context, p *pass) (bool,
 	}
 	if b.reason != "" {
 		logger.Info("Waiting for a referent", "reason", b.reason, "message", b.message)
-		p.check(v1alpha1.ConditionReferencesResolved, metav1.ConditionFalse, b.reason, b.message)
+		p.check(oecorev1.ConditionReferencesResolved, metav1.ConditionFalse, b.reason, b.message)
 
 		return false, nil
 	}
@@ -607,7 +655,7 @@ func (r *ProviderReconciler) checkReferents(ctx context.Context, p *pass) (bool,
 	}
 	if backupMiss.reason != "" {
 		logger.Info("Waiting for a backup referent", "reason", backupMiss.reason, "message", backupMiss.message)
-		p.check(v1alpha1.ConditionBackupConfigured, metav1.ConditionFalse, backupMiss.reason, backupMiss.message)
+		p.check(oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, backupMiss.reason, backupMiss.message)
 
 		return false, nil
 	}
@@ -619,6 +667,11 @@ func (r *ProviderReconciler) checkReferents(ctx context.Context, p *pass) (bool,
 // rejected spec waits for the Instance or the Provider to change, and both
 // enqueue the Instance, so it is not requeued. Only a person can change
 // them, which is why the Instance is reported as stalled at once.
+//
+// A provider release must not reject a stored Instance that the previous
+// release accepted, so a generation that was already accepted is still
+// handed to the provider when Validate now fails on it, with a
+// SpecOutdated notice instead of a stall. A new generation must pass.
 func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *controller.Context) (bool, error) {
 	logger := log.FromContext(ctx)
 	in := p.in
@@ -637,7 +690,7 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 		// itself may be healthy, and the user can fix the configuration
 		// without a full redeploy.
 		logger.Info("Backup configuration rejected", "reason", reason, "message", err.Error())
-		p.check(v1alpha1.ConditionBackupConfigured, metav1.ConditionFalse, reason, err.Error())
+		p.check(oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, reason, err.Error())
 		p.reject(reason, err.Error())
 
 		return false, nil
@@ -650,10 +703,17 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 	}
 	if len(errs) > 0 {
 		message := validation.Summary(errs)
-		logger.Info("Validation failed", "errors", message)
-		p.reject(v1alpha1.ReasonValidationFailed, message)
+		if !acceptedEarlier(in) {
+			logger.Info("Validation failed", "errors", message)
+			p.reject(oecorev1.ReasonValidationFailed, message)
+			meta.RemoveStatusCondition(&in.Status.Conditions, oecorev1.ConditionSpecOutdated)
 
-		return false, nil
+			return false, nil
+		}
+		logger.Info("Validation failed on a generation that was accepted before; still applying it", "errors", message)
+		p.check(oecorev1.ConditionSpecOutdated, metav1.ConditionTrue, oecorev1.ReasonNoLongerValid, specOutdatedMessage(message))
+	} else if c := p.find(oecorev1.ConditionSpecOutdated); c != nil && c.Status != metav1.ConditionFalse {
+		p.check(oecorev1.ConditionSpecOutdated, metav1.ConditionFalse, oecorev1.ReasonPassesValidation, "")
 	}
 	if rv, ok := r.provider.(controller.ReferenceValidator); ok {
 		errs, err := rv.ValidateReferences(inCtx)
@@ -665,15 +725,35 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 		if len(errs) > 0 {
 			message := validation.Summary(errs)
 			logger.Info("Reference validation failed", "errors", message)
-			p.check(v1alpha1.ConditionReferencesResolved, metav1.ConditionFalse, v1alpha1.ReasonInvalidReference, message)
+			p.check(oecorev1.ConditionReferencesResolved, metav1.ConditionFalse, oecorev1.ReasonInvalidReference, message)
 			p.lookAgainIn(referenceRecheck)
 
 			return false, nil
 		}
 	}
-	p.check(v1alpha1.ConditionReferencesResolved, metav1.ConditionTrue, v1alpha1.ReasonResolved, "")
+	p.check(oecorev1.ConditionReferencesResolved, metav1.ConditionTrue, oecorev1.ReasonResolved, "")
 
 	return true, nil
+}
+
+// acceptedEarlier reports whether the Instance's current generation was
+// accepted before: the provider synced it, or a pass already kept applying
+// it in spite of a failed validation. The second keeps a generation accepted
+// when a Sync failure has since turned Synced False.
+func acceptedEarlier(in *oecorev1.Instance) bool {
+	for _, t := range []string{oecorev1.ConditionSynced, oecorev1.ConditionSpecOutdated} {
+		c := meta.FindStatusCondition(in.Status.Conditions, t)
+		if c != nil && c.Status == metav1.ConditionTrue && c.ObservedGeneration == in.Generation {
+			return true
+		}
+	}
+
+	return false
+}
+
+func specOutdatedMessage(errs string) string {
+	return "The provider's current rules reject this spec, which an earlier release accepted, so it is still applied. " +
+		"A change to the spec is not applied until it passes: " + errs
 }
 
 // syncContext returns the context the provider is called with. The provider
@@ -688,7 +768,7 @@ func (r *ProviderReconciler) syncContext(ctx context.Context, p *pass) (*control
 	}
 	p.version = effectiveBundleName
 
-	syncCtx := newContext(ctx, r.Client, resolvedIn, r.provider, r.provider.Name())
+	syncCtx := newContext(ctx, r.Client, r.apiReader, resolvedIn, r.provider, r.provider.Name())
 	syncCtx.BlockMaintenance(r.breaker.blockedTokens(client.ObjectKeyFromObject(in), approvedMaintenanceValue(in))...)
 	if ip, ok := r.provider.(controller.MonitoringIntegrationsProvider); ok {
 		syncCtx.SetMonitoringIntegrations(ip.MonitoringIntegrations()...)
@@ -718,19 +798,19 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 	}
 
 	// A pass that merely held a tripped action succeeds trivially; resetting
-	// then would un-trip the breaker and restart the failure bursts.
-	if !syncCtx.MaintenanceBreakerHeld() {
+	// then would un-trip the breaker and restart the failure bursts. Neither
+	// does a pass of a stopped Instance, which holds every action before
+	// the breaker is consulted, prove that an approved action now works.
+	if !syncCtx.MaintenanceBreakerHeld() && !in.StopRequested() {
 		r.breaker.reset(client.ObjectKeyFromObject(in))
 	}
-	backupStorages, err := r.judgedBackupStorages(syncCtx, in)
+	backupStorages, volumeSnapshot, err := r.judgeBackupConfiguration(syncCtx, in)
 	if err != nil {
-		log.FromContext(ctx).Error(err, "Judging the backup storages failed")
-
 		return false, err
 	}
-	p.backupStorages = backupStorages
+	p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
 	if r.isBackupProvider() {
-		setBackupConfigured(p, backupStorages)
+		setBackupConfigured(p, backupStorages, volumeSnapshot)
 	}
 
 	// Flush the actions Context.RequestMaintenance held during Sync. The
@@ -741,10 +821,11 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 	return true, nil
 }
 
-// syncStopped handles a Sync that did not complete. A Sync that waits, or
-// that could not configure backups or the seeding of a new Instance, ends
-// the pass without failing it: the status says what it waits for or what is
-// wrong, and the engine itself may be healthy.
+// syncStopped handles a Sync that did not complete. A Sync that waits, that
+// stopped at an object the Instance does not control, or that could not
+// configure backups or the seeding of a new Instance, ends the pass without
+// failing it: the status says what it waits for or what is wrong, and the
+// engine itself may be healthy.
 func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *controller.Context, err error) error {
 	logger := log.FromContext(ctx)
 	in := p.in
@@ -752,6 +833,23 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 	if controller.IsWaitError(err) {
 		logger.Info("Sync waiting", "reason", err.Error())
 		p.wait(err)
+		switch {
+		case in.StopRequested():
+			p.transitioningFor(oecorev1.ReasonStopping, p.message)
+		case lifecycleStarting(in):
+			p.transitioningFor(oecorev1.ReasonStarting, p.message)
+		}
+
+		return nil
+	}
+
+	// Only a person can resolve it, by handing the object over or renaming
+	// the Instance, so it is a problem at once. A handover changes another
+	// object, which does not always enqueue the Instance.
+	if notControlled, ok := errors.AsType[*controller.ResourceNotControlledError](err); ok {
+		logger.Info("Sync stopped at an object the instance does not control", "error", err.Error())
+		p.check(oecorev1.ConditionSynced, metav1.ConditionFalse, oecorev1.ReasonResourceNotControlled, notControlled.Error())
+		p.lookAgainIn(referenceRecheck)
 
 		return nil
 	}
@@ -760,10 +858,10 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 	switch {
 	case bce != nil:
 		logger.Error(err, "Backup configuration failed")
-		p.check(v1alpha1.ConditionBackupConfigured, metav1.ConditionFalse, reasonOr(bce.Reason, v1alpha1.ReasonEngineError), bce.Message)
+		p.check(oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, reasonOr(bce.Reason, oecorev1.ReasonEngineError), bce.Message)
 	case dse != nil:
 		logger.Error(err, "DataSource configuration failed")
-		p.check(v1alpha1.ConditionDataSourceReady, metav1.ConditionFalse, reasonOr(dse.Reason, v1alpha1.ReasonDataSourceFailed), dse.Message)
+		p.check(oecorev1.ConditionDataSourceReady, metav1.ConditionFalse, reasonOr(dse.Reason, oecorev1.ReasonDataSourceFailed), dse.Message)
 	default:
 		logger.Error(err, "Sync failed")
 		r.breaker.recordFailure(client.ObjectKeyFromObject(in), approvedMaintenanceValue(in), syncCtx.GetApprovedMaintenance())
@@ -783,7 +881,12 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 
 // observe asks the provider what it observes about the engine and records
 // what the runtime observes itself.
-func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *controller.Context) error {
+func (r *ProviderReconciler) observe(
+	ctx context.Context,
+	p *pass,
+	syncCtx *controller.Context,
+	labelled []string,
+) error {
 	logger := log.FromContext(ctx)
 	in := p.in
 
@@ -791,20 +894,19 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 	status, err := r.provider.Status(syncCtx)
 	if err != nil {
 		logger.Error(err, "Status computation failed")
-
 		return err
 	}
-	p.reported(ctx, status)
-	labelled := syncCtx.LabelledComponents()
+	status, lifecycleReason := stopAwareStatus(in, status)
+	p.reported(ctx, status, lifecycleReason)
 	p.state.labelled = sets.New(labelled...)
-	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.now))
+	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.state.storage, p.recordedStorage(), p.now))
 	p.podsObserved = true
 
 	// Collect per-storage backup observability data (e.g. the latest
 	// restorable time for PITR) when the provider opts into reporting it.
 	// Failures here are logged but never fail the reconcile: this is
 	// observability data and the engine itself is healthy.
-	var reported []v1alpha1.InstanceBackupStorageStatus
+	var reported []oecorev1.InstanceBackupStorageStatus
 	reporter, reports := r.provider.(controller.InstanceBackupStatusReporter)
 	if reports {
 		var repErr error
@@ -814,7 +916,7 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 		}
 	}
 	if reports || r.isBackupProvider() {
-		setBackupStatus(in, p.backupStorages, reported)
+		setBackupStatus(in, p.backupStorages, p.volumeSnapshot, reported)
 	}
 
 	// Freeze the effective bundle name in status so it remains stable across
@@ -871,7 +973,7 @@ func (r *ProviderReconciler) startServer(ctx context.Context) error {
 	return r.manager.Add(leaderElectionFree{manager.RunnableFunc(func(runnableCtx context.Context) error {
 		// Report ready only once the Instance and Provider informers have
 		// synced. Stay not-ready if the context is cancelled first (shutdown).
-		for _, obj := range []client.Object{&v1alpha1.Instance{}, &v1alpha1.Provider{}} {
+		for _, obj := range []client.Object{&oecorev1.Instance{}, &oecorev1.Provider{}} {
 			if !r.waitForCacheSync(runnableCtx, obj) {
 				return nil
 			}
@@ -911,11 +1013,11 @@ func (r *ProviderReconciler) waitForCacheSync(ctx context.Context, obj client.Ob
 func (r *ProviderReconciler) handleDeletion(
 	ctx context.Context,
 	inCtx *controller.Context,
-	in *v1alpha1.Instance,
+	in *oecorev1.Instance,
 	logger interface{ Info(string, ...interface{}) },
 ) (reconcile.Result, error) {
 	r.warned.Delete(in.UID)
-	if !controllerutil.ContainsFinalizer(in, finalizerName) {
+	if !instanceFinalizer.held(in) {
 		return reconcile.Result{}, nil
 	}
 
@@ -927,7 +1029,7 @@ func (r *ProviderReconciler) handleDeletion(
 	// take long. Later passes write only at their end, once they know what
 	// cleanup waits for, so the status does not alternate between two
 	// reasons.
-	if in.Status.Phase != v1alpha1.InstancePhaseTerminating {
+	if in.Status.Phase != oecorev1.InstancePhaseTerminating {
 		if err := r.writeStatus(ctx, p); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -946,7 +1048,7 @@ func (r *ProviderReconciler) handleDeletion(
 
 	// Remove finalizer
 	base := in.DeepCopy()
-	controllerutil.RemoveFinalizer(in, finalizerName)
+	instanceFinalizer.release(in)
 	if err := r.Patch(ctx, in, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
 		if apierrors.IsConflict(err) {
 			return reconcile.Result{RequeueAfter: conflictRequeue}, nil
@@ -977,7 +1079,7 @@ func (r *ProviderReconciler) cleanup(
 	// into BackupProvider (the case in which the Backup/Restore field
 	// indexes are registered and the user is expected to be creating
 	// Backup CRs against this Instance).
-	if r.isBackupProvider() && p.in.Spec.DeletionPolicy == v1alpha1.InstanceDeletionPolicyCascade {
+	if r.isBackupProvider() && p.in.Spec.DeletionPolicy == oecorev1.InstanceDeletionPolicyCascade {
 		backups, restores, err := r.cascadeDeleteChildren(ctx, inCtx, logger)
 		if err != nil {
 			return false, err
@@ -1017,17 +1119,17 @@ func waitingForChildren(backups, restores int) *summary.Cause {
 	switch {
 	case backups == 0:
 		return &summary.Cause{
-			Reason:  v1alpha1.ReasonWaitingForRestores,
+			Reason:  oecorev1.ReasonWaitingForRestores,
 			Message: fmt.Sprintf("Waiting for %s to be deleted", count(restores, "restore")),
 		}
 	case restores == 0:
 		return &summary.Cause{
-			Reason:  v1alpha1.ReasonWaitingForBackups,
+			Reason:  oecorev1.ReasonWaitingForBackups,
 			Message: fmt.Sprintf("Waiting for %s to be deleted", count(backups, "backup")),
 		}
 	default:
 		return &summary.Cause{
-			Reason:  v1alpha1.ReasonWaitingForBackups,
+			Reason:  oecorev1.ReasonWaitingForBackups,
 			Message: fmt.Sprintf("Waiting for %s and %s to be deleted", count(backups, "backup"), count(restores, "restore")),
 		}
 	}
@@ -1088,15 +1190,19 @@ func (r *ProviderReconciler) cascadeDeleteChildren(
 // reported.
 func (r *ProviderReconciler) reconcileConnectionSecret(
 	ctx context.Context,
-	in *v1alpha1.Instance,
+	in *oecorev1.Instance,
 	status controller.Status,
 ) error {
 	now := metav1.Now()
 
 	if status.ConnectionDetails.IsEmpty() {
+		if status.Stopped {
+			return nil
+		}
 		if status.Converged {
-			setCondition(in, v1alpha1.ConditionConnectionDetailsReady, metav1.ConditionFalse,
-				"NotReported", "Provider did not report connection details", now)
+			setCondition(in, oecorev1.ConditionConnectionDetailsReady, metav1.ConditionFalse,
+				"NotReported", "Provider did not report connection details", now,
+			)
 		}
 		return nil
 	}
@@ -1111,8 +1217,8 @@ func (r *ProviderReconciler) reconcileConnectionSecret(
 			Name:      secretName,
 			Namespace: in.Namespace,
 			Labels: map[string]string{
-				"app.kubernetes.io/managed-by": "everest",
-				"app.kubernetes.io/instance":   in.Name,
+				"app.kubernetes.io/managed-by": "openeverest",
+				controller.InstanceLabel:       in.Name,
 			},
 		},
 	}
@@ -1129,15 +1235,16 @@ func (r *ProviderReconciler) reconcileConnectionSecret(
 		return fmt.Errorf("failed to create or update connection secret: %w", err)
 	}
 
-	in.Status.ConnectionSecretRef = &commonv1alpha1.SecretRef{Name: secretName}
-	setCondition(in, v1alpha1.ConditionConnectionDetailsReady, metav1.ConditionTrue,
-		"Available", "Connection details are available in Secret "+secretName, now)
+	in.Status.ConnectionSecretRef = &commonv1.SecretRef{Name: secretName}
+	setCondition(in, oecorev1.ConditionConnectionDetailsReady, metav1.ConditionTrue,
+		"Available", "Connection details are available in Secret "+secretName, now,
+	)
 
 	return nil
 }
 
 // setCondition sets or updates a condition on the Instance status.
-func setCondition(in *v1alpha1.Instance, condType string, status metav1.ConditionStatus, reason, message string, now metav1.Time) {
+func setCondition(in *oecorev1.Instance, condType string, status metav1.ConditionStatus, reason, message string, now metav1.Time) {
 	for i, c := range in.Status.Conditions {
 		if c.Type == condType {
 			if c.Status != status {
@@ -1168,15 +1275,15 @@ func setCondition(in *v1alpha1.Instance, condType string, status metav1.Conditio
 // condition is informational: lookup failures are skipped and never fail the
 // reconcile, and it is only flipped to False (never removed) once every issue
 // it reported clears.
-func (r *ProviderReconciler) setDeprecationCondition(ctx context.Context, in *v1alpha1.Instance) {
-	installed := &v1alpha1.Provider{}
+func (r *ProviderReconciler) setDeprecationCondition(ctx context.Context, in *oecorev1.Instance) {
+	installed := &oecorev1.Provider{}
 	if err := r.Get(ctx, client.ObjectKey{Name: in.Spec.ProviderRef.Name}, installed); err != nil {
 		log.FromContext(ctx).V(1).Info("skipping deprecation condition: fetching installed Provider failed", "error", err)
 		return
 	}
 
 	var deprecations, unsupported []string
-	for _, issue := range controller.PreflightUpgrade(&installed.Spec, []v1alpha1.Instance{*in}) {
+	for _, issue := range controller.PreflightUpgrade(&installed.Spec, []oecorev1.Instance{*in}) {
 		msg := issue.Message
 		if issue.Component != "" {
 			msg = issue.Component + ": " + msg
@@ -1194,20 +1301,23 @@ func (r *ProviderReconciler) setDeprecationCondition(ctx context.Context, in *v1
 	// A version the installed catalog no longer supports at all is strictly
 	// worse than a deprecation; it must never read as "all supported".
 	if len(unsupported) > 0 {
-		setCondition(in, v1alpha1.ConditionComponentVersionDeprecated, metav1.ConditionTrue,
-			v1alpha1.ReasonVersionsUnsupported, strings.Join(unsupported, "; "), metav1.Now())
+		setCondition(in, oecorev1.ConditionComponentVersionDeprecated, metav1.ConditionTrue,
+			oecorev1.ReasonVersionsUnsupported, strings.Join(unsupported, "; "), metav1.Now(),
+		)
 		return
 	}
 	if len(deprecations) > 0 {
-		setCondition(in, v1alpha1.ConditionComponentVersionDeprecated, metav1.ConditionTrue,
-			v1alpha1.ReasonScheduledForRemoval, strings.Join(deprecations, "; "), metav1.Now())
+		setCondition(in, oecorev1.ConditionComponentVersionDeprecated, metav1.ConditionTrue,
+			oecorev1.ReasonScheduledForRemoval, strings.Join(deprecations, "; "), metav1.Now(),
+		)
 		return
 	}
 	for _, c := range in.Status.Conditions {
-		if c.Type == v1alpha1.ConditionComponentVersionDeprecated {
-			setCondition(in, v1alpha1.ConditionComponentVersionDeprecated, metav1.ConditionFalse,
-				v1alpha1.ReasonVersionsSupported,
-				"All component versions are supported by the installed provider", metav1.Now())
+		if c.Type == oecorev1.ConditionComponentVersionDeprecated {
+			setCondition(in, oecorev1.ConditionComponentVersionDeprecated, metav1.ConditionFalse,
+				oecorev1.ReasonVersionsSupported,
+				"All component versions are supported by the installed provider", metav1.Now(),
+			)
 			return
 		}
 	}
@@ -1218,28 +1328,34 @@ func (r *ProviderReconciler) setDeprecationCondition(ctx context.Context, in *v1
 // True while anything is held, flipped to False (never removed) once the
 // last held action clears. When a hold is due to exhausted retries the
 // reason says so, surfacing the breaker state.
-func flushPendingMaintenance(syncCtx *controller.Context, in *v1alpha1.Instance) {
+func flushPendingMaintenance(syncCtx *controller.Context, in *oecorev1.Instance) {
 	pending := syncCtx.GetPendingMaintenance()
 	in.Status.PendingMaintenance = pending
 
 	if len(pending) > 0 {
-		reason := v1alpha1.ReasonAwaitingApproval
+		reason := oecorev1.ReasonAwaitingApproval
 		message := fmt.Sprintf("%d action(s) require approval to proceed", len(pending))
-		if syncCtx.MaintenanceBreakerHeld() {
-			reason = v1alpha1.ReasonRetriesExhausted
+		switch {
+		case syncCtx.MaintenanceStopHeld():
+			reason = oecorev1.ReasonStopped
+			message = fmt.Sprintf("%d action(s) held while the instance is stopped; they are evaluated again once it starts", len(pending))
+		case syncCtx.MaintenanceBreakerHeld():
+			reason = oecorev1.ReasonRetriesExhausted
 			message = fmt.Sprintf(
 				"%d action(s) held; an approved action kept failing and is no longer retried — change spec.maintenance.approved (set it to the pending action's token, or clear and re-set it) to retry",
 				len(pending))
 		}
-		setCondition(in, v1alpha1.ConditionMaintenancePending, metav1.ConditionTrue,
-			reason, message, metav1.Now())
+		setCondition(in, oecorev1.ConditionMaintenancePending, metav1.ConditionTrue,
+			reason, message, metav1.Now(),
+		)
 		return
 	}
 	for _, c := range in.Status.Conditions {
-		if c.Type == v1alpha1.ConditionMaintenancePending {
-			setCondition(in, v1alpha1.ConditionMaintenancePending, metav1.ConditionFalse,
-				v1alpha1.ReasonNoActionsPending,
-				"No disruptive actions are held", metav1.Now())
+		if c.Type == oecorev1.ConditionMaintenancePending {
+			setCondition(in, oecorev1.ConditionMaintenancePending, metav1.ConditionFalse,
+				oecorev1.ReasonNoActionsPending,
+				"No disruptive actions are held", metav1.Now(),
+			)
 			return
 		}
 	}
@@ -1247,7 +1363,7 @@ func flushPendingMaintenance(syncCtx *controller.Context, in *v1alpha1.Instance)
 
 // approvedMaintenanceValue returns spec.maintenance.approved, tolerating an
 // unset maintenance block.
-func approvedMaintenanceValue(in *v1alpha1.Instance) string {
+func approvedMaintenanceValue(in *oecorev1.Instance) string {
 	if in.Spec.Maintenance == nil {
 		return ""
 	}
@@ -1262,9 +1378,9 @@ func approvedMaintenanceValue(in *v1alpha1.Instance) string {
 // later reconciles keep the bundle an Instance started on.
 func (r *ProviderReconciler) prepareInstance(
 	ctx context.Context,
-	in *v1alpha1.Instance,
-) (*v1alpha1.Instance, string, error) {
-	providerObj := &v1alpha1.Provider{}
+	in *oecorev1.Instance,
+) (*oecorev1.Instance, string, error) {
+	providerObj := &oecorev1.Provider{}
 	if err := r.Get(ctx, client.ObjectKey{Name: in.Spec.ProviderRef.Name}, providerObj); err != nil {
 		return nil, "", fmt.Errorf("fetching provider for version resolution: %w", err)
 	}
@@ -1276,11 +1392,11 @@ func (r *ProviderReconciler) prepareInstance(
 // configuration. Returns (nil, nil) when the referenced BackupClass does not
 // (yet) exist; the reconciler will requeue via Sync and surface the missing
 // dependency as a BackupConfigError.
-func fetchBackupClassForInstance(ctx context.Context, c client.Client, in *v1alpha1.Instance) (*backupv1alpha1.BackupClass, error) {
+func fetchBackupClassForInstance(ctx context.Context, c client.Client, in *oecorev1.Instance) (*backupv1.BackupClass, error) {
 	if in.Spec.Backup == nil || in.Spec.Backup.ClassRef.Name == "" {
 		return nil, nil
 	}
-	bc := &backupv1alpha1.BackupClass{}
+	bc := &backupv1.BackupClass{}
 	if err := c.Get(ctx, client.ObjectKey{Name: in.Spec.Backup.ClassRef.Name}, bc); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil
@@ -1297,7 +1413,7 @@ func fetchBackupClassForInstance(ctx context.Context, c client.Client, in *v1alp
 // no-op when no class is referenced or when the class is Job-mode. Returns
 // the sentinels controller.ErrBackupClassLimitsExceeded and
 // controller.ErrPITRConfigInvalid that providers see via the helpers.
-func validateInstanceBackupConfig(ctx context.Context, c client.Client, in *v1alpha1.Instance) error {
+func validateInstanceBackupConfig(ctx context.Context, c client.Client, in *oecorev1.Instance) error {
 	bc, err := fetchBackupClassForInstance(ctx, c, in)
 	if err != nil {
 		return err

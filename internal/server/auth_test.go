@@ -27,13 +27,15 @@ import (
 
 	"github.com/AlekSi/pointer"
 	"github.com/golang-jwt/jwt/v5"
+	echojwt "github.com/labstack/echo-jwt/v4"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/oidc"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/oidc"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func newTestEchoContext(t *testing.T, cookies ...*http.Cookie) echo.Context {
@@ -100,9 +102,9 @@ func TestNewRefreshTokenCookie(t *testing.T) {
 	t.Run("set cookie", func(t *testing.T) {
 		t.Parallel()
 		ctx := newTestEchoContext(t)
-		cookie := e.newRefreshTokenCookie(ctx, "everest_rt_abc", 3600)
-		assert.Equal(t, refreshTokenCookieName, cookie.Name)
-		assert.Equal(t, "everest_rt_abc", cookie.Value)
+		cookie := e.newRefreshTokenCookie(ctx, "openeverest_rt_abc", 3600)
+		assert.Equal(t, "openeverest_refresh_token", cookie.Name)
+		assert.Equal(t, "openeverest_rt_abc", cookie.Value)
 		assert.Equal(t, refreshTokenCookiePath, cookie.Path)
 		assert.Equal(t, 3600, cookie.MaxAge)
 		assert.True(t, cookie.HttpOnly)
@@ -125,7 +127,7 @@ func TestNewRefreshTokenCookie(t *testing.T) {
 		req.RemoteAddr = "10.0.0.1:1234"
 		req.Header.Set(echo.HeaderXForwardedProto, "https")
 		ctx := echo.New().NewContext(req, httptest.NewRecorder())
-		cookie := e.newRefreshTokenCookie(ctx, "everest_rt_abc", 3600)
+		cookie := e.newRefreshTokenCookie(ctx, "openeverest_rt_abc", 3600)
 		assert.True(t, cookie.Secure)
 	})
 }
@@ -256,5 +258,102 @@ func TestEverestJWTKeyFuncRejectsForeignIssuers(t *testing.T) {
 		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": iss, "sub": "alice"})
 		_, err := srv.everestJWTKeyFunc(token)
 		require.Error(t, err, "issuer %q", iss)
+	}
+}
+
+func TestJWTMiddlewareVerifiesTokens(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	keyFunc := func(_ *jwt.Token) (any, error) { return key.Public(), nil }
+	mw := echojwt.WithConfig(echojwt.Config{
+		TokenLookup:    "header:Authorization:Bearer ",
+		ParseTokenFunc: parseAccessToken(keyFunc),
+	})
+	handler := mw(func(c echo.Context) error { return c.NoContent(http.StatusOK) })
+
+	exp := time.Now().Add(time.Minute).Unix()
+	apiClaims := func(extra jwt.MapClaims) jwt.MapClaims {
+		claims := jwt.MapClaims{"sub": "alice", "iss": session.SessionManagerClaimsIssuer, "aud": session.APIAudience, "exp": exp}
+		for k, v := range extra {
+			if v == nil {
+				delete(claims, k)
+				continue
+			}
+			claims[k] = v
+		}
+		return claims
+	}
+	tests := []struct {
+		name   string
+		typ    any
+		claims jwt.MapClaims
+		want   int
+	}{
+		{
+			name:   "expiring token",
+			typ:    session.KindSession,
+			claims: apiClaims(nil),
+			want:   http.StatusOK,
+		},
+		{
+			name:   "token without exp",
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"exp": nil}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "token of the old issuer",
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"iss": "everest"}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "token without an audience",
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"aud": nil}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "token for another audience",
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"aud": "sql-explorer"}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "untyped token",
+			typ:    "JWT",
+			claims: apiClaims(nil),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "sso token without its oidc issuer",
+			typ:    session.KindSSO,
+			claims: apiClaims(nil),
+			want:   http.StatusUnauthorized,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, tt.claims)
+			token.Header["typ"] = tt.typ
+			raw, err := token.SignedString(key)
+			require.NoError(t, err)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/version", nil)
+			req.Header.Set("Authorization", "Bearer "+raw)
+			rec := httptest.NewRecorder()
+
+			err = handler(echo.New().NewContext(req, rec))
+			if tt.want == http.StatusOK {
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusOK, rec.Code)
+				return
+			}
+			var httpErr *echo.HTTPError
+			require.ErrorAs(t, err, &httpErr)
+			assert.Equal(t, tt.want, httpErr.Code)
+		})
 	}
 }

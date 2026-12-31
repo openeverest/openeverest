@@ -17,27 +17,27 @@ package validation
 import (
 	"context"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListMonitoringDestinations proxies the request to the next handler.
-func (h *validateHandler) ListMonitoringDestinations(ctx context.Context, cluster, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
+func (h *validateHandler) ListMonitoringDestinations(ctx context.Context, cluster, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1.MonitoringDestinationList, error) {
 	return h.next.ListMonitoringDestinations(ctx, cluster, namespace, params)
 }
 
 // GetMonitoringDestination proxies the request to the next handler.
-func (h *validateHandler) GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *validateHandler) GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1.MonitoringDestination, error) {
 	return h.next.GetMonitoringDestination(ctx, cluster, namespace, name)
 }
 
 // CreateMonitoringDestination proxies the request to the next handler; parameters are checked against the class schema at reconcile time.
-func (h *validateHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *validateHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	return h.next.CreateMonitoringDestination(ctx, cluster, namespace, destination)
 }
 
 // UpdateMonitoringDestination proxies the request to the next handler; parameters are checked against the class schema at reconcile time.
-func (h *validateHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+func (h *validateHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
 	return h.next.UpdateMonitoringDestination(ctx, cluster, namespace, name, destination)
 }
 

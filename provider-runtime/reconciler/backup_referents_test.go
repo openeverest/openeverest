@@ -15,6 +15,7 @@
 package reconciler
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -26,12 +27,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses"
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 type backupTestProvider struct {
@@ -46,47 +45,47 @@ func (p *backupTestProvider) Sync(c *controller.Context) error {
 	return p.readyTestProvider.Sync(c)
 }
 
-func (p *backupTestProvider) SyncBackup(*controller.Context, *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *backupTestProvider) SyncBackup(*controller.Context, *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	return controller.BackupExecutionStatus{}, nil
 }
 
-func (p *backupTestProvider) SyncRestore(*controller.Context, *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+func (p *backupTestProvider) SyncRestore(*controller.Context, *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
 	return controller.RestoreExecutionStatus{}, nil
 }
 
-func (p *backupTestProvider) CleanupBackup(*controller.Context, *backupv1alpha1.Backup) (bool, error) {
+func (p *backupTestProvider) CleanupBackup(*controller.Context, *backupv1.Backup) (bool, error) {
 	return true, nil
 }
 
-func (p *backupTestProvider) CleanupRestore(*controller.Context, *backupv1alpha1.Restore) (bool, error) {
+func (p *backupTestProvider) CleanupRestore(*controller.Context, *backupv1.Restore) (bool, error) {
 	return true, nil
 }
 
 // otherMode is an execution mode the provider runtime does not execute.
-const otherMode = backupv1alpha1.BackupExecutionMode("Other")
+const otherMode = backupv1.BackupExecutionMode("Other")
 
 // testBackupClass returns a class of mode at generation 1, executed by
 // provider when one is given. Core has not judged it yet.
-func testBackupClass(mode backupv1alpha1.BackupExecutionMode, provider ...string) *backupv1alpha1.BackupClass {
-	bc := &backupv1alpha1.BackupClass{
+func testBackupClass(mode backupv1.BackupExecutionMode, provider ...string) *backupv1.BackupClass {
+	bc := &backupv1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pbm", UID: "pbm-uid", Generation: 1},
-		Spec: backupv1alpha1.BackupClassSpec{
+		Spec: backupv1.BackupClassSpec{
 			ExecutionMode: mode,
-			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{
-				{Name: s3.ClassName, AuthModes: []string{s3.AuthModeAccessKey}},
+			BackupStorageClasses: []backupv1.BackupStorageClassSupport{
+				{Name: "s3", AuthModes: []string{"AccessKey"}},
 			},
 		},
 	}
 	if len(provider) > 0 {
-		bc.Spec.ProviderManaged = &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: provider[0]}}
+		bc.Spec.ProviderManaged = &backupv1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: provider[0]}}
 	}
 	return bc
 }
 
 // judged returns bc with core's verdict for provider published at bc's
 // generation.
-func judged(bc *backupv1alpha1.BackupClass, provider string, c backupv1alpha1.Compatibility, reason string) *backupv1alpha1.BackupClass {
-	bc.Status.Providers = append(bc.Status.Providers, backupv1alpha1.BackupClassProviderCompatibility{
+func judged(bc *backupv1.BackupClass, provider string, c common.Compatibility, reason string) *backupv1.BackupClass {
+	bc.Status.Providers = append(bc.Status.Providers, common.ProviderVerdict{
 		Name: provider, Compatibility: c, Reason: reason, ClassGeneration: bc.Generation,
 	})
 	return bc
@@ -94,25 +93,25 @@ func judged(bc *backupv1alpha1.BackupClass, provider string, c backupv1alpha1.Co
 
 // compatibleBackupClass returns the class test-provider executes, which
 // core published as Compatible with it.
-func compatibleBackupClass() *backupv1alpha1.BackupClass {
+func compatibleBackupClass() *backupv1.BackupClass {
 	return judged(
-		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
-		"test-provider", backupv1alpha1.CompatibilityCompatible, "",
+		testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"),
+		"test-provider", common.CompatibilityCompatible, "",
 	)
 }
 
 // testBackupStorageClass returns the s3 BackupStorageClass at generation 1.
-func testBackupStorageClass() *backupv1alpha1.BackupStorageClass {
-	return &backupv1alpha1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: s3.ClassName, UID: "s3-uid", Generation: 1}}
+func testBackupStorageClass() *backupv1.BackupStorageClass {
+	return &backupv1.BackupStorageClass{ObjectMeta: metav1.ObjectMeta{Name: "s3", UID: "s3-uid", Generation: 1}}
 }
 
 // withStorageVerdict returns bs with core's verdict for the class of
 // testBackupClass, computed from the current storage, class and storage
 // class.
-func withStorageVerdict(bs *backupv1alpha1.BackupStorage, c backupv1alpha1.Compatibility, reason, message string) *backupv1alpha1.BackupStorage {
-	bs.Status.BackupClasses = []backupv1alpha1.BackupClassVerdict{{
+func withStorageVerdict(bs *backupv1.BackupStorage, c common.Compatibility, reason, message string) *backupv1.BackupStorage {
+	bs.Status.BackupClasses = []backupv1.BackupClassVerdict{{
 		Name: "pbm", Compatibility: c, Reason: reason, Message: message,
-		Observed: backupv1alpha1.BackupClassVerdictInputs{
+		Observed: backupv1.BackupClassVerdictInputs{
 			StorageGeneration: bs.Generation,
 			ClassUID:          "pbm-uid", ClassGeneration: 1,
 			StorageClassUID: "s3-uid", StorageClassGeneration: 1,
@@ -124,31 +123,31 @@ func withStorageVerdict(bs *backupv1alpha1.BackupStorage, c backupv1alpha1.Compa
 // testBackupStorage returns an s3 storage with an Accepted condition of the
 // given status, or none when accepted is empty. An accepted storage carries
 // core's Compatible verdict for the class of testBackupClass.
-func testBackupStorage(name, secret string, accepted metav1.ConditionStatus) *backupv1alpha1.BackupStorage {
-	bs := &backupv1alpha1.BackupStorage{
+func testBackupStorage(name, secret string, accepted metav1.ConditionStatus) *backupv1.BackupStorage {
+	bs := &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a"},
-		Spec: backupv1alpha1.BackupStorageSpec{
-			BackupStorageClassRef: common.ObjectRef{Name: s3.ClassName},
-			Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "backups", Prefix: "prod"}},
+		Spec: backupv1.BackupStorageSpec{
+			BackupStorageClassRef: common.ObjectRef{Name: "s3"},
+			Location:              backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: "backups", Prefix: "prod"}},
 			Authentication: common.Authentication{
-				Mode:                 s3.AuthModeAccessKey,
+				Mode:                 "AccessKey",
 				CredentialsSecretRef: &common.SecretRef{Name: secret},
 			},
 		},
 	}
 	if accepted != "" {
-		reason := backupv1alpha1.ReasonAccepted
+		reason := backupv1.ReasonAccepted
 		if accepted != metav1.ConditionTrue {
-			reason = backupv1alpha1.ReasonCredentialsNotFound
+			reason = backupv1.ReasonCredentialsNotFound
 		}
 		bs.Status.Conditions = []metav1.Condition{{
-			Type:   backupv1alpha1.BackupStorageConditionAccepted,
+			Type:   backupv1.BackupStorageConditionAccepted,
 			Status: accepted,
 			Reason: reason,
 		}}
 	}
 	if accepted == metav1.ConditionTrue {
-		return withStorageVerdict(bs, backupv1alpha1.CompatibilityCompatible, "", "")
+		return withStorageVerdict(bs, common.CompatibilityCompatible, "", "")
 	}
 	return bs
 }
@@ -157,31 +156,31 @@ func testSecret(name string) *corev1.Secret {
 	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a"}}
 }
 
-func withBackup(enabled bool, storages ...string) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) {
-		in.Spec.Backup = &v1alpha1.InstanceBackupSpec{
+func withBackup(enabled bool, storages ...string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Spec.Backup = &oecorev1.InstanceBackupSpec{
 			Enabled:  enabled,
 			ClassRef: common.ObjectRef{Name: "pbm"},
 		}
 		for _, s := range storages {
 			in.Spec.Backup.Storages = append(
 				in.Spec.Backup.Storages,
-				v1alpha1.InstanceBackupStorage{StorageRef: common.ObjectRef{Name: s}},
+				oecorev1.InstanceBackupStorage{StorageRef: common.ObjectRef{Name: s}},
 			)
 		}
 	}
 }
 
-func withRecordedLocation(name, location string) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) {
-		in.Status.Backup = &v1alpha1.InstanceBackupStatus{
-			Storages: []v1alpha1.InstanceBackupStorageStatus{{Name: name, Location: location}},
+func withRecordedLocation(name, location string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Status.Backup = &oecorev1.InstanceBackupStatus{
+			Storages: []oecorev1.InstanceBackupStorageStatus{{Name: name, Location: location}},
 		}
 	}
 }
 
-func instanceWith(mutate ...func(*v1alpha1.Instance)) func(*v1alpha1.Instance) {
-	return func(in *v1alpha1.Instance) {
+func instanceWith(mutate ...func(*oecorev1.Instance)) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		for _, m := range mutate {
 			m(in)
 		}
@@ -204,15 +203,15 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 		{
 			name:        "missing class",
 			objs:        func() []client.Object { return []client.Object{storage()} },
-			wantReason:  v1alpha1.ReasonBackupClassNotFound,
+			wantReason:  oecorev1.ReasonBackupClassNotFound,
 			wantMessage: "backup class pbm not found",
 		},
 		{
 			name: "class not judged yet",
 			objs: func() []client.Object {
-				return []client.Object{testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), storage()}
+				return []client.Object{testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"), storage()}
 			},
-			wantReason: v1alpha1.ReasonBackupClassPending,
+			wantReason: oecorev1.ReasonBackupClassPending,
 			wantMessage: `backup class pbm is pending for provider test-provider: VerdictPending: ` +
 				`BackupClass "pbm" has not been judged for Provider "test-provider" at generation 1 yet`,
 		},
@@ -220,11 +219,11 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 			name: "class not claimed yet",
 			objs: func() []client.Object {
 				return []client.Object{judged(
-					testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
-					"test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted,
+					testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"),
+					"test-provider", common.CompatibilityPending, backupv1.ReasonClassNotAccepted,
 				), storage()}
 			},
-			wantReason:  v1alpha1.ReasonBackupClassPending,
+			wantReason:  oecorev1.ReasonBackupClassPending,
 			wantMessage: "backup class pbm is pending for provider test-provider: ClassNotAccepted",
 		},
 		{
@@ -234,7 +233,7 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 				bc.Generation = 2
 				return []client.Object{bc, storage()}
 			},
-			wantReason: v1alpha1.ReasonBackupClassPending,
+			wantReason: oecorev1.ReasonBackupClassPending,
 			wantMessage: `backup class pbm is pending for provider test-provider: VerdictPending: ` +
 				`the verdict on BackupClass "pbm" for Provider "test-provider" predates generation 2 of the class`,
 		},
@@ -242,22 +241,22 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 			name: "drifted class",
 			objs: func() []client.Object {
 				return []client.Object{judged(
-					testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
-					"test-provider", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift,
+					testBackupClass(backupv1.BackupExecutionModeProviderManaged, "test-provider"),
+					"test-provider", common.CompatibilityIncompatible, backupv1.ReasonSpecDrift,
 				), storage()}
 			},
-			wantReason:  v1alpha1.ReasonBackupClassIncompatible,
+			wantReason:  oecorev1.ReasonBackupClassIncompatible,
 			wantMessage: "backup class pbm is incompatible with provider test-provider: SpecDrift",
 		},
 		{
 			name: "class for another provider",
 			objs: func() []client.Object {
 				return []client.Object{judged(
-					testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "other"),
-					"other", backupv1alpha1.CompatibilityCompatible, "",
+					testBackupClass(backupv1.BackupExecutionModeProviderManaged, "other"),
+					"other", common.CompatibilityCompatible, "",
 				), storage()}
 			},
-			wantReason: v1alpha1.ReasonBackupClassIncompatible,
+			wantReason: oecorev1.ReasonBackupClassIncompatible,
 			wantMessage: `backup class pbm is incompatible with provider test-provider: ProviderUnsupported: ` +
 				`BackupClass "pbm" does not run on Provider "test-provider"`,
 		},
@@ -268,7 +267,7 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 			t.Parallel()
 			p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
 			objs := []client.Object{
-				&v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}},
+				&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}},
 				readyTestInstance(withBackup(true, "s3-prod")),
 			}
 			objs = append(objs, tc.objs()...)
@@ -279,7 +278,7 @@ func TestReconcile_BackupClassReferent(t *testing.T) {
 			c := requireReady(t, got, metav1.ConditionFalse, tc.wantReason)
 			assert.Equal(t, tc.wantMessage, c.Message)
 			assert.Zero(t, p.calls, "the provider must not be called")
-			bc := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionBackupConfigured)
+			bc := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionBackupConfigured)
 			require.NotNil(t, bc)
 			assert.Equal(t, tc.wantReason, bc.Reason)
 		})
@@ -295,7 +294,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 	storage := func(name string, accepted metav1.ConditionStatus) func() client.Object {
 		return func() client.Object { return testBackupStorage(name, name+"-keys", accepted) }
 	}
-	judgedStorage := func(c backupv1alpha1.Compatibility, reason, message string) func() client.Object {
+	judgedStorage := func(c common.Compatibility, reason, message string) func() client.Object {
 		return func() client.Object {
 			return withStorageVerdict(testBackupStorage("s3-prod", "s3-prod-keys", metav1.ConditionTrue), c, reason, message)
 		}
@@ -314,7 +313,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 	}
 	tests := []struct {
 		name     string
-		instance func(*v1alpha1.Instance)
+		instance func(*oecorev1.Instance)
 		objs     []func() client.Object
 		reject   map[string]error
 		want     map[string]want
@@ -325,89 +324,89 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 			instance: withBackup(true, "s3-prod"),
 			objs:     []func() client.Object{compatible, storage("s3-prod", metav1.ConditionTrue)},
 			want:     map[string]want{"s3-prod": {location: prodPath}},
-			ready:    v1alpha1.ReasonReady,
+			ready:    oecorev1.ReasonReady,
 		},
 		{
 			name:     "missing storage",
 			instance: withBackup(true, "s3-prod"),
 			objs:     []func() client.Object{compatible},
 			want: map[string]want{"s3-prod": {
-				reason:  v1alpha1.ReasonBackupStorageNotFound,
+				reason:  oecorev1.ReasonBackupStorageNotFound,
 				message: "backup storage s3-prod not found in team-a",
 			}},
-			ready: v1alpha1.ReasonBackupStorageNotFound,
+			ready: oecorev1.ReasonBackupStorageNotFound,
 		},
 		{
 			name:     "storage not validated yet",
 			instance: withBackup(true, "s3-prod"),
 			objs:     []func() client.Object{compatible, storage("s3-prod", "")},
 			want: map[string]want{"s3-prod": {
-				reason:  v1alpha1.ReasonBackupStorageNotAccepted,
+				reason:  oecorev1.ReasonBackupStorageNotAccepted,
 				message: "backup storage s3-prod has not been validated yet",
 			}},
-			ready: v1alpha1.ReasonBackupStorageNotAccepted,
+			ready: oecorev1.ReasonBackupStorageNotAccepted,
 		},
 		{
 			name:     "storage not accepted",
 			instance: withBackup(true, "s3-prod"),
 			objs:     []func() client.Object{compatible, storage("s3-prod", metav1.ConditionFalse)},
 			want: map[string]want{"s3-prod": {
-				reason:  v1alpha1.ReasonBackupStorageNotAccepted,
+				reason:  oecorev1.ReasonBackupStorageNotAccepted,
 				message: "backup storage s3-prod is not accepted: CredentialsNotFound: ",
 			}},
-			ready: v1alpha1.ReasonBackupStorageNotAccepted,
+			ready: oecorev1.ReasonBackupStorageNotAccepted,
 		},
 		{
 			name:     "backup class cannot write to the storage",
 			instance: withBackup(true, "s3-prod"),
 			objs: []func() client.Object{compatible, judgedStorage(
-				backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonAuthModeUnsupported, "only AccessKey",
+				common.CompatibilityIncompatible, backupv1.ReasonAuthModeUnsupported, "only AccessKey",
 			)},
 			want: map[string]want{"s3-prod": {
-				reason:  v1alpha1.ReasonBackupStorageIncompatible,
+				reason:  oecorev1.ReasonBackupStorageIncompatible,
 				message: "backup class pbm cannot write to backup storage s3-prod: AuthModeUnsupported: only AccessKey",
 			}},
-			ready: v1alpha1.ReasonBackupStorageIncompatible,
+			ready: oecorev1.ReasonBackupStorageIncompatible,
 		},
 		{
 			name:     "storage verdict pending",
 			instance: withBackup(true, "s3-prod"),
 			objs: []func() client.Object{compatible, judgedStorage(
-				backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonStorageNotAccepted, "not yet",
+				common.CompatibilityPending, backupv1.ReasonStorageNotAccepted, "not yet",
 			)},
 			want: map[string]want{"s3-prod": {
-				reason:  v1alpha1.ReasonBackupStorageVerdictPending,
+				reason:  oecorev1.ReasonBackupStorageVerdictPending,
 				message: "backup storage s3-prod is Pending for backup class pbm: StorageNotAccepted: not yet",
 			}},
-			ready: v1alpha1.ReasonBackupStorageVerdictPending,
+			ready: oecorev1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name:     "storage verdict for an older class",
 			instance: withBackup(true, "s3-prod"),
 			objs:     []func() client.Object{compatible, staleStorage},
-			want:     map[string]want{"s3-prod": {reason: v1alpha1.ReasonBackupStorageVerdictPending}},
-			ready:    v1alpha1.ReasonBackupStorageVerdictPending,
+			want:     map[string]want{"s3-prod": {reason: oecorev1.ReasonBackupStorageVerdictPending}},
+			ready:    oecorev1.ReasonBackupStorageVerdictPending,
 		},
 		{
 			name:     "a held entry keeps its recorded location",
 			instance: instanceWith(withBackup(true, "s3-prod"), withRecordedLocation("s3-prod", "old/backups/team-a/orders/orders-uid/s3-prod")),
 			objs:     []func() client.Object{compatible, storage("s3-prod", metav1.ConditionTrue)},
 			want: map[string]want{"s3-prod": {
-				reason:   v1alpha1.ReasonBackupStorageLocationChanged,
+				reason:   oecorev1.ReasonBackupStorageLocationChanged,
 				location: "old/backups/team-a/orders/orders-uid/s3-prod",
 			}},
-			ready: v1alpha1.ReasonBackupStorageLocationChanged,
+			ready: oecorev1.ReasonBackupStorageLocationChanged,
 		},
 		{
 			name:     "the provider rejects an entry",
 			instance: withBackup(true, "s3-prod"),
 			objs:     []func() client.Object{compatible, storage("s3-prod", metav1.ConditionTrue)},
-			reject:   map[string]error{"s3-prod": fmt.Errorf("decode: %w", backupstorageclasses.ErrUnsupportedParameter)},
+			reject:   map[string]error{"s3-prod": fmt.Errorf("decode: %w", errUnsupportedParameter)},
 			want: map[string]want{"s3-prod": {
-				reason:  v1alpha1.ReasonUnsupportedParameter,
+				reason:  oecorev1.ReasonUnsupportedParameter,
 				message: "backup storage s3-prod: decode: unsupported parameter",
 			}},
-			ready: v1alpha1.ReasonUnsupportedParameter,
+			ready: oecorev1.ReasonUnsupportedParameter,
 		},
 		{
 			name:     "one bad entry among good ones",
@@ -415,24 +414,24 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 			objs:     []func() client.Object{compatible, storage("s3-prod", metav1.ConditionTrue)},
 			want: map[string]want{
 				"s3-prod": {location: prodPath},
-				"s3-dr":   {reason: v1alpha1.ReasonBackupStorageNotFound, message: "backup storage s3-dr not found in team-a"},
+				"s3-dr":   {reason: oecorev1.ReasonBackupStorageNotFound, message: "backup storage s3-dr not found in team-a"},
 			},
-			ready: v1alpha1.ReasonBackupStorageNotFound,
+			ready: oecorev1.ReasonBackupStorageNotFound,
 		},
 		{
 			name:     "several bad entries",
 			instance: withBackup(true, "s3-prod", "s3-dr"),
 			objs:     []func() client.Object{compatible, storage("s3-prod", "")},
 			want: map[string]want{
-				"s3-prod": {reason: v1alpha1.ReasonBackupStorageNotAccepted, message: "backup storage s3-prod has not been validated yet"},
-				"s3-dr":   {reason: v1alpha1.ReasonBackupStorageNotFound, message: "backup storage s3-dr not found in team-a"},
+				"s3-prod": {reason: oecorev1.ReasonBackupStorageNotAccepted, message: "backup storage s3-prod has not been validated yet"},
+				"s3-dr":   {reason: oecorev1.ReasonBackupStorageNotFound, message: "backup storage s3-dr not found in team-a"},
 			},
-			ready: v1alpha1.ReasonBackupStoragesUnusable,
+			ready: oecorev1.ReasonBackupStoragesUnusable,
 		},
 		{
 			name:     "backups disabled are not checked",
 			instance: withBackup(false, "s3-prod"),
-			ready:    v1alpha1.ReasonReady,
+			ready:    oecorev1.ReasonReady,
 		},
 	}
 
@@ -449,7 +448,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 			}
 			in := readyTestInstance(tc.instance)
 			in.UID = "orders-uid"
-			objs := []client.Object{&v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}, in, testBackupStorageClass()}
+			objs := []client.Object{&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}}, in, testBackupStorageClass()}
 			for _, o := range tc.objs {
 				objs = append(objs, o())
 			}
@@ -458,7 +457,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 			got, err := reconcileAndGet(t, r)
 			require.NoError(t, err)
 			readyStatus := metav1.ConditionFalse
-			if tc.ready == v1alpha1.ReasonReady {
+			if tc.ready == oecorev1.ReasonReady {
 				readyStatus = metav1.ConditionTrue
 			}
 			requireReady(t, got, readyStatus, tc.ready)
@@ -488,7 +487,7 @@ func TestReconcile_BackupStorageEntries(t *testing.T) {
 
 func TestBackupReferentMapping(t *testing.T) {
 	t.Parallel()
-	named := func(name, ns string, mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
+	named := func(name, ns string, mutate func(*oecorev1.Instance)) *oecorev1.Instance {
 		in := readyTestInstance(mutate)
 		in.Name = name
 		in.Namespace = ns
@@ -515,9 +514,117 @@ func TestBackupReferentMapping(t *testing.T) {
 		names(r.instancesForBackupStorage(t.Context(), testBackupStorage("s3-prod", "", ""))),
 	)
 	assert.ElementsMatch(t, []string{"team-a/uses-prod", "team-a/uses-dev", "team-b/elsewhere"},
-		names(r.instancesForBackupClass(t.Context(), testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged))),
+		names(r.instancesForBackupClass(t.Context(), testBackupClass(backupv1.BackupExecutionModeProviderManaged))),
 	)
 	assert.ElementsMatch(t, []string{"team-a/uses-dev"},
 		names(r.instancesForBackupStorageSecret(t.Context(), testSecret("dev-keys"))),
 	)
 }
+
+// TestReconcile_VolumeSnapshot covers the verdict on spec.backup.volumeSnapshot:
+// like a storage entry, a configuration that cannot be rendered is held and
+// reported, and the provider is still called.
+func TestReconcile_VolumeSnapshot(t *testing.T) {
+	t.Parallel()
+
+	snapshotClass := func(className backupv1.VolumeSnapshotOptionSupport) func() client.Object {
+		return func() client.Object {
+			bc := compatibleBackupClass()
+			bc.Spec.BackupStorageClasses = nil
+			bc.Spec.VolumeSnapshot = &backupv1.BackupClassVolumeSnapshot{ClassName: className}
+			return bc
+		}
+	}
+	withSnapshot := func(className string) func(*oecorev1.Instance) {
+		return func(in *oecorev1.Instance) {
+			in.Spec.Backup.VolumeSnapshot = &oecorev1.InstanceBackupVolumeSnapshot{ClassName: className}
+		}
+	}
+
+	tests := []struct {
+		name        string
+		instance    func(*oecorev1.Instance)
+		class       func() client.Object
+		reject      error
+		wantReason  string
+		wantMessage string
+	}{
+		{
+			name:     "class takes volume snapshots",
+			instance: instanceWith(withBackup(true), withSnapshot("")),
+			class:    snapshotClass(""),
+		},
+		{
+			name:     "className the class supports",
+			instance: instanceWith(withBackup(true), withSnapshot("csi-snap")),
+			class:    snapshotClass(backupv1.VolumeSnapshotOptionSupported),
+		},
+		{
+			name:        "class takes no volume snapshots",
+			instance:    instanceWith(withBackup(true), withSnapshot("")),
+			class:       func() client.Object { return compatibleBackupClass() },
+			wantReason:  oecorev1.ReasonVolumeSnapshotUnsupported,
+			wantMessage: "backup class pbm does not take volume snapshots",
+		},
+		{
+			name:       "className the class does not support",
+			instance:   instanceWith(withBackup(true), withSnapshot("csi-snap")),
+			class:      snapshotClass(backupv1.VolumeSnapshotOptionNone),
+			wantReason: oecorev1.ReasonVolumeSnapshotOptionUnsupported,
+		},
+		{
+			name:        "the provider rejects the configuration",
+			instance:    instanceWith(withBackup(true), withSnapshot("missing")),
+			class:       snapshotClass(backupv1.VolumeSnapshotOptionSupported),
+			reject:      errors.New(`VolumeSnapshotClass "missing" not found`),
+			wantReason:  oecorev1.ReasonVolumeSnapshotRejected,
+			wantMessage: `volume snapshot: VolumeSnapshotClass "missing" not found`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &backupTestProvider{
+				readyTestProvider: readyTestProvider{status: controller.Ready()},
+				sync: func(c *controller.Context) {
+					if tc.reject != nil {
+						c.RejectVolumeSnapshot(tc.reject)
+					}
+				},
+			}
+			objs := []client.Object{
+				&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}},
+				readyTestInstance(tc.instance), tc.class(),
+			}
+			r := newReadyTestReconciler(p, objs...)
+
+			got, err := reconcileAndGet(t, r)
+			require.NoError(t, err)
+			assert.Equal(t, 1, p.calls, "the provider is called whatever its volume snapshot configuration")
+			require.NotNil(t, got.Status.Backup)
+			require.NotNil(t, got.Status.Backup.VolumeSnapshot)
+			assert.Equal(t, tc.wantReason, got.Status.Backup.VolumeSnapshot.Reason)
+			if tc.wantMessage != "" {
+				assert.Equal(t, tc.wantMessage, got.Status.Backup.VolumeSnapshot.Message)
+			}
+			if tc.wantReason == "" {
+				requireReady(t, got, metav1.ConditionTrue, oecorev1.ReasonReady)
+				return
+			}
+			requireReady(t, got, metav1.ConditionFalse, tc.wantReason)
+			bc := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionBackupConfigured)
+			require.NotNil(t, bc)
+			assert.Equal(t, tc.wantReason, bc.Reason)
+		})
+	}
+}
+
+// errUnsupportedParameter stands for the error a class decoder returns for
+// a parameter it does not know: the runtime reads only its Reason.
+var errUnsupportedParameter error = reasonError("UnsupportedParameter")
+
+type reasonError string
+
+func (e reasonError) Error() string  { return "unsupported parameter" }
+func (e reasonError) Reason() string { return string(e) }

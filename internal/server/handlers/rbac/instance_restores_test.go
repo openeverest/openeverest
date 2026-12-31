@@ -24,10 +24,10 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_InstanceRestores(t *testing.T) {
@@ -36,8 +36,8 @@ func TestRBAC_InstanceRestores(t *testing.T) {
 	mockInstanceRestores := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListInstanceRestores", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			&backupv1alpha1.RestoreList{
-				Items: []backupv1alpha1.Restore{
+			&backupv1.RestoreList{
+				Items: []backupv1.Restore{
 					{ObjectMeta: metav1.ObjectMeta{Name: "restore-1", Namespace: "ns1"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "restore-2", Namespace: "ns1"}},
 				},
@@ -131,16 +131,16 @@ func TestRBAC_InstanceRestores(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstanceRestores()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstanceRestores(ctx, tc.cluster, tc.ns, "db1")
 				if tc.wantErr != nil {

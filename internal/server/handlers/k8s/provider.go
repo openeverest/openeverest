@@ -21,16 +21,24 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListProviders returns list of providers.
-func (h *k8sHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
-	return h.kubeConnector.ListProviders(ctx)
+func (h *k8sHandler) ListProviders(ctx context.Context, cluster string) (*oecorev1.ProviderList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.ListProviders(ctx)
 }
 
 // GetProvider returns provider that matches the criteria.
-func (h *k8sHandler) GetProvider(ctx context.Context, cluster, name string) (*corev1alpha1.Provider, error) {
+func (h *k8sHandler) GetProvider(ctx context.Context, cluster, name string) (*oecorev1.Provider, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
 	// Providers are cluster-scoped, so no namespace
-	return h.kubeConnector.GetProvider(ctx, types.NamespacedName{Name: name})
+	return kc.GetProvider(ctx, types.NamespacedName{Name: name})
 }

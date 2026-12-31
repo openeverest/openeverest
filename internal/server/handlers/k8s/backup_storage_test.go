@@ -27,18 +27,18 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
-func testBackupStorage(name, class, mode string) *backupv1alpha1.BackupStorage {
-	return &backupv1alpha1.BackupStorage{
+func testBackupStorage(name, class, mode string) *backupv1.BackupStorage {
+	return &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns1"},
-		Spec: backupv1alpha1.BackupStorageSpec{
+		Spec: backupv1.BackupStorageSpec{
 			BackupStorageClassRef: common.ObjectRef{Name: class},
-			Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "bucket-1"}},
+			Location:              backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: "bucket-1"}},
 			Parameters:            &runtime.RawExtension{Raw: []byte(`{"region":"us-east-1"}`)},
 			Authentication: common.Authentication{
 				Mode:                 mode,
@@ -51,23 +51,23 @@ func testBackupStorage(name, class, mode string) *backupv1alpha1.BackupStorage {
 // newBackupStorageHandler serves objs through a fake client that indexes the
 // BackupStorage selectable fields, as the API server does.
 func newBackupStorageHandler(objs ...ctrlclient.Object) *k8sHandler {
-	storage := &backupv1alpha1.BackupStorage{}
+	storage := &backupv1.BackupStorage{}
 	fakeClient := fake.NewClientBuilder().
 		WithScheme(kubernetes.CreateScheme()).
 		WithObjects(objs...).
-		WithIndex(storage, backupv1alpha1.BackupStorageClassField, func(o ctrlclient.Object) []string {
-			bs, _ := o.(*backupv1alpha1.BackupStorage)
+		WithIndex(storage, backupv1.BackupStorageClassField, func(o ctrlclient.Object) []string {
+			bs, _ := o.(*backupv1.BackupStorage)
 			return []string{bs.Spec.BackupStorageClassRef.Name}
 		}).
-		WithIndex(storage, backupv1alpha1.BackupStorageCredentialsSecretField, func(o ctrlclient.Object) []string {
-			bs, _ := o.(*backupv1alpha1.BackupStorage)
+		WithIndex(storage, backupv1.BackupStorageCredentialsSecretField, func(o ctrlclient.Object) []string {
+			bs, _ := o.(*backupv1.BackupStorage)
 			if ref := bs.Spec.Authentication.CredentialsSecretRef; ref != nil {
 				return []string{ref.Name}
 			}
 			return []string{""}
 		}).
-		WithIndex(storage, backupv1alpha1.BackupStorageCASecretField, func(o ctrlclient.Object) []string {
-			bs, _ := o.(*backupv1alpha1.BackupStorage)
+		WithIndex(storage, backupv1.BackupStorageCASecretField, func(o ctrlclient.Object) []string {
+			bs, _ := o.(*backupv1.BackupStorage)
 			if bs.Spec.TLS != nil && bs.Spec.TLS.CA != nil && bs.Spec.TLS.CA.SecretKeyRef != nil {
 				return []string{bs.Spec.TLS.CA.SecretKeyRef.Name}
 			}
@@ -81,7 +81,7 @@ func newBackupStorageHandler(objs ...ctrlclient.Object) *k8sHandler {
 }
 
 // withCA returns bs with its CA bundle in the Secret named name.
-func withCA(bs *backupv1alpha1.BackupStorage, name string) *backupv1alpha1.BackupStorage {
+func withCA(bs *backupv1.BackupStorage, name string) *backupv1.BackupStorage {
 	bs.Spec.TLS = &common.TLSConfig{CA: &common.CABundleSource{SecretKeyRef: &common.SecretKeyRef{Name: name, Key: "ca.crt"}}}
 	return bs
 }
@@ -95,11 +95,11 @@ func TestK8s_ListBackupStorages(t *testing.T) {
 
 	// The class verifies a store against a custom CA, which most storages
 	// here name.
-	customCA := &backupv1alpha1.BackupStorageTLSSupport{CustomCA: backupv1alpha1.TLSOptionSupported}
+	customCA := &backupv1.BackupStorageTLSSupport{CustomCA: backupv1.TLSOptionSupported}
 	handler := newBackupStorageHandler(
-		&backupv1alpha1.BackupClass{
+		&backupv1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "pbm"},
-			Spec: backupv1alpha1.BackupClassSpec{BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{
+			Spec: backupv1.BackupClassSpec{BackupStorageClasses: []backupv1.BackupStorageClassSupport{
 				{Name: "s3", AuthModes: []string{"AccessKey"}, TLS: customCA},
 				{Name: "gcs", AuthModes: []string{"AccessKey"}, TLS: customCA},
 			}},
@@ -134,7 +134,7 @@ func TestK8s_ListBackupStorages(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			list, err := handler.ListBackupStorages(context.Background(), "prod", "ns1", tt.params)
+			list, err := handler.ListBackupStorages(context.Background(), ServedClusterName, "ns1", tt.params)
 			require.NoError(t, err)
 			names := make([]string, 0, len(list.Items))
 			for _, bs := range list.Items {
@@ -159,7 +159,7 @@ func TestK8s_PatchBackupStorage(t *testing.T) {
 	t.Parallel()
 
 	handler := newBackupStorageHandler(testBackupStorage("bs1", "s3", "AccessKey"))
-	result, err := handler.PatchBackupStorage(context.Background(), "prod", "ns1", "bs1",
+	result, err := handler.PatchBackupStorage(context.Background(), ServedClusterName, "ns1", "bs1",
 		[]byte(`{"spec":{"authentication":{"credentialsSecretRef":{"name":"rotated"}}}}`),
 	)
 	require.NoError(t, err)

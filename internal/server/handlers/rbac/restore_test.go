@@ -26,11 +26,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	objectref "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	objectref "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // TestRBAC_Restore covers the flat /restores routes. Before this, they had no
@@ -39,10 +39,10 @@ import (
 func TestRBAC_Restore(t *testing.T) {
 	t.Parallel()
 
-	restoreFixture := func() *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	restoreFixture := func() *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "restore-1", Namespace: "ns1"},
-			Spec: backupv1alpha1.RestoreSpec{
+			Spec: backupv1.RestoreSpec{
 				InstanceRef: objectref.ObjectRef{Name: "instance-1"},
 			},
 		}
@@ -110,12 +110,12 @@ func TestRBAC_Restore(t *testing.T) {
 
 	ctx := context.WithValue(context.Background(), common.UserCtxKey, rbac.User{Subject: "bob"}) //nolint:staticcheck
 
-	newHandler := func(t *testing.T, policy string, next *handlers.MockHandler) *rbacHandler {
+	newHandler := func(t *testing.T, policy string, next *handlers.MockHandler) *replayHandler {
 		t.Helper()
 		k8sMock := newConfigMapMock(policy)
-		enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 		require.NoError(t, err)
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+		return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 	}
 
 	t.Run("GetRestore", func(t *testing.T) {
@@ -193,28 +193,33 @@ func TestRBAC_Restore(t *testing.T) {
 	t.Run("CreateRestore requires reading the data source", func(t *testing.T) {
 		t.Parallel()
 
-		fromBackup := func() *backupv1alpha1.Restore {
+		fromBackup := func() *backupv1.Restore {
 			restore := restoreFixture()
-			restore.Spec.DataSource = backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: objectref.ObjectRef{Name: "backup-1"}},
+			restore.Spec.DataSource = backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: objectref.ObjectRef{Name: "backup-1"}},
 			}
 			return restore
 		}
-		fromPITR := func() *backupv1alpha1.Restore {
+		fromPITR := func() *backupv1.Restore {
 			restore := restoreFixture()
-			restore.Spec.DataSource = backupv1alpha1.DataSource{
-				Type: backupv1alpha1.DataSourceTypePointInTime,
-				PointInTime: &backupv1alpha1.DataSourcePointInTime{Source: backupv1alpha1.StreamSource{
+			restore.Spec.DataSource = backupv1.DataSource{
+				Type: backupv1.DataSourceTypePointInTime,
+				PointInTime: &backupv1.DataSourcePointInTime{Source: backupv1.StreamSource{
 					InstanceRef: &objectref.ObjectRef{Name: "source-db"},
 					StorageRef:  objectref.ObjectRef{Name: "s3"},
 				}},
 			}
 			return restore
 		}
-		inPlacePITR := func() *backupv1alpha1.Restore {
+		inPlacePITR := func() *backupv1.Restore {
 			restore := fromPITR()
 			restore.Spec.DataSource.PointInTime.Source.InstanceRef = nil
+			return restore
+		}
+		fromOwnBackup := func() *backupv1.Restore {
+			restore := fromBackup()
+			restore.Spec.DataSource.Backup.BackupRef.Name = "own-backup"
 			return restore
 		}
 		const (
@@ -222,17 +227,22 @@ func TestRBAC_Restore(t *testing.T) {
 			readTarget    = "p, role:test, backups, read, prod/ns1/instance-1"
 			readSource    = "p, role:test, backups, read, prod/ns1/source-db"
 			readStorage   = "p, role:test, backup-storages, read, prod/ns1/s3"
+			connectSource = "p, role:test, instances, read-connection, prod/ns1/source-db"
 		)
 
 		for _, tc := range []struct {
 			desc     string
-			restore  *backupv1alpha1.Restore
+			restore  *backupv1.Restore
 			policy   []string
 			wantDeny bool
 		}{
-			{desc: "backup readable", restore: fromBackup(), policy: []string{createRestore, readSource}},
+			{desc: "backup readable", restore: fromBackup(), policy: []string{createRestore, readSource, connectSource}},
 			{desc: "backup not readable", restore: fromBackup(), policy: []string{createRestore}, wantDeny: true},
-			{desc: "pitr source readable", restore: fromPITR(), policy: []string{createRestore, readSource, readStorage}},
+			// Restoring from another instance's data needs read-connection on it.
+			{desc: "backup of another instance without read-connection", restore: fromBackup(), policy: []string{createRestore, readSource}, wantDeny: true},
+			{desc: "own backup needs no read-connection", restore: fromOwnBackup(), policy: []string{createRestore, readTarget}},
+			{desc: "pitr source readable", restore: fromPITR(), policy: []string{createRestore, readSource, readStorage, connectSource}},
+			{desc: "pitr of another instance without read-connection", restore: fromPITR(), policy: []string{createRestore, readSource, readStorage}, wantDeny: true},
 			{desc: "pitr storage not readable", restore: fromPITR(), policy: []string{createRestore, readSource}, wantDeny: true},
 			// An omitted source instanceRef recovers the target's own stream.
 			{desc: "in-place pitr readable via the target", restore: inPlacePITR(), policy: []string{createRestore, readTarget, readStorage}},
@@ -243,11 +253,21 @@ func TestRBAC_Restore(t *testing.T) {
 				t.Parallel()
 				next := mockRestores()
 				next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(
-					&backupv1alpha1.Backup{
+					&backupv1.Backup{
 						ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
-						Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
-							Type:        backupv1alpha1.BackupOriginTypeInstance,
+						Spec: backupv1.BackupSpec{Origin: backupv1.BackupOrigin{
+							Type:        backupv1.BackupOriginTypeInstance,
 							InstanceRef: &objectref.ObjectRef{Name: "source-db"},
+						}},
+					},
+					nil,
+				)
+				next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "own-backup").Return(
+					&backupv1.Backup{
+						ObjectMeta: metav1.ObjectMeta{Name: "own-backup", Namespace: "ns1"},
+						Spec: backupv1.BackupSpec{Origin: backupv1.BackupOrigin{
+							Type:        backupv1.BackupOriginTypeInstance,
+							InstanceRef: &objectref.ObjectRef{Name: "instance-1"},
 						}},
 					},
 					nil,
@@ -270,7 +290,7 @@ func TestRBAC_Restore(t *testing.T) {
 		notFound := k8serrors.NewNotFound(schema.GroupResource{Resource: "restores"}, "restore-1")
 		next := &handlers.MockHandler{}
 		next.On("GetRestore", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			(*backupv1alpha1.Restore)(nil), notFound,
+			(*backupv1.Restore)(nil), notFound,
 		)
 
 		// Admin policy: admin can never legitimately fail the enforce check

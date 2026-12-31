@@ -26,23 +26,23 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	objectref "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	objectref "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_Backup(t *testing.T) {
 	t.Parallel()
 
-	instanceBackupFixture := func() *backupv1alpha1.Backup {
-		return &backupv1alpha1.Backup{
+	instanceBackupFixture := func() *backupv1.Backup {
+		return &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
-			Spec: backupv1alpha1.BackupSpec{
+			Spec: backupv1.BackupSpec{
 				StorageRef: objectref.ObjectRef{Name: "storage-a"},
-				Origin: backupv1alpha1.BackupOrigin{
-					Type:        backupv1alpha1.BackupOriginTypeInstance,
+				Origin: backupv1.BackupOrigin{
+					Type:        backupv1.BackupOriginTypeInstance,
 					InstanceRef: &objectref.ObjectRef{Name: "instance-1"},
 				},
 				ClassRef: objectref.ObjectRef{Name: "pbm"},
@@ -50,21 +50,21 @@ func TestRBAC_Backup(t *testing.T) {
 		}
 	}
 
-	externalBackupFixture := func() *backupv1alpha1.Backup {
-		return &backupv1alpha1.Backup{
+	externalBackupFixture := func() *backupv1.Backup {
+		return &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "backup-external", Namespace: "ns1"},
-			Spec: backupv1alpha1.BackupSpec{
+			Spec: backupv1.BackupSpec{
 				StorageRef: objectref.ObjectRef{Name: "storage-a"},
-				Origin: backupv1alpha1.BackupOrigin{
-					Type:     backupv1alpha1.BackupOriginTypeExternal,
-					External: &backupv1alpha1.BackupOriginExternal{Path: "path/to/backup"},
+				Origin: backupv1.BackupOrigin{
+					Type:     backupv1.BackupOriginTypeExternal,
+					External: &backupv1.BackupOriginExternal{Path: "path/to/backup"},
 				},
 				ClassRef: objectref.ObjectRef{Name: "pbm"},
 			},
 		}
 	}
 
-	mockBackups := func(backup *backupv1alpha1.Backup) *handlers.MockHandler {
+	mockBackups := func(backup *backupv1.Backup) *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 			backup, nil,
@@ -79,35 +79,35 @@ func TestRBAC_Backup(t *testing.T) {
 	t.Run("ListBackups", func(t *testing.T) {
 		t.Parallel()
 
-		backupList := &backupv1alpha1.BackupList{
-			Items: []backupv1alpha1.Backup{
+		backupList := &backupv1.BackupList{
+			Items: []backupv1.Backup{
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
-					Spec: backupv1alpha1.BackupSpec{
+					Spec: backupv1.BackupSpec{
 						StorageRef: objectref.ObjectRef{Name: "storage-a"},
-						Origin: backupv1alpha1.BackupOrigin{
-							Type:        backupv1alpha1.BackupOriginTypeInstance,
+						Origin: backupv1.BackupOrigin{
+							Type:        backupv1.BackupOriginTypeInstance,
 							InstanceRef: &objectref.ObjectRef{Name: "instance-1"},
 						},
 					},
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "backup-2", Namespace: "ns1"},
-					Spec: backupv1alpha1.BackupSpec{
+					Spec: backupv1.BackupSpec{
 						StorageRef: objectref.ObjectRef{Name: "storage-b"},
-						Origin: backupv1alpha1.BackupOrigin{
-							Type:        backupv1alpha1.BackupOriginTypeInstance,
+						Origin: backupv1.BackupOrigin{
+							Type:        backupv1.BackupOriginTypeInstance,
 							InstanceRef: &objectref.ObjectRef{Name: "instance-2"},
 						},
 					},
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{Name: "backup-external", Namespace: "ns1"},
-					Spec: backupv1alpha1.BackupSpec{
+					Spec: backupv1.BackupSpec{
 						StorageRef: objectref.ObjectRef{Name: "storage-a"},
-						Origin: backupv1alpha1.BackupOrigin{
-							Type:     backupv1alpha1.BackupOriginTypeExternal,
-							External: &backupv1alpha1.BackupOriginExternal{Path: "path/to/backup"},
+						Origin: backupv1.BackupOrigin{
+							Type:     backupv1.BackupOriginTypeExternal,
+							External: &backupv1.BackupOriginExternal{Path: "path/to/backup"},
 						},
 					},
 				},
@@ -229,7 +229,7 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 
 				next := &handlers.MockHandler{}
@@ -237,12 +237,12 @@ func TestRBAC_Backup(t *testing.T) {
 					backupList.DeepCopy(), nil,
 				)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.ListBackups(ctx, tc.cluster, "ns1", nil)
 				require.NoError(t, err)
@@ -262,7 +262,7 @@ func TestRBAC_Backup(t *testing.T) {
 		testCases := []struct {
 			desc    string
 			cluster string
-			backup  *backupv1alpha1.Backup
+			backup  *backupv1.Backup
 			policy  string
 			wantErr error
 		}{
@@ -359,16 +359,16 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetBackup(ctx, tc.cluster, "ns1", tc.backup.Name)
 				if tc.wantErr != nil {
@@ -387,7 +387,7 @@ func TestRBAC_Backup(t *testing.T) {
 		testCases := []struct {
 			desc    string
 			cluster string
-			backup  *backupv1alpha1.Backup
+			backup  *backupv1.Backup
 			policy  string
 			wantErr error
 		}{
@@ -475,6 +475,21 @@ func TestRBAC_Backup(t *testing.T) {
 				),
 			},
 			{
+				// A volume snapshot writes to no storage.
+				desc:    "a backup without a storage needs no storage read",
+				cluster: "prod",
+				backup: func() *backupv1.Backup {
+					b := instanceBackupFixture()
+					b.Spec.StorageRef.Name = ""
+					return b
+				}(),
+				policy: newPolicy(
+					"p, role:test, backups, create, prod/ns1/instance-1",
+					"p, role:test, backup-classes, read, prod/pbm",
+					"g, bob, role:test",
+				),
+			},
+			{
 				desc:    "cannot read the target storage",
 				cluster: "prod",
 				backup:  instanceBackupFixture(),
@@ -522,16 +537,16 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.CreateBackup(ctx, tc.cluster, tc.backup)
 				if tc.wantErr != nil {
@@ -550,7 +565,7 @@ func TestRBAC_Backup(t *testing.T) {
 		testCases := []struct {
 			desc    string
 			cluster string
-			backup  *backupv1alpha1.Backup
+			backup  *backupv1.Backup
 			policy  string
 			wantErr error
 		}{
@@ -616,16 +631,16 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				err = h.DeleteBackup(ctx, tc.cluster, "ns1", tc.backup.Name, nil)
 				if tc.wantErr != nil {
@@ -643,16 +658,16 @@ func TestRBAC_Backup(t *testing.T) {
 		notFound := k8serrors.NewNotFound(schema.GroupResource{Resource: "backups"}, "backup-1")
 		next := &handlers.MockHandler{}
 		next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-			(*backupv1alpha1.Backup)(nil), notFound,
+			(*backupv1.Backup)(nil), notFound,
 		)
 
 		// Admin policy: admin can never legitimately fail the enforce check
 		// below, so if the not-found collapse above were ever removed, this
 		// is the subject that would expose it by getting a different error.
 		ctx := context.WithValue(context.Background(), common.UserCtxKey, rbac.User{Subject: "bob"}) //nolint:staticcheck
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+		h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 		_, err = h.GetBackup(ctx, "prod", "ns1", "backup-1")
 		require.ErrorIs(t, err, ErrInsufficientPermissions)

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Stack } from '@mui/material';
-import { DatabaseIcon, OverviewCard } from '@percona/ui-lib';
+import { DatabaseIcon, OverviewCard } from '@openeverest/ui-lib';
 
 import type { OtherFieldsCardProps } from './other-fields-card.types';
 import OverviewSection from '../../overview-section';

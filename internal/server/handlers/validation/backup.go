@@ -18,26 +18,28 @@ package validation
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/backupadmission"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListBackups proxies the request to the next handler.
-func (h *validateHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
+func (h *validateHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1.BackupList, error) {
 	return h.next.ListBackups(ctx, cluster, namespace, params)
 }
 
 // GetBackup proxies the request to the next handler.
-func (h *validateHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error) {
+func (h *validateHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1.Backup, error) {
 	return h.next.GetBackup(ctx, cluster, namespace, name)
 }
 
 // CreateBackup rejects a Backup that cannot run, or that references an object that does not exist, before creating it.
-func (h *validateHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
-	d, err := backupadmission.Backup(ctx, h.kubeConnector, backup)
-	if err := admitOperation(ctx, d, err); err != nil {
-		return nil, err
+func (h *validateHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1.Backup) (*backupv1.Backup, error) {
+	if readsCluster(cluster) {
+		d, err := backupadmission.Backup(ctx, h.kubeConnector, backup)
+		if err := admitOperation(ctx, d, err); err != nil {
+			return nil, err
+		}
 	}
 	return h.next.CreateBackup(ctx, cluster, backup)
 }

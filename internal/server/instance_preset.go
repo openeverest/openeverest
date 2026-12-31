@@ -23,7 +23,7 @@ import (
 	"github.com/AlekSi/pointer"
 	"github.com/labstack/echo/v4"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
@@ -48,8 +48,8 @@ func (e *EverestServer) GetInstancePreset(c echo.Context, cluster string, namesp
 }
 
 // CreateInstancePreset creates a new namespace-scoped instance preset.
-func (e *EverestServer) CreateInstancePreset(c echo.Context, cluster string, namespace string) error {
-	preset := &corev1alpha1.InstancePreset{}
+func (e *EverestServer) CreateInstancePreset(c echo.Context, cluster string, namespace string, _ api.CreateInstancePresetParams) error {
+	preset := &oecorev1.InstancePreset{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("CreateInstancePreset: failed to read request body: %v", err)
@@ -72,8 +72,8 @@ func (e *EverestServer) CreateInstancePreset(c echo.Context, cluster string, nam
 }
 
 // UpdateInstancePreset updates an existing namespace-scoped instance preset.
-func (e *EverestServer) UpdateInstancePreset(c echo.Context, cluster string, namespace string, name string) error {
-	preset := &corev1alpha1.InstancePreset{}
+func (e *EverestServer) UpdateInstancePreset(c echo.Context, cluster string, namespace string, name string, _ api.UpdateInstancePresetParams) error {
+	preset := &oecorev1.InstancePreset{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("UpdateInstancePreset: failed to read request body: %v", err)
@@ -97,7 +97,7 @@ func (e *EverestServer) UpdateInstancePreset(c echo.Context, cluster string, nam
 }
 
 // DeleteInstancePreset deletes a namespace-scoped instance preset.
-func (e *EverestServer) DeleteInstancePreset(c echo.Context, cluster string, namespace string, name string) error {
+func (e *EverestServer) DeleteInstancePreset(c echo.Context, cluster string, namespace string, name string, _ api.DeleteInstancePresetParams) error {
 	if err := e.handler.DeleteInstancePreset(c.Request().Context(), cluster, namespace, name); err != nil {
 		e.l.Errorf("DeleteInstancePreset failed: %v", err)
 		return err

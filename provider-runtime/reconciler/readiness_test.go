@@ -26,8 +26,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/server"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/server"
 )
 
 // readinessTestProvider is a no-op provider used to construct a reconciler.
@@ -104,6 +104,9 @@ func TestServerReadinessGatedOnManager(t *testing.T) {
 	r, err := New(ctx, &readinessTestProvider{},
 		WithServer(server.ServerConfig{Port: port}),
 		WithMetrics("0"),
+		// The gate would hold the build, as the API server is unreachable,
+		// and keep the manager this test is about from starting.
+		withStartupGate(startupGateOptions{skip: true}),
 	)
 	require.NoError(t, err)
 

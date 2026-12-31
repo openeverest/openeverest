@@ -11,10 +11,10 @@
       "program": "${workspaceFolder}/node_modules/@teambit/bit/dist/app.js",
       "args": ["test"],
       "resolveSourceMapLocations": [
-        "${workspaceFolder}/node_modules/@percona/**/*.js"
+        "${workspaceFolder}/node_modules/@openeverest/**/*.js"
       ],
       "outFiles": [
-        "${workspaceFolder}/node_modules/@percona/**/*.js"
+        "${workspaceFolder}/node_modules/@openeverest/**/*.js"
       ],
       "console": "integratedTerminal",
       "sourceMaps": true,

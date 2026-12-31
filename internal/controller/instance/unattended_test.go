@@ -39,10 +39,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/config/crd/bases"
-	"github.com/openeverest/openeverest/v2/contract"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/api/v2/crds"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
@@ -51,14 +51,14 @@ var t0 = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 
 const testProvider = "psmdb"
 
-func testInstance(mutate ...func(*corev1alpha1.Instance)) *corev1alpha1.Instance {
-	in := &corev1alpha1.Instance{
+func testInstance(mutate ...func(*oecorev1.Instance)) *oecorev1.Instance {
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "orders", Namespace: "team-a", UID: "uid-1", Generation: 1,
 			CreationTimestamp: metav1.NewTime(t0),
 		},
-		Spec:   corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: testProvider}},
-		Status: corev1alpha1.InstanceStatus{ObservedGeneration: -1},
+		Spec:   oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: testProvider}},
+		Status: oecorev1.InstanceStatus{ObservedGeneration: -1},
 	}
 	for _, m := range mutate {
 		m(in)
@@ -66,31 +66,31 @@ func testInstance(mutate ...func(*corev1alpha1.Instance)) *corev1alpha1.Instance
 	return in
 }
 
-func testProviderObject(name string, created time.Time) *corev1alpha1.Provider {
-	return &corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: name, CreationTimestamp: metav1.NewTime(created)}}
+func testProviderObject(name string, created time.Time) *oecorev1.Provider {
+	return &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: name, CreationTimestamp: metav1.NewTime(created)}}
 }
 
 // pickedUp marks an Instance as a provider-runtime marks the Instances it
 // reconciles.
-func pickedUp(in *corev1alpha1.Instance) {
+func pickedUp(in *oecorev1.Instance) {
 	in.Finalizers = []string{contract.ProviderFinalizer}
 	in.Labels = map[string]string{contract.ProviderLabel: testProvider}
 }
 
 // observed says that a provider reported on generation, and that the spec
 // has been edited since.
-func observed(observedGeneration, generation int64) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
+func observed(observedGeneration, generation int64) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		in.Generation = generation
 		in.Status.ObservedGeneration = observedGeneration
 		in.CreationTimestamp = metav1.NewTime(t0.Add(-30 * 24 * time.Hour))
 	}
 }
 
-func withCondition(status metav1.ConditionStatus, reason string) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
+func withCondition(status metav1.ConditionStatus, reason string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		in.Status.Conditions = append(in.Status.Conditions, metav1.Condition{
-			Type: corev1alpha1.ConditionUnattended, Status: status, Reason: reason, Message: "written before",
+			Type: oecorev1.ConditionUnattended, Status: status, Reason: reason, Message: "written before",
 			ObservedGeneration: in.Generation, LastTransitionTime: metav1.NewTime(t0.Add(-time.Hour)),
 		})
 	}
@@ -100,7 +100,7 @@ func withCondition(status metav1.ConditionStatus, reason string) func(*corev1alp
 // Instance CRD, so conditions merge by type.
 func crdTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ireturn // the fake client takes the interface
 	t.Helper()
-	raw, err := bases.CRDs.ReadFile("core.openeverest.io_instances.yaml")
+	raw, err := crds.CRDs.ReadFile("core.openeverest.io_instances.yaml")
 	require.NoError(t, err)
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	require.NoError(t, yaml.Unmarshal(raw, crd))
@@ -140,13 +140,21 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 	t.Helper()
 	h := &harness{t: t, now: t0}
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	// The builder sets resourceVersion on the objects it is given, which
+	// parallel tests share.
+	seeded := make([]client.Object, 0, len(objs))
+	for _, obj := range objs {
+		copied, ok := obj.DeepCopyObject().(client.Object)
+		require.True(t, ok)
+		seeded = append(seeded, copied)
+	}
 	h.c = fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithTypeConverters(crdTypeConverter(t), managedfields.NewDeducedTypeConverter()).
 		WithReturnManagedFields().
-		WithObjects(objs...).
-		WithStatusSubresource(&corev1alpha1.Instance{}).
+		WithObjects(seeded...).
+		WithStatusSubresource(&oecorev1.Instance{}).
 		Build()
 	// Only the reconciler's applies are recorded, not the stand-in
 	// provider's.
@@ -181,11 +189,11 @@ func (h *harness) key() client.ObjectKey {
 	return client.ObjectKey{Namespace: "team-a", Name: "orders"}
 }
 
-func (h *harness) reconcile() (*corev1alpha1.Instance, ctrl.Result) {
+func (h *harness) reconcile() (*oecorev1.Instance, ctrl.Result) {
 	h.t.Helper()
 	res, err := h.r.Reconcile(h.t.Context(), reconcile.Request{NamespacedName: h.key()})
 	require.NoError(h.t, err)
-	got := &corev1alpha1.Instance{}
+	got := &oecorev1.Instance{}
 	require.NoError(h.t, h.c.Get(h.t.Context(), h.key(), got))
 	return got, res
 }
@@ -194,17 +202,17 @@ func (h *harness) reconcile() (*corev1alpha1.Instance, ctrl.Result) {
 // provider-runtime does: under its own field owner, with ownership forced.
 func (h *harness) catchUp() {
 	h.t.Helper()
-	in := &corev1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	require.NoError(h.t, h.c.Get(h.t.Context(), h.key(), in))
 	require.NoError(h.t, ssa.ApplyStatus(h.t.Context(), h.c, in, contract.ProviderStatusFieldOwner(testProvider),
-		map[string]any{"observedGeneration": in.Generation, "phase": string(corev1alpha1.InstancePhasePending)},
+		map[string]any{"observedGeneration": in.Generation, "phase": string(oecorev1.InstancePhasePending)},
 	))
 }
 
 // editSpec stands for a change to the Instance's spec: a new generation.
 func (h *harness) editSpec() {
 	h.t.Helper()
-	in := &corev1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	require.NoError(h.t, h.c.Get(h.t.Context(), h.key(), in))
 	in.Generation++
 	require.NoError(h.t, h.c.Update(h.t.Context(), in))
@@ -213,7 +221,7 @@ func (h *harness) editSpec() {
 // seed stands for a condition an earlier run of core wrote.
 func (h *harness) seed(status metav1.ConditionStatus, reason string) {
 	h.t.Helper()
-	in := &corev1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	require.NoError(h.t, h.c.Get(h.t.Context(), h.key(), in))
 	withCondition(status, reason)(in)
 	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&in.Status.Conditions[len(in.Status.Conditions)-1])
@@ -258,13 +266,13 @@ func TestUnattendedReconciler(t *testing.T) {
 	)
 	providerNotFound := func(since time.Duration, generation int64) *want {
 		return &want{
-			status: metav1.ConditionTrue, reason: corev1alpha1.ReasonProviderNotFound, message: notInstalled,
+			status: metav1.ConditionTrue, reason: oecorev1.ReasonProviderNotFound, message: notInstalled,
 			generation: generation, since: t0.Add(since),
 		}
 	}
 	notResponding := func(message string, since time.Duration, generation int64) *want {
 		return &want{
-			status: metav1.ConditionUnknown, reason: corev1alpha1.ReasonNotResponding, message: message,
+			status: metav1.ConditionUnknown, reason: oecorev1.ReasonNotResponding, message: message,
 			generation: generation, since: t0.Add(since),
 		}
 	}
@@ -344,12 +352,12 @@ func TestUnattendedReconciler(t *testing.T) {
 		{
 			name:   "a restart keeps a verdict the facts still support",
 			objs:   []client.Object{testInstance(observed(2, 3)), installedLongAgo},
-			stored: &metav1.Condition{Status: metav1.ConditionUnknown, Reason: corev1alpha1.ReasonNotResponding},
+			stored: &metav1.Condition{Status: metav1.ConditionUnknown, Reason: oecorev1.ReasonNotResponding},
 			steps: []step{
 				{
 					name: "first seen by this process", requeue: 5 * time.Minute,
 					want: &want{
-						status: metav1.ConditionUnknown, reason: corev1alpha1.ReasonNotResponding, message: "written before",
+						status: metav1.ConditionUnknown, reason: oecorev1.ReasonNotResponding, message: "written before",
 						generation: 3, since: t0.Add(-time.Hour),
 					},
 				},
@@ -365,13 +373,13 @@ func TestUnattendedReconciler(t *testing.T) {
 		{
 			name:   "a restart withdraws a verdict the facts no longer support",
 			objs:   []client.Object{testInstance(), installedLongAgo},
-			stored: &metav1.Condition{Status: metav1.ConditionTrue, Reason: corev1alpha1.ReasonProviderNotFound},
+			stored: &metav1.Condition{Status: metav1.ConditionTrue, Reason: oecorev1.ReasonProviderNotFound},
 			steps:  []step{{name: "first seen by this process", requeue: 5 * time.Minute, writes: 1}},
 		},
 		{
 			name:   "a status that is current carries no condition",
 			objs:   []client.Object{testInstance(observed(3, 3))},
-			stored: &metav1.Condition{Status: metav1.ConditionUnknown, Reason: corev1alpha1.ReasonNotResponding},
+			stored: &metav1.Condition{Status: metav1.ConditionUnknown, Reason: oecorev1.ReasonNotResponding},
 			steps:  []step{{name: "withdrawn", writes: 1}},
 		},
 	}
@@ -390,7 +398,7 @@ func TestUnattendedReconciler(t *testing.T) {
 				}
 				got, res := h.reconcile()
 
-				cond := meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended)
+				cond := meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended)
 				if s.want == nil {
 					assert.Nil(t, cond, "%s: no condition", s.name)
 				} else if assert.NotNil(t, cond, "%s: the condition", s.name) {
@@ -423,20 +431,20 @@ func TestUnattendedReconciler_SharesTheStatus(t *testing.T) {
 	h.reconcile()
 	h.now = h.now.Add(5 * time.Minute)
 	got, _ := h.reconcile()
-	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended))
+	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended))
 	assert.Equal(t, int64(2), got.Status.ObservedGeneration, "the provider's field is left alone")
 
 	h.catchUp()
-	got = &corev1alpha1.Instance{}
+	got = &oecorev1.Instance{}
 	require.NoError(t, h.c.Get(t.Context(), h.key(), got))
-	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended),
+	require.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended),
 		"the provider's apply leaves core's condition alone",
 	)
 
 	got, _ = h.reconcile()
-	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, corev1alpha1.ConditionUnattended))
+	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionUnattended))
 	assert.Equal(t, int64(3), got.Status.ObservedGeneration)
-	assert.Equal(t, corev1alpha1.InstancePhasePending, got.Status.Phase)
+	assert.Equal(t, oecorev1.InstancePhasePending, got.Status.Phase)
 }
 
 func TestUnattendedReconciler_Conflict(t *testing.T) {
@@ -444,14 +452,14 @@ func TestUnattendedReconciler_Conflict(t *testing.T) {
 
 	instance := testInstance()
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	c := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(instance).
-		WithStatusSubresource(&corev1alpha1.Instance{}).
+		WithStatusSubresource(&oecorev1.Instance{}).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourceApply: func(context.Context, client.Client, string, runtime.ApplyConfiguration, ...client.SubResourceApplyOption) error {
-				return apierrors.NewConflict(schema.GroupResource{Group: corev1alpha1.GroupVersion.Group, Resource: "instances"},
+				return apierrors.NewConflict(schema.GroupResource{Group: oecorev1.GroupVersion.Group, Resource: "instances"},
 					instance.Name, nil,
 				)
 			},
@@ -528,24 +536,24 @@ func TestNotRespondingMessage(t *testing.T) {
 	)
 	tests := []struct {
 		name   string
-		mutate func(*corev1alpha1.Instance)
+		mutate func(*oecorev1.Instance)
 		want   string
 	}{
-		{name: "neither finalizer nor label", mutate: func(*corev1alpha1.Instance) {}, want: notPickedUp},
+		{name: "neither finalizer nor label", mutate: func(*oecorev1.Instance) {}, want: notPickedUp},
 		{name: "finalizer and label", mutate: pickedUp, want: pickedUpMessage},
 		{
 			name:   "finalizer only",
-			mutate: func(in *corev1alpha1.Instance) { in.Finalizers = []string{contract.ProviderFinalizer} },
+			mutate: func(in *oecorev1.Instance) { in.Finalizers = []string{contract.ProviderFinalizer} },
 			want:   pickedUpMessage,
 		},
 		{
 			name:   "label only",
-			mutate: func(in *corev1alpha1.Instance) { in.Labels = map[string]string{contract.ProviderLabel: testProvider} },
+			mutate: func(in *oecorev1.Instance) { in.Labels = map[string]string{contract.ProviderLabel: testProvider} },
 			want:   pickedUpMessage,
 		},
 		{
 			name:   "another finalizer",
-			mutate: func(in *corev1alpha1.Instance) { in.Finalizers = []string{"example.com/keep"} },
+			mutate: func(in *oecorev1.Instance) { in.Finalizers = []string{"example.com/keep"} },
 			want:   notPickedUp,
 		},
 	}
@@ -570,11 +578,11 @@ func TestUnattendedEvents(t *testing.T) {
 
 	current := testInstance(observed(3, 3))
 	lagging := testInstance(observed(2, 3))
-	stale := testInstance(observed(3, 3), withCondition(metav1.ConditionUnknown, corev1alpha1.ReasonNotResponding))
+	stale := testInstance(observed(3, 3), withCondition(metav1.ConditionUnknown, oecorev1.ReasonNotResponding))
 
 	tests := []struct {
 		name     string
-		old, new *corev1alpha1.Instance
+		old, new *oecorev1.Instance
 		want     bool
 	}{
 		{name: "edited", old: current, new: lagging, want: true},
@@ -597,8 +605,8 @@ func TestUnattendedEvents(t *testing.T) {
 func TestInstancesOfProvider(t *testing.T) {
 	t.Parallel()
 
-	named := func(name, provider string, mutate ...func(*corev1alpha1.Instance)) *corev1alpha1.Instance {
-		return testInstance(append(mutate, func(in *corev1alpha1.Instance) {
+	named := func(name, provider string, mutate ...func(*oecorev1.Instance)) *oecorev1.Instance {
+		return testInstance(append(mutate, func(in *oecorev1.Instance) {
 			in.Name = name
 			in.UID = types.UID("uid-" + name)
 			in.Spec.ProviderRef.Name = provider
@@ -608,9 +616,9 @@ func TestInstancesOfProvider(t *testing.T) {
 		named("new", testProvider),
 		named("lagging", testProvider, observed(1, 2)),
 		named("current", testProvider, observed(2, 2)),
-		named("stale", testProvider, observed(2, 2), withCondition(metav1.ConditionTrue, corev1alpha1.ReasonProviderNotFound)),
+		named("stale", testProvider, observed(2, 2), withCondition(metav1.ConditionTrue, oecorev1.ReasonProviderNotFound)),
 		named("other", "postgresql"),
-		named("typo", "percona-server-mongdb", withCondition(metav1.ConditionTrue, corev1alpha1.ReasonProviderNotFound)),
+		named("typo", "percona-server-mongdb", withCondition(metav1.ConditionTrue, oecorev1.ReasonProviderNotFound)),
 	)
 
 	reqs := h.r.instancesOfProvider(t.Context(), testProviderObject(testProvider, t0))

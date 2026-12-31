@@ -106,6 +106,9 @@ func TestRunRelease(t *testing.T) {
 		"    openeverest.io/min-contract-version: 2.0.0-alpha.1\n" +
 		"    openeverest.io/upgradable-from: 2.0.0-alpha.1,2.0.0-alpha.1.1\n"
 	assert.Contains(t, readFile(t, root, crdPath), wantReleaseStamp)
+	release := readFile(t, root, releasePath)
+	assert.Contains(t, release, "\tRelease = \"2.0.0-alpha.2\"\n")
+	assert.Contains(t, release, "\tupgradableFrom = \"2.0.0-alpha.1,2.0.0-alpha.1.1\"\n")
 
 	// A pre-release may change the contract, so a release branch after one
 	// passes either way.
@@ -123,6 +126,9 @@ func TestRunRelease(t *testing.T) {
 		"    openeverest.io/min-contract-version: 2.0.0-alpha.1\n" +
 		"    openeverest.io/upgradable-from: \"\"\n"
 	assert.Contains(t, readFile(t, root, crdPath), wantDevelopmentStamp)
+	release = readFile(t, root, releasePath)
+	assert.Contains(t, release, "\tRelease = \"\"\n", "only the release's own tree claims its upgrade path")
+	assert.Contains(t, release, "\tupgradableFrom = \"\"\n")
 	assert.Equal(t, "gen-contract: contract version 2.0.0-alpha.2.next: the contract changed since release 2.0.0-alpha.2: "+
 		"changes differs from its record (fingerprint scheme "+scheme+"); make contract-diff shows how\n", notices.String(),
 	)
@@ -141,7 +147,7 @@ func TestCheckReleaseCommand(t *testing.T) {
 		notices.Reset()
 		msg, err := execute(append([]string{"-root", root, "-check-release"}, args...), io.Discard, &notices)
 		require.NoError(t, err, args)
-		assert.Equal(t, "the contract is the one release 2.1.0 was cut with (crds, http-api, vectors, changes equal under fingerprint scheme "+scheme+")", msg)
+		assert.Equal(t, "the contract is the one release 2.1.0 was cut with (crds, http-api, changes equal under fingerprint scheme "+scheme+")", msg)
 		assert.Contains(t, notices.String(), "not compared: go-api", "the message names what it skipped")
 	}
 
@@ -253,7 +259,7 @@ func TestImportsNothingFromThisModule(t *testing.T) {
 }
 
 // TestGeneratedFilesAreUpToDate fails when the contract changed, or a
-// stamped manifest was generated again, without make gen-contract.
+// stamped manifest was generated again, without make generate-contract.
 func TestGeneratedFilesAreUpToDate(t *testing.T) {
 	t.Parallel()
 
@@ -262,9 +268,12 @@ func TestGeneratedFilesAreUpToDate(t *testing.T) {
 	require.NoError(t, err)
 	src, err := render(root, w)
 	require.NoError(t, err)
-	assert.Equal(t, string(src), readFile(t, root, outputPath), "run make gen-contract")
-	assert.Equal(t, w.version+"\n", readFile(t, root, versionFile), "run make gen-contract")
-	assert.Equal(t, w.minVersion+"\n", readFile(t, root, minVersionFile), "run make gen-contract")
+	assert.Equal(t, string(src), readFile(t, root, outputPath), "run make generate-contract")
+	releaseSrc, err := renderRelease(root, w)
+	require.NoError(t, err)
+	assert.Equal(t, string(releaseSrc), readFile(t, root, releasePath), "run make generate-contract")
+	assert.Equal(t, w.version+"\n", readFile(t, root, versionFile), "run make generate-contract")
+	assert.Equal(t, w.minVersion+"\n", readFile(t, root, minVersionFile), "run make generate-contract")
 	for _, s := range stamps {
 		files, err := glob(root, s.pattern)
 		require.NoError(t, err)
@@ -276,7 +285,7 @@ func TestGeneratedFilesAreUpToDate(t *testing.T) {
 			data := readFile(t, root, file)
 			stamped, err := stampManifest([]byte(data), s.annotations(w))
 			require.NoError(t, err, file)
-			assert.Equal(t, string(stamped), data, "%s: run make gen-contract", file)
+			assert.Equal(t, string(stamped), data, "%s: run make generate-contract", file)
 		}
 	}
 }

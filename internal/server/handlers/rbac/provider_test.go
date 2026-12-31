@@ -24,10 +24,10 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_Provider(t *testing.T) {
@@ -36,8 +36,8 @@ func TestRBAC_Provider(t *testing.T) {
 	mockProviders := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListProviders", mock.Anything, mock.Anything).Return(
-			&corev1alpha1.ProviderList{
-				Items: []corev1alpha1.Provider{
+			&oecorev1.ProviderList{
+				Items: []oecorev1.Provider{
 					{ObjectMeta: metav1.ObjectMeta{Name: "psmdb"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "pxc"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "pg"}},
@@ -45,7 +45,7 @@ func TestRBAC_Provider(t *testing.T) {
 			}, nil,
 		)
 		h.On("GetProvider", mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "psmdb"}},
+			&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "psmdb"}},
 			nil,
 		)
 		return h
@@ -58,7 +58,7 @@ func TestRBAC_Provider(t *testing.T) {
 			desc    string
 			cluster string
 			policy  string
-			assert  func(list *corev1alpha1.ProviderList) bool
+			assert  func(list *oecorev1.ProviderList) bool
 		}{
 			{
 				desc:    "admin",
@@ -66,7 +66,7 @@ func TestRBAC_Provider(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:admin",
 				),
-				assert: func(list *corev1alpha1.ProviderList) bool {
+				assert: func(list *oecorev1.ProviderList) bool {
 					return len(list.Items) == 3
 				},
 			},
@@ -77,7 +77,7 @@ func TestRBAC_Provider(t *testing.T) {
 					"p, role:test, providers, read, prod/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ProviderList) bool {
+				assert: func(list *oecorev1.ProviderList) bool {
 					return len(list.Items) == 3
 				},
 			},
@@ -88,7 +88,7 @@ func TestRBAC_Provider(t *testing.T) {
 					"p, role:test, providers, read, prod/psmdb",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ProviderList) bool {
+				assert: func(list *oecorev1.ProviderList) bool {
 					return len(list.Items) == 1 && list.Items[0].Name == "psmdb"
 				},
 			},
@@ -99,7 +99,7 @@ func TestRBAC_Provider(t *testing.T) {
 					"p, role:test, providers, read, staging/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ProviderList) bool {
+				assert: func(list *oecorev1.ProviderList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -109,7 +109,7 @@ func TestRBAC_Provider(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ProviderList) bool {
+				assert: func(list *oecorev1.ProviderList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -120,7 +120,7 @@ func TestRBAC_Provider(t *testing.T) {
 					"p, role:test, providers, read, */*",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ProviderList) bool {
+				assert: func(list *oecorev1.ProviderList) bool {
 					return len(list.Items) == 3
 				},
 			},
@@ -131,16 +131,16 @@ func TestRBAC_Provider(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockProviders()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListProviders(ctx, tc.cluster)
 				require.NoError(t, err)
@@ -223,16 +223,16 @@ func TestRBAC_Provider(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockProviders()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetProvider(ctx, tc.cluster, tc.name)
 				if tc.wantErr != nil {

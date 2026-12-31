@@ -1,9 +1,6 @@
 {
-  "name": "@percona/tsconfig",
+  "name": "@openeverest/tsconfig",
   "version": "1.1.0",
-  "main": "./react-library.json",
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  }
+  "private": true,
+  "main": "./react-library.json"
 }

@@ -1,4 +1,4 @@
-# @percona/eslint-config-react
+# @openeverest/eslint-config-react
 
 ## 1.1.0
 

@@ -28,6 +28,7 @@ const mockBackupClasses = [
   {
     metadata: { name: 'class-limited' },
     spec: {
+      executionMode: 'ProviderManaged',
       displayName: 'Limited Class',
       providerManaged: {
         providerRef: { name: 'test-provider' },
@@ -38,6 +39,7 @@ const mockBackupClasses = [
   {
     metadata: { name: 'class-generous' },
     spec: {
+      executionMode: 'ProviderManaged',
       displayName: 'Generous Class',
       providerManaged: {
         providerRef: { name: 'test-provider' },
@@ -125,7 +127,7 @@ const queryClient = new QueryClient({
 });
 
 const mockInstance: Instance = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Instance',
   metadata: { name: 'test-instance' } as never,
   spec: {
@@ -180,10 +182,10 @@ const FormWrapper = ({
 
 const renderFieldsWrapper = (initialClass?: string) =>
   render(
-    <MemoryRouter initialEntries={['/databases/test-ns/test-instance/backups']}>
+    <MemoryRouter initialEntries={['/instances/test-ns/test-instance/backups']}>
       <Routes>
         <Route
-          path="/databases/:namespace/:instanceName/backups"
+          path="/instances/:namespace/:instanceName/backups"
           element={
             <QueryClientProvider client={queryClient}>
               <ScheduleModalContext.Provider value={contextValue}>

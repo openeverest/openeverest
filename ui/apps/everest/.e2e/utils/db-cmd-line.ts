@@ -23,7 +23,7 @@ import { EVEREST_CI_CLUSTER } from '../constants';
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const CONN_BASE_URL = process.env.EVEREST_URL || 'http://localhost:8080';
+const CONN_BASE_URL = process.env.OPENEVEREST_URL || 'http://localhost:8080';
 
 type InstanceConnection = {
   host: string;

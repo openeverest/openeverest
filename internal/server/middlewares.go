@@ -18,24 +18,22 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/labstack/echo/v4"
-	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
 	"github.com/unrolled/secure"
 	"github.com/unrolled/secure/cspbuilder"
 	utilnet "k8s.io/apimachinery/pkg/util/net"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/oidc"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/oidc"
 )
 
 // Security header values used by the securityHeaders middleware.
@@ -61,64 +59,6 @@ func validationErrorHandler(_ echo.Context, err *echo.HTTPError) error {
 	return err
 }
 
-func (e *EverestServer) shouldAllowRequestDuringEngineUpgrade(c echo.Context) (bool, error) {
-	// We allow read-only requests.
-	if c.Request().Method == http.MethodGet {
-		return true, nil
-	}
-
-	// List of resources that should not be modified during an upgrade.
-	targetResources := []string{
-		"database-clusters",
-		"database-engines",
-		"database-cluster-restores",
-		"database-cluster-backups",
-	}
-
-	// Check the request path for the target resources.
-	resourceMatch := slices.ContainsFunc(targetResources, func(targetResource string) bool {
-		return strings.Contains(c.Request().URL.Path, targetResource)
-	})
-	if !resourceMatch {
-		return true, nil
-	}
-
-	namespace := c.Param("namespace")
-	if namespace == "" {
-		// We cannot infer the namespace, so we will allow.
-		return true, nil
-	}
-
-	// Check if there's an engine in this namespace that is upgrading the operator?
-	engines, err := e.kubeConnector.ListDatabaseEngines(c.Request().Context(), ctrlclient.InNamespace(namespace))
-	if err != nil {
-		e.l.Error(err)
-		return false, err
-	}
-	locked := slices.ContainsFunc(engines.Items, func(engine everestv1alpha1.DatabaseEngine) bool {
-		annotations := engine.GetAnnotations()
-		_, found := annotations[everestv1alpha1.DatabaseOperatorUpgradeLockAnnotation]
-		return found
-	})
-	return !locked, nil
-}
-
-// checkOperatorUpgradeState is a middleware that checks if the operator is upgrading,
-// and denies requests accordingly.
-func (e *EverestServer) checkOperatorUpgradeState(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		if allow, err := e.shouldAllowRequestDuringEngineUpgrade(c); err != nil {
-			e.l.Error(err)
-			return err
-		} else if !allow {
-			return c.JSON(http.StatusPreconditionFailed, api.Error{
-				Message: new("Cannot perform this operation while the operator is upgrading"),
-			})
-		}
-		return next(c)
-	}
-}
-
 // kubernetesWarnings returns the warnings the Kubernetes API raises while handling a request as Warning headers.
 func kubernetesWarnings(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -139,8 +79,12 @@ func kubernetesWarnings(next echo.HandlerFunc) echo.HandlerFunc {
 
 var pathParam = regexp.MustCompile(`\{([^}]+)\}`)
 
-// dryRun runs the operations whose spec declares the dryRun query parameter with a dry-run context,
-// and rejects the parameter on any other operation, which would otherwise persist the write.
+// dryRun runs the operations whose spec declares the dryRun query parameter
+// with a dry-run context, and rejects the parameter on any other operation,
+// which would otherwise persist the write. dryRun=All runs the write without
+// persisting it. dryRun=Authorization, which requestValidator has already
+// marked, only authorizes it (see preflight.go); it can't be combined with
+// All, since the two answer different questions.
 func dryRun(swagger *openapi3.T, basePath string) echo.MiddlewareFunc {
 	supported := make(map[string]bool)
 	for path, item := range swagger.Paths.Map() {
@@ -160,6 +104,30 @@ func dryRun(swagger *openapi3.T, basePath string) echo.MiddlewareFunc {
 				return c.JSON(http.StatusBadRequest, api.Error{
 					Message: new("dryRun is not supported by this endpoint"),
 				})
+			}
+			var all, authorization bool
+			for _, value := range c.QueryParams()["dryRun"] {
+				switch api.DryRun(value) {
+				case api.DryRunAll:
+					all = true
+				case api.DryRunAuthorization:
+					authorization = true
+				default:
+					return c.JSON(http.StatusBadRequest, api.Error{
+						Message: new(fmt.Sprintf("unsupported dryRun value %q, only All and Authorization are supported", value)),
+					})
+				}
+			}
+			if all && authorization {
+				return c.JSON(http.StatusBadRequest, api.Error{
+					Message: new("the dryRun values All and Authorization can't be combined"),
+				})
+			}
+			if authorization {
+				// Marked by requestValidator already; marked again so this
+				// middleware alone never lets the write through.
+				withAuthorizationDryRun(c)
+				return answerAuthorized(c, next)
 			}
 			c.SetRequest(c.Request().WithContext(kubernetes.WithDryRun(c.Request().Context())))
 			return next(c)

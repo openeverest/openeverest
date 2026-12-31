@@ -25,10 +25,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 // TestK8s_PatchInstance pins the merge semantics. The fake client does no
@@ -38,15 +39,15 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Parallel()
 
 	replicas := int32(1)
-	seed := func() *corev1alpha1.Instance {
-		return &corev1alpha1.Instance{
+	seed := func() *oecorev1.Instance {
+		return &oecorev1.Instance{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "db1", Namespace: "ns1",
 				Annotations: map[string]string{"team.example.com/owner": "platform"},
 			},
-			Spec: corev1alpha1.InstanceSpec{
+			Spec: oecorev1.InstanceSpec{
 				Version: "8.0",
-				Components: map[string]corev1alpha1.ComponentSpec{
+				Components: map[string]oecorev1.ComponentSpec{
 					"engine": {Type: "mongod", Replicas: &replicas},
 					"proxy":  {Type: "mongos", Version: "1.2"},
 				},
@@ -70,8 +71,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("named member changes and the rest survives", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"components":{"engine":{"replicas":5}}}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"components":{"engine":{"replicas":5}}}}`),
+		)
 		require.NoError(t, err)
 
 		require.NotNil(t, result.Spec.Components["engine"].Replicas)
@@ -87,10 +89,12 @@ func TestK8s_PatchInstance(t *testing.T) {
 		t.Parallel()
 
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
-			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
+			Header: map[string]any{"typ": string(session.KindSession)},
+			Claims: jwt.MapClaims{"sub": "bob", "iss": session.SessionManagerClaimsIssuer},
 		})
-		result, err := newHandler().PatchInstance(userCtx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"version":"8.1"}}`))
+		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"version":"8.1"}}`),
+		)
 		require.NoError(t, err)
 
 		assert.Equal(t, "user", result.Annotations[events.AnnotationActorType])
@@ -100,8 +104,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("no JWT leaves no empty stamp", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"version":"8.1"}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"version":"8.1"}}`),
+		)
 		require.NoError(t, err)
 
 		assert.NotContains(t, result.Annotations, events.AnnotationActorType)
@@ -111,10 +116,12 @@ func TestK8s_PatchInstance(t *testing.T) {
 		t.Parallel()
 
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
-			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
+			Header: map[string]any{"typ": string(session.KindSession)},
+			Claims: jwt.MapClaims{"sub": "bob", "iss": session.SessionManagerClaimsIssuer},
 		})
-		result, err := newHandler().PatchInstance(userCtx, "prod", "ns1", "db1",
-			[]byte(`{"metadata":{"annotations":{"team.example.com/owner":null}}}`))
+		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"metadata":{"annotations":{"team.example.com/owner":null}}}`),
+		)
 		require.NoError(t, err)
 
 		assert.NotContains(t, result.Annotations, "team.example.com/owner")
@@ -124,8 +131,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("null removes a member", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"components":{"engine":{"replicas":null}}}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"components":{"engine":{"replicas":null}}}}`),
+		)
 		require.NoError(t, err)
 
 		assert.Nil(t, result.Spec.Components["engine"].Replicas)

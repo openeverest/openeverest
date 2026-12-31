@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  formatFormQuantity,
   formatQuantity,
   quantitiesEqual,
   readQuantity,
@@ -115,6 +116,31 @@ describe('formatQuantity', () => {
   it('returns undefined for empty or unreadable values', () => {
     expect(formatQuantity(undefined, 'Gi')).toBeUndefined();
     expect(formatQuantity('', 'Gi')).toBeUndefined();
+  });
+
+  it('reads a bare numeric string as the base unit, as the API stores it', () => {
+    expect(formatQuantity('4294967296', 'Gi')).toBe('4 Gi');
+  });
+});
+
+describe('formatFormQuantity', () => {
+  it('treats a typed numeric string as an amount in unit, like a number', () => {
+    expect(formatFormQuantity('4', 'Gi')).toBe('4 Gi');
+    expect(formatFormQuantity('0.5', 'Gi')).toBe('0.5 Gi');
+    expect(formatFormQuantity(' 4 ', 'Gi')).toBe('4 Gi');
+    expect(formatFormQuantity('0.5', undefined, 'cores')).toBe('0.5 cores');
+    expect(formatFormQuantity(4, 'Gi')).toBe('4 Gi');
+  });
+
+  it('still reads a string that carries its own unit', () => {
+    expect(formatFormQuantity('10240Mi', 'Gi')).toBe('10 Gi');
+  });
+
+  it('returns undefined for empty or unreadable values', () => {
+    expect(formatFormQuantity('', 'Gi')).toBeUndefined();
+    expect(formatFormQuantity('   ', 'Gi')).toBeUndefined();
+    expect(formatFormQuantity(undefined, 'Gi')).toBeUndefined();
+    expect(formatFormQuantity('abc', 'Gi')).toBeUndefined();
   });
 });
 

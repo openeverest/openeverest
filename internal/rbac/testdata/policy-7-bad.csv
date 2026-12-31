@@ -1,0 +1,4 @@
+p, role:admin, namespaces, read, */*
+p, role:admin, clusters, *, *
+a, role:admin, instances, *, */*/*
+

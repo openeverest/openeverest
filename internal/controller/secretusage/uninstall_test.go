@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/openeverest/openeverest/v2/pkg/inuse/uninstall"
+	"github.com/openeverest/openeverest/v2/internal/inuse/uninstall"
 )
 
 // TestUninstallCheckCoversSecretFinalizer keeps the uninstall check in step

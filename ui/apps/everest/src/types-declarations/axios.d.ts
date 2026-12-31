@@ -20,5 +20,7 @@ declare module 'axios' {
     // Marks a request already retried after a silent session refresh,
     // preventing retry loops in the 401 interceptor.
     retriedAfterRefresh?: boolean;
+    authorizationLifecycleVersion?: number;
+    authorizationSentAtRevisionVersion?: number;
   }
 }

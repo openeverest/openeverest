@@ -37,10 +37,10 @@ import {
 } from '@e2e/utils/backup-storage-form';
 
 const {
-  EVEREST_LOCATION_ACCESS_KEY,
-  EVEREST_LOCATION_SECRET_KEY,
-  EVEREST_LOCATION_REGION,
-  EVEREST_LOCATION_URL,
+  OPENEVEREST_LOCATION_ACCESS_KEY,
+  OPENEVEREST_LOCATION_SECRET_KEY,
+  OPENEVEREST_LOCATION_REGION,
+  OPENEVEREST_LOCATION_URL,
 } = process.env;
 
 test.describe.serial('Backup storage', () => {
@@ -78,12 +78,12 @@ test.describe.serial('Backup storage', () => {
         name: backupStorageName,
         namespace,
         bucket: bucketName,
-        region: EVEREST_LOCATION_REGION,
-        endpointURL: EVEREST_LOCATION_URL,
+        region: OPENEVEREST_LOCATION_REGION,
+        endpointURL: OPENEVEREST_LOCATION_URL,
         implementation: 'Other S3-compatible',
         forcePathStyle: true,
-        accessKeyId: EVEREST_LOCATION_ACCESS_KEY,
-        secretAccessKey: EVEREST_LOCATION_SECRET_KEY,
+        accessKeyId: OPENEVEREST_LOCATION_ACCESS_KEY,
+        secretAccessKey: OPENEVEREST_LOCATION_SECRET_KEY,
         skipTLSVerification: true,
       });
       await submitStorageDialog(page, dialog, {
@@ -111,8 +111,8 @@ test.describe.serial('Backup storage', () => {
         },
         location: { objectStore: { bucket: bucketName } },
         parameters: {
-          region: EVEREST_LOCATION_REGION,
-          endpointURL: EVEREST_LOCATION_URL,
+          region: OPENEVEREST_LOCATION_REGION,
+          endpointURL: OPENEVEREST_LOCATION_URL,
           implementation: 'other',
           forcePathStyle: true,
         },
@@ -161,7 +161,7 @@ test.describe.serial('Backup storage', () => {
         location: { objectStore: { bucket: bucketName } },
         parameters: {
           region,
-          endpointURL: EVEREST_LOCATION_URL,
+          endpointURL: OPENEVEREST_LOCATION_URL,
           implementation: 'other',
           forcePathStyle: true,
         },

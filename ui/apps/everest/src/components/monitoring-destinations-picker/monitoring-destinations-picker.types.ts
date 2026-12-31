@@ -64,6 +64,7 @@ export interface MonitoringSelection {
   // Position of the destination's entry in spec.monitoring.destinations, -1
   // when it is not selected.
   getEntryIndex: (destination: MonitoringDestination) => number;
+  errorMessage?: string;
   getInstanceForm: (
     destination: MonitoringDestination
   ) => SectionForm | undefined;

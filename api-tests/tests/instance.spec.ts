@@ -122,6 +122,29 @@ test.describe('Instance PATCH', () => {
     expect((await after.json()).spec.components.engine.replicas).toBe(5);
   });
 
+  test('concurrent patches without a resourceVersion all succeed', async ({request}) => {
+    // Each patch is pinned to the version its RBAC check read; a patch that
+    // names no version is unconditional, so losing that pin to another
+    // writer must be retried rather than answered with 409. Four writers
+    // cause each other at most three conflicts, which leaves one of the
+    // server's five attempts for a status write landing in between.
+    const writers = [0, 1, 2, 3];
+    const responses = await Promise.all(writers.map((i) => request.patch(instanceURL, {
+      headers: {'Content-Type': MERGE_PATCH},
+      data: {metadata: {annotations: {[`api-tests.example.com/writer-${i}`]: 'set'}}},
+    })));
+    for (const response of responses) {
+      expect(response.status(), await response.text()).toBe(200);
+    }
+
+    const after = await request.get(instanceURL);
+    await checkError(after);
+    const annotations = (await after.json()).metadata.annotations;
+    for (const i of writers) {
+      expect(annotations[`api-tests.example.com/writer-${i}`]).toBe('set');
+    }
+  });
+
   test('a member the caller may not set is rejected', async ({request}) => {
     for (const patch of [
       {status: {}},
@@ -172,8 +195,45 @@ test.describe('Instance PATCH', () => {
     expect(after.status()).toBe(404);
   });
 
-  test('a write without dry run rejects the parameter', async ({request}) => {
+  test('a dry-run delete keeps the instance', async ({request}) => {
     const response = await request.delete(`${instanceURL}?dryRun=All`);
+    expect(response.status()).toBe(204);
+
+    const after = await request.get(instanceURL);
+    await checkError(after);
+  });
+
+  test('a read rejects the dryRun parameter', async ({request}) => {
+    const response = await request.get(`${instanceURL}?dryRun=All`);
+    expect(response.status()).toBe(400);
+  });
+
+  test('an authorization dry run of a partial create answers 204 and stores nothing', async ({request}) => {
+    const name = `${INSTANCE_NAME}-preflight`;
+    const instances = `/v1/clusters/${CLUSTER_NAME}/namespaces/${EVEREST_CI_NAMESPACE}/instances`;
+
+    const response = await request.post(`${instances}?dryRun=Authorization`, {data: {metadata: {name}, spec: {}}});
+    expect(response.status()).toBe(204);
+    expect(await response.text()).toBe('');
+
+    // The same partial body is not a valid write.
+    const strict = await request.post(`${instances}?dryRun=All`, {data: {metadata: {name}, spec: {}}});
+    expect(strict.status()).toBe(400);
+
+    const after = await request.get(`${instances}/${name}`);
+    expect(after.status()).toBe(404);
+  });
+
+  test('an authorization dry run of a delete keeps the instance', async ({request}) => {
+    const response = await request.delete(`${instanceURL}?dryRun=Authorization`);
+    expect(response.status()).toBe(204);
+
+    const after = await request.get(instanceURL);
+    await checkError(after);
+  });
+
+  test('dryRun=All and dryRun=Authorization are not combined', async ({request}) => {
+    const response = await request.delete(`${instanceURL}?dryRun=All&dryRun=Authorization`);
     expect(response.status()).toBe(400);
 
     const after = await request.get(instanceURL);

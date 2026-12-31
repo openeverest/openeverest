@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import {
+  BackupClassFilters,
   BackupList,
   BackupListFilter,
   CreateBackupPayload,
@@ -21,7 +22,6 @@ import {
   GetBackupClassPayload,
   GetBackupPayload,
   ListBackupClassesPayload,
-  // DatabaseClusterPitrPayload,
 } from 'shared-types/backups.types';
 import { api } from './api';
 
@@ -89,9 +89,13 @@ export const getNamespaceBackupsFn = async (
   return response.data;
 };
 
-export const getBackupClassesListFn = async (clusterName: string) => {
+export const getBackupClassesListFn = async (
+  clusterName: string,
+  filters?: BackupClassFilters
+) => {
   const response = await api.get<ListBackupClassesPayload>(
-    `clusters/${clusterName}/backup-classes`
+    `clusters/${clusterName}/backup-classes`,
+    { params: filters }
   );
 
   return response.data;
@@ -107,15 +111,3 @@ export const getBackupClassFn = async (
 
   return response.data;
 };
-
-// TODO: PITR is not part of this task — uncomment when working on PITR feature
-// export const getPitrFn = async (dbClusterName: string, namespace: string) => {
-//   const response = await api.get<DatabaseClusterPitrPayload>(
-//     `/namespaces/${namespace}/database-clusters/${dbClusterName}/pitr`,
-//     {
-//       disableNotifications: true,
-//     }
-//   );
-//
-//   return response.data;
-// };

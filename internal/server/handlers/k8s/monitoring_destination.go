@@ -25,9 +25,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/events"
 )
 
 // ListMonitoringDestinations returns the monitoring destinations in a
@@ -36,17 +37,21 @@ import (
 // API server, as for kubectl get --field-selector. A Secret is referenced
 // through either of two fields, so it takes one list per field, merged
 // with each destination once.
-func (h *k8sHandler) ListMonitoringDestinations(ctx context.Context, _, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
+func (h *k8sHandler) ListMonitoringDestinations(ctx context.Context, cluster, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1.MonitoringDestinationList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
 	if params == nil {
 		params = &api.ListMonitoringDestinationsParams{}
 	}
 	fields := ctrlclient.MatchingFields{}
 	if class := pointer.Get(params.Class); class != "" {
-		fields[monitoringv1alpha1.DestinationClassField] = class
+		fields[monitoringv1.DestinationClassField] = class
 	}
 	secret := pointer.Get(params.Secret)
 	if secret == "" {
-		return h.listMonitoringDestinations(ctx, namespace, fields)
+		return listMonitoringDestinations(ctx, kc, namespace, fields)
 	}
 
 	withSecret := func(field string) ctrlclient.MatchingFields {
@@ -54,16 +59,16 @@ func (h *k8sHandler) ListMonitoringDestinations(ctx context.Context, _, namespac
 		selected[field] = secret
 		return selected
 	}
-	merged, err := h.listMonitoringDestinations(ctx, namespace, withSecret(monitoringv1alpha1.DestinationCredentialsSecretField))
+	merged, err := listMonitoringDestinations(ctx, kc, namespace, withSecret(monitoringv1.DestinationCredentialsSecretField))
 	if err != nil {
 		return nil, err
 	}
-	byCA, err := h.listMonitoringDestinations(ctx, namespace, withSecret(monitoringv1alpha1.DestinationCASecretField))
+	byCA, err := listMonitoringDestinations(ctx, kc, namespace, withSecret(monitoringv1.DestinationCASecretField))
 	if err != nil {
 		return nil, err
 	}
 	for _, destination := range byCA.Items {
-		if !slices.ContainsFunc(merged.Items, func(d monitoringv1alpha1.MonitoringDestination) bool {
+		if !slices.ContainsFunc(merged.Items, func(d monitoringv1.MonitoringDestination) bool {
 			return d.GetName() == destination.GetName()
 		}) {
 			merged.Items = append(merged.Items, destination)
@@ -71,29 +76,37 @@ func (h *k8sHandler) ListMonitoringDestinations(ctx context.Context, _, namespac
 	}
 	// Two reads have no single resourceVersion to report.
 	merged.ResourceVersion = ""
-	slices.SortFunc(merged.Items, func(a, b monitoringv1alpha1.MonitoringDestination) int {
+	slices.SortFunc(merged.Items, func(a, b monitoringv1.MonitoringDestination) int {
 		return strings.Compare(a.GetName(), b.GetName())
 	})
 	return merged, nil
 }
 
-func (h *k8sHandler) listMonitoringDestinations(ctx context.Context, namespace string, fields ctrlclient.MatchingFields) (*monitoringv1alpha1.MonitoringDestinationList, error) {
+func listMonitoringDestinations(ctx context.Context, kc kubernetes.KubernetesConnector, namespace string, fields ctrlclient.MatchingFields) (*monitoringv1.MonitoringDestinationList, error) {
 	opts := []ctrlclient.ListOption{ctrlclient.InNamespace(namespace)}
 	if len(fields) > 0 {
 		opts = append(opts, fields)
 	}
-	return h.kubeConnector.ListMonitoringDestinations(ctx, opts...)
+	return kc.ListMonitoringDestinations(ctx, opts...)
 }
 
 // GetMonitoringDestination returns a monitoring destination by name and namespace.
-func (h *k8sHandler) GetMonitoringDestination(ctx context.Context, _, namespace, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
-	return h.kubeConnector.GetMonitoringDestination(ctx, types.NamespacedName{Namespace: namespace, Name: name})
+func (h *k8sHandler) GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1.MonitoringDestination, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.GetMonitoringDestination(ctx, types.NamespacedName{Namespace: namespace, Name: name})
 }
 
 // CreateMonitoringDestination creates a monitoring destination in the namespace
 // from the path, built only from the members a client may author.
-func (h *k8sHandler) CreateMonitoringDestination(ctx context.Context, _, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
-	authored := &monitoringv1alpha1.MonitoringDestination{
+func (h *k8sHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	authored := &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:         destination.GetName(),
 			GenerateName: destination.GetGenerateName(),
@@ -104,14 +117,18 @@ func (h *k8sHandler) CreateMonitoringDestination(ctx context.Context, _, namespa
 		Spec: destination.Spec,
 	}
 	stampActor(ctx, authored)
-	return h.kubeConnector.CreateMonitoringDestination(ctx, authored)
+	return kc.CreateMonitoringDestination(ctx, authored)
 }
 
 // UpdateMonitoringDestination replaces the labels, annotations and spec of the
 // monitoring destination named by the path. Everything else, the server-stamped
 // annotations included, is kept from the stored object.
-func (h *k8sHandler) UpdateMonitoringDestination(ctx context.Context, _, namespace, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
-	stored, err := h.kubeConnector.GetMonitoringDestination(ctx, types.NamespacedName{Namespace: namespace, Name: name})
+func (h *k8sHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1.MonitoringDestination) (*monitoringv1.MonitoringDestination, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := kc.GetMonitoringDestination(ctx, types.NamespacedName{Namespace: namespace, Name: name})
 	if err != nil {
 		return nil, err
 	}
@@ -123,12 +140,16 @@ func (h *k8sHandler) UpdateMonitoringDestination(ctx context.Context, _, namespa
 	stored.Annotations = withManagedAnnotations(destination.GetAnnotations(), stored.GetAnnotations())
 	stored.Spec = destination.Spec
 	stampActor(ctx, stored)
-	return h.kubeConnector.UpdateMonitoringDestination(ctx, stored)
+	return kc.UpdateMonitoringDestination(ctx, stored)
 }
 
 // DeleteMonitoringDestination deletes a monitoring destination.
-func (h *k8sHandler) DeleteMonitoringDestination(ctx context.Context, _, namespace, name string) error {
-	return h.kubeConnector.DeleteMonitoringDestination(ctx, &monitoringv1alpha1.MonitoringDestination{
+func (h *k8sHandler) DeleteMonitoringDestination(ctx context.Context, cluster, namespace, name string) error {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return err
+	}
+	return kc.DeleteMonitoringDestination(ctx, &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
 	})
 }

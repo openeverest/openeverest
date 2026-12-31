@@ -23,13 +23,17 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListBackups returns backups in the namespace that match all provided filters.
 // Filters are evaluated server-side via the CRD's selectable fields.
-func (h *k8sHandler) ListBackups(ctx context.Context, _, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
+func (h *k8sHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1.BackupList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
 	if params == nil {
 		params = &api.ListBackupsParams{}
 	}
@@ -53,25 +57,37 @@ func (h *k8sHandler) ListBackups(ctx context.Context, _, namespace string, param
 		opts = append(opts, fields)
 	}
 
-	return h.kubeConnector.ListBackups(ctx, opts...)
+	return kc.ListBackups(ctx, opts...)
 }
 
 // GetBackup returns backup that matches the criteria.
-func (h *k8sHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error) {
-	return h.kubeConnector.GetBackup(ctx, types.NamespacedName{Namespace: namespace, Name: name})
+func (h *k8sHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1.Backup, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.GetBackup(ctx, types.NamespacedName{Namespace: namespace, Name: name})
 }
 
 // CreateBackup creates a backup.
-func (h *k8sHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+func (h *k8sHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1.Backup) (*backupv1.Backup, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
 	stampActor(ctx, backup)
-	return h.kubeConnector.CreateBackup(ctx, backup)
+	return kc.CreateBackup(ctx, backup)
 }
 
 // DeleteBackup deletes a backup. If the deletionPolicy query parameter is
 // provided, the backup's spec.deletionPolicy is patched before deletion so the
 // controller sees the caller's intent (Delete vs Retain S3 data).
 func (h *k8sHandler) DeleteBackup(ctx context.Context, cluster, namespace, name string, params *api.DeleteBackupParams) error {
-	backup, err := h.kubeConnector.GetBackup(ctx, types.NamespacedName{Namespace: namespace, Name: name})
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return err
+	}
+	backup, err := kc.GetBackup(ctx, types.NamespacedName{Namespace: namespace, Name: name})
 	if err != nil {
 		return err
 	}
@@ -79,17 +95,17 @@ func (h *k8sHandler) DeleteBackup(ctx context.Context, cluster, namespace, name 
 	actorChanged := stampActor(ctx, backup)
 	policyChanged := false
 	if params != nil && params.DeletionPolicy != nil {
-		policy := backupv1alpha1.BackupDeletionPolicy(*params.DeletionPolicy)
+		policy := backupv1.BackupDeletionPolicy(*params.DeletionPolicy)
 		if backup.Spec.DeletionPolicy != policy {
 			backup.Spec.DeletionPolicy = policy
 			policyChanged = true
 		}
 	}
 	if actorChanged || policyChanged {
-		if _, err := h.kubeConnector.UpdateBackup(ctx, backup); err != nil {
+		if _, err := kc.UpdateBackup(ctx, backup); err != nil {
 			return err
 		}
 	}
 
-	return h.kubeConnector.DeleteBackup(ctx, backup)
+	return kc.DeleteBackup(ctx, backup)
 }

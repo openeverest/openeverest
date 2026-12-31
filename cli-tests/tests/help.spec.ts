@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -21,14 +22,17 @@ test.describe('Everest CLI "--help" validation', async () => {
     await out.assertSuccess();
     await out.outContainsNormalizedMany([
       'Usage:',
-      'everestctl [command]',
-      'Available Commands:',
+      'openeverest [command]',
+      'API commands (preview):',
+      'instance Manage OpenEverest instances (preview)',
+      'Administration through kubeconfig:',
+      'accounts Manage OpenEverest accounts',
+      'Additional Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
-      'install',
       'Flags:',
-      '-h, --help help for everest',
-      'Use "everestctl [command] --help" for more information about a command.',
+      '-h, --help[=true|false] help for openeverest',
+      'Use "openeverest [command] --help" for more information about a command.',
     ]);
   });
 
@@ -38,14 +42,17 @@ test.describe('Everest CLI "--help" validation', async () => {
     await out.assertSuccess();
     await out.outContainsNormalizedMany([
       'Usage:',
-      'everestctl [command]',
-      'Available Commands:',
+      'openeverest [command]',
+      'API commands (preview):',
+      'instance Manage OpenEverest instances (preview)',
+      'Administration through kubeconfig:',
+      'accounts Manage OpenEverest accounts',
+      'Additional Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
-      'install',
       'Flags:',
-      '-h, --help help for everest',
-      'Use "everestctl [command] --help" for more information about a command.',
+      '-h, --help[=true|false] help for openeverest',
+      'Use "openeverest [command] --help" for more information about a command.',
     ]);
   });
 
@@ -54,18 +61,18 @@ test.describe('Everest CLI "--help" validation', async () => {
 
     await out.assertSuccess();
     await out.outContainsNormalizedMany([
-      'Generate the autocompletion script for everestctl for the specified shell.',
+      'Generate the autocompletion script for openeverest for the specified shell.',
       "See each sub-command's help for details on how to use the generated script.",
       'Usage:',
-      'everestctl completion [command]',
+      'openeverest completion [command]',
       'Available Commands:',
       'bash Generate the autocompletion script for bash',
       'fish Generate the autocompletion script for fish',
       'powershell Generate the autocompletion script for powershell',
       'zsh Generate the autocompletion script for zsh',
       'Flags:',
-      '-h, --help help for completion',
-      'Use "everestctl completion [command] --help" for more information about a command.',
+      '-h, --help[=true|false] help for completion',
+      'Use "openeverest completion [command] --help" for more information about a command.',
     ]);
   });
 
@@ -76,21 +83,8 @@ test.describe('Everest CLI "--help" validation', async () => {
     await out.outContainsNormalizedMany([
       'Generate the autocompletion script for the bash shell.',
       "This script depends on the 'bash-completion' package.",
-      '-h, --help help for bash',
-      '--no-descriptions disable completion descriptions',
-    ]);
-  });
-
-  test('install --help', async ({ cli }) => {
-    const out = await cli.everestExecSilent('install --help');
-
-    await out.assertSuccess();
-    await out.outContainsNormalizedMany([
-      'Usage:',
-      'Flags:',
-      '-h, --help',
-      '-k, --kubeconfig',
-      '--skip-wizard',
+      '-h, --help[=true|false] help for bash',
+      '--no-descriptions[=true|false] disable completion descriptions',
     ]);
   });
 });

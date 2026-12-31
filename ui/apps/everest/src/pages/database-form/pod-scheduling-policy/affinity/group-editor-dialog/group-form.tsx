@@ -23,8 +23,8 @@ import {
   TopologyKeyInput,
   TypeInput,
   WeightInput,
-} from 'pages/settings/policies/pod-scheduling-policies/affinity/affinity-form-dialog/affinity-form/fields';
-import { AffinityFormFields } from 'pages/settings/policies/pod-scheduling-policies/affinity/affinity-form-dialog/affinity-form/affinity-form.types';
+} from 'pages/database-form/pod-scheduling-policy/affinity/affinity-form/fields';
+import { AffinityFormFields } from 'pages/database-form/pod-scheduling-policy/affinity/affinity-form/affinity-form.types';
 import { AffinityGroup } from '../affinity-group.types';
 import { GroupNotes } from '../group-notes';
 import { ConditionRow } from './condition-row';

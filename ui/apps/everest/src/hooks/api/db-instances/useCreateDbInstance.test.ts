@@ -13,8 +13,51 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { buildCreateInstanceSpec } from './useCreateDbInstance';
+import { AxiosError, AxiosHeaders } from 'axios';
+import {
+  buildCreateInstanceSpec,
+  createDbInstance,
+} from './useCreateDbInstance';
 import type { DbWizardType } from 'pages/database-form/database-form-schema';
+
+const { createDbInstanceFn } = vi.hoisted(() => ({
+  createDbInstanceFn: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock('api/instanceApi', () => ({ createDbInstanceFn }));
+
+const forbidden = new AxiosError('Forbidden', '403', undefined, undefined, {
+  data: {},
+  status: 403,
+  statusText: 'Forbidden',
+  headers: new AxiosHeaders(),
+  config: { headers: new AxiosHeaders() },
+});
+const createArgs = {
+  formValue: {
+    provider: 'percona-server-mongodb',
+    dbName: 'orders',
+    k8sNamespace: 'dev',
+  },
+};
+
+describe('createDbInstance', () => {
+  beforeEach(() => createDbInstanceFn.mockClear());
+
+  it('keeps 403 notifications for callers without a form handler', async () => {
+    await createDbInstance('main', createArgs);
+
+    const config = createDbInstanceFn.mock.calls[0][5];
+    expect(config.disableNotifications(forbidden)).toBe(false);
+  });
+
+  it('suppresses 403 notifications when the form handles the response', async () => {
+    await createDbInstance('main', createArgs, true);
+
+    const config = createDbInstanceFn.mock.calls[0][5];
+    expect(config.disableNotifications(forbidden)).toBe(true);
+  });
+});
 
 describe('buildCreateInstanceSpec', () => {
   it('preserves topology.type when spec.topology.config is present', () => {

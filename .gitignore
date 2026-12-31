@@ -7,6 +7,13 @@
 bin/*
 Dockerfile.cross
 
+# The default work directories of openeverest-v1-to-v2, run from the repository
+# root, and its binary, built there with go build.
+/openeverest-v1-to-v2*
+
+# Release binaries, built with make release-cli and make release-v1-to-v2
+/dist/
+
 # Test binary, built with `go test -c`
 *.test
 
@@ -32,3 +39,10 @@ go.work
 api_tests/node_modules/*
 
 public/dist/
+
+# The dependencies `helm dependency build` downloads into the Helm chart.
+/charts/**/*.tgz
+/charts/**/tmpcharts*
+
+# Inputs `go test -fuzz` writes. Keep a regression input as a named test case.
+**/testdata/fuzz/
