@@ -16,6 +16,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,6 +46,31 @@ func TestEncode(t *testing.T) {
 			var buf bytes.Buffer
 			require.NoError(t, Encode(&buf, v, tt.asYAML))
 			assert.Equal(t, tt.want, buf.String())
+		})
+	}
+}
+
+func TestEncodeErrors(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		asYAML bool
+	}{
+		{name: "json"},
+		{name: "yaml", asYAML: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			require.Error(t, Encode(&buf, make(chan int), tt.asYAML))
+			assert.Empty(t, buf.Bytes())
+
+			reader, writer := io.Pipe()
+			require.NoError(t, reader.Close())
+			defer writer.Close()
+			require.ErrorIs(t, Encode(writer, "db", tt.asYAML), io.ErrClosedPipe)
 		})
 	}
 }
