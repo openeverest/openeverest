@@ -414,7 +414,12 @@ func (h *validateHandler) validateUpdateBackupStorageRequest(
 		region = *params.Region
 	}
 
-	err = validateBackupStorageAccess(ctx, string(existing.Spec.Type), url, bucketName, region, accessKey, secretKey, pointer.Get(params.VerifyTLS), pointer.Get(params.ForcePathStyle), l)
+	forcePathStyle := pointer.Get(existing.Spec.ForcePathStyle)
+	if params.ForcePathStyle != nil {
+		forcePathStyle = *params.ForcePathStyle
+	}
+
+	err = validateBackupStorageAccess(ctx, string(existing.Spec.Type), url, bucketName, region, accessKey, secretKey, pointer.Get(params.VerifyTLS), forcePathStyle, l)
 	if err != nil {
 		return err
 	}
