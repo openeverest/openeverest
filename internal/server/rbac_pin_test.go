@@ -31,8 +31,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 type pinnedKey struct{}

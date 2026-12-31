@@ -23,8 +23,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 // ServerTLSSecret returns the Secret v1's server serves HTTPS with, from
@@ -54,5 +54,5 @@ func ServerTLSSecret(ctx context.Context, c client.Reader, releases *helmx.V1Rel
 	if name, _, _ := unstructured.NestedString(vals, "server", "tls", "secret", "name"); name != "" {
 		return name, nil
 	}
-	return platform.DefaultServerTLSSecretName, nil
+	return names.DefaultServerTLSSecret, nil
 }

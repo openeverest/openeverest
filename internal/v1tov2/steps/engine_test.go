@@ -134,7 +134,7 @@ func TestEngineFailureAndResume(t *testing.T) {
 		What:      "connection refused",
 		Databases: "Databases keep running.",
 		RerunSafe: true,
-		Next:      "everest-v1-to-v2 switch",
+		Next:      "openeverest-v1-to-v2 switch",
 		Err:       fail["three"],
 	}
 	assert.Equal(t, want, f)
@@ -186,7 +186,7 @@ func TestEngineStepFailure(t *testing.T) {
 	t.Parallel()
 	e, _ := testEngine(t, "")
 
-	own := &Failure{What: "pod restarted", Databases: "db-a/orders restarted once", Next: "everest-v1-to-v2 rollback"}
+	own := &Failure{What: "pod restarted", Databases: "db-a/orders restarted once", Next: "openeverest-v1-to-v2 rollback"}
 	steps := []Step{{ID: "x", Title: "X", Impact: "generic", Run: func(context.Context, *Context) error { return own }}}
 	err := e.Run(t.Context(), "adopt/db-a/orders", steps)
 	f := report.FailureOf(err)
@@ -194,7 +194,7 @@ func TestEngineStepFailure(t *testing.T) {
 	assert.Equal(t, "adopt/db-a/orders", f.Phase)
 	assert.Equal(t, "x", f.Step)
 	assert.Equal(t, "db-a/orders restarted once", f.Databases, "the step's own Failure wins")
-	assert.Equal(t, "everest-v1-to-v2 rollback", f.Next)
+	assert.Equal(t, "openeverest-v1-to-v2 rollback", f.Next)
 }
 
 func TestEngineTimeout(t *testing.T) {
@@ -251,8 +251,8 @@ func TestEngineCrashAfterInProcess(t *testing.T) {
 func TestNextCommand(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "everest-v1-to-v2 switch", NextCommand("switch"))
-	assert.Equal(t, "everest-v1-to-v2 adopt db-a/orders", NextCommand("adopt/db-a/orders"))
+	assert.Equal(t, "openeverest-v1-to-v2 switch", NextCommand("switch"))
+	assert.Equal(t, "openeverest-v1-to-v2 adopt db-a/orders", NextCommand("adopt/db-a/orders"))
 }
 
 func TestPrintFailure(t *testing.T) {
@@ -262,13 +262,13 @@ func TestPrintFailure(t *testing.T) {
 	f := &report.Failure{
 		Phase: "switch", Step: "remove-olm", What: "delete Subscription db-a/pxc: connection refused",
 		Databases: "The databases keep running without an operator until switch completes.",
-		RerunSafe: true, Next: "everest-v1-to-v2 switch",
+		RerunSafe: true, Next: "openeverest-v1-to-v2 switch",
 	}
 	PrintFailure(&b, f)
 	const want = `Failed          switch/remove-olm: delete Subscription db-a/pxc: connection refused
 Databases       The databases keep running without an operator until switch completes.
 Safe to re-run  yes
-Next            everest-v1-to-v2 switch
+Next            openeverest-v1-to-v2 switch
 `
 	assert.Equal(t, want, b.String())
 }
@@ -285,11 +285,11 @@ func TestEngineStepFailureDefaults(t *testing.T) {
 	}{
 		{
 			name: "safe by default", own: &Failure{Err: errors.New("connection refused")},
-			wantWhat: "connection refused", wantSafe: true, wantNext: "everest-v1-to-v2 switch",
+			wantWhat: "connection refused", wantSafe: true, wantNext: "openeverest-v1-to-v2 switch",
 		},
 		{
 			name: "what without error", own: &Failure{What: "the operator is gone"},
-			wantWhat: "the operator is gone", wantSafe: true, wantNext: "everest-v1-to-v2 switch",
+			wantWhat: "the operator is gone", wantSafe: true, wantNext: "openeverest-v1-to-v2 switch",
 		},
 		{
 			name: "unsafe", own: &Failure{What: "half removed", Unsafe: true},
@@ -299,7 +299,7 @@ func TestEngineStepFailureDefaults(t *testing.T) {
 			name: "verification", own: &Failure{What: "restarted", Err: report.ErrVerification},
 			wantWhat: "restarted", wantNext: "keep the cluster as it is, collect /work",
 		},
-		{name: "empty", own: &Failure{}, wantWhat: "the step failed without saying why", wantSafe: true, wantNext: "everest-v1-to-v2 switch"},
+		{name: "empty", own: &Failure{}, wantWhat: "the step failed without saying why", wantSafe: true, wantNext: "openeverest-v1-to-v2 switch"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

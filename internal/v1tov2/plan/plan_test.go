@@ -15,6 +15,7 @@
 package plan
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"strings"
@@ -30,6 +31,8 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -81,23 +84,30 @@ func TestBuild(t *testing.T) {
 	assert.Equal(t, []string{v1test.DBNamespace}, l.V1.DBNamespaces)
 	assert.Equal(t, "2.0.0-alpha.2", l.Core.Version)
 	assert.Equal(t, v1test.SystemNamespace, l.Core.Release)
-	names := make([]string, 0, len(l.Extensions))
+	providers := make([]string, 0, len(l.Extensions))
 	for _, e := range l.Extensions {
-		names = append(names, e.Extension+"="+e.ProviderName)
+		providers = append(providers, e.Extension+"="+e.ProviderName)
 		assert.NotEmpty(t, e.ArchiveSHA256)
 		require.NoError(t, planfile.VerifyChart(in.Workdir, e), "the chart is kept in the work directory")
 	}
-	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=provider-percona-postgresql"}
-	assert.Equal(t, want, names, "in install order, with the names of the Providers they install")
+	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=percona-postgresql"}
+	assert.Equal(t, want, providers, "in install order, with the names of the Providers they install")
 	require.NoError(t, planfile.VerifyChart(in.Workdir, l.Core))
 	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
 
 	for _, d := range p.Databases {
 		require.NotNil(t, d.Backup, d.Key())
-		assert.Equal(t, []string{"mig-s3"}, d.Backup.Imports,
-			"%s: adopt imports from the namespace's only storage, which prepare takes a backup to", d.Key(),
+		assert.Equal(t, []string{"mig-s3"}, d.Backup.Converts,
+			"%s: adopt converts the backups in the namespace's only storage, which prepare takes a backup to", d.Key(),
 		)
-		assert.Empty(t, d.SecretCopies, "the provider uses v1's names of the Secrets of %s", d.Key())
+		users := names.CredentialsSecret(d.Engine, d.Name)
+		if d.Engine == string(inventory.EnginePostgreSQL) {
+			assert.Empty(t, d.SecretCopies, "%s: the operator carries the postgres user's password over to %s itself", d.Key(), users)
+		} else {
+			require.Len(t, d.SecretCopies, 1, d.Key())
+			assert.Equal(t, names.V1CredentialsSecret(d.Name), d.SecretCopies[0].Source, "%s: v1's users Secret", d.Key())
+			assert.Equal(t, users, d.SecretCopies[0].Target, "%s: copied to the provider's name", d.Key())
+		}
 		for _, path := range d.StripPaths {
 			assert.NotContains(t, path, "/spec/pmm", "adopt turns v1's PMM off itself")
 		}
@@ -269,12 +279,18 @@ func TestBuildSecretCopies(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, d := range res.Plan.Databases {
+		var copies []planfile.SecretCopy
+		for _, sc := range d.SecretCopies {
+			if sc.Target != names.CredentialsSecret(d.Engine, d.Name) {
+				copies = append(copies, sc)
+			}
+		}
 		if d.Name != "mig-psmdb" {
-			assert.Empty(t, d.SecretCopies, d.Key())
+			assert.Empty(t, copies, d.Key())
 			continue
 		}
-		require.Len(t, d.SecretCopies, 1, "the copies are in the plan of their database")
-		sc := d.SecretCopies[0]
+		require.Len(t, copies, 1, "the copies are in the plan of their database")
+		sc := copies[0]
 		assert.Equal(t, v1test.DBNamespace, sc.Namespace)
 		assert.Equal(t, "mig-psmdb-key", sc.Source)
 		assert.Equal(t, "mig-psmdb-mongodb-encryption-key", sc.Target)
@@ -377,6 +393,24 @@ func TestBuildNoBackupClass(t *testing.T) {
 	require.ErrorContains(t, err, "installs no BackupClass")
 }
 
+// TestBuildRefusesPreGAProviderName checks that plan refuses a provider
+// release whose Provider isn't named as in OpenEverest 2: adopt would
+// write that name on every Instance of its engine.
+func TestBuildRefusesPreGAProviderName(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+	in := testInput(t, c, false)
+	releases := percona(t, false)
+	pxc := releases[0].chart
+	for _, f := range pxc.Templates {
+		f.Data = bytes.ReplaceAll(f.Data, []byte("name: percona-xtradb-cluster\n"), []byte("name: provider-percona-xtradb-cluster\n"))
+	}
+	in.Selection, in.Charts = testSelection(releases...)
+
+	_, err := Build(t.Context(), c, in)
+	require.ErrorContains(t, err, "installs the Provider provider-percona-xtradb-cluster, not percona-xtradb-cluster")
+}
+
 func TestBuildCoreChart(t *testing.T) {
 	t.Parallel()
 	c := v1test.NewClient(t, nil, installation(t)...)
@@ -386,7 +420,7 @@ func TestBuildCoreChart(t *testing.T) {
 		in := testInput(t, c, false)
 		in.Core.Path = coreChartDir(t, "1.17.1")
 		_, err := Build(t.Context(), c, in)
-		require.ErrorContains(t, err, "not openeverest 2.x")
+		require.ErrorContains(t, err, "not openeverest with appVersion 2.x")
 	})
 	t.Run("development build", func(t *testing.T) {
 		t.Parallel()

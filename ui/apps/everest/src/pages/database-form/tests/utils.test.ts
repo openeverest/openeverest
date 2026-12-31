@@ -62,7 +62,7 @@ describe('formSubmitPostProcessing', () => {
                   'spec.components.configServer.version',
                 ],
                 fieldParams: {
-                  label: 'Database version',
+                  label: 'Version',
                 },
               },
             },

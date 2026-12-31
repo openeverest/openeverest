@@ -52,8 +52,10 @@ func adoptPhase() phase {
 		long: `adopt creates the v2 Instance of each database given, or of every database
 with --all, waits for its provider to take over the existing Percona
 cluster, and checks that the cluster, its volumes and its credentials were
-kept. Then it takes a backup of the database under v2, and imports v1's
-backups so that they are listed and restorable.
+kept. Then it takes a backup of the database under v2. First, it converts
+each v1 backup of the database that succeeded to a v2 Backup of the same
+data, so that it is listed and restorable; nothing else in the storage is
+brought over.
 
 Before adopting any database, it submits every Instance to admission as a
 dry run, so that a provider refuses a conversion before anything changes.
@@ -76,7 +78,7 @@ type the name of the kubeconfig context first, unless --yes is given.`,
 				"how long to wait for the provider to take each database over",
 			)
 			fs.DurationVar(&o.backupTimeout, "backup-timeout", adopt.DefaultBackupTimeout,
-				"how long to wait for each backup, and each import of v1's backups",
+				"how long to wait for each backup, and each v1 backup converted to succeed",
 			)
 		},
 		run: func(ctx context.Context, env *Env) (any, error) {

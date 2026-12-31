@@ -6,9 +6,9 @@ info:
   title: OpenEverest schema
   description: |
     # Authentication
-    All requests to Everest API require `Authorization: Bearer <token>` header with a valid token in plain-text.
-    
-    The token can be obtained by using `everestctl token reset` which resets the token and prints it to the screen.
+    All requests to the OpenEverest API require an `Authorization: Bearer <token>` header with a valid access token in plain text.
+
+    Obtain an access token from `POST /v1/auth/token`, for example with the `password` grant, or log in with `openeverest auth login`, which stores the token and refreshes it.
 
     # Warnings
     A response carries one `Warning` header per distinct warning Kubernetes raised while handling the request, whether it succeeds or fails: an admission webhook warning on a write, for example, or the deprecation of a resource version.
@@ -19,11 +19,11 @@ info:
     A cause names a missing grant by its `resource`, `action` and object, only for objects the request itself names; a request for an object that does not exist, or that the caller may not see, is answered alike, naming none.
 
     # Authorization revision
-    Every authenticated response, errors included, carries an `Everest-Authz-Revision` header: an opaque value that changes when, and only when, the caller's effective access changes.
+    Every authenticated response, errors included, carries an `OpenEverest-Authz-Revision` header: an opaque value that changes when, and only when, the caller's effective access changes.
     It is taken from the policy that answered the request. A client keeps the access decisions it cached until the value changes, and compares values only for equality.
     Responses that plugin backends send through the plugin proxy never carry it.
 
-    Every authenticated caller, including a plugin acting for a user, may read its own revision with `GET /v1/authorization/revision` without any grant. Reading it never depends on a cluster being reachable, a lifecycle stream, a cursor or history. It equals the `Everest-Authz-Revision` of any response to the same token answered from the same policy, and covers access on every cluster. It is opaque: compare values only for equality. A revision describes the token presented, so a new token, or a plugin's delegated token, may have a different one. Replicas may disagree briefly after a policy change, and throughout a rolling upgrade. A response without the header, or a snapshot without `revision`, says nothing about the revision and is never a change: a `429` the rate limiter answers before the policy is consulted carries none.
+    Every authenticated caller, including a plugin acting for a user, may read its own revision with `GET /v1/authorization/revision` without any grant. Reading it never depends on a cluster being reachable, a lifecycle stream, a cursor or history. It equals the `OpenEverest-Authz-Revision` of any response to the same token answered from the same policy, and covers access on every cluster. It is opaque: compare values only for equality. A revision describes the token presented, so a new token, or a plugin's delegated token, may have a different one. Replicas may disagree briefly after a policy change, and throughout a rolling upgrade. A response without the header, or a snapshot without `revision`, says nothing about the revision and is never a change: a `429` the rate limiter answers before the policy is consulted carries none.
 
     # Dry run
     Writes that accept the `dryRun=All` query parameter run every check a real write would, including admission webhooks, and answer as it would, without persisting anything.
@@ -60,8 +60,8 @@ tags:
 security:
   - BearerAuth: []
 # The authorization of what has no operation of its own: generated into the
-# requirements table with every operation's x-everest-authz (hack/gen-authz).
-x-everest-authz-pseudo-operations:
+# requirements table with every operation's x-openeverest-authz (hack/gen-authz).
+x-openeverest-authz-pseudo-operations:
   useSecret:
     description: Use a Secret's contents through an object that names it, such as a backup storage's credentials.
     params:
@@ -93,7 +93,7 @@ x-everest-authz-pseudo-operations:
     resource: '{resource}'
     action: read-events
     objectResolver: eventObject
-x-everest-authz-routes:
+x-openeverest-authz-routes:
   - name: pluginProxy
     description: Proxies a request to a plugin's backend; only the cluster the server serves.
     method: '*'
@@ -146,11 +146,24 @@ paths:
           disabled in the IdP loses access at the latest 5 minutes plus one access JWT lifetime
           later.
 
+          The same grant with `subject_token_type` `urn:ietf:params:oauth:token-type:jwt`
+          exchanges the projected, pod-bound Kubernetes ServiceAccount token of an in-cluster
+          plugin daemon for the plugin's own access JWT (spec 005 §4.12). It works whether or not
+          OIDC is configured, and has its own rate limit. The server verifies the token with a
+          Kubernetes TokenReview for the installation's workload-token audience, requires it to
+          be bound to a pod, and resolves its ServiceAccount to the one enabled Plugin whose
+          `spec.access.workload.serviceAccountRef` names it; the pod and ServiceAccount must
+          still exist with the UIDs the token was issued for. The access JWT identifies
+          `plugin:<cluster>/<name>`, is bound to the Plugin's UID, lasts at most 15 minutes and
+          never outlives the exchanged token. No refresh token is issued: the daemon exchanges
+          its current projected token again. `subject_token_type` selects how `subject_token`
+          is verified; a token that fails verification is never tried as the other type.
+
         When `refresh_token_delivery` is set to `cookie`, the refresh token is returned in an
         `HttpOnly` cookie instead of the response body. For the `refresh_token` grant the
         refresh token may then be omitted from the request body; it is read from the cookie.
       operationId: createAuthToken
-      x-everest-authz:
+      x-openeverest-authz:
         public: true
       responses:
         '200':
@@ -189,6 +202,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: |
+            `password` grant: the API server replica that received it was already verifying as many
+            passwords as it runs at once (`PASSWORD_HASH_CONCURRENCY`, 1 by default), and none
+            finished within about two seconds. No password was verified, and the attempt does not
+            count against the client's login rate limit: retry after `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       requestBody:
         description: The token request
         required: true
@@ -211,7 +237,7 @@ paths:
         proof of session ownership. Callers with an expired (or absent) access token can
         still log out cleanly by presenting only their refresh token.
       operationId: revokeAuthToken
-      x-everest-authz:
+      x-openeverest-authz:
         public: true
       responses:
         '204':
@@ -293,7 +319,7 @@ paths:
         ```
         A create form shows Create, never offers a data source, and offers backup schedules once a name is chosen that a bound item, such as `{"name": "team-a"}`, answers they need no more for.
       operationId: createSelfAccessReview
-      x-everest-authz:
+      x-openeverest-authz:
         authenticated: true
       parameters:
         - $ref: '#/components/parameters/DryRun'
@@ -352,7 +378,7 @@ paths:
         `effectiveRules` counts the rules that apply to the caller, its own and those of its groups and roles, so zero means the caller holds nothing.
         It is `null` when the server can't count them, such as when RBAC is disabled and every request is allowed; a client then tells what the caller may do from `POST /self-access-reviews`.
       operationId: getWhoAmI
-      x-everest-authz:
+      x-openeverest-authz:
         authenticated: true
         delegated: false
       responses:
@@ -386,7 +412,7 @@ paths:
         - Authentication & Authorization
       summary: The caller's authorization revision
       description: |
-        Returns the caller's authorization revision, the `Everest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+        Returns the caller's authorization revision, the `OpenEverest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
         Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
         The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
 
@@ -395,7 +421,7 @@ paths:
         `If-None-Match` takes a list of entity tags, compared weakly, so `W/"<revision>"` matches too, or `*`, which always matches.
         Every `200` and `304` carries `Cache-Control: private, no-cache` and `Vary: Authorization`: a shared cache never stores it, and a private one revalidates it every time.
       operationId: getAuthorizationRevision
-      x-everest-authz:
+      x-openeverest-authz:
         authenticated: true
       parameters:
         - name: If-None-Match
@@ -409,8 +435,8 @@ paths:
         '200':
           description: The caller's revision
           headers:
-            Everest-Authz-Revision:
-              $ref: '#/components/headers/EverestAuthzRevision'
+            OpenEverest-Authz-Revision:
+              $ref: '#/components/headers/OpenEverestAuthzRevision'
             ETag:
               $ref: '#/components/headers/AuthorizationRevisionETag'
             Cache-Control:
@@ -424,8 +450,8 @@ paths:
         '304':
           description: The revision is the one `If-None-Match` names. No body.
           headers:
-            Everest-Authz-Revision:
-              $ref: '#/components/headers/EverestAuthzRevision'
+            OpenEverest-Authz-Revision:
+              $ref: '#/components/headers/OpenEverestAuthzRevision'
             ETag:
               $ref: '#/components/headers/AuthorizationRevisionETag'
             Cache-Control:
@@ -458,7 +484,7 @@ paths:
       description: |
         This API returns the version of the Everest API server.
       operationId: versionInfo
-      x-everest-authz:
+      x-openeverest-authz:
         authenticated: true
       responses:
         '200':
@@ -475,7 +501,7 @@ paths:
       summary: Settings
       description: This API returns the settings of the Everest installation.
       operationId: getSettings
-      x-everest-authz:
+      x-openeverest-authz:
         public: true
       responses:
         '200':
@@ -485,14 +511,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Settings'
   '/clusters':
-    x-everest-resource-name: clusters
+    x-openeverest-resource-name: clusters
     get:
       tags:
         - Kubernetes
       summary: List clusters
       description: List all clusters stored in Everest.
       operationId: listClusters
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{name}'
         list:
           params:
@@ -511,14 +537,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{name}':
-    x-everest-resource-name: clusters
+    x-openeverest-resource-name: clusters
     get:
       tags:
         - Kubernetes
       summary: Get cluster
       description: Get a cluster by name.
       operationId: getCluster
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{name}'
       parameters:
         - name: name
@@ -553,7 +579,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/storage-classes':
-    x-everest-resource-name: storage-classes
+    x-openeverest-resource-name: storage-classes
     get:
       tags:
         - Kubernetes
@@ -562,7 +588,7 @@ paths:
         This API lists the Kubernetes storage classes (`storage.k8s.io/v1`) in the specified cluster, as stored in the cluster.
         Storage classes are managed by the cluster administrator and are read-only over this API.
       operationId: listStorageClasses
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           params:
@@ -588,7 +614,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/storage-classes/{name}':
-    x-everest-resource-name: storage-classes
+    x-openeverest-resource-name: storage-classes
     get:
       tags:
         - Kubernetes
@@ -596,7 +622,7 @@ paths:
       description: |
         This API gets the Kubernetes storage class specified by the `name` in the specified `cluster`.
       operationId: getStorageClass
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
       parameters:
         - name: cluster
@@ -637,7 +663,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces':
-    x-everest-resource-name: namespaces
+    x-openeverest-resource-name: namespaces
     get:
       tags:
         - General info
@@ -645,7 +671,7 @@ paths:
       description: |
         This API returns a list of namespaces managed by Everest.
       operationId: listNamespaces
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           items: .
@@ -666,7 +692,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/NamespaceList'
   '/clusters/{cluster}/cluster-instance-presets':
-    x-everest-resource-name: cluster-instance-presets
+    x-openeverest-resource-name: cluster-instance-presets
     get:
       tags:
         - Preset
@@ -675,7 +701,7 @@ paths:
         This API lists all cluster instance presets in the specified cluster.
         Optionally filter by provider.
       operationId: listClusterInstancePresets
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           params:
@@ -707,7 +733,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/cluster-instance-presets/{name}':
-    x-everest-resource-name: cluster-instance-presets
+    x-openeverest-resource-name: cluster-instance-presets
     get:
       tags:
         - Preset
@@ -715,7 +741,7 @@ paths:
       description: |
         This API gets the cluster instance preset specified by the `name` in the specified `cluster`.
       operationId: getClusterInstancePreset
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
       parameters:
         - name: cluster
@@ -756,7 +782,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/instance-presets':
-    x-everest-resource-name: instance-presets
+    x-openeverest-resource-name: instance-presets
     get:
       tags:
         - Preset
@@ -765,7 +791,7 @@ paths:
         This API lists all instance presets in the specified namespace and cluster.
         Optionally filter by provider.
       operationId: listInstancePresets
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         list:
           params:
@@ -810,7 +836,7 @@ paths:
       description: |
         This API creates a new instance preset in the specified namespace and cluster.
       operationId: createInstancePreset
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params:
           name: metadata.name
@@ -884,7 +910,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/instance-presets/{name}':
-    x-everest-resource-name: instance-presets
+    x-openeverest-resource-name: instance-presets
     get:
       tags:
         - Preset
@@ -892,7 +918,7 @@ paths:
       description: |
         This API gets the instance preset specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getInstancePreset
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -945,8 +971,9 @@ paths:
       description: |
         This API updates the instance preset specified by the `name` in the specified `namespace` and `cluster`,
         replacing the entire resource with the new one.
+        The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance preset changes in between. On 409, read the instance preset again and retry.
       operationId: updateInstancePreset
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         hooks: [presetChangeAuthorized]
       parameters:
@@ -1030,7 +1057,7 @@ paths:
       description: |
         This API deletes the instance preset specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteInstancePreset
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -1082,7 +1109,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/providers':
-    x-everest-resource-name: providers
+    x-openeverest-resource-name: providers
     get:
       tags:
         - Provider
@@ -1090,7 +1117,7 @@ paths:
       description: |
         This API lists all database providers in the specified cluster.
       operationId: listProviders
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           params:
@@ -1116,7 +1143,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/providers/{provider}':
-    x-everest-resource-name: providers
+    x-openeverest-resource-name: providers
     get:
       tags:
         - Provider
@@ -1124,7 +1151,7 @@ paths:
       description: |
         This API gets the database provider specified by the `provider` name in the specified `cluster`.
       operationId: getProvider
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{provider}'
       parameters:
         - name: cluster
@@ -1165,7 +1192,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/plugins':
-    x-everest-resource-name: plugins
+    x-openeverest-resource-name: plugins
     get:
       tags:
         - Plugin
@@ -1175,7 +1202,7 @@ paths:
         that the caller is permitted to see. The response drives the frontend plugin
         loader and the CLI plugin discovery.
       operationId: listPlugins
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           items: .
@@ -1202,7 +1229,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/plugin-context':
-    x-everest-resource-name: plugins
+    x-openeverest-resource-name: plugins
     get:
       tags:
         - Plugin
@@ -1212,7 +1239,7 @@ paths:
         access in the specified cluster. Plugins use it to scope their queries per
         tenant.
       operationId: getPluginContext
-      x-everest-authz:
+      x-openeverest-authz:
         authenticated: true
         list:
           items: namespaces
@@ -1244,9 +1271,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/events':
-    x-everest-resource-name: platform-events
-    x-everest-additional-resource-names:
-      - installed-extensions
+    x-openeverest-resource-name: platform-events
     get:
       tags:
         - Events
@@ -1256,10 +1281,10 @@ paths:
         when `watch=true`.
 
         Lifecycle events are recorded for the objects OpenEverest manages (Instances,
-        Backups, Restores, BackupImports, BackupStorages, MonitoringDestinations, Plugins,
-        InstalledExtensions and managed Namespaces), whether they were changed through
-        this API, kubectl or a GitOps tool, and for logins and logouts. They use a small,
-        kind-independent set of reasons; `object.kind` tells what the event is about:
+        Backups, Restores, BackupImports, BackupStorages, MonitoringDestinations, Plugins
+        and managed Namespaces), whether they were changed through this API, kubectl or a
+        GitOps tool, and for logins and logouts. They use a small, kind-independent set
+        of reasons; `object.kind` tells what the event is about:
 
         - `Created`, `Updated` (spec changed), `PhaseChanged` (with `phase.from` and
           `phase.to`), `DeletionRequested` and `Deleted`.
@@ -1289,26 +1314,27 @@ paths:
         A stream lasts no longer than the access token that opened it. When the token
         expires or is revoked, the stream sends an `error` event with code 401 and
         ends: stream again with a valid token and `since` set to the last cursor
-        received.
+        received. A stream opened with a plugin's token ends the same way within 30
+        seconds of its Plugin being disabled or removed, or declaring other
+        permissions.
 
-        Like every response, a stream carries the caller's `Everest-Authz-Revision`
+        Like every response, a stream carries the caller's `OpenEverest-Authz-Revision`
         header when it opens. The stream does not report later changes to it: read
         `GET /v1/authorization/revision` for the current revision.
 
         **Access.** The events about an object require `read-events` on the object's own
         resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
-        `plugins` for `{cluster}/{name}`; InstalledExtensions use `installed-extensions`.
-        `read` does not imply `read-events`. Login and logout events require `read` on the
-        global `platform-events`. These checks use the object the Event is about, not the
-        namespace where Kubernetes stores the Event.
+        `plugins` for `{cluster}/{name}`. `read` does not imply `read-events`. Login and
+        logout events require `read` on the global `platform-events`. These checks use the
+        object the Event is about, not the namespace where Kubernetes stores the Event.
       operationId: listEvents
-      x-everest-authz:
+      x-openeverest-authz:
         authenticated: true
         list:
           hooks: [eventReadable]
           unknownCluster:
             action: read-events
-            resources: [backup-imports, backup-storages, backups, installed-extensions, instances, monitoring-destinations, namespaces, plugins, providers, restores]
+            resources: [backup-imports, backup-storages, backups, instances, monitoring-destinations, namespaces, plugins, providers, restores]
       parameters:
         - name: cluster
           in: path
@@ -1395,7 +1421,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/instances':
-    x-everest-resource-name: instances
+    x-openeverest-resource-name: instances
     get:
       tags:
         - Instance
@@ -1403,7 +1429,7 @@ paths:
       description: |
         This API lists all database instances in the specified namespace and cluster.
       operationId: listInstances
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         list:
           params:
@@ -1443,13 +1469,14 @@ paths:
         This API creates a new database instance in the specified namespace and cluster.
         Every monitoring destination listed in `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403.
         Every storage class named in `spec.components.*.storage.storageClass` requires `read` on it; otherwise the request fails with 403. A component without a class gets the cluster's default and needs no `read`.
+        The Secret named in `spec.userSecretRef` requires `use` on it (`secrets:use`), also when the instance is created from a preset, since the instance's credentials are seeded from it; `read` on a Secret is not enough. Otherwise the request fails with 403.
 
         `instances:create` allows any instance. Without it, `instances:create-from-preset` allows an instance only as an exact copy of the preset named by its `openeverest.io/instance-preset` or `openeverest.io/cluster-instance-preset` annotation, which also requires `read` on the preset: the preset's `spec`, and no metadata besides `name`, `generateName`, `namespace` and that annotation.
         Any other difference fails with 403, with a `PresetMismatch` cause naming every field that differs, provided the caller may read the preset.
 
         Once the caller may create the instance, every reference and setting is checked, and a 403 has a cause for each grant missing, with the field that needs it.
       operationId: createInstance
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params:
           name: metadata.name
@@ -1577,7 +1604,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/instances/{instance}':
-    x-everest-resource-name: instances
+    x-openeverest-resource-name: instances
     get:
       tags:
         - Instance
@@ -1585,7 +1612,7 @@ paths:
       description: |
         This API gets the database instance specified by the `instance` name in the specified `namespace` and `cluster`.
       operationId: getInstance
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
@@ -1638,10 +1665,11 @@ paths:
       description: |
         This API updates the database instance specified by the `instance` name in the specified `namespace` and `cluster`, replacing the entire resource with the new one.
         To change only specific fields, use PATCH instead.
+        The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the instance changes in between. On 409, read the instance again and retry.
         Every monitoring destination added to `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
         A storage class a component names in `spec.components.*.storage.storageClass` requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
       operationId: updateInstance
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         conditional:
           - field: spec.backup.storages
@@ -1742,7 +1770,7 @@ paths:
         A patch setting `spec.monitoring.destinations` replaces the whole list, and every monitoring destination it adds requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
         A storage class a component names in `spec.components.*.storage.storageClass` after the patch requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
       operationId: patchInstance
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         conditional:
           - field: spec.backup.storages
@@ -1847,7 +1875,7 @@ paths:
       description: |
         This API deletes the database instance specified by the `instance` name in the specified `namespace` and `cluster`.
       operationId: deleteInstance
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
@@ -1918,7 +1946,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/instances/{instance}/connection':
-    x-everest-resource-name: instances
+    x-openeverest-resource-name: instances
     get:
       tags:
         - Instance
@@ -1929,7 +1957,7 @@ paths:
         password, and a pre-built connection URI. These details are populated by the provider once the instance
         is running and ready.
       operationId: getInstanceConnection
-      x-everest-authz:
+      x-openeverest-authz:
         action: read-connection
         object: '{cluster}/{namespace}/{instance}'
       parameters:
@@ -1977,7 +2005,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/instances/{instance}/backups':
-    x-everest-resource-name: backups
+    x-openeverest-resource-name: backups
     get:
       tags:
         - Backup
@@ -1986,7 +2014,7 @@ paths:
         This API lists all backups for the instance specified by the `instance` name
         in the specified `namespace` and `cluster`.
       operationId: listInstanceBackups
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
@@ -2027,7 +2055,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/instances/{instance}/restores':
-    x-everest-resource-name: restores
+    x-openeverest-resource-name: restores
     get:
       tags:
         - Restore
@@ -2036,7 +2064,7 @@ paths:
         This API lists all restores performed for the instance specified by the `instance` name
         in the specified `namespace` and `cluster`.
       operationId: listInstanceRestores
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
@@ -2077,7 +2105,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/backup-classes':
-    x-everest-resource-name: backup-classes
+    x-openeverest-resource-name: backup-classes
     get:
       tags:
         - Backup
@@ -2086,7 +2114,7 @@ paths:
         This API lists all backup classes in the specified cluster.
         Optionally filter by provider: only the classes that provider executes (`spec.providerManaged.providerRef`) are returned.
       operationId: listBackupClasses
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           params:
@@ -2118,7 +2146,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/backup-classes/{backupClass}':
-    x-everest-resource-name: backup-classes
+    x-openeverest-resource-name: backup-classes
     get:
       tags:
         - Backup
@@ -2126,7 +2154,7 @@ paths:
       description: |
         This API gets the backup class specified by the `backupClass` name in the specified `cluster`.
       operationId: getBackupClass
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{backupClass}'
       parameters:
         - name: cluster
@@ -2167,7 +2195,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/backups':
-    x-everest-resource-name: backups
+    x-openeverest-resource-name: backups
     get:
       tags:
         - Backup
@@ -2176,7 +2204,7 @@ paths:
         This API lists all backups in the specified namespace and cluster.
         Optionally filter by backup class, backup storage and backup origin.
       operationId: listBackups
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         list:
           params:
@@ -2246,7 +2274,7 @@ paths:
       description: |
         This API creates a new backup in the specified namespace and cluster.
       operationId: createBackup
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           name: metadata.name
@@ -2321,7 +2349,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/backups/{backup}':
-    x-everest-resource-name: backups
+    x-openeverest-resource-name: backups
     get:
       tags:
         - Backup
@@ -2334,7 +2362,7 @@ paths:
       # does not hide them. An External backup has no Instance: it needs a
       # namespace-wide grant, and read on its BackupStorage, which hides
       # backup paths in a storage from callers without access to it.
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           instance: {from: spec.origin.instanceRef.name, absent: '*'}
@@ -2393,7 +2421,7 @@ paths:
       description: |
         This API deletes the backup specified by the `backup` name in the specified `namespace` and `cluster`.
       operationId: deleteBackup
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           instance: {from: spec.origin.instanceRef.name, absent: '*'}
@@ -2467,7 +2495,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/backup-imports':
-    x-everest-resource-name: backup-imports
+    x-openeverest-resource-name: backup-imports
     get:
       tags:
         - Backup Import
@@ -2475,7 +2503,7 @@ paths:
       description: |
         This API lists all backup imports in the specified namespace and cluster.
       operationId: listBackupImports
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         list:
           params:
@@ -2519,7 +2547,7 @@ paths:
         A backup import discovers restorable backups in the referenced backup storage
         and materializes them as Backup CRs.
       operationId: createBackupImport
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/*'
         params:
           name: metadata.name
@@ -2597,7 +2625,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/backup-imports/{name}':
-    x-everest-resource-name: backup-imports
+    x-openeverest-resource-name: backup-imports
     get:
       tags:
         - Backup Import
@@ -2605,7 +2633,7 @@ paths:
       description: |
         This API gets the backup import specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getBackupImport
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params:
           storage: spec.storageRef.name
@@ -2662,7 +2690,7 @@ paths:
       description: |
         This API deletes the backup import specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteBackupImport
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -2708,7 +2736,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/restores':
-    x-everest-resource-name: restores
+    x-openeverest-resource-name: restores
     post:
       tags:
         - Restore
@@ -2716,7 +2744,7 @@ paths:
       description: |
         This API creates a new restore in the specified namespace and cluster.
       operationId: createRestore
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           name: metadata.name
@@ -2798,7 +2826,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/restores/{restore}':
-    x-everest-resource-name: restores
+    x-openeverest-resource-name: restores
     get:
       tags:
         - Restore
@@ -2806,7 +2834,7 @@ paths:
       description: |
         This API gets the restore specified by the `restore` name in the specified `namespace` and `cluster`.
       operationId: getRestore
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           instance: spec.instanceRef.name
@@ -2861,7 +2889,7 @@ paths:
       description: |
         This API deletes the restore specified by the `restore` name in the specified `namespace` and `cluster`.
       operationId: deleteRestore
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           instance: spec.instanceRef.name
@@ -2921,7 +2949,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/backup-storage-classes':
-    x-everest-resource-name: backup-storage-classes
+    x-openeverest-resource-name: backup-storage-classes
     get:
       tags:
         - Backup Storage
@@ -2930,7 +2958,7 @@ paths:
         This API lists the backup storage classes, the object storage technologies a backup storage can use, in the specified cluster.
         Backup storage classes are installed with OpenEverest or an extension and are read-only over this API.
       operationId: listBackupStorageClasses
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           params:
@@ -2956,7 +2984,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/backup-storage-classes/{name}':
-    x-everest-resource-name: backup-storage-classes
+    x-openeverest-resource-name: backup-storage-classes
     get:
       tags:
         - Backup Storage
@@ -2964,7 +2992,7 @@ paths:
       description: |
         This API gets the backup storage class specified by the `name` in the specified `cluster`.
       operationId: getBackupStorageClass
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
       parameters:
         - name: cluster
@@ -3005,7 +3033,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/backup-storages':
-    x-everest-resource-name: backup-storages
+    x-openeverest-resource-name: backup-storages
     post:
       tags:
         - Backup Storage
@@ -3015,7 +3043,7 @@ paths:
         Credentials are never part of the payload: create the Secret through the secrets API, labelled `openeverest.io/backup-storage-class: <class>` and `openeverest.io/definition: <mode>`, and reference it in `spec.authentication.credentialsSecretRef`. A CA bundle created through the secrets API is labelled `openeverest.io/definition: ca-bundle` and referenced in `spec.tls.ca.secretKeyRef`.
         Creating a backup storage requires `read` on its backup storage class and `use` (`secrets:use`) on every Secret it references, since the storage hands their contents to whatever it is attached to; `read` on a Secret is not enough.
       operationId: createBackupStorage
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params:
           name: metadata.name
@@ -3113,7 +3141,7 @@ paths:
         When several are set, a storage must match all of them. Like any list, the result holds only the storages
         the caller may read.
       operationId: listBackupStorages
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         list:
           params:
@@ -3172,7 +3200,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/backup-storages/{name}':
-    x-everest-resource-name: backup-storages
+    x-openeverest-resource-name: backup-storages
     get:
       tags:
         - Backup Storage
@@ -3180,7 +3208,7 @@ paths:
       description: |
         This API gets the backup storage specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getBackupStorage
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -3233,11 +3261,11 @@ paths:
       description: |
         This API applies Merge Patch to the backup storage specified by the `name` in the specified `namespace` and `cluster`.
         Members absent from the patch keep their current value, and a member set to `null` is removed. A path that does not exist on the BackupStorage
-        is rejected rather than ignored. The patch is conditional on `metadata.resourceVersion` when it includes one, and otherwise on the version the server checked it against; it fails with 409 if the backup storage has changed since.
+        is rejected rather than ignored. Include `metadata.resourceVersion` to make the patch conditional, which fails with 409 if the backup storage has changed.
         Credentials are never part of the payload: update the Secret named by `spec.authentication.credentialsSecretRef` with `PATCH .../secrets/{name}` instead.
         A patch that changes `spec` requires `use` (`secrets:use`) on every Secret the patched backup storage references, including those it already referenced, since changing parameters such as `endpointURL` sends their contents elsewhere. A patch of labels or annotations only needs no `use`.
       operationId: patchBackupStorage
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         hooks: [credentialsUsableOnChange]
       parameters:
@@ -3329,8 +3357,9 @@ paths:
       description: |
         This API updates the backup storage specified by the `name` in the specified `namespace` and `cluster`.
         It requires `read` on the backup storage class and, when the update changes `spec`, `use` (`secrets:use`) on every Secret the updated backup storage references, including those it already referenced. An update of labels or annotations only needs no `use`.
+        The update is conditional on `metadata.resourceVersion` when the body includes one, and otherwise on the version the server read to authorise it, so it fails with 409 if the backup storage changes in between. On 409, read the backup storage again and retry.
       operationId: updateBackupStorage
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         hooks: [storageClassReadable, credentialsUsableOnChange]
       parameters:
@@ -3414,7 +3443,7 @@ paths:
       description: |
         This API deletes the backup storage specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteBackupStorage
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -3466,7 +3495,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/monitoring-classes':
-    x-everest-resource-name: monitoring-classes
+    x-openeverest-resource-name: monitoring-classes
     get:
       tags:
         - Monitoring
@@ -3474,9 +3503,9 @@ paths:
       description: |
         This API lists all monitoring classes in the specified cluster.
         Monitoring classes are installed with their extension and are read-only over this API.
-        Optionally filter by provider: only the classes whose `status.providers` entry for that provider carries a `mode` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
+        Optionally filter by provider: only the classes whose `status.providers` entry for that provider is `Compatible` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
       operationId: listMonitoringClasses
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
         list:
           params:
@@ -3491,7 +3520,7 @@ paths:
         - name: provider
           in: query
           required: false
-          description: Return only the monitoring classes compatible with the provider with this name, as published in `status.providers`
+          description: Return only the monitoring classes `Compatible` with the provider with this name, as published in `status.providers`
           schema:
             type: string
       responses:
@@ -3508,7 +3537,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/monitoring-classes/{name}':
-    x-everest-resource-name: monitoring-classes
+    x-openeverest-resource-name: monitoring-classes
     get:
       tags:
         - Monitoring
@@ -3516,7 +3545,7 @@ paths:
       description: |
         This API gets the monitoring class specified by the `name` in the specified `cluster`.
       operationId: getMonitoringClass
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{name}'
       parameters:
         - name: cluster
@@ -3557,7 +3586,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/monitoring-destinations':
-    x-everest-resource-name: monitoring-destinations
+    x-openeverest-resource-name: monitoring-destinations
     post:
       tags:
         - Monitoring
@@ -3568,7 +3597,7 @@ paths:
         Credentials are never part of the payload: create the Secret through the secrets API, labelled `openeverest.io/monitoring-class: <class>` and `openeverest.io/definition: <mode>`, and reference it in `spec.authentication.credentialsSecretRef`, together with the `spec.authentication.mode` of the monitoring class it holds the keys of. A CA bundle is referenced in `spec.tls.ca.secretKeyRef`. Referencing a Secret requires `use` on it (`secrets:use`), since the destination sends its contents to, or trusts them for, the endpoint it names; `read` is not enough.
         `spec.classRef` requires `read` on the monitoring class it names.
       operationId: createMonitoringDestination
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params:
           name: metadata.name
@@ -3658,7 +3687,7 @@ paths:
         When both are set, a destination must match both. Like any list, the result holds only the destinations
         the caller may read.
       operationId: listMonitoringDestinations
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         list:
           params:
@@ -3705,7 +3734,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/monitoring-destinations/{name}':
-    x-everest-resource-name: monitoring-destinations
+    x-openeverest-resource-name: monitoring-destinations
     get:
       tags:
         - Monitoring
@@ -3713,7 +3742,7 @@ paths:
       description: |
         This API gets the monitoring destination specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getMonitoringDestination
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -3769,7 +3798,7 @@ paths:
         `spec.classRef` is immutable and requires `read` on the monitoring class it names. Credentials are never part of the payload: update the Secret named by `spec.authentication.credentialsSecretRef` instead, with `PATCH .../secrets/{name}`.
         An update that changes `spec` requires `use` (`secrets:use`) on every Secret the updated destination references, as credentials or as `spec.tls.ca.secretKeyRef`, including those it already referenced: pointing a destination at another endpoint while keeping its Secret sends the Secret's contents there. `read` is not enough. An update of labels or annotations only needs no `use`.
       operationId: updateMonitoringDestination
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         hooks: [monitoringClassReadable, credentialsUsableOnChange]
       parameters:
@@ -3859,7 +3888,7 @@ paths:
         A deletion that is let through leaves the destination listed with `metadata.deletionTimestamp` set until no Instance lists it any more, those being deleted included; `status.attachedInstances` then counts them.
         Deleting a destination that is already being deleted answers `204` again.
       operationId: deleteMonitoringDestination
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -3911,7 +3940,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/monitoring-bindings':
-    x-everest-resource-name: monitoring-bindings
+    x-openeverest-resource-name: monitoring-bindings
     get:
       tags:
         - Monitoring
@@ -3921,7 +3950,7 @@ paths:
         A binding records that one Instance sends monitoring data to one monitoring destination; it is created from `Instance.spec.monitoring.destinations` and is read-only over this API.
         Only the bindings of Instances the caller may read are returned. Optionally filter by destination name.
       operationId: listMonitoringBindings
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         list:
           params:
@@ -3971,7 +4000,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/monitoring-bindings/{name}':
-    x-everest-resource-name: monitoring-bindings
+    x-openeverest-resource-name: monitoring-bindings
     get:
       tags:
         - Monitoring
@@ -3982,7 +4011,7 @@ paths:
       # Bindings are keyed by their Instance, like backups, because their
       # names are generated; instances:read keeps them from revealing
       # Instances the caller cannot see.
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
           instance: spec.instanceRef.name
@@ -4027,7 +4056,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/config-maps':
-    x-everest-resource-name: config-maps
+    x-openeverest-resource-name: config-maps
     post:
       tags:
         - ConfigMap
@@ -4036,7 +4065,7 @@ paths:
         This API creates a new ConfigMap in the specified namespace and cluster.
         The ConfigMap is labeled as managed by OpenEverest.
       operationId: createConfigMap
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params:
           name: metadata.name
@@ -4116,7 +4145,7 @@ paths:
         This API lists all OpenEverest-managed ConfigMaps in the specified namespace and cluster.
         Optionally filter by provider and definition.
       operationId: listConfigMaps
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         list:
           params:
@@ -4160,7 +4189,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/config-maps/{name}':
-    x-everest-resource-name: config-maps
+    x-openeverest-resource-name: config-maps
     get:
       tags:
         - ConfigMap
@@ -4168,7 +4197,7 @@ paths:
       description: |
         This API gets OpenEverest-managed ConfigMap specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getConfigMap
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -4221,7 +4250,7 @@ paths:
       description: |
         This API deletes the OpenEverest-managed ConfigMap specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteConfigMap
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -4273,7 +4302,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/secrets':
-    x-everest-resource-name: secrets
+    x-openeverest-resource-name: secrets
     post:
       tags:
         - Secret
@@ -4296,7 +4325,7 @@ paths:
         The name follows the Kubernetes rules for Secret names. Client-supplied owner references, finalizers and usage counts (`monitoring.openeverest.io/attached-destinations`, `backup.openeverest.io/attached-storages`) are dropped: core alone counts the objects that use a Secret. Secrets of type `kubernetes.io/service-account-token` or `bootstrap.kubernetes.io/token` are refused.
         The response is the created Secret as `GET .../secrets/{name}` returns it, never with its data.
       operationId: createSecret
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         params:
           name: metadata.name
@@ -4378,7 +4407,7 @@ paths:
         Each Secret is returned as `GET .../secrets/{name}` returns it, never with its data.
         Optionally filter by the labels that name the Secret's definition.
       operationId: listSecrets
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
         list:
           params:
@@ -4435,7 +4464,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   '/clusters/{cluster}/namespaces/{namespace}/secrets/{name}':
-    x-everest-resource-name: secrets
+    x-openeverest-resource-name: secrets
     get:
       tags:
         - Secret
@@ -4445,7 +4474,7 @@ paths:
         The response never carries the Secret's data. It holds `type`, `immutable` and these members of `metadata`: `name`, `namespace`, `uid`, `resourceVersion`, `creationTimestamp`, `deletionTimestamp`, `labels`, `ownerReferences` (without `blockOwnerDeletion`), and the annotations whose key is in the `openeverest.io` domain or one of its subdomains.
         Any other metadata, such as `managedFields` and annotations written by kubectl or other tools, is left out because it can hold or reveal the data.
       operationId: getSecret
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -4503,7 +4532,7 @@ paths:
         Only the data changes. `type`, `immutable` and `metadata.labels`, when sent, must match the stored Secret, and the rest of `metadata` is ignored, so a Secret returned by `GET` can be sent back as a patch and changes nothing.
         A member a Secret does not have is rejected rather than ignored. A Secret marked `immutable` can't be patched. The response is the patched Secret as `GET .../secrets/{name}` returns it, never with its data.
       operationId: patchSecret
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -4599,7 +4628,7 @@ paths:
         An object being deleted does not count, so a Secret can be deleted right after the objects that use it. Core counts their deletion within moments; until it has, the answer is still `409`, so a client deleting both retries briefly.
         A deletion that is let through while an object still uses the Secret, one being deleted for instance, leaves the Secret listed with `metadata.deletionTimestamp` set until none does; the counts then include objects being deleted. Deleting a Secret that is already being deleted answers `204` again.
       operationId: deleteSecret
-      x-everest-authz:
+      x-openeverest-authz:
         object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
@@ -4701,7 +4730,7 @@ components:
       schema:
         type: integer
       example: 1
-    EverestAuthzRevision:
+    OpenEverestAuthzRevision:
       description: The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
       schema:
         type: string
@@ -4783,7 +4812,7 @@ components:
       properties:
         revision:
           type: string
-          description: The `Everest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision.
+          description: The `OpenEverest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision.
         items:
           type: array
           items:
@@ -4906,7 +4935,7 @@ components:
         revision:
           type: string
           description: |
-            The caller's `Everest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+            The caller's `OpenEverest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
             Absent when the server computes no revision, which says nothing about the revision and is never a change.
           example: Z0n2Vt1xq8Q6sJm4bW3kTw
     WhoAmI:
@@ -5249,18 +5278,24 @@ components:
           type: string
         subject_token:
           description: |
-            The OIDC ID token to exchange.
+            The token to exchange: an OIDC ID token, or a plugin daemon's projected
+            Kubernetes ServiceAccount token.
             Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
           type: string
         subject_token_type:
           description: |
-            The type of `subject_token`. Only OIDC ID tokens are supported.
+            The type of `subject_token`, which selects how it is verified:
+            `urn:ietf:params:oauth:token-type:id_token` for an OIDC ID token, or
+            `urn:ietf:params:oauth:token-type:jwt` for a plugin daemon's projected
+            Kubernetes ServiceAccount token.
             Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
           type: string
           enum:
             - urn:ietf:params:oauth:token-type:id_token
+            - urn:ietf:params:oauth:token-type:jwt
           x-enum-varnames:
             - IdToken
+            - Jwt
         refresh_token_delivery:
           description: |
             How the refresh token is returned to the client.
@@ -5305,381 +5340,6 @@ components:
             The refresh token to revoke. May be omitted when the refresh token is
             carried by the refresh token cookie.
           type: string
-    CreateBackupStorageParams:
-      type: object
-      description: Backup storage parameters
-      properties:
-        name:
-          description: A user defined string name of the storage in the DNS name format https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
-          type: string
-          example: aws-dev
-        description:
-          type: string
-        type:
-          type: string
-          enum:
-            - s3
-            - azure
-        bucketName:
-          type: string
-          description: The cloud storage bucket/container name
-        accessKey:
-          type: string
-        secretKey:
-          type: string
-        url:
-          type: string
-        region:
-          type: string
-          x-go-type-skip-optional-pointer: true
-        allowedNamespaces:
-          deprecated: true
-          type: array
-          description: List of namespaces allowed to use this backup storage
-          items:
-            type: string
-        verifyTLS:
-          default: true
-          type: boolean
-        forcePathStyle:
-          default: false
-          type: boolean
-      required:
-        - name
-        - bucketName
-        - accessKey
-        - secretKey
-        - type
-      additionalProperties: false
-    UpdateBackupStorageParams:
-      type: object
-      description: Backup storage parameters
-      properties:
-        description:
-          type: string
-        bucketName:
-          type: string
-          description: The cloud storage bucket/container name
-        accessKey:
-          type: string
-        secretKey:
-          type: string
-        url:
-          type: string
-        region:
-          type: string
-        verifyTLS:
-          type: boolean
-        forcePathStyle:
-          type: boolean
-        allowedNamespaces:
-          deprecated: true
-          type: array
-          description: List of namespaces allowed to use this backup storage
-          items:
-            type: string
-      additionalProperties: false
-    OperatorVersionCheckForDatabase:
-      type: object
-      description: Operator version checks for a single database
-      properties:
-        name:
-          type: string
-          description: Name of the database cluster
-        message:
-          type: string
-        pendingTask:
-          type: string
-          description: Pending task for the database cluster
-          enum:
-            - restart
-      additionalProperties: false
-    OperatorVersion:
-      type: object
-      description: Operator version check results
-      properties:
-        currentVersion:
-          type: string
-          description: The current operator version
-        databases:
-          type: array
-          items:
-            type: object
-            $ref: '#/components/schemas/OperatorVersionCheckForDatabase'
-      additionalProperties: false
-    OperatorUpgradePreflightForDatabase:
-      deprecated: true
-      type: object
-      description: Operator upgrade preflight check results for a database
-      properties:
-        name:
-          type: string
-          description: Name of the database cluster
-        message:
-          type: string
-        pendingTask:
-          type: string
-          description: Pending task for the database cluster
-          enum:
-            - ready
-            - notReady
-            - restart
-            - upgradeEngine
-      additionalProperties: false
-    UpgradeTask:
-      type: object
-      properties:
-        name:
-          type: string
-          description: Name of the database cluster
-        message:
-          type: string
-        pendingTask:
-          type: string
-          description: Pending task for the database cluster
-          enum:
-            - ready
-            - notReady
-            - restart
-            - upgradeEngine
-    Upgrade:
-      type: object
-      properties:
-        name:
-          type: string
-          description: Name of the operator
-        currentVersion:
-          type: string
-          description: The current operator version
-        targetVersion:
-          type: string
-          description: | 
-            The next version of the operator to upgrade to.
-    UpgradePlan:
-      type: object
-      description: Operators upgrade plan
-      properties:
-        upgrades:
-          type: array
-          items:
-            type: object
-            $ref: '#/components/schemas/Upgrade'
-        pendingActions:
-          type: array
-          items:
-            type: object
-            $ref: '#/components/schemas/UpgradeTask'
-      additionalProperties: false
-    OperatorUpgradePreflight:
-      deprecated: true
-      type: object
-      description: Operator upgrade preflight check results
-      properties:
-        currentVersion:
-          type: string
-          description: The current operator version
-        databases:
-          type: array
-          items:
-            type: object
-            $ref: '#/components/schemas/OperatorUpgradePreflightForDatabase'
-      additionalProperties: false
-    BackupStorageV1:
-      type: object
-      description: Backup storage information
-      properties:
-        type:
-          type: string
-          enum:
-            - s3
-            - azure
-        namespace:
-          type: string
-          x-go-type-skip-optional-pointer: true
-        name:
-          type: string
-        description:
-          type: string
-        bucketName:
-          type: string
-        url:
-          type: string
-        region:
-          type: string
-          x-go-type-skip-optional-pointer: true
-        verifyTLS:
-          default: true
-          type: boolean
-        forcePathStyle:
-          default: false
-          type: boolean
-        allowedNamespaces:
-          deprecated: true
-          type: array
-          description: List of namespaces allowed to use this backup storage
-          items:
-            type: string
-      additionalProperties: false
-      required:
-        - name
-        - bucketName
-        - type
-    BackupStoragesListV1:
-      type: array
-      items:
-        type: object
-        $ref: '#/components/schemas/BackupStorageV1'
-    MonitoringInstanceBase:
-      type: object
-      description: Monitoring instance information
-      properties:
-        type:
-          type: string
-          enum:
-          - pmm
-          x-go-type-skip-optional-pointer: true
-        url:
-          type: string
-          minLength: 1
-          x-go-type-skip-optional-pointer: true
-        allowedNamespaces:
-          deprecated: true
-          type: array
-          description: List of namespaces allowed to use this monitoring instance
-          items:
-            type: string
-        verifyTLS:
-          description: VerifyTLS is set to ensure TLS/SSL verification.
-          type: boolean
-    MonitoringInstanceBaseWithName:
-      type: object
-      description: Monitoring instance information
-      allOf:
-        - $ref: '#/components/schemas/MonitoringInstanceBase'
-        - type: object
-          properties:
-            name:
-              type: string
-              minLength: 1
-              description: A user defined string name of the storage in the DNS name format https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
-              x-go-type-skip-optional-pointer: true
-              example: pmm-instance
-            namespace:
-              type: string
-              x-go-type-skip-optional-pointer: true
-    MonitoringInstancePMM:
-      type: object
-      properties:
-        pmm:
-          type: object
-          x-go-type-name: PMMMonitoringInstanceSpec
-          properties:
-            user:
-              type: string
-              x-go-type-skip-optional-pointer: true
-              example: admin
-            password:
-              type: string
-              x-go-type-skip-optional-pointer: true
-              example: password
-            apiKey:
-              type: string
-              minLength: 1
-              x-go-type-skip-optional-pointer: true
-              example: apikey
-    MonitoringInstanceCreateParams:
-      description: Monitoring instance create information
-      allOf:
-        - $ref: '#/components/schemas/MonitoringInstanceBaseWithName'
-        - $ref: '#/components/schemas/MonitoringInstancePMM'
-      required:
-        - type
-        - url
-        - name
-    MonitoringInstanceUpdateParams:
-      description: Monitoring instance update information
-      allOf:
-        - $ref: '#/components/schemas/MonitoringInstanceBase'
-        - $ref: '#/components/schemas/MonitoringInstancePMM'
-    MonitoringInstance:
-      description: Monitoring instance information
-      allOf:
-        - $ref: '#/components/schemas/MonitoringInstanceBaseWithName'
-      required:
-        - type
-        - url
-        - name
-    MonitoringInstancesList:
-      type: array
-      items:
-        type: object
-        $ref: '#/components/schemas/MonitoringInstance'
-    DatabaseClusterCredential:
-      type: object
-      description: kubernetes object
-      properties:
-        connectionUrl:
-          type: string
-          example: postgres://user:secret@100.100.100.100:5432
-        username:
-          type: string
-          example: root
-        password:
-          type: string
-          example: root
-    DatabaseClusterComponents:
-      type: array
-      description: components related data
-      items:
-        type: object
-        x-go-type-name: DatabaseClusterComponent
-        properties:
-          status:
-            type: string
-          name:
-            type: string
-          type:
-            type: string
-          started:
-            type: string
-          restarts:
-            type: integer
-          ready:
-            type: string
-          containers:
-            type: array
-            items:
-              $ref: '#/components/schemas/DatabaseClusterComponentContainer'
-    DatabaseClusterComponentContainer:
-      type: object
-      properties:
-        name:
-          type: string
-        started:
-          type: string
-        ready:
-          type: boolean
-        restarts:
-          type: integer
-        status:
-          type: string
-    DatabaseClusterPitr:
-      type: object
-      description: point-in-time recovery related data
-      properties:
-        earliestDate:
-          type: string
-          format: date-time
-          example: "2023-12-31T23:59:59Z"
-        latestDate:
-          type: string
-          format: date-time
-          example: "2023-12-31T23:59:59Z"
-        latestBackupName:
-          type: string
-        gaps:
-          description: indicates if there are pitr logs gaps detected after this backup was taken
-          type: boolean
     Version:
       type: object
       description: Everest version info
@@ -5724,17 +5384,6 @@ components:
         - clientId
         - issuerURL
         - scopes
-    SizeLimit:
-      anyOf:
-        - $ref: '#/components/schemas/Integer'
-        - $ref: '#/components/schemas/String'
-      description: 'sizeLimit is the total amount of local storage required for this EmptyDir volume. The size limit is also applicable for memory medium. The maximum usage on memory medium EmptyDir would be the minimum value between the SizeLimit specified here and the sum of memory limits of all containers in a pod. The default is nil which means that the limit is undefined. More info: http://kubernetes.io/docs/user-guide/volumes#emptydir'
-      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
-      x-kubernetes-int-or-string: true
-    Integer:
-      type: integer
-    String:
-      type: string
 
     # -------------------------
     # StorageClass and StorageClassList are io.k8s.api.storage.v1.StorageClass
@@ -5828,50 +5477,6 @@ components:
             $ref: '#/components/schemas/StorageClass'
       required:
         - items
-
-    # -------------------------
-    # io.k8s.apimachinery.pkg.apis.meta.v1.Status_v2 spec is imported from k8s API,
-    # please do not edit the definition below manually
-    # -------------------------
-    io.k8s.apimachinery.pkg.apis.meta.v1.Status_v2:
-      description: Status is a return value for calls that don't return other objects.
-      type: object
-      properties:
-        apiVersion:
-          description: 'APIVersion defines the versioned schema of this representation
-            of an object. Servers should convert recognized schemas to the latest internal
-            value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources'
-          type: string
-        code:
-          description: Suggested HTTP return code for this status, 0 if not set.
-          type: integer
-          format: int32
-        details:
-          description: Extended data associated with the reason.  Each reason may define
-            its own extended details. This field is optional and the data returned is
-            not guaranteed to conform to any schema except that defined by the reason
-            type.
-          "$ref": "#/components/schemas/io.k8s.apimachinery.pkg.apis.meta.v1.StatusDetails_v2"
-        kind:
-          description: 'Kind is a string value representing the REST resource this object
-            represents. Servers may infer this from the endpoint the client submits requests
-            to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds'
-          type: string
-        message:
-          description: A human-readable description of the status of this operation.
-          type: string
-        metadata:
-          description: 'Standard list metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds'
-          "$ref": "#/components/schemas/io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta"
-        reason:
-          description: A machine-readable description of why this operation is in the
-            "Failure" status. If this value is empty there is no information available.
-            A Reason clarifies an HTTP status code but does not override it.
-          type: string
-        status:
-          description: 'Status of the operation. One of: "Success" or "Failure". More
-            info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status'
-          type: string
   
     Secret:
       description: Secret holds secret data of a certain type. The total bytes of the values in the Data field must be less than MaxSecretSize bytes.
@@ -5991,75 +5596,6 @@ components:
             selfLink is a URL representing this object. Populated by the system. Read-only.
 
             DEPRECATED Kubernetes will stop propagating this field in 1.20 release and the field is planned to be removed in 1.21 release.
-          type: string
-
-    # -------------------------
-    # io.k8s.apimachinery.pkg.apis.meta.v1.StatusDetails_v2 spec is imported from k8s API,
-    # please do not edit the definition below manually
-    # -------------------------
-    io.k8s.apimachinery.pkg.apis.meta.v1.StatusDetails_v2:
-      description: StatusDetails is a set of additional properties that MAY be set by
-        the server to provide additional information about a response. The Reason field
-        of a Status object defines what attributes will be set. Clients must ignore fields
-        that do not match the defined type of each attribute, and should assume that any
-        attribute may be empty, invalid, or under defined.
-      type: object
-      properties:
-        causes:
-          description: The Causes array includes more details associated with the StatusReason
-            failure. Not all StatusReasons may provide detailed causes.
-          type: array
-          items:
-            "$ref": "#/components/schemas/io.k8s.apimachinery.pkg.apis.meta.v1.StatusCause"
-        group:
-          description: The group attribute of the resource associated with the status
-            StatusReason.
-          type: string
-        kind:
-          description: 'The kind attribute of the resource associated with the status
-            StatusReason. On some operations may differ from the requested resource Kind.
-            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds'
-          type: string
-        name:
-          description: The name attribute of the resource associated with the status StatusReason
-            (when there is a single name which can be described).
-          type: string
-        retryAfterSeconds:
-          description: If specified, the time in seconds before the operation should be
-            retried. Some errors may indicate the client must take an alternate action
-            - for those errors this field may indicate how long to wait before taking
-            the alternate action.
-          type: integer
-          format: int32
-        uid:
-          description: 'UID of the resource. (when there is a single resource which can
-            be described). More info: http://kubernetes.io/docs/user-guide/identifiers#uids'
-          type: string
-
-    # -------------------------
-    # io.k8s.apimachinery.pkg.apis.meta.v1.StatusCause spec is imported from k8s API,
-    # please do not edit the definition below manually
-    # -------------------------
-    io.k8s.apimachinery.pkg.apis.meta.v1.StatusCause:
-      description: StatusCause provides more information about an api.Status failure,
-        including cases when multiple errors are encountered.
-      type: object
-      properties:
-        field:
-          description: |-
-            The field of the resource that has caused this error, as named by its JSON serialization. May include dot and postfix notation for nested attributes. Arrays are zero-indexed.  Fields may appear more than once in an array of causes due to fields having multiple errors. Optional.
-
-            Examples:
-              "name" - the field "name" on the current resource
-              "items[0].name" - the field "name" on the first array entry in "items"
-          type: string
-        message:
-          description: A human-readable description of the cause of the error.  This field
-            may be presented as-is to a reader.
-          type: string
-        reason:
-          description: A machine-readable description of the cause of the error. If this
-            value is empty there is no information available.
           type: string
 
     Cluster:

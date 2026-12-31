@@ -1,0 +1,16 @@
+{{- if .Values.controller.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "controller-webhook") | nindent 4 }}
+  name: {{ include "openeverest.webhookServiceName" . }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  ports:
+  - port: 443
+    protocol: TCP
+    targetPort: webhook
+  selector:
+    {{- include "openeverest.selectorLabels" "controller" | nindent 4 }}
+{{- end }}

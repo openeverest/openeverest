@@ -1,11 +1,8 @@
 {
-  "name": "@percona/eslint-config-react",
+  "name": "@openeverest/eslint-config-react",
   "version": "1.1.0",
+  "private": true,
   "main": "./eslint-config.js",
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
   "peerDependencies": {
     "@typescript-eslint/parser": "^6.0.0",
     "eslint": "^8.45.0",

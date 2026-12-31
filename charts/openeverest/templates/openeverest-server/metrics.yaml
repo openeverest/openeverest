@@ -1,0 +1,93 @@
+{{- with .Values.server.metrics }}
+{{- if .enabled }}
+{{- $scheme := ternary "https" "http" .secure }}
+{{- if .secure }}
+---
+# The metrics endpoint authenticates and authorizes its clients with
+# TokenReviews and SubjectAccessReviews.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
+  name: openeverest-server-metrics-auth
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
+  name: openeverest-server-metrics-auth
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: openeverest-server-metrics-auth
+subjects:
+- kind: ServiceAccount
+  name: openeverest-server
+  namespace: {{ $.Release.Namespace }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openeverest-server-metrics
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
+spec:
+  selector:
+    {{- include "openeverest.selectorLabels" "server" | nindent 4 }}
+  ports:
+  - name: {{ $scheme }}
+    port: {{ .port }}
+    targetPort: metrics
+    protocol: TCP
+{{- with .serviceMonitor }}
+{{- if .enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: openeverest-server
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "server-metrics") | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "server-metrics" | nindent 6 }}
+  # Every replica is scraped: each counts its own requests.
+  endpoints:
+  - port: {{ $scheme }}
+    scheme: {{ $scheme }}
+    path: /metrics
+    {{- with .interval }}
+    interval: {{ . }}
+    {{- end }}
+    {{- if eq $scheme "https" }}
+    bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tlsConfig:
+      # The API server serves its metrics with a self-signed certificate.
+      insecureSkipVerify: true
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

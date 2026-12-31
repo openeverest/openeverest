@@ -1,0 +1,5 @@
+{{- /*
+Refuses installing this chart next to OpenEverest v1, or upgrading a v1
+release to it: see openeverest.v1Check in _v1-check.tpl.
+*/ -}}
+{{- include "openeverest.v1Check" . -}}

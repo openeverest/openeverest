@@ -41,7 +41,6 @@ import {
   mockBackups,
   mockBackupClasses,
   mockRestores,
-  mockDbEngines,
   mockStorageClasses,
 } from './data';
 import { mockProviders } from './providers.data';
@@ -155,12 +154,6 @@ export const mockRestoresRoute = (page: Page) =>
     route.fulfill(json(mockRestores))
   );
 
-// GET /namespaces/{ns}/database-engines -> GetDbEnginesPayload
-export const mockDbEnginesRoute = (page: Page) =>
-  page.route(/\/database-engines$/, (route) =>
-    route.fulfill(json(mockDbEngines))
-  );
-
 // GET clusters/main/storage-classes -> StorageClassList
 export const mockStorageClassesRoute = (page: Page) =>
   page.route(/\/clusters\/[^/]+\/storage-classes$/, (route) =>
@@ -217,7 +210,6 @@ export const installVisualMocks = async (page: Page) => {
   await mockNamespacesRoute(page);
   await mockProvidersRoute(page);
   await mockStorageClassesRoute(page);
-  await mockDbEnginesRoute(page);
   await mockInstancesListRoute(page);
   await mockInstanceDetail(page);
   await mockInstanceConnectionRoute(page);

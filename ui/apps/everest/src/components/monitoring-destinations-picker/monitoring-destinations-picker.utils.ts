@@ -199,7 +199,8 @@ const getProviderManagedIntegration = (
   const compatibility = monitoringClass.status?.providers?.find(
     (entry) => entry.name === provider
   );
-  return compatibility?.mode === 'ProviderManaged'
+  return compatibility?.compatibility === 'Compatible' &&
+    compatibility.mode === 'ProviderManaged'
     ? monitoringClass.spec.providerManaged?.integration
     : undefined;
 };

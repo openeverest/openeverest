@@ -12,8 +12,8 @@
 #                           While the label is present, new pushes re-run the
 #                           suite.
 #
-# Release gate of everest-v1-to-v2: dispatch with `v1_to_v2_release` set to a
-# release tag to also run the tool's e2e suite (test/v1tov2) against the
+# Release gate of openeverest-v1-to-v2: dispatch with `v1_to_v2_release` set
+# to a release tag to also run the tool's e2e suite (test/v1tov2) against the
 # binary published with it, over how v1 is installed and the v1 versions the
 # tool supports. The suite is the one of the ref dispatched: pick the release
 # tag (or its release branch) under "Use workflow from".
@@ -44,7 +44,7 @@ on:
         required: false
         default: "release"
       v1_to_v2_release:
-        description: "Release tag (e.g. v2.0.0-alpha.3) whose published everest-v1-to-v2 to test; empty skips that gate"
+        description: "Release tag (e.g. v2.0.0-alpha.3) whose published openeverest-v1-to-v2 to test; empty skips that gate"
         type: string
         required: false
         default: ""
@@ -85,16 +85,23 @@ jobs:
       # deploy-pxc-provider defaults PXC_PROVIDER_DIR to ../provider-…; on CI we
       # check the provider out under the workspace and point at it explicitly.
       PXC_PROVIDER_DIR: ${{ github.workspace }}/provider-percona-xtradb-cluster
+      # Core in a namespace of its own per run, under a Service name that
+      # isn't the default, and the PXC provider in another one
+      # (PXC_PROVIDER_NAMESPACE), told where core is through its chart's
+      # openeverest values, so that a name hard-coded in core or in the
+      # provider fails here (#4205).
+      OPENEVEREST_NAMESPACE: oe-${{ github.run_id }}-${{ github.run_attempt }}
+      OPENEVEREST_SERVER_SERVICE: oe-release
     steps:
       - name: Check out openeverest
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # PR label runs test the PR head; dispatch can target any ref; schedule
           # uses the default branch.
           ref: ${{ github.event.inputs.ref || github.event.pull_request.head.sha || github.ref }}
 
       - name: Check out PXC provider
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.PROVIDER_REPO }}
           ref: ${{ github.event.inputs.provider_ref || 'main' }}
@@ -103,7 +110,7 @@ jobs:
           # token: ${{ secrets.PROVIDER_REPO_TOKEN }}
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
           cache: true
@@ -115,7 +122,7 @@ jobs:
           version: 9.4.0
 
       - name: Use Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20.x
           cache: "pnpm"
@@ -212,13 +219,13 @@ jobs:
                 --data-binary @- \
                 "$RELEASE_E2E_SLACK_WEBHOOK_URL"
 
-  # The everest-v1-to-v2 release gate: the suite of the ref dispatched,
+  # The openeverest-v1-to-v2 release gate: the suite of the ref dispatched,
   # against the binary users download from the release.
   # The gate tests the suite of the ref dispatched, which `ref` doesn't
   # change: refuse a `ref` that differs, rather than test another suite than
   # the one asked for.
   v1-to-v2-check:
-    name: everest-v1-to-v2 release gate (check the ref)
+    name: openeverest-v1-to-v2 release gate (check the ref)
     if: github.event_name == 'workflow_dispatch' && inputs.v1_to_v2_release != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -228,12 +235,12 @@ jobs:
           REF: ${{ inputs.ref }}
         run: |
           if [ -n "$REF" ] && [ "$REF" != "$GITHUB_REF_NAME" ] && [ "$REF" != "$GITHUB_SHA" ]; then
-            echo "::error::The everest-v1-to-v2 gate runs the suite of the ref dispatched ($GITHUB_REF_NAME), not ref=$REF. Dispatch from $REF under \"Use workflow from\" instead."
+            echo "::error::The openeverest-v1-to-v2 gate runs the suite of the ref dispatched ($GITHUB_REF_NAME), not ref=$REF. Dispatch from $REF under \"Use workflow from\" instead."
             exit 1
           fi
 
   v1-to-v2:
-    name: everest-v1-to-v2 release gate
+    name: openeverest-v1-to-v2 release gate
     needs: v1-to-v2-check
     if: github.event_name == 'workflow_dispatch' && inputs.v1_to_v2_release != ''
     strategy:

@@ -16,7 +16,7 @@ package adopt
 
 import (
 	"context"
-	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,11 +25,12 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // backupObject returns the Backup name in the state s, created by the tool
@@ -65,7 +66,7 @@ func TestBackupFailureStopsTheWait(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			err := a.waitSucceeded(ctx, sc, backupGVK, "b", "the backup b")
+			err := a.waitSucceeded(ctx, sc, backupGVK, "b", "the backup b", "run adopt again to take it again")
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "the backup b is "+s)
 			assert.NoError(t, ctx.Err(), "the wait ended by the state, not the deadline")
@@ -168,216 +169,222 @@ func TestBackupNeverDeletesAnotherBackup(t *testing.T) {
 	}
 }
 
-func TestImportRerunReplacesItsFailedImport(t *testing.T) {
-	t.Parallel()
-
+// pitrDatabase returns a database of engine with the storages s3-main,
+// the Instance's first, and s3-other, both with point-in-time recovery
+// when pitr is set. The plan lists them the other way round: the
+// Instance's order is the one that counts.
+func pitrDatabase(engine inventory.Engine, pitr bool) *Database {
 	d := newDatabase("orders")
-	c := adoptionCluster(t, d)
-	sc, _ := newContext(t, c)
-	name := ImportName("orders", "s3-main")
-	failedImport := backupObject(name, "Failed", true)
-	failedImport.SetGroupVersionKind(backupImportGVK)
-	failedImport.SetFinalizers([]string{"example.com/cleanup"})
-	require.NoError(t, c.Create(t.Context(), failedImport))
-
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
-	go complete(t, c, done)
-	res := &Result{}
-	require.NoError(t, runSteps(t, sc, d, res, StepImport))
-	require.Len(t, res.Imports, 1)
-	assert.Equal(t, name+"-2", res.Imports[0].Name)
+	d.Plan.Engine = string(engine)
+	storages := []any{
+		map[string]any{"storageRef": map[string]any{"name": "s3-main"}, "pitr": map[string]any{"enabled": pitr}},
+		map[string]any{"storageRef": map[string]any{"name": "s3-other"}, "pitr": map[string]any{"enabled": pitr}},
+	}
+	if err := unstructured.SetNestedSlice(d.Instance.Object, storages, "spec", "backup", "storages"); err != nil {
+		panic(err)
+	}
+	d.Plan.Backup.Storages = []string{"s3-other", "s3-main"}
+	return d
 }
 
-func TestV2Owner(t *testing.T) {
+// pitrStatus sets the point-in-time recovery status the provider reports
+// for s3-main on the Instance in.
+func pitrStatus(in *unstructured.Unstructured, pitr map[string]any) {
+	in.Object["status"] = map[string]any{"backup": map[string]any{"storages": []any{map[string]any{"name": "s3-main", "pitr": pitr}}}}
+}
+
+func TestBackupPostgreSQLWaitsForThePITRWindowOfItsFirstStorage(t *testing.T) {
 	t.Parallel()
 
-	in := &unstructured.Unstructured{}
-	in.SetGroupVersionKind(InstanceGVK())
-	in.SetNamespace(testNS)
-	in.SetName("orders")
-	in.SetUID("uid-1")
-	located := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"backup": map[string]any{
-		"storages": []any{map[string]any{"name": "s3-main", "location": "elsewhere/billing/s3-main"}},
-	}}}}
-	located.SetGroupVersionKind(InstanceGVK())
-	located.SetNamespace(testNS)
-	located.SetName("billing")
-	located.SetUID("uid-3")
-	instances := []unstructured.Unstructured{*in, *located}
+	handover := time.Date(2026, 12, 21, 13, 55, 39, 0, time.UTC)
+	first := handover.Add(42 * time.Second)
+	available := func(earliest time.Time) map[string]any {
+		return map[string]any{"state": "Available", "earliestRestorableTime": earliest.Format(time.RFC3339)}
+	}
+	const note = "point-in-time recovery of db-a/orders from s3-main hasn't opened yet: it opens once a transaction commits " +
+		"after v2's first full backup; check the Instance's status.backup before you finalize"
 	for _, tc := range []struct {
-		name, storage, path, want string
+		name string
+		// pitr is the status the provider reports at first, and then,
+		// when set, after a moment.
+		pitr, then map[string]any
+		// status is a status of the wait it prints.
+		status string
+		opens  bool
 	}{
-		{name: "v2's own", storage: "s3-main", path: "backups/" + testNS + "/orders/uid-1/s3-main/2026-12-21T13:56:00Z", want: "orders"},
-		{name: "under a prefix", storage: "s3-main", path: "/team/backups/" + testNS + "/orders/uid-1/s3-main/backup/db/F", want: "orders"},
-		{name: "flat", storage: "s3-main", path: "team_backups_" + testNS + "_orders_uid-1_s3-main/F", want: "orders"},
-		{name: "where the provider says", storage: "s3-main", path: "elsewhere/billing/s3-main/F", want: "billing"},
-		{name: "v1's", storage: "s3-main", path: "orders/v1-uid/2026-12-21T13:40:00Z"},
-		{name: "another Instance", storage: "s3-main", path: "backups/" + testNS + "/orders/uid-2/s3-main/F"},
-		{name: "another storage", storage: "s3-other", path: "backups/" + testNS + "/orders/uid-1/s3-main/F"},
+		{name: "the window is open", pitr: available(first), opens: true},
+		{
+			name: "the window opens during the wait", pitr: available(handover.Add(-time.Hour)), then: available(first),
+			status: "the earliest point is from v1's stream, waiting for v2's first full backup", opens: true,
+		},
+		{
+			name: "only v1's window, from before the handover", pitr: available(handover.Add(-time.Hour)),
+			status: "the earliest point is from v1's stream, waiting for v2's first full backup",
+		},
+		{
+			name:   "no window: an idle database, or a backup that failed",
+			pitr:   map[string]any{"state": "Unavailable", "message": "Waiting for the operator to report a restorable time"},
+			status: "Unavailable Waiting for the operator to report a restorable time",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			b := importedBackup("b", tc.path, "imp")
-			assert.Equal(t, tc.want, v2Owner(b, tc.storage, instances))
+			d := pitrDatabase(inventory.EnginePostgreSQL, true)
+			c := adoptionCluster(t, d)
+			sc, out := newContext(t, c)
+			require.NoError(t, updateDatabase(t.Context(), sc, d, func(dp *state.DatabaseProgress, _ *state.Progress) {
+				at := metav1.NewTime(handover)
+				dp.HandoverAt = &at
+			}))
+			in := d.Instance.DeepCopy()
+			pitrStatus(in, tc.pitr)
+			require.NoError(t, c.Create(t.Context(), in))
+			done := make(chan struct{})
+			t.Cleanup(func() { close(done) })
+			go complete(t, c, done)
+			if tc.then != nil {
+				go func() {
+					// Once the tool's backup of s3-other is done, and the
+					// wait has begun.
+					for range 1000 {
+						b, err := kube.Get(context.Background(), c, backupGVK, testNS, BackupName("orders", "s3-other"))
+						if err == nil && b.Object["status"] != nil {
+							break
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+					time.Sleep(100 * time.Millisecond)
+					pitrStatus(in, tc.then)
+					assert.NoError(t, c.Update(context.Background(), in))
+				}()
+			}
+
+			res := &Result{}
+			require.NoError(t, runSteps(t, sc, d, res, StepBackup))
+			assert.Equal(t, []string{BackupName("orders", "s3-other")}, res.Backups,
+				"a backup of the other storage only: the operator backs the first up on its own")
+			assert.Contains(t, out.String(), tc.status)
+			require.NotNil(t, res.HandoverAt)
+			assert.True(t, handover.Equal(res.HandoverAt.Time))
+			p, err := sc.Progress.Load(t.Context())
+			require.NoError(t, err)
+			dp := p.Database(testNS, "orders")
+			if !tc.opens {
+				assert.Equal(t, []string{note}, res.Notes)
+				assert.Contains(t, out.String(), note)
+				assert.Nil(t, res.FirstV2BackupAt, "v2's first point in time to recover to isn't known")
+				assert.Nil(t, dp.FirstV2BackupAt)
+				assert.NotContains(t, out.String(), "v2 recovers")
+				return
+			}
+			assert.Empty(t, res.Notes)
+			require.NotNil(t, res.FirstV2BackupAt)
+			assert.True(t, first.Equal(res.FirstV2BackupAt.Time), "%s, not %s", res.FirstV2BackupAt, first)
+			require.NotNil(t, dp.FirstV2BackupAt)
+			assert.True(t, first.Equal(dp.FirstV2BackupAt.Time))
+			assert.Contains(t, out.String(), "v2 recovers db-a/orders to any point from 2026-12-21T13:56:21Z on; "+
+				"to none between its handover at 2026-12-21T13:55:39Z and then")
 		})
 	}
 }
 
-// importedBackup returns the External Backup name of the data at path in
-// s3-main, made by the BackupImport imp.
-func importedBackup(name, path, imp string) *unstructured.Unstructured {
-	b := backupObject(name, "Succeeded", false)
-	b.Object["spec"] = map[string]any{
-		"storageRef":     map[string]any{"name": "s3-main"},
-		"deletionPolicy": "Retain",
-		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": path}},
-	}
-	b.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:00Z"}
-	b.SetLabels(map[string]string{pkgcommon.BackupImportNameLabel: imp})
-	return b
-}
-
-func TestImportDropsV2Backups(t *testing.T) {
+// TestBackupPITRWindowReadsThatFail checks how reads of the Instance
+// that fail end the wait for its point-in-time recovery window. The last
+// read may run when the grace ends and fail for that deadline alone, so a
+// read that succeeded earlier ends the wait with the note, as when every
+// read succeeds; only reads that all failed are an error.
+func TestBackupPITRWindowReadsThatFail(t *testing.T) {
 	t.Parallel()
 
-	d := newDatabase("orders")
-	c := adoptionCluster(t, d)
-	sc, out := newContext(t, c)
-	a := &adoption{db: d, opts: testOptions(), res: &Result{}}
-	in := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-	in.SetGroupVersionKind(InstanceGVK())
-	in.SetNamespace(testNS)
-	in.SetName("billing")
-	require.NoError(t, c.Create(t.Context(), in))
-	in, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "billing")
-	require.NoError(t, err)
-	v2 := "backups/" + testNS + "/billing/" + string(in.GetUID()) + "/s3-main/F"
-
-	ours := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-	ours.SetGroupVersionKind(backupImportGVK)
-	ours.SetNamespace(testNS)
-	ours.SetName("ours")
-	ours.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-	ours.SetAnnotations(map[string]string{state.CreatedByAnnotation: migration})
-	theirs := ours.DeepCopy()
-	theirs.SetName("theirs")
-	theirs.SetLabels(nil)
-	theirs.SetAnnotations(nil)
-	// The Instance's own Backup of the data dup lists, 20s apart.
-	own := backupObject("billing-1", "Succeeded", false)
-	own.Object["spec"] = map[string]any{
-		"storageRef": map[string]any{"name": "s3-main"},
-		"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": "billing"}},
-	}
-	own.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:20Z"}
-	// Another backup of the Instance that it doesn't list, as PG's first
-	// backup of repo1: the import is its only record.
-	only := importedBackup("only", strings.TrimSuffix(v2, "F")+"G", "ours")
-	only.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T13:50:00Z"}
-	// One that would lose its data.
-	deleting := importedBackup("deleting", v2, "ours")
-	require.NoError(t, unstructured.SetNestedField(deleting.Object, "Delete", "spec", "deletionPolicy"))
-	for _, o := range []*unstructured.Unstructured{
-		ours, theirs, own, only, deleting,
-		importedBackup("dup", v2, "ours"),
-		importedBackup("v1", "billing/v1-uid/F", "ours"),
-		importedBackup("users", v2, "theirs"),
+	for _, tc := range []struct {
+		name string
+		// reads is how many reads of the Instance succeed before every
+		// read after them fails.
+		reads   int64
+		wantErr bool
+	}{
+		{name: "the last reads fail", reads: 1},
+		{name: "every read fails", reads: 0, wantErr: true},
 	} {
-		require.NoError(t, c.Create(t.Context(), o))
-	}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := pitrDatabase(inventory.EnginePostgreSQL, true)
+			var reads atomic.Int64
+			c := interceptor.NewClient(adoptionCluster(t, d), interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if u, ok := obj.(*unstructured.Unstructured); ok && u.GroupVersionKind() == InstanceGVK() &&
+						reads.Add(1) > tc.reads {
+						return context.DeadlineExceeded
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			})
+			sc, out := newContext(t, c)
+			require.NoError(t, updateDatabase(t.Context(), sc, d, func(dp *state.DatabaseProgress, _ *state.Progress) {
+				at := metav1.NewTime(time.Date(2026, 12, 21, 13, 55, 39, 0, time.UTC))
+				dp.HandoverAt = &at
+			}))
+			in := d.Instance.DeepCopy()
+			pitrStatus(in, map[string]any{"state": "Unavailable", "message": "Waiting for the operator to report a restorable time"})
+			require.NoError(t, c.Create(t.Context(), in))
+			done := make(chan struct{})
+			t.Cleanup(func() { close(done) })
+			go complete(t, c, done)
 
-	require.NoError(t, a.dropV2Imports(t.Context(), sc, "s3-main"))
-	_, err = kube.Get(t.Context(), c, backupGVK, testNS, "dup")
-	assert.True(t, apierrors.IsNotFound(err), "the import of v2's own backup is deleted")
-	assert.Contains(t, out.String(), "kept the imported Backup only of the Instance billing")
-	for _, kept := range []string{"v1", "users", "only", "deleting", "billing-1"} {
-		_, err := kube.Get(t.Context(), c, backupGVK, testNS, kept)
-		require.NoError(t, err, "%s is kept", kept)
+			res := &Result{}
+			err := runSteps(t, sc, d, res, StepBackup)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Empty(t, res.Notes)
+				return
+			}
+			require.NoError(t, err, out.String())
+			assert.Len(t, res.Notes, 1)
+			assert.Contains(t, out.String(), "hasn't opened yet")
+			assert.Nil(t, res.FirstV2BackupAt)
+		})
 	}
-	assert.Contains(t, out.String(), "deleted the imported Backup dup: it is a backup of the Instance billing")
 }
 
-func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
+func TestBackupTakesABackupOfEveryOtherStorage(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name   string
+		engine inventory.Engine
+		pitr   bool
+	}{
+		{"PXC", inventory.EnginePXC, true},
+		{"PSMDB", inventory.EnginePSMDB, true},
+		{"PostgreSQL without PITR", inventory.EnginePostgreSQL, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := pitrDatabase(tc.engine, tc.pitr)
+			c := adoptionCluster(t, d)
+			sc, out := newContext(t, c)
+			done := make(chan struct{})
+			t.Cleanup(func() { close(done) })
+			go complete(t, c, done)
+
+			res := &Result{}
+			require.NoError(t, runSteps(t, sc, d, res, StepBackup))
+			assert.Equal(t, []string{BackupName("orders", "s3-other"), BackupName("orders", "s3-main")}, res.Backups)
+			assert.Empty(t, res.Notes)
+			assert.NotContains(t, out.String(), "point-in-time recovery of")
+		})
+	}
+}
+
+func TestOperatorBackedUp(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "s3-main", operatorBackedUp(pitrDatabase(inventory.EnginePostgreSQL, true)), "PostgreSQL: the Instance's first storage")
+	assert.Empty(t, operatorBackedUp(pitrDatabase(inventory.EnginePXC, true)))
+	assert.Empty(t, operatorBackedUp(pitrDatabase(inventory.EnginePSMDB, true)))
 	d := newDatabase("orders")
 	d.Plan.Engine = string(inventory.EnginePostgreSQL)
-	// s3-main is repo1, where the operator takes its full backup itself;
-	// s3-other is repo2, which the tool backs up.
-	storages := []any{
-		map[string]any{"storageRef": map[string]any{"name": "s3-other"}, "pitr": map[string]any{"enabled": true}},
-		map[string]any{"storageRef": map[string]any{"name": "s3-main"}, "pitr": map[string]any{"enabled": true}},
-	}
-	require.NoError(t, unstructured.SetNestedSlice(d.Instance.Object, storages, "spec", "backup", "storages"))
-	d.Plan.Backup.Storages = []string{"s3-other", "s3-main"}
-	c := adoptionCluster(t, d)
-	pg := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-	gvk, _ := inventory.EnginePostgreSQL.PerconaGVK()
-	pg.SetGroupVersionKind(gvk)
-	pg.SetNamespace(testNS)
-	pg.SetName("orders")
-	pg.SetAnnotations(map[string]string{pgRepoSlotMapAnnotation: `{"s3-main":0,"s3-other":1}`})
-	require.NoError(t, c.Create(t.Context(), pg))
-	sc, out := newContext(t, c)
-	handover := time.Date(2026, 12, 21, 13, 55, 39, 0, time.UTC)
-	require.NoError(t, updateDatabase(t.Context(), sc, d, func(dp *state.DatabaseProgress, _ *state.Progress) {
-		at := metav1.NewTime(handover)
-		dp.HandoverAt = &at
-	}))
-	in := d.Instance.DeepCopy()
-	window := func(earliest time.Time) {
-		t.Helper()
-		in.Object["status"] = map[string]any{"backup": map[string]any{"storages": []any{map[string]any{
-			"name": "s3-main",
-			"pitr": map[string]any{"state": "Available", "earliestRestorableTime": earliest.Format(time.RFC3339)},
-		}}}}
-		if in.GetResourceVersion() == "" {
-			require.NoError(t, c.Create(t.Context(), in))
-		} else {
-			require.NoError(t, c.Update(t.Context(), in))
-		}
-	}
-
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
-	go complete(t, c, done)
-
-	// v1's window, from before the handover, isn't v2's.
-	window(handover.Add(-time.Hour))
-	res := &Result{}
-	err := runSteps(t, sc, d, res, StepBackup)
-	require.Error(t, err)
-	assert.Contains(t, out.String(), "the earliest point is from v1's stream")
-
-	first := handover.Add(42 * time.Second)
-	window(first)
-	res = &Result{}
-	require.NoError(t, runSteps(t, sc, d, res, StepBackup))
-	assert.Equal(t, []string{BackupName("orders", "s3-other")}, res.Backups, "a backup of repo2 only: the operator backs repo1 up")
-	require.NotNil(t, res.HandoverAt)
-	require.NotNil(t, res.FirstV2BackupAt)
-	assert.True(t, handover.Equal(res.HandoverAt.Time))
-	assert.True(t, first.Equal(res.FirstV2BackupAt.Time))
-	p, err := sc.Progress.Load(t.Context())
-	require.NoError(t, err)
-	dp := p.Database(testNS, "orders")
-	require.NotNil(t, dp.FirstV2BackupAt)
-	assert.True(t, first.Equal(dp.FirstV2BackupAt.Time))
-	assert.Contains(t, out.String(), "to none between its handover at 2026-12-21T13:55:39Z and then")
-}
-
-func TestRepo1Storage(t *testing.T) {
-	t.Parallel()
-
-	in := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"backup": map[string]any{"storages": []any{
-		map[string]any{"storageRef": map[string]any{"name": "a"}},
-		map[string]any{"storageRef": map[string]any{"name": "b"}},
-	}}}}}
-	cr := &unstructured.Unstructured{Object: make(map[string]any)}
-	assert.Equal(t, "a", repo1Storage(cr, in), "before the provider records its slots: the first storage")
-	cr.SetAnnotations(map[string]string{pgRepoSlotMapAnnotation: `{"a":1,"b":0}`})
-	assert.Equal(t, "b", repo1Storage(cr, in))
+	assert.Empty(t, operatorBackedUp(d), "no storage")
 }
 
 func TestManagedAt(t *testing.T) {
@@ -418,57 +425,19 @@ func TestRecordHandoverUsesTheServersTime(t *testing.T) {
 	assert.True(t, created.Equal(p.Database(testNS, "orders").HandoverAt))
 }
 
-// TestStepOrder pins P1's order: the import before the Instance, so that
-// it can't list the Instance's backups and the handover follows the
-// Instance at once (#3903); the backup straight after wait-ready; verify
-// last.
+// TestStepOrder pins P1's order: the conversion of v1's backups, and the
+// unmarking of the operator's, before the Instance, so that the handover
+// follows the Instance at once (#3903); the backup straight after
+// wait-ready; verify last.
 func TestStepOrder(t *testing.T) {
 	t.Parallel()
 
-	ids := make([]string, 0, 8)
+	ids := make([]string, 0, 9)
 	for _, s := range Steps(newDatabase("orders"), testOptions(), &Result{}) {
 		ids = append(ids, s.ID)
 	}
 	want := []string{
-		StepCopySecrets, StepSnapshot, StepImport, StepCreateInstance, StepHandover, StepWaitReady, StepBackup, StepVerify,
+		StepCopySecrets, StepSnapshot, StepConvertBackups, StepUnmarkBackups, StepCreateInstance, StepHandover, StepWaitReady, StepBackup, StepVerify,
 	}
 	assert.Equal(t, want, ids)
-}
-
-func TestImportStepDropsV2Backups(t *testing.T) {
-	t.Parallel()
-
-	d := newDatabase("orders")
-	c := adoptionCluster(t, d)
-	sc, out := newContext(t, c)
-	billing := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-	billing.SetGroupVersionKind(InstanceGVK())
-	billing.SetNamespace(testNS)
-	billing.SetName("billing")
-	require.NoError(t, c.Create(t.Context(), billing))
-	billing, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "billing")
-	require.NoError(t, err)
-
-	// What the import made for billing, adopted before: a copy of
-	// billing's own backup.
-	earlier := backupObject("v1-billing-s3-main", "Succeeded", true)
-	earlier.SetGroupVersionKind(backupImportGVK)
-	own := backupObject("billing-post-adoption-s3-main", "Succeeded", false)
-	own.Object["spec"] = map[string]any{
-		"storageRef": map[string]any{"name": "s3-main"},
-		"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": "billing"}},
-	}
-	own.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:00Z"}
-	dup := importedBackup("dup", "backups/"+testNS+"/billing/"+string(billing.GetUID())+"/s3-main/F", "v1-billing-s3-main")
-	for _, o := range []*unstructured.Unstructured{earlier, own, dup} {
-		require.NoError(t, c.Create(t.Context(), o))
-	}
-
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
-	go complete(t, c, done)
-	require.NoError(t, runSteps(t, sc, d, &Result{}, StepImport))
-	_, err = kube.Get(t.Context(), c, backupGVK, testNS, "dup")
-	assert.True(t, apierrors.IsNotFound(err), "the import step deletes the copy of billing's backup")
-	assert.Contains(t, out.String(), "deleted the imported Backup dup")
 }

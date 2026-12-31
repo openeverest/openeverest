@@ -1,0 +1,123 @@
+---
+# Reusable workflow — run one chainsaw integration test suite inside a k3d
+# cluster. Called by ci.yaml; not triggered directly.
+#
+# The pipeline:
+#   1. Creates a k3d cluster
+#   2. Builds the provider image and imports it into the cluster
+#   3. Builds the OpenEverest controller from source and imports it
+#   4. Installs the OpenEverest CRDs (and your operator's CRDs — see the
+#      install-crds Make target)
+#   5. Deploys the provider via Helm and the OpenEverest controller
+#   6. Runs the requested chainsaw suite
+#
+# NOTE: while OpenEverest v2 has no published images, the controller is built
+# from source. Once images are published this can be simplified to a single
+# `helm upgrade --install` of the released chart.
+name: Integration test
+
+on:
+  workflow_call:
+    inputs:
+      make_target:
+        description: 'Make target for the chainsaw suite (e.g. test-integration-core)'
+        type: string
+        required: true
+      suite:
+        description: 'Human-readable suite name used for artifact naming'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  IMG: [[ .ProjectName ]]:ci
+
+jobs:
+  run:
+    name: ${{ inputs.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The controller and the CRDs it applies must match the OpenEverest go.mod
+      # pins: every OpenEverest module is released at the version of the core
+      # release, so the api module's version names the core tag.
+      - name: Resolve the pinned OpenEverest commit
+        id: openeverest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(awk '{for (i = 1; i < NF; i++) if ($i == "github.com/openeverest/openeverest/api/v2") {print $(i+1); exit}}' go.mod)
+          ref=$version
+          # A pseudo-version ends in the commit's 12-character prefix.
+          sha=$(printf '%s' "$version" | sed -nE 's/.*[-.][0-9]{14}-([0-9a-f]{12})$/\1/p')
+          if [ -n "$sha" ]; then
+            ref=$(gh api "repos/openeverest/openeverest/commits/${sha}" --jq .sha)
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout OpenEverest
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: openeverest/openeverest
+          ref: ${{ steps.openeverest.outputs.ref }}
+          path: _openeverest
+
+      - name: Install Kubernetes tooling
+        uses: ./.github/actions/setup-k8s-tools
+        with:
+          install-k3d: 'true'
+          install-chainsaw: 'true'
+
+      - name: Create k3d cluster
+        run: |
+          sudo modprobe br_netfilter
+          make k3d-cluster-up
+
+      - name: Build provider image
+        run: make docker-build
+
+      - name: Import image into k3d
+        run: make load-image
+
+      - name: Build OpenEverest controller
+        working-directory: _openeverest
+        run: make build-controller
+
+      - name: Build OpenEverest controller Docker image
+        working-directory: _openeverest
+        run: make docker-build-controller
+
+      - name: Import OpenEverest controller image into k3d
+        run: make load-openeverest-controller-image
+
+      - name: Install CRDs
+        run: make install-crds
+
+      - name: Deploy provider
+        run: make deploy-provider-ci
+
+      - name: Deploy OpenEverest controller
+        working-directory: _openeverest
+        run: make deploy-test-controller
+
+      - name: Wait for OpenEverest deployment to be ready
+        working-directory: _openeverest
+        run: make wait-test-controller
+
+      - name: Run ${{ inputs.make_target }}
+        run: make ${{ inputs.make_target }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload chainsaw report on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chainsaw-${{ inputs.suite }}-${{ github.run_id }}
+          path: /tmp/chainsaw-report*.xml
+          retention-days: 7

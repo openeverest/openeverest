@@ -75,8 +75,9 @@ type Record struct {
 	Namespace string `json:"namespace"`
 	Revision  int    `json:"revision"`
 	Status    string `json:"status"`
-	// Chart and Version are the chart and its version, AppVersion its
-	// app version.
+	// Chart and Version are the chart and its version, which Helm needs,
+	// AppVersion its app version: the OpenEverest release the chart
+	// carries, by which the tool tells v1 from v2.
 	Chart      string `json:"chart"`
 	Version    string `json:"version"`
 	AppVersion string `json:"appVersion,omitempty"`
@@ -84,10 +85,11 @@ type Record struct {
 	Secret kube.ObjRef `json:"secret"`
 }
 
-// Major returns the major version of the record's chart, -1 when it isn't
-// a version.
+// Major returns the major version of the OpenEverest release the record's
+// chart carries, which is its appVersion, never its chart version: -1 when
+// it has none, or it isn't a version.
 func (r Record) Major() int {
-	v, err := goversion.NewVersion(r.Version)
+	v, err := goversion.NewVersion(r.AppVersion)
 	if err != nil {
 		return -1
 	}
@@ -102,9 +104,27 @@ func (r Record) IsV1() bool {
 }
 
 // IsV1Main reports whether r is the main release of v1: of chart
-// openeverest 1.x, or everest 1.x, as the chart was named before 1.16.
+// openeverest, or everest as the chart was named before 1.16, with
+// appVersion 1.x. A release of these charts with no appVersion counts as
+// v1's, so that nothing takes it for v2's and changes it;
+// DiscoverV1Releases refuses it.
 func (r Record) IsV1Main() bool {
-	return (r.Chart == CoreChart || r.Chart == LegacyCoreChart) && r.Major() == 1
+	return r.isCoreChart() && (r.Major() == 1 || r.AppVersion == "")
+}
+
+// isCoreChart reports whether r is of OpenEverest's chart, openeverest, or
+// everest, as the chart was named before 1.16.
+func (r Record) isCoreChart() bool {
+	return r.Chart == CoreChart || r.Chart == LegacyCoreChart
+}
+
+// errNoAppVersion is the error for the record r of a release whose chart
+// has no appVersion, by which the tool tells which OpenEverest release a
+// chart carries.
+func (r Record) errNoAppVersion() error {
+	return fmt.Errorf("the Helm release %s/%s, revision %d, is of chart %s %s, which has no appVersion: "+
+		"the tool tells the OpenEverest release a chart carries by its appVersion, which every chart of OpenEverest "+
+		"from 1.15.2 on has, so it can't tell which release this is", r.Namespace, r.Name, r.Revision, r.Chart, r.Version)
 }
 
 // ReleaseFromRecord decodes the release a record Secret holds.
@@ -289,6 +309,11 @@ func mainRelease(records []Record, systemNamespace, name string) (Record, error)
 			mains = append(mains, r)
 		}
 	}
+	for _, r := range mains {
+		if r.AppVersion == "" {
+			return Record{}, r.errNoAppVersion()
+		}
+	}
 	switch {
 	case len(mains) == 1:
 		return mains[0], nil
@@ -304,8 +329,8 @@ func mainRelease(records []Record, systemNamespace, name string) (Record, error)
 		return Record{}, fmt.Errorf("%w in %s", ErrNoV1Release, systemNamespace)
 	case len(records) > 0:
 		last := records[len(records)-1]
-		return Record{}, fmt.Errorf("%w: the release %s in %s is of chart %s %s, not %s 1.x",
-			ErrNoV1Release, name, systemNamespace, last.Chart, last.Version, CoreChart,
+		return Record{}, fmt.Errorf("%w: the release %s in %s is of chart %s with appVersion %q, not %s 1.x",
+			ErrNoV1Release, name, systemNamespace, last.Chart, last.AppVersion, CoreChart,
 		)
 	default:
 		return Record{}, fmt.Errorf("%w: no release %s in %s", ErrNoV1Release, name, systemNamespace)

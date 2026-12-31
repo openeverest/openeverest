@@ -12,27 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { DbEngineType } from '@percona/types';
-
-export type AffinityRule = {
-  component: AffinityComponent;
-  type: AffinityType;
-  priority: AffinityPriority;
-  weight?: number;
-  topologyKey?: string;
-  key?: string;
-  operator?: AffinityOperator;
-  values?: string;
-  // uid is used to uniquely identify the rule on the client side
-  uid: string;
-};
-
-type AffinityComponentType = keyof typeof AffinityComponent;
-
-export type AffinityRules = [
-  { component: AffinityComponentType; rules: AffinityRule[] },
-];
-
 export enum AffinityComponent {
   DbNode = 'engine',
   Proxy = 'proxy',
@@ -146,25 +125,4 @@ export type Affinity = {
   podAffinity?: PodAffinity;
 } & {
   podAntiAffinity?: PodAntiAffinity;
-};
-
-export type PodSchedulingPolicyGetPayload = {
-  items: PodSchedulingPolicy[];
-};
-
-export type PodSchedulingPolicy = {
-  metadata: {
-    name: string;
-    finalizers: string[];
-    generation: number;
-    resourceVersion: string;
-  };
-  spec: {
-    engineType: DbEngineType;
-    affinityConfig: {
-      [key in DbEngineType]?: {
-        [key in AffinityComponent]?: Affinity;
-      };
-    };
-  };
 };

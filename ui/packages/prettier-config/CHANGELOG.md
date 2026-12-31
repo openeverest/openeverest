@@ -1,4 +1,4 @@
-# @percona/prettier-config
+# @openeverest/prettier-config
 
 ## 1.1.0
 

@@ -27,15 +27,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 )
 
-// BuildTool builds everest-v1-to-v2 from the repository into dir, the way
+// BuildTool builds openeverest-v1-to-v2 from the repository into dir, the way
 // `make build-v1-to-v2` does, and returns its path.
 func BuildTool(ctx context.Context, repoRoot, dir string) (string, error) {
-	out := filepath.Join(dir, "everest-v1-to-v2")
-	Logf("building everest-v1-to-v2")
+	out := filepath.Join(dir, "openeverest-v1-to-v2")
+	Logf("building openeverest-v1-to-v2")
 	cmd := exec.CommandContext(ctx, "make", "-C", repoRoot, "build-v1-to-v2", "LOCALBIN="+dir) //nolint:gosec // paths of the suite.
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
@@ -45,7 +48,7 @@ func BuildTool(ctx context.Context, repoRoot, dir string) (string, error) {
 	return out, nil
 }
 
-// Tool runs everest-v1-to-v2 against a cluster.
+// Tool runs openeverest-v1-to-v2 against a cluster.
 type Tool struct {
 	// Path is the binary.
 	Path string
@@ -62,6 +65,9 @@ type Tool struct {
 	// Index is --index of the phases that take it; empty reads the live
 	// Plugin Hub index.
 	Index string
+	// Charts is --charts of the phases that take it, the directory of the
+	// provider charts to read; empty pulls them from their registry.
+	Charts string
 	// Timeout bounds a run; 0 means DefaultToolTimeout.
 	Timeout time.Duration
 
@@ -72,16 +78,17 @@ type Tool struct {
 // its test well before the job's timeout.
 const DefaultToolTimeout = 20 * time.Minute
 
-// indexPhases are the phases that take --index.
+// indexPhases are the phases that choose the provider releases, and take
+// --index and --charts: run, as it plans when prepare hasn't run.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
-var indexPhases = map[string]bool{"assess": true, "plan": true}
+var indexPhases = map[string]bool{"assess": true, "plan": true, "run": true}
 
 // FaultEnv returns the environment variable that injects a fault into the
 // tool's step engine: crash-after:<phase>/<step>, fail-before:<phase>/<step>
 // or crash-mid:<phase>/<step>.
 func FaultEnv(spec string) string {
-	return "EVEREST_V1TOV2_FAULT=" + spec
+	return "OPENEVEREST_V1TOV2_FAULT=" + spec
 }
 
 // Result is the outcome of a run of the tool.
@@ -94,9 +101,39 @@ type Result struct {
 
 // String describes the run, for failure messages.
 func (r *Result) String() string {
-	return fmt.Sprintf("everest-v1-to-v2 %s: exit status %d\nstdout:\n%s\nstderr:\n%s",
-		strings.Join(r.Args, " "), r.ExitCode, r.Stdout, r.Stderr,
+	why := ""
+	if w := r.Why(); w != "" {
+		why = "\nwhy:\n" + w
+	}
+	return fmt.Sprintf("openeverest-v1-to-v2 %s: exit status %d%s\nstdout:\n%s\nstderr:\n%s",
+		strings.Join(r.Args, " "), r.ExitCode, why, r.Stdout, r.Stderr,
 	)
+}
+
+// Why returns, for a run that didn't succeed, what the tool said stopped
+// it, ahead of its whole output: the blockers of the report, each after
+// its database, and the last line of its standard error, as "precondition
+// not met: ..." or "the upgrade is blocked (...)".
+func (r *Result) Why() string {
+	if r.ExitCode == 0 {
+		return ""
+	}
+	var lines []string
+	database := ""
+	for line := range strings.SplitSeq(r.Stdout, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "Database "):
+			database = strings.TrimSuffix(strings.TrimPrefix(line, "Database "), ":")
+		case strings.HasPrefix(trimmed, "blocker "):
+			lines = append(lines, "  "+database+": "+trimmed)
+		}
+	}
+	errLines := strings.Split(strings.TrimSpace(r.Stderr), "\n")
+	if last := strings.TrimSpace(errLines[len(errLines)-1]); last != "" {
+		lines = append(lines, "  "+last)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Run runs a phase of the tool with args. It returns an error only when the
@@ -112,10 +149,7 @@ func (t *Tool) RunEnv(ctx context.Context, env []string, args ...string) (*Resul
 	if len(args) > 0 {
 		phase = args[0]
 	}
-	if t.Index != "" && indexPhases[phase] {
-		args = append(args, "--index", t.Index)
-	}
-	args = append(append(args, t.Args...), "--context", t.Cluster.Context, "--workdir", t.Workdir)
+	args = t.commandArgs(args)
 	env = append(append(os.Environ(), t.Env...), env...)
 	timeout := t.Timeout
 	if timeout == 0 {
@@ -123,7 +157,7 @@ func (t *Tool) RunEnv(ctx context.Context, env []string, args ...string) (*Resul
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	Logf("everest-v1-to-v2 %s", strings.Join(args, " "))
+	Logf("openeverest-v1-to-v2 %s", strings.Join(args, " "))
 	cmd := exec.CommandContext(ctx, t.Path, args...) //nolint:gosec // the tool under test.
 	cmd.Env = env
 	// Keep stderr in the workdir as it comes, so that a run that hangs
@@ -139,18 +173,34 @@ func (t *Tool) RunEnv(ctx context.Context, env []string, args ...string) (*Resul
 	err := cmd.Run()
 	r := &Result{Args: args, Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: ExitCode(err)}
 	if ctx.Err() != nil {
-		return r, fmt.Errorf("everest-v1-to-v2 %s didn't finish in %s; its log: %s", phase, timeout, logPath)
+		return r, fmt.Errorf("openeverest-v1-to-v2 %s didn't finish in %s; its log: %s", phase, timeout, logPath)
 	}
 	if r.ExitCode < 0 {
-		return r, fmt.Errorf("run everest-v1-to-v2: %w", err)
+		return r, fmt.Errorf("run openeverest-v1-to-v2: %w", err)
 	}
 	return r, nil
+}
+
+// commandArgs returns the arguments of a run of the tool with args, whose
+// first is the phase: args, then --index and --charts when the phase takes
+// them, the arguments of every run, and the cluster and work directory.
+func (t *Tool) commandArgs(args []string) []string {
+	out := slices.Clone(args)
+	if len(args) > 0 && indexPhases[args[0]] {
+		if t.Index != "" {
+			out = append(out, "--index", t.Index)
+		}
+		if t.Charts != "" {
+			out = append(out, "--charts", t.Charts)
+		}
+	}
+	return append(append(out, t.Args...), "--context", t.Cluster.Context, "--workdir", t.Workdir)
 }
 
 // DecodeJSON decodes the tool's stdout into out.
 func (r *Result) DecodeJSON(out any) error {
 	if err := json.Unmarshal([]byte(r.Stdout), out); err != nil {
-		return fmt.Errorf("decode the output of everest-v1-to-v2 %s: %w", strings.Join(r.Args, " "), err)
+		return fmt.Errorf("decode the output of openeverest-v1-to-v2 %s: %w", strings.Join(r.Args, " "), err)
 	}
 	return nil
 }
@@ -202,9 +252,16 @@ func Everestctl(ctx context.Context, version string) (string, error) {
 }
 
 // download downloads url to path, through a temporary file in dir, and
-// checks that its SHA-256 is want.
+// checks that its SHA-256 is want. It retries a download that fails on
+// something that passes, such as GitHub's 504s.
 func download(ctx context.Context, url, dir, path, want string) error {
 	Logf("downloading %s", url)
+	return netretry.Do(ctx, netretry.Default, func(ctx context.Context) error {
+		return downloadOnce(ctx, url, dir, path, want)
+	})
+}
+
+func downloadOnce(ctx context.Context, url, dir, path, want string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -214,8 +271,8 @@ func download(ctx context.Context, url, dir, path, want string) error {
 		return err
 	}
 	defer resp.Body.Close() //nolint:errcheck // read-only body.
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", url, resp.Status)
+	if err := netretry.CheckStatus(url, resp); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, "everestctl-*")
 	if err != nil {

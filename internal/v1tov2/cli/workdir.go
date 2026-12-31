@@ -21,7 +21,7 @@ import "strings"
 const inClusterContext = "in-cluster"
 
 // defaultWorkdir returns the work directory used when --workdir is unset:
-// ./everest-v1-to-v2-<context>, after kubeContext, the kubeconfig context,
+// ./openeverest-v1-to-v2-<context>, after kubeContext, the kubeconfig context,
 // so that upgrading several clusters from one directory keeps their files
 // apart.
 func defaultWorkdir(kubeContext string) string {

@@ -36,14 +36,6 @@ import (
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
 
-// The provider bugs the point-in-time recovery checks find: a target
-// between the handover and v2's first full backup is admitted and the
-// restore stays Pending, and PSMDB's window starts at v1's backup.
-const (
-	psmdbPITRIssue = "https://github.com/openeverest/provider-percona-server-mongodb/issues/206"
-	pxcPITRIssue   = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/99"
-)
-
 // The markers that tell where a point-in-time recovery stopped: m0
 // written before the handover, m1 after v2's first full backup, and m2
 // after the recovery target.
@@ -73,7 +65,9 @@ func writeMarker(ctx context.Context, t *testing.T, d *framework.Database, seq i
 //	b) a target between the handover and v2's first full backup is
 //	   refused, or the restore fails within gapTimeout: it never hangs;
 //	c) a recovery to a point after v2's first full backup has the rows
-//	   written up to it, m0 and m1, and none after, m2.
+//	   written up to it, m0 and m1, and none after, m2. PXC refuses it
+//	   instead, as v1's buffer pool doesn't fit v1's memory limit, and
+//	   keeps the database running (provider-percona-xtradb-cluster#97).
 func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep adopt.Result) {
 	t.Helper()
 	require.NotNil(t, rep.HandoverAt, "%s: adopt reported no handover time", d.Key())
@@ -89,27 +83,16 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 			}
 			return nil
 		}
-		switch d.Engine {
-		case framework.PSMDB:
-			expectFailure(t, psmdbPITRIssue, errWindowEarly, check)
-		case framework.PXC:
-			expectFailure(t, pxcPITRIssue, errWindowEarly, check)
-		case framework.PostgreSQL:
-			assert.NoError(t, check(), d.Key())
-		}
+		assert.NoError(t, check(), d.Key())
 	})
 
 	t.Run("b: a target in the gap never hangs", func(t *testing.T) {
 		target := handover.Add(first.Sub(handover) / 2)
-		check := func() error { return restoreInGap(ctx, d, target) }
-		switch d.Engine {
-		case framework.PSMDB:
-			expectFailure(t, psmdbPITRIssue, errPending, check)
-		case framework.PXC:
-			expectFailure(t, pxcPITRIssue, errPending, check)
-		case framework.PostgreSQL:
-			assert.NoError(t, check(), d.Key())
-		}
+		// Admission refuses a target after the latest restorable time
+		// too, and that refusal says nothing about the gap: wait for the
+		// window to reach the target, so that only the gap can refuse it.
+		waitWindow(ctx, t, d, target)
+		assert.NoError(t, restoreInGap(ctx, d, target), d.Key())
 	})
 
 	t.Run("c: a recovery after the first v2 backup", func(t *testing.T) {
@@ -119,12 +102,15 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 		time.Sleep(2 * time.Second)
 		writeMarker(ctx, t, d, m2)
 		waitWindow(ctx, t, d, target)
-		check := func() error { return recoverTo(ctx, d, target) }
-		if d.Engine == framework.PXC {
-			expectFailure(t, pxcRestoreIssue, errOOMKilled, check)
+		err := recoverTo(ctx, d, target)
+		if d.Engine != framework.PXC {
+			assert.NoError(t, err, d.Key())
 			return
 		}
-		assert.NoError(t, check(), d.Key())
+		require.ErrorIs(t, err, errBufferPoolRefused, "%s: the provider must refuse the restore up front, not have it OOMKilled (%s)",
+			d.Key(), pxcRestoreIssue,
+		)
+		writeMarker(ctx, t, d, m2)
 	})
 }
 
@@ -227,7 +213,7 @@ func pitrRestore(d *framework.Database, name string, target time.Time) *unstruct
 				"type": "PointInTime",
 				"pointInTime": map[string]any{
 					"source":         map[string]any{"storageRef": map[string]any{"name": d.BackupStorage}},
-					"recoveryTarget": "date",
+					"recoveryTarget": "Date",
 					"date":           target.UTC().Format(time.RFC3339),
 				},
 			},
@@ -239,7 +225,7 @@ func pitrRestore(d *framework.Database, name string, target time.Time) *unstruct
 	return r
 }
 
-// The failures the provider bugs cause, which expectFailure expects.
+// The failures of a restore the checks tell apart.
 var (
 	// errPending is a restore that neither failed nor ran.
 	errPending = errors.New("the restore hangs")
@@ -248,15 +234,27 @@ var (
 	errWindowEarly = errors.New("the window starts before the handover")
 	// errOOMKilled is a restore whose job was OOMKilled.
 	errOOMKilled = errors.New("the restore job was OOMKilled")
+	// errBufferPoolRefused is a PXC restore the provider refused, without
+	// starting it, as the cluster's buffer pool doesn't fit its memory
+	// limit.
+	errBufferPoolRefused = errors.New("the restore was refused: the buffer pool doesn't fit the memory limit")
 )
+
+// bufferPoolRefused opens the message of a Restore that the PXC provider
+// refuses as errBufferPoolRefused says.
+const bufferPoolRefused = "Not started: the cluster's innodb_buffer_pool_size"
 
 // jobFailed matches the message of a restore whose job failed.
 var jobFailed = regexp.MustCompile(`job (\S+) failed`)
 
 // restoreFailure returns the error of a restore of d that failed with
-// msg: errOOMKilled when a pod of the job it names was OOMKilled.
+// msg: errBufferPoolRefused when the provider refused it, errOOMKilled when
+// a pod of the job it names was OOMKilled.
 func restoreFailure(ctx context.Context, d *framework.Database, msg string) error {
 	err := fmt.Errorf("the restore failed: %s", msg)
+	if strings.HasPrefix(msg, bufferPoolRefused) {
+		return fmt.Errorf("%w: %w", errBufferPoolRefused, err)
+	}
 	m := jobFailed.FindStringSubmatch(msg)
 	if m == nil {
 		return err
@@ -357,8 +355,9 @@ func recoverTo(ctx context.Context, d *framework.Database, target time.Time) err
 	})
 }
 
-// checkNoV2Imports checks no imported Backup lies under the v2 path of an
-// Instance of dbs: those are v2's own backups, listed twice (P1 e).
+// checkNoV2Imports checks no External Backup lies under the v2 path of an
+// Instance of dbs: those are v2's own backups, which adopt never converts
+// (P1 e).
 func checkNoV2Imports(ctx context.Context, t *testing.T, dbs []*framework.Database) {
 	t.Helper()
 	l := &unstructured.UnstructuredList{}
@@ -377,7 +376,7 @@ func checkNoV2Imports(ctx context.Context, t *testing.T, dbs []*framework.Databa
 			}
 			for _, b := range l.Items {
 				path, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "external", "path")
-				assert.NotContains(t, "/"+strings.Trim(path, "/")+"/", dir, "%s: the imported Backup %s is v2's own backup", d.Key(), b.GetName())
+				assert.NotContains(t, "/"+strings.Trim(path, "/")+"/", dir, "%s: the External Backup %s is v2's own backup", d.Key(), b.GetName())
 			}
 		}
 	}

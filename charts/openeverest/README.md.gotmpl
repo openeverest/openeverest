@@ -1,0 +1,193 @@
+# OpenEverest
+
+This helm chart deploys OpenEverest.
+
+Useful links:
+- [OpenEverest website](https://openeverest.io)
+- [OpenEverest Documentation](https://openeverest.io/docs/)
+- [OpenEverest GitHub](https://github.com/openeverest/openeverest)
+- [Deploying with ArgoCD](./docs/argocd.md)
+- [Installing on OpenShift](./docs/openshift.md)
+
+## Usage
+
+### 1. Add the Helm repository
+
+```sh
+helm repo add openeverest https://openeverest.io/openeverest
+helm repo update
+```
+
+### 2. Install Everest
+```sh
+helm install openeverest openeverest/openeverest \
+    --namespace openeverest-system \
+    --create-namespace
+```
+
+Notes:
+* The chart installs OpenEverest into the namespace given to Helm with `--namespace`. Fresh installs use `openeverest-system`, as above; installs migrated from OpenEverest v1 with `openeverest-v1-to-v2` stay in `everest-system`. Use the same namespace in every command below.
+* The chart refuses to install in a cluster that runs OpenEverest v1, whose operator is the Deployment `everest-operator` in `everest-system`, and to upgrade a v1 release: only `openeverest-v1-to-v2` moves v1 to v2, see [Upgrade from OpenEverest v1](https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/). The controller and the server refuse to start there too, for installs that don't render the chart against the cluster.
+* We currently do not support installation without the use of chart hooks. I.e, the use of `--no-hooks` is not supported during installation.
+* Install OpenEverest once per cluster. Its cluster-scoped objects (ClusterRoles, ClusterRoleBindings, the webhook configuration, admission policies, BackupStorageClasses) have fixed names, so a second release in another namespace fails on them: Helm and Flux refuse objects another release owns. With Argo CD, set the `FailOnSharedResource=true` sync option, as [the example](./docs/application.yaml) does: Argo CD otherwise takes the objects over from the first install. Nothing else stops a second install.
+
+### 3. Retrieve the admin password
+
+Once the installation is complete, you may retrieve the initial admin password using the following command:
+```sh
+kubectl get secret openeverest-initial-admin-password -n openeverest-system -o jsonpath='{.data.password}' | base64 -d
+```
+
+You may open the OpenEverest UI by port-forwarding the service to your local machine:
+
+```sh
+kubectl port-forward svc/openeverest-server -n openeverest-system 8080:8080
+```
+
+Notes:
+* The default username to login to the OpenEverest UI is `admin`.
+* You may specify the initial admin password using the `server.initialAdminPassword` parameter during installation. Otherwise the server generates a random one when it first starts.
+* The server stores only PBKDF2 hashes of passwords, in the `openeverest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `openeverest accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
+
+### 4. Uninstall
+
+#### 4.1 Uninstalling Everest
+
+```sh
+helm uninstall openeverest -n openeverest-system
+kubectl delete ns openeverest-system
+```
+
+Notes:
+* `helm uninstall` is refused while OpenEverest still protects objects in use: `MonitoringDestination`s, `BackupStorage`s and Secrets carrying a finalizer that only the OpenEverest controller removes. Uninstalled, it would leave them, and the namespaces holding them, impossible to delete. A `pre-delete` hook Job checks this without changing anything; when it fails, its log lists the objects held:
+  ```sh
+  kubectl logs -n openeverest-system job/openeverest-controller-uninstall-check
+  ```
+  Delete those objects, or the namespaces holding them, while OpenEverest is still running, so that it releases them, then uninstall again.
+* To uninstall anyway, run `helm uninstall --no-hooks`, then remove the finalizers from the objects left by hand.
+
+### 5. Upgrade
+
+#### 5.1 Upgrade CRDs
+
+Helm installs the CRDs from the chart's `crds/` directory on the first install only, and never upgrades or deletes them. Upgrade them first with the `openeverest-crds` chart, installed as its own release, which also checks that the new release can upgrade the one the cluster runs (see [the upgrade check](./docs/upgrade-check.md)):
+
+```sh
+helm upgrade --install openeverest-crds \
+    oci://ghcr.io/openeverest/charts/openeverest-crds \
+    --version <version> \
+    --namespace openeverest-system \
+    --take-ownership
+```
+
+Use the version of the core release you upgrade to. The chart comes from the OCI registry rather than a Helm repository alias: v1 installs use the alias `openeverest` for v1's charts, whose `openeverest-crds` doesn't exist and whose CRDs are v1's.
+
+`--take-ownership` (Helm 3.17.0 or later) lets the release adopt the CRDs that `crds/` installed, or that a release with another name, such as `everest-crds`, manages. Every CRD carries `helm.sh/resource-policy: keep`, so neither `helm uninstall` nor a release that stops rendering a CRD deletes it, and every object of its kind with it.
+
+The core refuses to start on CRDs older than it needs, so a core upgraded first, by any means, waits with "Upgrade the CRDs first" in its pods' logs while the pods that run keep running. See [the upgrade check](./docs/upgrade-check.md#core-on-older-crds).
+
+#### 5.2 Upgrade Helm Releases
+
+Upgrade the Helm release for Everest (core components):
+```sh
+helm upgrade openeverest openeverest/openeverest --namespace openeverest-system --version $(VERSION)
+```
+
+Notes:
+* :warning: When specifying values during an upgrade (i.e, using `--set`, `--set-json`, `--values`, etc.), Helm resets all the other values
+to the defaults built into the chart. To preserve the previously set values, use the `--reset-then-reuse-values` flag (Helm 3.14 or later):
+it starts from the new chart's defaults and applies the values you set before over them. Don't use `--reuse-values`: it also brings back the
+previous chart's defaults as if you had set them, so they override the new chart's and the objects you manage in the cluster.
+Alternatively, provide the full set of values, including any overrides applied during installation.
+* It is recommended to upgrade 1 minor release at a time, otherwise you may run into unexpected issues.
+* It is recommended to upgrade to the latest patch release first before upgrading to the next minor release.
+
+## Permissions
+
+The chart creates these ServiceAccounts and grants them the following, cluster-wide unless said otherwise:
+
+* `openeverest-server`, the API server: read, write and delete the OpenEverest resources (`core`, `backup`, `monitoring` and `extensions.openeverest.io`), which the API proxies after its own authorization; Secrets and ConfigMaps, because the API creates and deletes the credentials Secrets and ConfigMaps of backup storages and monitoring destinations in database namespaces; read namespaces, nodes, pods and their logs, persistent volumes, storage classes and events. In its own namespace it also updates the Secrets and ConfigMaps that hold its accounts, signing key, RBAC policy and settings.
+* `openeverest-controller`, the controller: the rules its kubebuilder markers list (`templates/openeverest-controller/clusterrole.yaml`), and in its own namespace the ConfigMaps it creates at startup, its leader election lease and its own Deployment.
+* `plugin-hub-installer`, the Plugin Hub's, when `plugin-hub.installer.enabled=true` (the default): **`cluster-admin`**. The Plugin Hub installs, upgrades and uninstalls providers and plugins from its UI, and their charts ship CRDs, ClusterRoles and bindings, which needs cluster-wide rights: a narrower role would have to allow `escalate` and `bind`, which is cluster-admin in all but name. Only OpenEverest admins, the users allowed to create plugins, can start an install, but anyone who can change the Plugin Hub's image or its index URL gets those rights. To keep the Plugin Hub without them, turn the installer off: the Plugin Hub then only shows the Helm commands to run.
+  ```sh
+  helm upgrade openeverest openeverest/openeverest --namespace openeverest-system --reset-then-reuse-values \
+      --set plugin-hub.installer.enabled=false
+  ```
+  To leave out the Plugin Hub altogether, set `plugins.hub.enabled=false`.
+
+## Plugin Hub
+
+The Plugin Hub (the `plugin-hub` sub-chart, `plugins.hub.enabled`) runs in the release namespace and finds the API server on its own at `http://openeverest-server.<release namespace>.svc:8080`, the server's Service with the default `server.service` values. A parent chart can't template its sub-chart's values, so when you change `server.service.name` or `server.service.port`, set `plugin-hub.openeverest.url` to the Service's URL: the chart refuses to render until you do, and its error gives the URL to set.
+
+```sh
+--set plugin-hub.openeverest.url=http://<server.service.name>.<namespace>.svc:<server.service.port>
+```
+
+`plugin-hub.everestAPIURL` was renamed to `plugin-hub.openeverest.url`; the chart refuses the old name.
+
+**Server TLS.** With `server.tls.enabled`, the server serves HTTPS on in-cluster names (`*.svc`), for which no public CA issues certificates, and the Plugin Hub trusts the system roots only: it can't verify the server's self-signed or private-CA certificate. Point it at a URL of the server with a publicly trusted certificate, such as your Ingress hostname, or turn it off; the chart refuses to render otherwise:
+
+```sh
+--set plugin-hub.openeverest.url=https://<your Ingress host>   # or
+--set plugins.hub.enabled=false
+```
+
+Support for a private CA is planned (`openeverest.caBundle` is reserved for it).
+
+## Objects that values manage only when set
+
+Some settings live in objects that the server and the controller read at runtime. The chart renders each of them only when its values are set, and then on every install and upgrade. When the values are empty, the server or the controller creates the object at startup if it is missing, and the chart leaves it alone:
+
+| Object | Values | When unset |
+|---|---|---|
+| ConfigMap `openeverest-rbac` | `server.rbac.enabled`, `server.rbac.policy` | created with RBAC off; edit it to change the policy |
+| ConfigMap `openeverest-settings` | `server.oidc` | created empty; `openeverest settings oidc configure` writes it |
+| Secret `openeverest-jwt` | `server.jwtKey` | created with a random key; `openeverest accounts reset-jwt-keys` rotates it |
+
+Manage each object from values or in the cluster, not both: an upgrade puts the values back over an edit. An object the server or the controller created carries the release's Helm ownership metadata, so setting its values later adopts it on the next `helm upgrade`. When the values are removed again, the release keeps the object as it is (`helm.sh/resource-policy: keep`).
+
+**Upgrading from an earlier 2.0 pre-release.** Earlier charts rendered `openeverest-rbac` and `openeverest-settings` only on install, so you may have edited them in the cluster while their values were still set. Now the values render on every upgrade and win: an upgrade that sets them, again with `--set`, with `--values` or through `--reset-then-reuse-values`, replaces your edits. Before you upgrade, copy a hand-edited policy into `server.rbac.policy` (and `server.rbac.enabled`), and hand-edited settings into the matching `server.oidc` values, or stop setting those values so that the chart leaves the objects alone. If your values file is a copy of an older chart's `values.yaml`, remove its `server.rbac` block, or set your real policy and `enabled: true` there, before upgrading; the same goes for any other block you didn't change on purpose.
+
+### Keeping secrets out of values
+
+The same rule lets the Secrets come from elsewhere, such as the External Secrets Operator or Sealed Secrets: leave their values empty and create the Secret, under its fixed name, before the server first needs it. The server reads it and leaves it as it is.
+
+| Secret | Key | Read |
+|---|---|---|
+| `openeverest-initial-admin-password` | `password` | at the first start, to set the admin's password, when the `openeverest-accounts` Secret doesn't exist yet |
+| `openeverest-jwt` | `id_rsa`: an RSA private key in PEM, PKCS #1 or PKCS #8 | at every start |
+| `server.tls.secret.name` (`openeverest-server-tls`) | `tls.crt`, `tls.key` | while serving, with `server.tls.enabled=true`; a renewed certificate is picked up without a restart |
+
+## Server TLS
+
+With `server.tls.enabled=true`, the server serves HTTPS with the certificate (`tls.crt`) and key (`tls.key`) in the Secret `server.tls.secret.name` (`openeverest-server-tls`). The chart takes no certificate or key in its values, and never renders that Secret. The certificate comes from one of three sources:
+
+* **cert-manager:** set `server.tls.certificate.create=true` and the `server.tls.certificate.*` values. The chart renders a cert-manager Certificate that writes the Secret, and the server waits for it.
+* **Your own certificate:** create the Secret yourself, before you install or at any time later, and set `server.tls.secret.name` to its name. The server uses it as it is, and reloads it when it changes. Create it by hand, or with External Secrets, Sealed Secrets or SOPS, so that the key stays out of Helm's release records:
+  ```sh
+  kubectl create secret tls openeverest-server-tls --namespace openeverest-system --cert=tls.crt --key=tls.key
+  ```
+* **Self-signed:** when the Secret is missing, the server creates it at startup with a self-signed certificate for its Service's names. It is meant for trying OpenEverest out, not for production. Replace the Secret's content to serve your own certificate.
+
+An install migrated from v1 keeps v1's Secret (`everest-server-tls`, or v1's `server.tls.secret.name`) and its certificate, whatever v1's values set.
+
+## Configuration
+
+The following table shows the configurable parameters of the OpenEverest chart and their default values.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+{{- range .Values }}
+| {{ .Key }} | {{ .Type }} | {{ .Default }} | {{ .AutoDescription }} |
+{{- end }}
+
+## Notice for developers
+The chart lives in `charts/openeverest` of the [openeverest/openeverest](https://github.com/openeverest/openeverest) repository, next to the `openeverest-crds` chart in `charts/openeverest-crds`. The CRDs are that chart's templates, which this chart's `crds/` links to, so that its first install installs them; this chart doesn't depend on `openeverest-crds`. The CRDs, the controller RBAC and the built-in BackupStorageClasses are generated from `config/` in the same repository: after changing them, run at the root of the repository:
+```bash
+make generate-chart
+```
+
+`make generate` runs it too, and CI fails when the chart and `config/` disagree. Before creating a PR that changes the chart's values or dependencies, run in the `charts/openeverest` directory:
+```bash
+make prepare-pr
+```

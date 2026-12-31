@@ -19,9 +19,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -33,21 +31,21 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 )
 
-// The kinds of the v2 backups and of the v1 backups adopt counts.
+// The kinds of the v2 backups and storages, and of the v1 backups adopt
+// converts.
 //
 //nolint:gochecknoglobals // constants.
 var (
-	backupGVK       = backupv1alpha1.GroupVersion.WithKind("Backup")
-	backupImportGVK = backupv1alpha1.GroupVersion.WithKind("BackupImport")
-	v1BackupGVK     = schema.GroupVersionKind{Group: "everest.percona.com", Version: "v1alpha1", Kind: "DatabaseClusterBackup"}
+	backupGVK        = backupv1.GroupVersion.WithKind("Backup")
+	backupStorageGVK = backupv1.GroupVersion.WithKind("BackupStorage")
+	v1BackupGVK      = schema.GroupVersionKind{Group: "everest.percona.com", Version: "v1alpha1", Kind: "DatabaseClusterBackup"}
 )
 
 // v1BackupSucceeded is the state of a v1 backup that succeeded.
@@ -57,18 +55,6 @@ const v1BackupSucceeded = "Succeeded"
 func backupStorages(d *Database) []string {
 	if d.Plan.Backup == nil {
 		return nil
-	}
-	return d.Plan.Backup.Storages
-}
-
-// importStorages returns the storages adopt imports v1's backups of d
-// from: those the plan lists, or every storage it backs d up to.
-func importStorages(d *Database) []string {
-	if d.Plan.Backup == nil {
-		return nil
-	}
-	if len(d.Plan.Backup.Imports) > 0 {
-		return d.Plan.Backup.Imports
 	}
 	return d.Plan.Backup.Storages
 }
@@ -96,16 +82,6 @@ func BackupName(name, storage string) string {
 	return objectName(name + "-post-adoption-" + storage)
 }
 
-// ImportName returns the name of the import of v1's backups in storage
-// made for the database name. Each database has an import of its own,
-// made just before its Instance: v1's operators take its scheduled
-// backups until its handover, also after switch, so an import made for an
-// earlier database would miss them. An import scans the whole storage and
-// dedupes on the path, so a later one lists only what is new.
-func ImportName(name, storage string) string {
-	return objectName("v1-" + name + "-" + storage)
-}
-
 // backup takes a full backup of the database to each of its storages, and
 // waits for each to succeed.
 func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
@@ -126,21 +102,18 @@ func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
 		at := metav1.NewTime(handover)
 		a.res.HandoverAt = &at
 	}
-	var repo1 string
-	if a.db.Engine() == inventory.EnginePostgreSQL {
-		if repo1, err = a.pgRepo1Storage(ctx, sc); err != nil {
-			return err
-		}
-	}
+	self := operatorBackedUp(a.db)
+	pitr := pitrStorages(a.db.Instance)
 	var first time.Time
+	opened := true
 	for _, storage := range storages {
 		var done time.Time
-		if storage == repo1 && slices.Contains(pitrStorages(a.db.Instance), storage) {
-			// The operator takes a full backup to repo1 as soon as the
-			// provider configured it, to create replicas from: a backup
-			// of the tool's would only delay PITR. Other repositories
-			// get none, so the tool takes one.
+		if storage == self && slices.Contains(pitr, storage) {
+			// The operator takes a full backup of this storage on its
+			// own: a backup of the tool's would only delay PITR. The
+			// other storages get none, so the tool takes one.
 			done, err = a.waitPITRWindow(ctx, sc, storage, handover)
+			opened = opened && !done.IsZero()
 		} else {
 			done, err = a.backupTo(ctx, sc, class, storage)
 		}
@@ -149,7 +122,8 @@ func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
 		}
 		first = latest(first, done)
 	}
-	if first.IsZero() {
+	if !opened || first.IsZero() {
+		// v2's first point in time to recover to isn't known.
 		return nil
 	}
 	at := metav1.NewTime(first)
@@ -181,7 +155,7 @@ func (a *adoption) backupTo(ctx context.Context, sc *steps.Context, class, stora
 		return time.Time{}, err
 	}
 	sc.Out.Actionf("back %s up to %s: Backup %s", a.db.Key(), storage, name)
-	if err := a.waitSucceeded(ctx, sc, backupGVK, name, "the backup "+name); err != nil {
+	if err := a.waitSucceeded(ctx, sc, backupGVK, name, "the backup "+name, "run adopt again to take it again"); err != nil {
 		return time.Time{}, err
 	}
 	a.res.Backups = append(a.res.Backups, name)
@@ -192,61 +166,23 @@ func (a *adoption) backupTo(ctx context.Context, sc *steps.Context, class, stora
 	return timeField(done, "status", "completedAt"), nil
 }
 
-// waitPITRWindow waits until the Instance can be recovered to a point in
-// time from storage on, from after handover: the operator's first full
-// backup to the repository v2 configured has completed. It returns the
-// earliest point.
-func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storage string, handover time.Time) (time.Time, error) {
-	var earliest time.Time
-	what := "point-in-time recovery of " + a.db.Key() + " from " + storage
-	err := steps.WaitFor(ctx, sc, what, a.opts.BackupTimeout, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
-		in, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
-		if err != nil {
-			return false, err.Error(), nil //nolint:nilerr // a read that fails is tried again.
-		}
-		pitr := storagePITRStatus(in, storage)
-		st, _, _ := unstructured.NestedString(pitr, "state")
-		earliest = timeField(&unstructured.Unstructured{Object: pitr}, "earliestRestorableTime")
-		switch {
-		case st != "Available":
-			msg, _, _ := unstructured.NestedString(pitr, "message")
-			return false, strings.TrimSpace(cmp.Or(st, "not reported") + " " + msg), nil
-		case earliest.IsZero() || earliest.Before(handover):
-			return false, "the earliest point is from v1's stream, waiting for v2's first full backup", nil
-		default:
-			return true, "from " + earliest.UTC().Format(time.RFC3339), nil
-		}
-	})
-	return earliest, err
+// operatorBackedUp returns the storage of d whose operator takes a full
+// backup on its own once the provider has configured it, "" for none.
+//
+// Of the engines, only PostgreSQL's operator does: it backs up the
+// Instance's first storage, to create replicas from. The tool assumes the
+// provider keeps it so, and reads nothing of how the provider lays the
+// storages out in the operator. Were it another storage, the tool would
+// take a backup of that one too, and find no window for the first.
+func operatorBackedUp(d *Database) string {
+	if d.Engine() != inventory.EnginePostgreSQL {
+		return ""
+	}
+	return firstStorage(d.Instance)
 }
 
-// pgRepoSlotMapAnnotation is the annotation of the PerconaPGCluster in
-// which the PostgreSQL provider records the pgBackRest repository slot,
-// from 0, of each storage.
-const pgRepoSlotMapAnnotation = "openeverest.io/repo-slot-map"
-
-// pgRepo1Storage returns the storage of the PostgreSQL database that is
-// pgBackRest's repo1: the provider's slot 0, or, before it records the
-// slots, the Instance's first storage.
-func (a *adoption) pgRepo1Storage(ctx context.Context, sc *steps.Context) (string, error) {
-	cr, err := a.db.cr(ctx, sc.Client)
-	if err != nil {
-		return "", err
-	}
-	return repo1Storage(cr, a.db.Instance), nil
-}
-
-// repo1Storage returns the storage of slot 0 in the slot map of the
-// PerconaPGCluster cr, or else the first storage of the Instance in.
-func repo1Storage(cr, in *unstructured.Unstructured) string {
-	var slots map[string]int
-	if raw := cr.GetAnnotations()[pgRepoSlotMapAnnotation]; raw != "" && json.Unmarshal([]byte(raw), &slots) == nil {
-		for storage, slot := range slots {
-			if slot == 0 {
-				return storage
-			}
-		}
-	}
+// firstStorage returns the first storage of the Instance in, "" for none.
+func firstStorage(in *unstructured.Unstructured) string {
 	storages, _, _ := unstructured.NestedSlice(in.Object, "spec", "backup", "storages")
 	if len(storages) == 0 {
 		return ""
@@ -254,6 +190,58 @@ func repo1Storage(cr, in *unstructured.Unstructured) string {
 	m, _ := storages[0].(map[string]any)
 	name, _, _ := unstructured.NestedString(m, "storageRef", "name")
 	return name
+}
+
+// waitPITRWindow waits, for IdleGrace at most, until the Instance can be
+// recovered to a point in time from storage on, from after handover: the
+// provider reports the window once the operator's first full backup to
+// storage has completed. It returns the earliest point.
+//
+// IdleGrace counts from the start of the wait, which follows wait-ready:
+// a provider may keep the Instance from being ready until that backup has
+// succeeded. Yet the window opens only once a transaction commits after
+// the backup, which an idle database may never do, and nothing else the
+// tool may read says the backup is done. So a window that hasn't opened
+// in IdleGrace is noted, and waitPITRWindow returns zero rather than an
+// error. A backup that failed ends the same way.
+func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storage string, handover time.Time) (time.Time, error) {
+	var earliest time.Time
+	// read is whether a read of the Instance succeeded. The wait's last
+	// read may fail for its deadline, which says nothing about the
+	// Instance, so only a wait in which no read succeeded is an error.
+	read := false
+	what := "point-in-time recovery of " + a.db.Key() + " from " + storage
+	err := steps.WaitFor(ctx, sc, what, a.opts.IdleGrace, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
+		in, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
+		if err != nil {
+			return false, err.Error(), nil //nolint:nilerr // a read that fails is tried again.
+		}
+		read = true
+		pitr := storagePITRStatus(in, storage)
+		st, _, _ := unstructured.NestedString(pitr, "state")
+		at := timeField(&unstructured.Unstructured{Object: pitr}, "earliestRestorableTime")
+		switch {
+		case st == "Available" && !at.IsZero() && !at.Before(handover):
+			earliest = at
+			return true, "from " + at.UTC().Format(time.RFC3339), nil
+		case st == "Available":
+			return false, "the earliest point is from v1's stream, waiting for v2's first full backup", nil
+		default:
+			msg, _, _ := unstructured.NestedString(pitr, "message")
+			return false, strings.TrimSpace(cmp.Or(st, "not reported") + " " + msg), nil
+		}
+	})
+	if err == nil {
+		return earliest, nil
+	}
+	if ctx.Err() != nil || !read {
+		return time.Time{}, err
+	}
+	a.res.notef("point-in-time recovery of %s from %s hasn't opened yet: it opens once a transaction commits after v2's first full backup; "+
+		"check the Instance's status.backup before you finalize", a.db.Key(), storage,
+	)
+	sc.Out.Actionf("%s", a.res.Notes[len(a.res.Notes)-1])
+	return time.Time{}, nil
 }
 
 // storagePITRStatus returns the point-in-time recovery status the provider
@@ -323,192 +311,7 @@ func (a *adoption) handoverTime(ctx context.Context, sc *steps.Context) (time.Ti
 	return time.Time{}, nil
 }
 
-// importBackups imports v1's backups of each storage of the database, and
-// says how many the import found against how many the database had.
-func (a *adoption) importBackups(ctx context.Context, sc *steps.Context) error {
-	storages := importStorages(a.db)
-	if len(storages) == 0 {
-		sc.Out.Actionf("%s has no backup storage", a.db.Key())
-		return nil
-	}
-	class := backupClass(a.db)
-	if class == "" {
-		return fmt.Errorf("the Instance %s has no backup class", a.db.Key())
-	}
-	for _, storage := range storages {
-		bi := &unstructured.Unstructured{Object: map[string]any{
-			"spec": map[string]any{
-				"classRef":   map[string]any{"name": class},
-				"storageRef": map[string]any{"name": storage},
-			},
-		}}
-		bi.SetGroupVersionKind(backupImportGVK)
-		bi.SetNamespace(a.db.Plan.Namespace)
-		name, err := a.createOrReplace(ctx, sc, bi, ImportName(a.db.Plan.Name, storage))
-		if err != nil {
-			return err
-		}
-		sc.Out.Actionf("import v1's backups from %s: BackupImport %s", storage, name)
-		if err := a.waitSucceeded(ctx, sc, backupImportGVK, name, "the import "+name); err != nil {
-			return err
-		}
-		done, err := kube.Get(ctx, sc.Client, backupImportGVK, a.db.Plan.Namespace, name)
-		if err != nil {
-			return fmt.Errorf("read the import %s: %w", name, err)
-		}
-		discovered, _, _ := unstructured.NestedInt64(done.Object, "status", "discoveredCount")
-		if err := a.dropV2Imports(ctx, sc, storage); err != nil {
-			return err
-		}
-		v1, err := v1Backups(ctx, sc.Client, a.db, storage)
-		if err != nil {
-			return err
-		}
-		a.res.Imports = append(a.res.Imports, ImportResult{Name: name, Storage: storage, Discovered: discovered, V1Backups: v1})
-		sc.Out.Actionf("found %d backups in %s; %s had %d there under v1", discovered, storage, a.db.Key(), v1)
-		if discovered < int64(v1) {
-			a.res.notef("the import %s found %d backups in %s, fewer than the %d of %s under v1: those are missing from the list of backups",
-				name, discovered, storage, v1, a.db.Key(),
-			)
-			sc.Out.Actionf("warning: %s", a.res.Notes[len(a.res.Notes)-1])
-		}
-	}
-	return nil
-}
-
-// v1Backups returns how many v1 backups of the database to storage
-// succeeded.
-func v1Backups(ctx context.Context, c client.Reader, d *Database, storage string) (int, error) {
-	l, err := kube.List(ctx, c, v1BackupGVK, d.Plan.Namespace)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for i := range l {
-		db, _, _ := unstructured.NestedString(l[i].Object, "spec", "dbClusterName")
-		st, _, _ := unstructured.NestedString(l[i].Object, "spec", "backupStorageName")
-		phase, _, _ := unstructured.NestedString(l[i].Object, "status", "state")
-		if db == d.Plan.Name && st == storage && phase == v1BackupSucceeded {
-			n++
-		}
-	}
-	return n, nil
-}
-
-// dropV2Imports deletes the Backups an import of the tool made, in
-// storage, of data under the backup path of an Instance of the namespace,
-// when the Instance lists the same backup already: an import scans the
-// whole storage, so one run after a handover finds the Instance's own
-// backups. It deletes only External Backups whose deletion policy is
-// Retain, so that their data stays, and keeps one the Instance doesn't
-// list, as PostgreSQL's first backup of repo1, which the provider doesn't
-// mirror: the import is its only record.
-func (a *adoption) dropV2Imports(ctx context.Context, sc *steps.Context, storage string) error {
-	ns := a.db.Plan.Namespace
-	instances, err := kube.List(ctx, sc.Client, InstanceGVK(), ns)
-	if err != nil {
-		return err
-	}
-	all, err := kube.List(ctx, sc.Client, backupGVK, ns)
-	if err != nil {
-		return err
-	}
-	for i := range all {
-		b := &all[i]
-		if b.GetLabels()[pkgcommon.BackupImportNameLabel] == "" || !retainedExternal(b) {
-			continue
-		}
-		in := v2Owner(b, storage, instances)
-		if in == "" || !importedByTool(ctx, sc.Client, ns, b) {
-			continue
-		}
-		if !listedBy(b, in, storage, all) {
-			sc.Out.Actionf("kept the imported Backup %s of the Instance %s: the Instance doesn't list that backup", b.GetName(), in)
-			continue
-		}
-		uid := b.GetUID()
-		if err := sc.Client.Delete(ctx, b, client.Preconditions{UID: &uid}); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("delete the imported Backup %s/%s: %w", ns, b.GetName(), err)
-		}
-		sc.Out.Actionf("deleted the imported Backup %s: it is a backup of the Instance %s, listed already", b.GetName(), in)
-	}
-	return nil
-}
-
-// retainedExternal says whether b is an External Backup whose deletion
-// keeps its data.
-func retainedExternal(b *unstructured.Unstructured) bool {
-	origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
-	policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
-	return origin == string(backupv1alpha1.BackupOriginTypeExternal) && policy == string(backupv1alpha1.BackupDeletionPolicyRetain)
-}
-
-// sameBackupSkew is how far apart the completion times of an imported
-// Backup and of an Instance's Backup may be for them to be one backup.
-const sameBackupSkew = time.Minute
-
-// listedBy says whether a Backup of the Instance in, in storage, among
-// all, is the backup the imported b lists: one that completed at the same
-// time.
-func listedBy(b *unstructured.Unstructured, in, storage string, all []unstructured.Unstructured) bool {
-	done := timeField(b, "status", "completedAt")
-	if done.IsZero() {
-		done = timeField(b, "spec", "origin", "external", "completedAt")
-	}
-	if done.IsZero() {
-		return false
-	}
-	for i := range all {
-		o := &all[i]
-		owner, _, _ := unstructured.NestedString(o.Object, "spec", "origin", "instanceRef", "name")
-		st, _, _ := unstructured.NestedString(o.Object, "spec", "storageRef", "name")
-		if owner != in || st != storage {
-			continue
-		}
-		if d := timeField(o, "status", "completedAt"); !d.IsZero() && d.Sub(done).Abs() <= sameBackupSkew {
-			return true
-		}
-	}
-	return false
-}
-
-// v2Owner returns the name of the Instance among instances whose backup
-// path holds the data of the External Backup b in storage, or "".
-func v2Owner(b *unstructured.Unstructured, storage string, instances []unstructured.Unstructured) string {
-	st, _, _ := unstructured.NestedString(b.Object, "spec", "storageRef", "name")
-	p, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "external", "path")
-	if st != storage || p == "" {
-		return ""
-	}
-	p = "/" + strings.Trim(p, "/") + "/"
-	for i := range instances {
-		in := &instances[i]
-		// Where the provider says the Instance writes, and where core lays
-		// it out, nested or flat, in case it doesn't say yet.
-		dir := path.Join("/", "backups", in.GetNamespace(), in.GetName(), string(in.GetUID())) + "/"
-		flat := strings.ReplaceAll(strings.TrimPrefix(dir, "/"), "/", "_")
-		if strings.Contains(p, dir) || strings.Contains(p, "_"+flat) || strings.Contains(p, "/"+flat) {
-			return in.GetName()
-		}
-		statuses, _, _ := unstructured.NestedSlice(in.Object, "status", "backup", "storages")
-		for _, s := range statuses {
-			m, _ := s.(map[string]any)
-			if loc, _ := m["location"].(string); loc != "" && strings.Contains(p, "/"+strings.Trim(loc, "/")+"/") {
-				return in.GetName()
-			}
-		}
-	}
-	return ""
-}
-
-// importedByTool says whether a BackupImport the tool created made the
-// Backup b.
-func importedByTool(ctx context.Context, c client.Reader, ns string, b *unstructured.Unstructured) bool {
-	imp, err := kube.Get(ctx, c, backupImportGVK, ns, b.GetLabels()[pkgcommon.BackupImportNameLabel])
-	return err == nil && createdByTool(imp)
-}
-
-// maxAttempts is how many Backups or BackupImports of one name adopt makes
+// maxAttempts is how many Backups of one name adopt makes
 // before it gives up: each failed one takes a new name.
 const maxAttempts = 10
 
@@ -522,7 +325,7 @@ func attemptName(base string, n int) string {
 }
 
 // createOrReplace creates obj as base, and returns the name it has. A
-// Backup or BackupImport the tool created already is kept, unless it
+// Backup the tool created already is kept, unless it
 // failed: the tool deletes its own failed object and creates the next
 // attempt, base-2, base-3 and so on, so that a re-run takes the backup
 // again. An object the tool didn't create is an error, and the tool never
@@ -571,11 +374,11 @@ func (a *adoption) createOrReplace(ctx context.Context, sc *steps.Context, obj *
 	return name, nil
 }
 
-// failed says whether a Backup or a BackupImport in the state s failed:
+// failed says whether a Backup in the state s failed:
 // adopt stops waiting for it, and a re-run replaces it.
 func failed(s string) bool {
 	switch s {
-	case string(backupv1alpha1.BackupStateFailed), string(backupv1alpha1.BackupStateError):
+	case string(backupv1.BackupStateFailed), string(backupv1.BackupStateError):
 		return true
 	}
 	return false
@@ -587,8 +390,9 @@ func createdByTool(obj *unstructured.Unstructured) bool {
 	return obj.GetLabels()[state.ManagedByLabel] == state.ManagedBy && obj.GetAnnotations()[state.CreatedByAnnotation] != ""
 }
 
-// waitSucceeded waits for the Backup or BackupImport name to succeed.
-func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk schema.GroupVersionKind, name, what string) error {
+// waitSucceeded waits for the Backup name to succeed; remedy says what to
+// do when it fails.
+func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk schema.GroupVersionKind, name, what, remedy string) error {
 	return steps.WaitFor(ctx, sc, what, a.opts.BackupTimeout, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
 		obj, err := kube.Get(ctx, sc.Client, gvk, a.db.Plan.Namespace, name)
 		if err != nil {
@@ -600,10 +404,10 @@ func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk sch
 		s, _, _ := unstructured.NestedString(obj.Object, "status", "state")
 		msg, _, _ := unstructured.NestedString(obj.Object, "status", "message")
 		switch {
-		case s == string(backupv1alpha1.BackupStateSucceeded):
+		case s == string(backupv1.BackupStateSucceeded):
 			return true, s, nil
 		case failed(s):
-			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s; run adopt again to take it again", what, s, msg))
+			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s; %s", what, s, msg, remedy))
 		case s == "":
 			return false, "pending", nil
 		default:

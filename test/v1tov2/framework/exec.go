@@ -89,7 +89,7 @@ func Warnf(format string, args ...any) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
 		return
 	}
-	fmt.Fprintf(os.Stdout, "\n::warning title=everest-v1-to-v2 e2e::%s\n", msg)
+	fmt.Fprintf(os.Stdout, "\n::warning title=openeverest-v1-to-v2 e2e::%s\n", msg)
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
 		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // the runner's file.
 		if err != nil {

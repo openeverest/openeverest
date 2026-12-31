@@ -10,19 +10,19 @@ FROM scratch AS openeverest
 
 WORKDIR /
 
-COPY ./bin/everest  /everest-api
-COPY ./bin/manager  /everest-controller
+COPY ./bin/everest  /openeverest-server
+COPY ./bin/manager  /openeverest-controller
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 EXPOSE 8080
 
-ENTRYPOINT ["/everest-api"]
+ENTRYPOINT ["/openeverest-server"]
 
 FROM scratch AS controller
 
 WORKDIR /
 
-COPY ./bin/manager  /everest-controller
+COPY ./bin/manager  /openeverest-controller
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
-ENTRYPOINT ["/everest-controller"]
+ENTRYPOINT ["/openeverest-controller"]

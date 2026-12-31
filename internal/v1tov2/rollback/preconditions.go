@@ -26,10 +26,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // CheckNoUserV2Objects returns an error that wraps report.ErrPrecondition
@@ -42,7 +40,7 @@ import (
 // anything instead. An object is the migration's when the migration
 // marked it so, a Helm release of l's v2 releases manages it, or it is
 // owned by an object that is the migration's, as a MonitoringBinding is
-// by its Instance, or it is a Backup an import of the migration's made.
+// by its Instance. The Backups adopt converts v1's backups to are marked.
 func CheckNoUserV2Objects(ctx context.Context, c client.Reader, l *state.Ledger) error {
 	crds, err := v2CRDs(ctx, c, time.Time{})
 	if err != nil {
@@ -56,22 +54,12 @@ func CheckNoUserV2Objects(ctx context.Context, c client.Reader, l *state.Ledger)
 		}
 		objects = append(objects, items...)
 	}
-	imports := make(map[string]types.UID)
-	for i := range objects {
-		if u := &objects[i]; u.GroupVersionKind().GroupKind() == backupv1alpha1.GroupVersion.WithKind(kindBackupImport).GroupKind() {
-			imports[u.GetNamespace()+"/"+u.GetName()] = u.GetUID()
-		}
-	}
-	importedByOurs := func(u *unstructured.Unstructured, ours map[types.UID]bool) bool {
-		name := u.GetLabels()[pkgcommon.BackupImportNameLabel]
-		return name != "" && u.GroupVersionKind().GroupKind() == backupv1alpha1.GroupVersion.WithKind(kindBackup).GroupKind() && ours[imports[u.GetNamespace()+"/"+name]]
-	}
 	ours := make(map[types.UID]bool, len(objects))
 	for changed := true; changed; {
 		changed = false
 		for i := range objects {
 			u := &objects[i]
-			if !ours[u.GetUID()] && (isOurs(u) || ofV2Release(u, l) || ownedBy(u, ours) || importedByOurs(u, ours)) {
+			if !ours[u.GetUID()] && (isOurs(u) || ofV2Release(u, l) || ownedBy(u, ours)) {
 				ours[u.GetUID()] = true
 				changed = true
 			}

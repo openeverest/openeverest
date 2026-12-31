@@ -118,7 +118,7 @@ func runRollback(ctx context.Context, env *Env, f *rollbackFlags) (any, error) {
 	blobs := state.NewBlobStore(env.Client, env.Options.Namespace)
 	for _, name := range []string{state.ExportBlob, state.LedgerBlob} {
 		if err := blobs.Delete(ctx, name); err != nil {
-			env.Printer.Printf("Warning: delete the migration's %s from the cluster: %v; delete the Secrets everest-v1-to-v2-%s-* of %s", name, err, name, env.Options.Namespace)
+			env.Printer.Printf("Warning: delete the migration's %s from the cluster: %v; delete the Secrets openeverest-v1-to-v2-%s-* of %s", name, err, name, env.Options.Namespace)
 		}
 	}
 	env.Printer.Printf("%s.", rollback.LeftInPlace)

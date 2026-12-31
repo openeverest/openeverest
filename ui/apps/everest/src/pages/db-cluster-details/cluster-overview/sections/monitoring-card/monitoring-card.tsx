@@ -14,7 +14,7 @@
 
 import { useMemo, useState } from 'react';
 import { Stack } from '@mui/material';
-import { EditIconButton, OverviewCard } from '@percona/ui-lib';
+import { EditIconButton, OverviewCard } from '@openeverest/ui-lib';
 import { useMonitoringClassesForProvider } from 'hooks/api/monitoring-classes';
 import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';

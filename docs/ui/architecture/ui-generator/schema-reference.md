@@ -35,7 +35,6 @@ flowchart TD
   G["ComponentGroup"] --> U["uiType<br/>(group, hidden)"]
   G --> LD["label? / description?"]
   G --> GT["groupType?<br/>(accordion, line, bordered, toggleable, collapsible🛠️)"]
-  G --> GP["groupParams?<br/>(Record&lt;string, unknown&gt;, GroupParams🛠️)"]
   G --> CH["components / componentsOrder?"]
   CH --> GATE["child toggle: gate? 🛠️"]
 
@@ -51,16 +50,12 @@ flowchart TD
 flowchart TD
   CMP["Component"] --> UT["uiType<br/>(number, quantity, select, text, toggle, secret, map, list, hidden)"]
   CMP --> PID{"path | id"}
-  CMP --> TP2["techPreview? 🛠️"]
   CMP --> DS2["dataSource?"]
   DS2 --> PROVIDER["provider<br/>(storageClasses)"]
   CMP --> MOD2["modes?"]
   MOD2 --> FORM_MODE["FormMode<br/>(new, edit, restore, import)"]
   CMP --> FP2["fieldParams"]
   CMP --> VAL2["validation?"]
-
-  classDef planned stroke-dasharray:5 4,stroke:#6c8ebf,stroke-width:1.5px;
-  class TP2 planned;
 ```
 
 - **`path` | `id`** — `path` (`string` | `string[]`) writes to the API; an array is a multi-path (`[0]` is the source, all entries are targets). `id` has no API binding and is used only for validation / CEL.
@@ -393,4 +388,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-18
+- Last updated: 2026-12-29

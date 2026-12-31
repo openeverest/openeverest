@@ -29,9 +29,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/instanceprep"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/instanceprep"
 )
 
 const (
@@ -79,7 +79,7 @@ func (o observation) changedFrom(baseline observation) (outcome, bool) {
 // its own reasons, so a token would match objects that have nothing to do with
 // this field. Two values exhaust a bool, so if neither render moves the
 // provider off its baseline, nothing consumes the field.
-func probeBool(cfg Config, spec *corev1alpha1.ProviderSpec, topology, path string) result {
+func probeBool(cfg Config, spec *oecorev1.ProviderSpec, topology, path string) result {
 	unverifiable := func(detail string, requests []string) result {
 		return result{topology: topology, path: path, outcome: unverified, detail: detail, requests: requests}
 	}
@@ -104,7 +104,7 @@ func probeBool(cfg Config, spec *corev1alpha1.ProviderSpec, topology, path strin
 func probeTopology(
 	t *testing.T,
 	cfg Config,
-	spec *corev1alpha1.ProviderSpec,
+	spec *oecorev1.ProviderSpec,
 	topology string,
 	paths []string,
 ) []result {
@@ -117,7 +117,7 @@ func probeTopology(
 	return results
 }
 
-func probePath(cfg Config, spec *corev1alpha1.ProviderSpec, topology, path string) result {
+func probePath(cfg Config, spec *oecorev1.ProviderSpec, topology, path string) result {
 	failed := func(detail string, requests []string) result {
 		return result{topology: topology, path: path, outcome: unverified, detail: detail, requests: requests}
 	}
@@ -160,7 +160,7 @@ func probePath(cfg Config, spec *corev1alpha1.ProviderSpec, topology, path strin
 // every object the provider applied and every request it made.
 func render(
 	cfg Config,
-	spec *corev1alpha1.ProviderSpec,
+	spec *oecorev1.ProviderSpec,
 	topology, path string,
 	value any,
 ) (observation, error) {
@@ -218,7 +218,7 @@ func render(
 
 func buildScheme(provider ProviderUnderTest) (*runtime.Scheme, error) {
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1alpha1.AddToScheme, corev1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{oecorev1.AddToScheme, corev1.AddToScheme} {
 		if err := add(scheme); err != nil {
 			return nil, err
 		}
@@ -235,10 +235,10 @@ func buildScheme(provider ProviderUnderTest) (*runtime.Scheme, error) {
 // required component, plus whichever optional components the paths address,
 // carrying each non-nil value at its path.
 func buildInstance(
-	spec *corev1alpha1.ProviderSpec,
+	spec *oecorev1.ProviderSpec,
 	providerName, topology string,
 	values map[string]any,
-) (*corev1alpha1.Instance, error) {
+) (*oecorev1.Instance, error) {
 	paths := sortedKeys(values)
 
 	components := map[string]any{}
@@ -254,7 +254,7 @@ func buildInstance(
 	}
 
 	object := map[string]any{
-		"apiVersion": corev1alpha1.GroupVersion.String(),
+		"apiVersion": oecorev1.GroupVersion.String(),
 		"kind":       "Instance",
 		"metadata": map[string]any{
 			"name":      probeName,
@@ -276,7 +276,7 @@ func buildInstance(
 		}
 	}
 
-	instance := &corev1alpha1.Instance{}
+	instance := &oecorev1.Instance{}
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object, instance); err != nil {
 		return nil, fmt.Errorf("building an Instance with %s set: %w", strings.Join(paths, ", "), err)
 	}

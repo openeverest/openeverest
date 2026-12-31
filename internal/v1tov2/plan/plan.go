@@ -37,9 +37,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/backup"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
@@ -49,10 +49,11 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 // Input is what Build plans from.
@@ -124,13 +125,13 @@ type builder struct {
 	providers map[inventory.Engine]*extension
 	pmm       *extension
 	// storages are the v2 BackupStorages, by namespace.
-	backupStorages map[string][]backupv1alpha1.BackupStorage
+	backupStorages map[string][]backupv1.BackupStorage
 	monitored      *monitoring.Result
 	// unmonitored are the databases migrated without their monitoring, by
 	// key, and why: pmm2 for a PMM 2 server, else no monitoring-pmm
 	// release.
 	unmonitored map[string]string
-	instances   map[string]*corev1alpha1.Instance
+	instances   map[string]*oecorev1.Instance
 	notes       []planfile.Note
 	survey      *ledger.Survey
 	serverTLS   string
@@ -176,6 +177,12 @@ func (b *builder) charts(ctx context.Context) error {
 		if len(ext.classes.BackupClasses) == 0 {
 			return fmt.Errorf("chart %s %s installs no BackupClass, which the backups of the databases need",
 				ext.lock.Chart, ext.lock.Version,
+			)
+		}
+		if want, ok := names.ProviderName(string(e)); ok && ext.classes.Provider.Name != want {
+			return fmt.Errorf("chart %s %s installs the Provider %s, not %s, its name in OpenEverest 2: every Instance names its "+
+				"Provider, and adopt would leave the %s databases on a name that GA drops; choose a release of %s that installs %s",
+				ext.lock.Chart, ext.lock.Version, ext.classes.Provider.Name, want, e, ext.lock.Chart, want,
 			)
 		}
 		ext.lock.ProviderName = ext.classes.Provider.Name
@@ -285,11 +292,11 @@ func (b *builder) storages(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b.backupStorages = make(map[string][]backupv1alpha1.BackupStorage)
+	b.backupStorages = make(map[string][]backupv1.BackupStorage)
 	for i := range res.Storages {
 		s := res.Storages[i]
 		b.backupStorages[s.Namespace] = append(b.backupStorages[s.Namespace], s)
-		u, err := toUnstructured(&s, backupv1alpha1.GroupVersion.String(), "BackupStorage")
+		u, err := toUnstructured(&s, backupv1.GroupVersion.String(), "BackupStorage")
 		if err != nil {
 			return err
 		}
@@ -374,7 +381,7 @@ func (b *builder) monitoring(ctx context.Context) error {
 	}
 	b.monitored = res
 	for i := range res.Destinations {
-		u, err := toUnstructured(&res.Destinations[i], monitoringv1alpha1.GroupVersion.String(), "MonitoringDestination")
+		u, err := toUnstructured(&res.Destinations[i], monitoringv1.GroupVersion.String(), "MonitoringDestination")
 		if err != nil {
 			return err
 		}
@@ -416,20 +423,20 @@ func (b *builder) tokenCopies(ctx context.Context, copies []monitoring.TokenCopy
 
 // monitoringClass returns the pmm class of a monitoring-pmm chart, or its
 // first class.
-func monitoringClass(cs []*monitoringv1alpha1.MonitoringClass) *monitoringv1alpha1.MonitoringClass {
+func monitoringClass(cs []*monitoringv1.MonitoringClass) *monitoringv1.MonitoringClass {
 	for _, c := range cs {
 		if c.Name == monitoring.DefaultClassName {
 			return c
 		}
 	}
-	slices.SortFunc(cs, func(a, b *monitoringv1alpha1.MonitoringClass) int { return cmp.Compare(a.Name, b.Name) })
+	slices.SortFunc(cs, func(a, b *monitoringv1.MonitoringClass) int { return cmp.Compare(a.Name, b.Name) })
 	return cs[0]
 }
 
 // databases converts each database into its Instance, and plans its
 // adoption.
 func (b *builder) databases(ctx context.Context) error {
-	b.instances = make(map[string]*corev1alpha1.Instance)
+	b.instances = make(map[string]*oecorev1.Instance)
 	var errs, blocked []error
 	for i := range b.in.Inventory.Databases {
 		db := &b.in.Inventory.Databases[i]
@@ -488,12 +495,12 @@ func (b *builder) database(ctx context.Context, db *inventory.Database) error {
 		inst.Spec.Monitoring = b.monitored.Instances[db.Key()]
 	}
 	b.instances[db.Key()] = inst
-	u, err := toUnstructured(inst, corev1alpha1.GroupVersion.String(), "Instance")
+	u, err := toUnstructured(inst, oecorev1.GroupVersion.String(), "Instance")
 	if err != nil {
 		return err
 	}
 	b.plan.Instances = append(b.plan.Instances, u)
-	dp, err := databasePlan(ctx, b.c, db, inst, b.in.Inventory, b.convertedStorages(db.Namespace))
+	dp, err := databasePlan(ctx, b.c, db, inst, ext.lock.Version, b.in.Inventory, b.convertedStorages(db.Namespace))
 	if err != nil {
 		return err
 	}
@@ -563,11 +570,11 @@ func (b *builder) secretCopies(ctx context.Context, copies []instance.SecretCopy
 
 // backupClass returns the BackupClass of a provider chart, the first by
 // name when it has several.
-func backupClass(cs []*backupv1alpha1.BackupClass) *backupv1alpha1.BackupClass {
+func backupClass(cs []*backupv1.BackupClass) *backupv1.BackupClass {
 	if len(cs) == 0 {
 		return nil
 	}
-	slices.SortFunc(cs, func(a, b *backupv1alpha1.BackupClass) int { return cmp.Compare(a.Name, b.Name) })
+	slices.SortFunc(cs, func(a, b *backupv1.BackupClass) int { return cmp.Compare(a.Name, b.Name) })
 	return cs[0]
 }
 
@@ -596,11 +603,16 @@ func (b *builder) platform(ctx context.Context) error {
 		return err
 	}
 	b.serverTLS = tls
+	var namespace corev1.Namespace
+	if err := b.c.Get(ctx, client.ObjectKey{Name: ns}, &namespace); err != nil {
+		return fmt.Errorf("get the Namespace %s: %w", ns, err)
+	}
+	in.NamespaceUID = namespace.UID
 	secrets := []struct {
 		name string
 		into **corev1.Secret
 	}{
-		{"everest-accounts", &in.Accounts}, {"everest-jwt", &in.JWT}, {"everest-blocklist", &in.Blocklist}, {tls, &in.ServerTLS},
+		{names.V1(names.Accounts), &in.Accounts}, {names.V1(names.JWT), &in.JWT}, {names.V1(names.Blocklist), &in.Blocklist}, {tls, &in.ServerTLS},
 	}
 	for _, s := range secrets {
 		if s.name == "" {
@@ -616,7 +628,7 @@ func (b *builder) platform(ctx context.Context) error {
 	for _, cm := range []struct {
 		name string
 		into **corev1.ConfigMap
-	}{{"everest-settings", &in.Settings}, {"everest-rbac", &in.RBAC}} {
+	}{{names.V1(names.Settings), &in.Settings}, {names.V1(names.RBAC), &in.RBAC}} {
 		var obj corev1.ConfigMap
 		if err := b.c.Get(ctx, client.ObjectKey{Namespace: ns, Name: cm.name}, &obj); err == nil {
 			*cm.into = &obj
@@ -637,18 +649,19 @@ func (b *builder) platform(ctx context.Context) error {
 	}
 	b.notes = append(b.notes, notes(res.Dropped, "dropped")...)
 	b.notes = append(b.notes, notes(res.Changed, "changed")...)
-	values, err := b.droppedValues(ctx)
+	values, err := b.valueNotes(ctx)
 	if err != nil {
 		return err
 	}
-	b.notes = append(b.notes, notes(values, "dropped")...)
+	b.notes = append(b.notes, values...)
 	return nil
 }
 
-// droppedValues returns a note for each value of the main v1 release that
-// switch doesn't carry over to the core chart, as switch prints them, so
-// that the user hears of them before anything changes.
-func (b *builder) droppedValues(ctx context.Context) ([]platform.Note, error) {
+// valueNotes returns a note for each value of the main v1 release that
+// switch doesn't carry over to the core chart, or that the migrated install
+// uses differently, as switch prints them, so that the user hears of them
+// before anything changes.
+func (b *builder) valueNotes(ctx context.Context) ([]planfile.Note, error) {
 	if b.in.Releases == nil {
 		return nil, nil
 	}
@@ -661,8 +674,9 @@ func (b *builder) droppedValues(ctx context.Context) ([]platform.Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	main := b.in.Releases.Main
-	return platform.DroppedValues(main.Namespace+"/"+main.Name, rel.Config), nil
+	release := b.in.Releases.Main.Namespace + "/" + b.in.Releases.Main.Name
+	return append(notes(platform.DroppedValues(release, rel.Config), "dropped"),
+		notes(platform.ChangedValues(release, rel.Config), "changed")...), nil
 }
 
 // ledger reads the v1 objects the migration acts on, and lists the
@@ -710,7 +724,7 @@ func (b *builder) lock(context.Context) error {
 		l.Extensions = []planfile.ChartLock{}
 	}
 	if b.in.Releases != nil {
-		l.V1.Version = b.in.Releases.Main.Version
+		l.V1.Version = b.in.Releases.Main.AppVersion
 		for _, r := range b.in.Releases.All() {
 			l.V1.Releases = append(l.V1.Releases, planfile.V1Release{
 				Name: r.Name, Namespace: r.Namespace, Revision: r.Revision, Chart: r.Chart, Version: r.Version, Record: r.Secret,

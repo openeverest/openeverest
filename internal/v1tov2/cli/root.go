@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package cli is the command line of everest-v1-to-v2, the tool that
+// Package cli is the command line of openeverest-v1-to-v2, the tool that
 // upgrades an OpenEverest v1 installation to v2 in place.
 package cli
 
@@ -43,7 +43,7 @@ import (
 )
 
 // Name is the name of the tool's binary.
-const Name = "everest-v1-to-v2"
+const Name = "openeverest-v1-to-v2"
 
 const defaultNamespace = "everest-system"
 
@@ -163,7 +163,7 @@ type app struct {
 	// pmmVersion asks a PMM server its version.
 	pmmVersion func(context.Context, pmm.Server) (string, error)
 	// portForward forwards a local port to a Service of the cluster.
-	portForward func(context.Context, *rest.Config, client.Reader, service) (string, func(), error)
+	portForward func(context.Context, *rest.Config, client.Reader, service) (*tunnel, error)
 	// resolves reports whether a host name resolves.
 	resolves func(context.Context, string) bool
 	// discover returns what discovers every API group of a cluster.

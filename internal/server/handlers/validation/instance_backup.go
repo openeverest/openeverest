@@ -18,10 +18,10 @@ package validation
 import (
 	"context"
 
-	"github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 )
 
 // ListInstanceBackups proxies the request to the next handler.
-func (h *validateHandler) ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*v1alpha1.BackupList, error) {
+func (h *validateHandler) ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1.BackupList, error) {
 	return h.next.ListInstanceBackups(ctx, cluster, namespace, instance)
 }

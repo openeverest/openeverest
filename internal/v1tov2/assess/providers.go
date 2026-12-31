@@ -36,8 +36,9 @@ const (
 	remedyProviderPinBelowFloor = "Unless you have checked that adoption works with this release, drop the pin. Adoption " +
 		"with it may fail or change the databases."
 	remedyNoProviderRelease = "Wait for a release of %s that meets every rule."
-	remedyMonitoringOff     = "Or turn monitoring off for the database in v1."
-	remedyStorageExpansion  = "v1 can grow the storage when its storage class allows volume expansion."
+	remedyMonitoringOff     = "Or turn monitoring off for the database in v1, or pass --ignore-blocker=" +
+		string(NoMonitoringRelease) + " to plan and the phases after it to migrate the database without its monitoring."
+	remedyStorageExpansion = "v1 can grow the storage when its storage class allows volume expansion."
 )
 
 // ProviderInstallation returns what provider selection needs to know about
@@ -48,7 +49,7 @@ const (
 func ProviderInstallation(inv *inventory.Inventory) providers.Installation {
 	inst := providers.Installation{Engines: make(map[providers.Extension]providers.Engine)}
 	if inv.Release != nil {
-		inst.V1Version = inv.Release.ChartVersion
+		inst.V1Version = inv.Release.AppVersion
 	}
 	for _, e := range inv.EnginesInUse() {
 		if e.OperatorName() == "" {

@@ -223,11 +223,16 @@ func Endpoint(d *Database) string {
 	return svc + "." + d.Namespace + ".svc.cluster.local"
 }
 
-// Credentials returns the database's users Secret.
+// Credentials returns the database's users Secret: the one its cluster
+// reads.
 func (w *Workload) Credentials(ctx context.Context, d *Database) (map[string][]byte, error) {
+	name, err := d.ReadUsersSecret(ctx, w.Cluster.Client)
+	if err != nil {
+		return nil, err
+	}
 	s := &corev1.Secret{}
-	if err := w.Cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, s); err != nil {
-		return nil, fmt.Errorf("get the users Secret of %s: %w", d.Key(), err)
+	if err := w.Cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: name}, s); err != nil {
+		return nil, fmt.Errorf("get the users Secret %s of %s: %w", name, d.Key(), err)
 	}
 	return s.Data, nil
 }

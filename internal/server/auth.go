@@ -29,12 +29,13 @@ import (
 	"github.com/labstack/echo/v4"
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/oidc"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/session"
 	"github.com/openeverest/openeverest/v2/internal/tokenregistry"
-	"github.com/openeverest/openeverest/v2/pkg/accounts"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/oidc"
-	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
 const (
@@ -42,9 +43,15 @@ const (
 
 	// refreshTokenCookieName is the cookie that carries the refresh token when
 	// the client requests cookie delivery.
-	refreshTokenCookieName = "everest_refresh_token"
+	refreshTokenCookieName = "openeverest_refresh_token" //nolint:gosec // a cookie name, not a credential
 	// refreshTokenCookiePath restricts the cookie to the auth endpoints.
 	refreshTokenCookiePath = "/v1/auth"
+
+	// passwordHashWait is how long a login waits for a password hashing
+	// slot before it is answered 503.
+	passwordHashWait = 2 * time.Second
+	// passwordHashRetryAfterSeconds is the Retry-After of that 503.
+	passwordHashRetryAfterSeconds = "2"
 )
 
 // CreateAuthToken issues API tokens (POST /v1/auth/token).
@@ -82,6 +89,11 @@ func (e *EverestServer) handlePasswordGrant(ctx echo.Context, params api.AuthTok
 
 	c := ctx.Request().Context()
 	if err := e.sessionMgr.Authenticate(c, *params.Username, *params.Password); err != nil {
+		// No password was verified, so the attempt neither counts against
+		// the client nor is a failed login.
+		if errors.Is(err, password.ErrBusy) {
+			return e.errPasswordHashingBusy(ctx)
+		}
 		e.attemptsStore.IncreaseTimeout(ctx.RealIP())
 		e.recordAuthEvent(ctx, events.ReasonLoginFailed, *params.Username, err.Error())
 		return sessionErrToHTTPRes(ctx, err)
@@ -159,7 +171,28 @@ func (e *EverestServer) handleRefreshTokenGrant(ctx echo.Context, params api.Aut
 	return e.respondWithTokens(ctx, rec.OwnerSubject, newRefreshToken, fromCookie || useCookieDelivery(params))
 }
 
-// handleTokenExchangeGrant exchanges an OIDC ID token for an Everest-signed access JWT (RFC 8693).
+// handleTokenExchangeGrant exchanges a subject token for an Everest-signed access JWT (RFC 8693).
+// subject_token_type selects how the subject token is verified: an OIDC ID token, or a plugin
+// daemon's projected ServiceAccount token. A token that fails one verification is never tried
+// as the other type.
+func (e *EverestServer) handleTokenExchangeGrant(ctx echo.Context, params api.AuthTokenRequest) error {
+	if params.SubjectTokenType == nil {
+		return ctx.JSON(http.StatusBadRequest, api.Error{
+			Message: new("subject_token_type is required for the token-exchange grant"),
+		})
+	}
+	switch *params.SubjectTokenType {
+	case api.AuthTokenRequestSubjectTokenTypeIdToken:
+		return e.handleIDTokenExchange(ctx, params)
+	case api.AuthTokenRequestSubjectTokenTypeJwt:
+		return e.handleWorkloadTokenExchange(ctx, params)
+	}
+	return ctx.JSON(http.StatusBadRequest, api.Error{
+		Message: new(fmt.Sprintf("Unsupported subject_token_type %q", *params.SubjectTokenType)),
+	})
+}
+
+// handleIDTokenExchange exchanges an OIDC ID token for an Everest-signed access JWT.
 //
 // Only ID tokens issued to the Everest client are accepted (see oidc.IDTokenVerifier). Access
 // tokens are rejected: neither a JWT access token nor the provider's UserInfo endpoint proves that
@@ -168,7 +201,7 @@ func (e *EverestServer) handleRefreshTokenGrant(ctx echo.Context, params api.Aut
 // No refresh token is issued: the client renews its IdP session and exchanges the new ID token
 // instead. Because only recently issued ID tokens are accepted, a user disabled in the IdP keeps
 // API access for at most that freshness window plus the access JWT TTL.
-func (e *EverestServer) handleTokenExchangeGrant(ctx echo.Context, params api.AuthTokenRequest) error {
+func (e *EverestServer) handleIDTokenExchange(ctx echo.Context, params api.AuthTokenRequest) error {
 	if e.ssoTokenVerifier == nil {
 		return ctx.JSON(http.StatusBadRequest, api.Error{
 			Message: new("OIDC is not configured"),
@@ -186,12 +219,6 @@ func (e *EverestServer) handleTokenExchangeGrant(ctx echo.Context, params api.Au
 			Message: new("subject_token is required for the token-exchange grant"),
 		})
 	}
-	if params.SubjectTokenType == nil || *params.SubjectTokenType != api.AuthTokenRequestSubjectTokenTypeIdToken {
-		return ctx.JSON(http.StatusBadRequest, api.Error{
-			Message: new(fmt.Sprintf("subject_token_type must be %q", api.AuthTokenRequestSubjectTokenTypeIdToken)),
-		})
-	}
-
 	identity, err := e.ssoTokenVerifier.Verify(*params.SubjectToken)
 	if err != nil {
 		e.l.Debugf("SSO token exchange failed: %v", err)
@@ -357,6 +384,18 @@ func errInternalTokenIssue(ctx echo.Context) error {
 func errFailedLogout(ctx echo.Context) error {
 	return ctx.JSON(http.StatusInternalServerError, api.Error{
 		Message: pointer.To("Failed to logout user"),
+	})
+}
+
+// errPasswordHashingBusy answers a login that found no password hashing
+// slot in time with a 503 and Retry-After.
+func (e *EverestServer) errPasswordHashingBusy(ctx echo.Context) error {
+	if e.metrics != nil {
+		e.metrics.loginsThrottled.Inc()
+	}
+	ctx.Response().Header().Set("Retry-After", passwordHashRetryAfterSeconds)
+	return ctx.JSON(http.StatusServiceUnavailable, api.Error{
+		Message: new("Too many logins in progress; retry after " + passwordHashRetryAfterSeconds + "s"),
 	})
 }
 

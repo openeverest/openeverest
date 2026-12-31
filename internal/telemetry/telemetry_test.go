@@ -37,11 +37,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	oecommon "github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/inventory"
 )
 
@@ -173,6 +174,19 @@ func TestRunnerAddsUpEverySource(t *testing.T) {
 	assert.Equal(t, "1", report["providers_distinct"])
 	assert.Equal(t, "2", report["provider.valkey.instances"])
 	assert.Equal(t, "3", report["provider.custom.instances"])
+	assert.Equal(t, OriginFresh, report["install_origin"], "an installation without an origin is fresh")
+}
+
+// TestInstallOrigin checks that a heartbeat says whether the installation
+// was migrated from v1, by the label openeverest-v1-to-v2 sets on the
+// system Namespace at switch.
+func TestInstallOrigin(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, OriginV1, OriginOf(map[string]string{oecommon.OriginLabel: oecommon.OriginV1}))
+	assert.Equal(t, OriginFresh, OriginOf(map[string]string{oecommon.OriginLabel: "v3"}))
+	assert.Equal(t, OriginFresh, OriginOf(nil))
+	assert.Equal(t, OriginV1, NewReport(Installation{Origin: OriginV1}, inventory.Fleet{})["install_origin"])
+	assert.Equal(t, OriginFresh, NewReport(Installation{Origin: OriginFresh}, inventory.Fleet{})["install_origin"])
 }
 
 func TestRunnerSendsNothingWithoutSummaries(t *testing.T) {
@@ -199,33 +213,29 @@ func TestReportCarriesNoUserChosenNames(t *testing.T) {
 
 	s := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(s))
-	utilruntime.Must(corev1alpha1.AddToScheme(s))
-	utilruntime.Must(extensionsv1alpha1.AddToScheme(s))
-	utilruntime.Must(backupv1alpha1.AddToScheme(s))
-	utilruntime.Must(monitoringv1alpha1.AddToScheme(s))
+	utilruntime.Must(oecorev1.AddToScheme(s))
+	utilruntime.Must(extensionsv1.AddToScheme(s))
+	utilruntime.Must(backupv1.AddToScheme(s))
+	utilruntime.Must(monitoringv1.AddToScheme(s))
 
 	const secret = "acme-secret"
 	objects := []client.Object{
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: types.UID("cluster-uid")}},
-		&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: secret + "-provider"}},
-		&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "valkey"}},
-		&extensionsv1alpha1.Plugin{ObjectMeta: metav1.ObjectMeta{Name: secret + "-plugin"}},
-		&extensionsv1alpha1.InstalledExtension{
-			ObjectMeta: metav1.ObjectMeta{Name: secret + "-ext"},
-			Spec:       extensionsv1alpha1.InstalledExtensionSpec{Type: extensionsv1alpha1.InstalledExtensionTypeProvider, CatalogID: secret + "-catalog"},
-		},
-		&corev1alpha1.Instance{
+		&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: secret + "-provider"}},
+		&oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "valkey"}},
+		&extensionsv1.Plugin{ObjectMeta: metav1.ObjectMeta{Name: secret + "-plugin"}},
+		&oecorev1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: secret + "-db", Namespace: secret + "-ns"},
-			Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: secret + "-provider"}},
+			Spec:       oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: secret + "-provider"}},
 		},
-		&corev1alpha1.Instance{
+		&oecorev1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: secret + "-cache", Namespace: secret + "-ns"},
-			Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "valkey"}},
+			Spec:       oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "valkey"}},
 		},
-		&backupv1alpha1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: secret + "-bucket", Namespace: secret + "-ns"}},
-		&monitoringv1alpha1.MonitoringDestination{ObjectMeta: metav1.ObjectMeta{Name: secret + "-grafana", Namespace: secret + "-ns"}},
-		&monitoringv1alpha1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Name: secret + "-monitoring"}},
-		&monitoringv1alpha1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Name: "victoriametrics"}},
+		&backupv1.BackupStorage{ObjectMeta: metav1.ObjectMeta{Name: secret + "-bucket", Namespace: secret + "-ns"}},
+		&monitoringv1.MonitoringDestination{ObjectMeta: metav1.ObjectMeta{Name: secret + "-grafana", Namespace: secret + "-ns"}},
+		&monitoringv1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Name: secret + "-monitoring"}},
+		&monitoringv1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Name: "victoriametrics"}},
 	}
 	reader := fake.NewClientBuilder().WithScheme(s).WithObjects(objects...).Build()
 	transport := &recordingTransport{}
@@ -267,10 +277,10 @@ func (r *pagingReader) List(_ context.Context, list client.ObjectList, opts ...c
 	if o.Continue != "" {
 		page = int(o.Continue[0] - '0')
 	}
-	l := list.(*corev1alpha1.InstanceList) //nolint:forcetypeassert
+	l := list.(*oecorev1.InstanceList) //nolint:forcetypeassert
 	l.Items = l.Items[:0]
 	for _, name := range r.pages[page] {
-		l.Items = append(l.Items, corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: name}})
+		l.Items = append(l.Items, oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: name}})
 	}
 	l.Continue = ""
 	if page+1 < len(r.pages) {
@@ -283,7 +293,7 @@ func TestPagedReaderKeepsEveryPage(t *testing.T) {
 	t.Parallel()
 
 	src := &pagingReader{pages: [][]string{{"a", "b"}, {"c", "d"}, {"e"}}}
-	var list corev1alpha1.InstanceList
+	var list oecorev1.InstanceList
 
 	require.NoError(t, pagedReader{Reader: src, pageSize: 2}.List(context.Background(), &list))
 

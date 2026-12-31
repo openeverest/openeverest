@@ -30,20 +30,20 @@ func TestParseFileChanges(t *testing.T) {
 	t.Parallel()
 
 	got, err := parseFileChanges(strings.NewReader(
-		"A\tcontract/releases/2.1.0.yaml\n" +
-			"R100\tcontract/releases/a.yaml\tcontract/releases/b.yaml\n" +
-			"modified\tcontract/releases/2.0.0.yaml\n" +
-			"renamed\tcontract/releases/c.yaml\tcontract/releases/d.yaml\n" +
+		"A\tapi/contract/releases/2.1.0.yaml\n" +
+			"R100\tapi/contract/releases/a.yaml\tapi/contract/releases/b.yaml\n" +
+			"modified\tapi/contract/releases/2.0.0.yaml\n" +
+			"renamed\tapi/contract/releases/c.yaml\tapi/contract/releases/d.yaml\n" +
 			"unchanged\tREADME.md\n\n" +
-			"removed\tcontract/releases/2.0.1.yaml\n",
+			"removed\tapi/contract/releases/2.0.1.yaml\n",
 	))
 	require.NoError(t, err)
 	assert.Equal(t, []fileChange{
-		{status: 'A', path: "contract/releases/2.1.0.yaml"},
-		{status: 'R', from: "contract/releases/a.yaml", path: "contract/releases/b.yaml"},
-		{status: 'M', path: "contract/releases/2.0.0.yaml"},
-		{status: 'R', from: "contract/releases/c.yaml", path: "contract/releases/d.yaml"},
-		{status: 'D', path: "contract/releases/2.0.1.yaml"},
+		{status: 'A', path: "api/contract/releases/2.1.0.yaml"},
+		{status: 'R', from: "api/contract/releases/a.yaml", path: "api/contract/releases/b.yaml", identical: true},
+		{status: 'M', path: "api/contract/releases/2.0.0.yaml"},
+		{status: 'R', from: "api/contract/releases/c.yaml", path: "api/contract/releases/d.yaml"},
+		{status: 'D', path: "api/contract/releases/2.0.1.yaml"},
 	}, got,
 	)
 
@@ -122,17 +122,17 @@ func TestCheckRecords(t *testing.T) {
 			wantErr: "minContractVersion, type, upgradableFrom differ from the record v2.1.0 carries",
 		},
 		{name: "comments edited", record: "# Comments are not fields.\n" + tagged, changes: []string{modified}},
-		{name: "deleted", record: tagged, changes: []string{"D\t" + recordPath("2.0.0")}, wantErr: "contract/releases/2.0.0.yaml: deleted; a release record is never deleted"},
+		{name: "deleted", record: tagged, changes: []string{"D\t" + recordPath("2.0.0")}, wantErr: "api/contract/releases/2.0.0.yaml: deleted; a release record is never deleted"},
 		{
 			name:    "renamed",
 			record:  tagged,
 			changes: []string{"R098\t" + recordPath("2.0.0") + "\t" + recordPath("2.1.0")},
-			wantErr: "contract/releases/2.0.0.yaml: renamed to contract/releases/2.1.0.yaml; a release record is never renamed",
+			wantErr: "api/contract/releases/2.0.0.yaml: renamed to api/contract/releases/2.1.0.yaml; a release record is never renamed",
 		},
 		{name: "type changed", record: tagged, changes: []string{"T\t" + recordPath("2.1.0")}, wantErr: "its type changed"},
-		{name: "not a record", record: tagged, changes: []string{"A\tcontract/releases/README.md"}, wantErr: "contract/releases holds only release records"},
-		{name: "a Go file", record: tagged, changes: []string{"A\tcontract/releases/x.go"}, wantErr: "contract/releases holds only release records"},
-		{name: "outside the records", record: tagged, changes: []string{"M\tcontract/VERSION", "D\tcontract/CHANGES"}},
+		{name: "not a record", record: tagged, changes: []string{"A\tapi/contract/releases/README.md"}, wantErr: "api/contract/releases holds only release records"},
+		{name: "a Go file", record: tagged, changes: []string{"A\tapi/contract/releases/x.go"}, wantErr: "api/contract/releases holds only release records"},
+		{name: "outside the records", record: tagged, changes: []string{"M\tapi/contract/VERSION", "D\tapi/contract/CHANGES"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -208,9 +208,19 @@ func TestCheckRecordsSeed(t *testing.T) {
 	assert.Contains(t, notices, "no tag carries the record of the seed release, so only later changes to it are checked")
 
 	_, _, err = checkRecords(t, root, "M\t"+seed)
-	require.ErrorContains(t, err, "contract/releases/2.0.0-alpha.1.yaml: modified; the record of the seed release is never modified once merged")
+	require.ErrorContains(t, err, "api/contract/releases/2.0.0-alpha.1.yaml: modified; the record of the seed release is never modified once merged")
 	_, _, err = checkRecords(t, root, "D\t"+seed)
 	require.ErrorContains(t, err, "deleted")
+
+	// The move of the records into the api module keeps the seed, unless
+	// it changes on the way.
+	legacy := "contract/releases/" + seedVersion + ".yaml"
+	_, _, err = checkRecords(t, root, "R100\t"+legacy+"\t"+seed)
+	require.NoError(t, err)
+	_, _, err = checkRecords(t, root, "R090\t"+legacy+"\t"+seed)
+	require.ErrorContains(t, err, "modified; the record of the seed release is never modified once merged")
+	_, _, err = checkRecords(t, root, "R100\tapi/contract/releases/2.0.0-alpha.0.yaml\t"+seed)
+	require.ErrorContains(t, err, "a release record is never renamed")
 }
 
 // TestCheckAllRecords checks -all, which checks every record as it is, for

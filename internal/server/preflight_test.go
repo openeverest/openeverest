@@ -40,19 +40,21 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers/preflight"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/inflight"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
-// preflightPolicy grants alice everything, bob only reading instances, and
-// carol creating instances without the objects an instance may refer to.
+// preflightPolicy grants alice everything, bob only reading instances,
+// carol creating instances without the objects an instance may refer to,
+// and dave what carol has, the monitoring destination pmm and reading, but
+// not using, the Secret creds.
 const preflightPolicy = `p, role:admin, *, *, *
 p, role:admin, *, *, */*
 p, role:admin, *, *, */*/*
@@ -60,7 +62,11 @@ g, alice, role:admin
 p, role:reader, instances, read, main/*/*
 g, bob, role:reader
 p, role:creator, instances, create, main/ns/*
-g, carol, role:creator`
+g, carol, role:creator
+p, role:secret-reader, monitoring-destinations, read, main/ns/pmm
+p, role:secret-reader, secrets, read, main/ns/creds
+g, dave, role:creator
+g, dave, role:secret-reader`
 
 // heldInstance is the instance whose read the fixture holds until released.
 const heldInstance = "held"
@@ -389,6 +395,17 @@ func TestAuthorizationDryRunDenied(t *testing.T) {
 			wantSeries: []string{"ReferenceNotPermitted,createInstance,none,true"},
 		},
 		{
+			// read returns no Secret data, so the dry run, like the write,
+			// needs use on the user secret.
+			name:       "a readable user secret still needs use",
+			user:       "dave",
+			target:     instances + "?dryRun=Authorization",
+			body:       partial,
+			wantCode:   http.StatusForbidden,
+			wantCauses: []string{"spec.userSecretRef.name"},
+			wantSeries: []string{"ReferenceNotPermitted,createInstance,none,true"},
+		},
+		{
 			name:     "the same body is not a valid write",
 			user:     "carol",
 			target:   instances + "?dryRun=All",
@@ -555,7 +572,7 @@ func TestServerChainStopsAuthorizationDryRuns(t *testing.T) {
 			authorizer, err := rbac.NewAuthorizer(t.Context(), kc, log)
 			require.NoError(t, err)
 			e := &EverestServer{l: log, authorizer: authorizer}
-			require.NoError(t, e.setupHandlers(log, kc, ""))
+			require.NoError(t, e.setupHandlers(log, kc))
 
 			claims := jwt.MapClaims{"sub": "alice", "iss": session.SessionManagerClaimsIssuer}
 			require.NoError(t, e.handler.DeleteConfigMap(tt.ctx(withToken(t.Context(), claims)), "main", "ns", "settings"))

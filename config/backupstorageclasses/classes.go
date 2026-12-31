@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Package backupstorageclasses embeds the built-in BackupStorageClasses as
-// make gen writes them, contract version stamped, so the controller can
+// make generate writes them, contract version stamped, so the controller can
 // apply them where the installer cannot ship them, such as an OLM bundle.
 package backupstorageclasses
 

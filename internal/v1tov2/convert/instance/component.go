@@ -22,11 +22,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blang/semver/v4"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // parameterConfiguration is the parameter the providers take a component's
@@ -38,7 +42,7 @@ const parameterConfiguration = "configuration"
 type component struct {
 	c      *converter
 	name   string
-	spec   corev1alpha1.ComponentSpec
+	spec   oecorev1.ComponentSpec
 	params map[string]any
 	err    error
 }
@@ -87,26 +91,32 @@ func (b *component) replicas(m map[string]any, path, key string, def int32) *com
 	return b
 }
 
-// resources copies path.resources.
+// resources copies path.resources. Where the cluster sets none, the
+// component runs without limits or requests, which unlimited writes down.
 func (b *component) resources(m map[string]any, path string) *component {
 	if b.err != nil {
 		return b
 	}
-	raw := object(m, "resources")
-	if len(raw) == 0 {
-		return b
-	}
 	rr := &corev1.ResourceRequirements{}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, rr); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object(m, "resources"), rr); err != nil {
 		b.err = fmt.Errorf("%s.resources: %w", path, err)
 		return b
 	}
+	b.c.source(b.name, "resources", path+".resources")
 	if len(rr.Limits) == 0 && len(rr.Requests) == 0 {
+		b.unlimited()
 		return b
 	}
 	b.spec.Resources = rr
-	b.c.source(b.name, "resources", path+".resources")
 	return b
+}
+
+// unlimited sets the resources of a component that runs without limits or
+// requests to {}. The providers read {} as they read unset resources, as no
+// limits (spec 015, D-7), but {} says so in the Instance, as every value the
+// conversion writes does.
+func (b *component) unlimited() {
+	b.spec.Resources = &corev1.ResourceRequirements{}
 }
 
 // storage copies the size and class of the persistent volume claim pvc at
@@ -130,7 +140,7 @@ func (b *component) storage(pvc map[string]any, path string) *component {
 		b.err = fmt.Errorf("%s.resources.requests.storage is not set", path)
 		return b
 	}
-	b.spec.Storage = &corev1alpha1.Storage{Size: size, StorageClass: claim.StorageClassName}
+	b.spec.Storage = &oecorev1.Storage{Size: size, StorageClass: claim.StorageClassName}
 	b.c.source(b.name, "storage", path)
 	return b
 }
@@ -168,7 +178,7 @@ func (b *component) affinity(affinity *corev1.Affinity, path string) *component 
 		return b
 	}
 	if b.spec.SchedulingPolicy == nil {
-		b.spec.SchedulingPolicy = &commonv1alpha1.SchedulingPolicy{}
+		b.spec.SchedulingPolicy = &commonv1.SchedulingPolicy{}
 	}
 	b.spec.SchedulingPolicy.Affinity = affinity
 	b.c.source(b.name, "schedulingPolicy", path)
@@ -177,9 +187,12 @@ func (b *component) affinity(affinity *corev1.Affinity, path string) *component 
 
 // perconaAffinity copies the advanced affinity of a PXC or PSMDB component at
 // path. Without one, the operators keep the pods apart by an anti-affinity
-// topology key, kubernetes.io/hostname by default, and the provider uses def;
-// a difference is reported.
-func (b *component) perconaAffinity(m map[string]any, path, def string) *component {
+// topology key, kubernetes.io/hostname by default. A provider release with a
+// default of its own gets that anti-affinity written out (operatorAffinity);
+// an earlier one uses def, and a difference is reported. podLabels are the
+// labels the operator selects the component's pods by, for a release that
+// doesn't fill in label selectors.
+func (b *component) perconaAffinity(m map[string]any, path, def string, podLabels map[string]string) *component {
 	if b.err != nil {
 		return b
 	}
@@ -188,10 +201,21 @@ func (b *component) perconaAffinity(m map[string]any, path, def string) *compone
 		b.err = fmt.Errorf("%s.affinity.advanced: %w", path, err)
 		return b
 	}
+	s := b.c.scheduling()
 	if advanced != nil {
-		return b.affinity(advanced, path+".affinity.advanced")
+		field := path + ".affinity.advanced"
+		if s.FillsSelectors && hasTermWithoutSelector(advanced) {
+			b.c.changedf(b.c.crRef, field,
+				"a pod (anti-)affinity term without a label selector selects no pods, and provider %s gives it the %s pods' labels, so the term applies to them",
+				b.c.provider.Name, b.name,
+			)
+		}
+		return b.affinity(advanced, field)
 	}
 	key := cmp.Or(str(m, "affinity", "antiAffinityTopologyKey"), corev1.LabelHostname)
+	if s.OwnDefault {
+		return b.operatorAffinity(b.c.operatorTopologyKey(key), path+".affinity", s, podLabels)
+	}
 	if key == def {
 		return b
 	}
@@ -210,6 +234,86 @@ func (b *component) perconaAffinity(m map[string]any, path, def string) *compone
 	return b
 }
 
+// operatorAffinity writes out the affinity the operator gives the pods for
+// the anti-affinity topology key, from the field at path: none for "none",
+// otherwise a required anti-affinity among the component's pods. The
+// provider release s would give a component without a schedulingPolicy an
+// affinity of its own, so the policy says the operator's explicitly: {} for
+// none, which the release renders as the operator's "none". The term selects
+// the pods by podLabels, or by none when s fills in the component's own.
+func (b *component) operatorAffinity(key, path string, s providers.Scheduling, podLabels map[string]string) *component {
+	b.c.operatorAffinity[b.name] = true
+	if key == affinityOff {
+		b.spec.SchedulingPolicy = &commonv1.SchedulingPolicy{}
+		b.c.source(b.name, "schedulingPolicy", path)
+		return b
+	}
+	term := corev1.PodAffinityTerm{TopologyKey: key}
+	if !s.FillsSelectors {
+		if len(podLabels) == 0 {
+			b.err = fmt.Errorf("%s: provider %s needs a label selector for the operator's anti-affinity, which the conversion doesn't know for the %s", path, b.c.provider.Name, b.name)
+			return b
+		}
+		term.LabelSelector = &metav1.LabelSelector{MatchLabels: podLabels}
+	}
+	return b.affinity(&corev1.Affinity{
+		PodAntiAffinity: &corev1.PodAntiAffinity{RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{term}},
+	}, path)
+}
+
+// hasTermWithoutSelector reports whether a pod affinity or anti-affinity term
+// of affinity has no label selector.
+func hasTermWithoutSelector(affinity *corev1.Affinity) bool {
+	var terms []corev1.PodAffinityTerm
+	if a := affinity.PodAffinity; a != nil {
+		terms = append(terms, a.RequiredDuringSchedulingIgnoredDuringExecution...)
+		for _, w := range a.PreferredDuringSchedulingIgnoredDuringExecution {
+			terms = append(terms, w.PodAffinityTerm)
+		}
+	}
+	if a := affinity.PodAntiAffinity; a != nil {
+		terms = append(terms, a.RequiredDuringSchedulingIgnoredDuringExecution...)
+		for _, w := range a.PreferredDuringSchedulingIgnoredDuringExecution {
+			terms = append(terms, w.PodAffinityTerm)
+		}
+	}
+	return slices.ContainsFunc(terms, func(t corev1.PodAffinityTerm) bool { return t.LabelSelector == nil })
+}
+
+// scheduling returns what the provider release does with a component's
+// schedulingPolicy.
+func (c *converter) scheduling() providers.Scheduling {
+	_, version := c.providerRelease()
+	return providers.SchedulingAt(providers.Extension(c.db.Engine), version)
+}
+
+// operatorTopologyKey returns the topology key the operator keeps the pods
+// apart by for the key the custom resource sets: kubernetes.io/hostname for
+// one it doesn't take, as its defaults do (reconcileAffinityOpts).
+func (c *converter) operatorTopologyKey(key string) string {
+	valid := []string{affinityOff, corev1.LabelHostname, corev1.LabelTopologyZone, corev1.LabelTopologyRegion}
+	switch {
+	case c.db.Engine == inventory.EnginePXC:
+		valid = append(valid, corev1.LabelFailureDomainBetaZone, corev1.LabelFailureDomainBetaRegion)
+	case c.db.Engine == inventory.EnginePSMDB && crVersionBefore(str(c.cr, "spec", "crVersion"), "1.16.0"):
+		valid = []string{affinityOff, corev1.LabelHostname, corev1.LabelFailureDomainBetaZone, corev1.LabelFailureDomainBetaRegion}
+	}
+	if slices.Contains(valid, key) {
+		return key
+	}
+	return corev1.LabelHostname
+}
+
+// crVersionBefore reports whether crVersion, a custom resource's
+// spec.crVersion, is a version before v. One that isn't a version is not.
+func crVersionBefore(crVersion, v string) bool {
+	got, err := semver.ParseTolerant(crVersion)
+	if err != nil {
+		return false
+	}
+	return got.LT(semver.MustParse(v))
+}
+
 // image records the image the component runs, from the field at path.
 func (b *component) image(image, path string) *component {
 	b.c.images = append(b.c.images, liveImage{component: b.name, field: path, image: image})
@@ -218,12 +322,12 @@ func (b *component) image(image, path string) *component {
 
 // serviceOf reads a Percona expose spec. The Percona Operator for MongoDB
 // also reads the deprecated exposeType and serviceAnnotations.
-func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
+func serviceOf(expose map[string]any) (*oecorev1.Service, error) {
 	t := firstString(expose, "type", "exposeType")
 	if t == "" {
 		return nil, nil //nolint:nilnil // no Service type: the provider's default
 	}
-	svc := &corev1alpha1.Service{ServiceType: corev1.ServiceType(t)}
+	svc := &oecorev1.Service{Type: corev1.ServiceType(t)}
 	for _, key := range []string{"annotations", "serviceAnnotations"} {
 		annotations, err := stringMap(expose, key)
 		if err != nil {
@@ -239,7 +343,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 		return nil, err
 	}
 	if len(ranges) > 0 {
-		svc.LoadBalancerService = &corev1alpha1.LoadBalancerService{SourceRanges: ranges}
+		svc.LoadBalancerSourceRanges = ranges
 	}
 	return svc, nil
 }
