@@ -41,14 +41,11 @@ vi.mock('hooks/api/self-access-reviews', () => ({
 const schedule = { name: 'daily', cron: '0 2 * * *', enabled: true };
 const storageRef = { name: 's1' };
 
-// Returns spec.backup as written to the Instance.
-const deleteSchedule = (pitr?: { enabled: boolean }) => {
+const renderList = (storages: Parameters<typeof buildBackupInstance>[0]) =>
   render(
     <ScheduleModalContext.Provider
       value={{
-        instance: buildBackupInstance([
-          { storageRef, schedules: [schedule], pitr },
-        ]),
+        instance: buildBackupInstance(storages),
         mode: WizardMode.New,
         setMode: vi.fn(),
         selectedScheduleName: '',
@@ -62,6 +59,10 @@ const deleteSchedule = (pitr?: { enabled: boolean }) => {
       <ScheduledBackupsList />
     </ScheduleModalContext.Provider>
   );
+
+// Returns spec.backup as written to the Instance.
+const deleteSchedule = (pitr?: { enabled: boolean }) => {
+  renderList([{ storageRef, schedules: [schedule], pitr }]);
   fireEvent.click(screen.getByTestId('delete-schedule-button'));
   const notice = screen.queryByTestId('storage-removal-notice')?.textContent;
   fireEvent.click(screen.getByTestId('confirm-dialog-delete'));
@@ -95,4 +96,32 @@ describe('ScheduledBackupsList: deleting the last schedule of a storage', () => 
     expect(backup?.storages).toEqual([{ storageRef, schedules: [], pitr }]);
     expect(notice).toBeUndefined();
   });
+});
+
+describe('ScheduledBackupsList: describing a schedule', () => {
+  beforeEach(() => {
+    backupsList.mockReturnValue({ data: [] });
+  });
+
+  it.each([
+    ['15 * * * *', 'Every hour at minute 15'],
+    ['0 2 * * *', 'Daily at 2:00 AM'],
+    ['0 2 * * 1', 'Weekly on Mondays at 2:00 AM'],
+    ['0 2 1 * *', 'Monthly on day 1 at 2:00 AM'],
+  ])('describes the schedule %s', (cron, text) => {
+    renderList([{ storageRef, schedules: [{ ...schedule, cron }] }]);
+
+    expect(screen.getByTestId(`schedule-${cron}-text`)).toHaveTextContent(text);
+  });
+
+  it.each(['0 2 1 1 *', '0 */6 * * *', '*/15 * * * *', '0 2 * * 1-5'])(
+    'shows the cron itself when the form has no schedule type for %s',
+    (cron) => {
+      renderList([{ storageRef, schedules: [{ ...schedule, cron }] }]);
+
+      expect(screen.getByTestId(`schedule-${cron}-text`)).toHaveTextContent(
+        `Custom schedule: ${cron}`
+      );
+    }
+  );
 });

@@ -99,8 +99,10 @@ const getSelectedTime = (
   return TimeValue.hours;
 };
 
+const getCronParts = (cron: string) => cron.trim().split(/\s+/);
+
 export const getFormValuesFromCronExpression = (cron: string) => {
-  const parts = cron.replace(/\s+/g, ' ').trim().split(' ');
+  const parts = getCronParts(cron);
 
   if (parts.length !== 5) {
     return TIME_SELECTION_DEFAULTS;
@@ -138,4 +140,20 @@ export const getFormValuesFromCronExpression = (cron: string) => {
       cronObj.dayOfWeek
     ),
   };
+};
+
+// The form values fall back to defaults for the parts they can't hold, so a
+// cron the form can represent is one that survives the round trip.
+export const canFormRepresentCron = (cron: string): boolean => {
+  const formValues = getFormValuesFromCronExpression(cron);
+
+  if (formValues.selectedTime === TimeValue.weeks && !formValues.weekDay) {
+    return false;
+  }
+
+  const cronWithoutZeroPadding = getCronParts(cron)
+    .map((part) => part.replace(/^0+(?=\d+$)/, ''))
+    .join(' ');
+
+  return getCronExpressionFromFormValues(formValues) === cronWithoutZeroPadding;
 };

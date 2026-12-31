@@ -54,4 +54,31 @@ describe('PreviewBackupSection', () => {
     expect(screen.getByText('No backup schedules')).toBeInTheDocument();
     expect(screen.queryByText(/PITR/)).not.toBeInTheDocument();
   });
+
+  it('shows the cron of a schedule the form has no type for', () => {
+    const withCustomSchedule = {
+      ...pitrOnly,
+      backup: {
+        ...pitrOnly.backup,
+        schedules: [
+          {
+            name: 'every-6-hours',
+            enabled: true,
+            cron: '0 */6 * * *',
+            storageName: 'bs-team-a',
+          },
+        ],
+      },
+    };
+
+    render(
+      <TestWrapper>
+        <PreviewBackupSection {...withCustomSchedule} />
+      </TestWrapper>
+    );
+
+    expect(
+      screen.getByText('Custom schedule: 0 */6 * * * → bs-team-a')
+    ).toBeInTheDocument();
+  });
 });
