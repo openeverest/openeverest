@@ -616,6 +616,7 @@ func (p *pass) withdrawBackupVerdict() {
 		oecorev1.ReasonBackupClassPending,
 		controller.LimitsExceededReason,
 		controller.PITRConfigInvalidReason,
+		controller.ScheduleParametersInvalidReason,
 	}
 	if slices.Contains(issued, c.Reason) {
 		meta.RemoveStatusCondition(&p.in.Status.Conditions, oecorev1.ConditionBackupConfigured)

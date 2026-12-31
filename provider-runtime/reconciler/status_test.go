@@ -755,6 +755,54 @@ func TestReconcile_BackupConfiguration(t *testing.T) {
 		assert.Empty(t, got.Status.Backup.Storages[0].Location)
 	})
 
+	t.Run("a corrected schedule schema verdict is withdrawn when Sync waits", func(t *testing.T) {
+		t.Parallel()
+		p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
+		in := instance("s3-prod")
+		in.Spec.Backup.Storages[0].Schedules = []oecorev1.InstanceBackupSchedule{{
+			Name: "nightly", Enabled: true, Cron: "0 0 * * *",
+			Parameters: &runtime.RawExtension{Raw: []byte(`{"type":"invalid"}`)},
+		}}
+		bc := class(1)
+		bc.Spec.ParametersSchema.OpenAPIV3Schema = &apiextensionsv1.JSONSchemaProps{
+			Type:     "object",
+			Required: []string{"type"},
+			Properties: map[string]apiextensionsv1.JSONSchemaProps{
+				"type": {
+					Type: "string",
+					Enum: []apiextensionsv1.JSON{{Raw: []byte(`"full"`)}},
+				},
+			},
+		}
+		p.references = func(c *controller.Context) (field.ErrorList, error) {
+			require.False(t, c.BackupClassConfigurationUsable())
+			return field.ErrorList{field.Invalid(
+				field.NewPath("spec", "backup", "storages").Index(0).Child("schedules").Index(0).Child("parameters"),
+				"invalid", "does not match the BackupClass schema",
+			)}, nil
+		}
+		st := newStatusTest(t, p, readyTestProviderObject(), in, bc, testBackupStorageClass(), storage("s3-prod"))
+
+		got, _ := st.pass()
+		requireCondition(t, got, oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, controller.ScheduleParametersInvalidReason)
+
+		current := &oecorev1.Instance{}
+		require.NoError(t, st.r.Get(t.Context(), client.ObjectKeyFromObject(in), current))
+		current.Spec.Backup.Storages[0].Schedules[0].Parameters = &runtime.RawExtension{Raw: []byte(`{"type":"full"}`)}
+		require.NoError(t, st.r.Update(t.Context(), current))
+		p.references = func(c *controller.Context) (field.ErrorList, error) {
+			require.True(t, c.BackupClassConfigurationUsable())
+			return nil, nil
+		}
+		p.syncErr = controller.WaitFor("waiting for the operator")
+
+		got, _ = st.pass()
+
+		assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, oecorev1.ConditionBackupConfigured))
+		assert.Equal(t, 2, p.syncs)
+		assert.Equal(t, 1, p.statuses, "the waiting Sync does not reach Status")
+	})
+
 	t.Run("unrelated reference errors still block reconciliation", func(t *testing.T) {
 		t.Parallel()
 		p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
