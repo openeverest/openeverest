@@ -22,7 +22,12 @@ import {
   getRestoresListQueryKey,
   useCreateInstanceRestore,
 } from 'hooks/api/restores/useInstanceRestores';
+import {
+  isOperationReviewAvailable,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 import { BackupStatus } from 'shared-types/backups.types';
 import {
   defaultValues,
@@ -63,30 +68,71 @@ export const useRestoreDbModal = ({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  const { data: backups = [], isLoading } = useBackupsList(
+  const { data: backups = [], isLoading: isBackupsLoading } = useBackupsList(
     clusterName,
     namespace,
     instanceName,
     { enabled: !!instanceName }
   );
 
-  const { data: instance } = useDbInstance(namespace, instanceName, {
-    enabled: !!instanceName,
-  });
+  const { data: instance, isLoading: isInstanceLoading } = useDbInstance(
+    namespace,
+    instanceName,
+    {
+      enabled: !!instanceName,
+    }
+  );
 
-  // PITR is offered — for both in-place restore and clone-to-new-DB — only once
-  // the source instance's provider has reported a restorable window in status;
-  // otherwise the option stays disabled.
-  const pitrStorages = useMemo<RestorePitrStorageOption[]>(
+  // PITR candidates come from instance status. The backend still authorizes
+  // backup-storages:read at restore time (#3310), so the UI must hide storages
+  // the caller cannot read before they submit (#3470).
+  const pitrCandidateStorages = useMemo(
     () =>
-      (instance?.status?.backup?.storages ?? [])
-        .filter((storage) => storage.pitr)
-        .map((storage) => ({
-          name: storage.name,
-          window: resolvePitrWindow(storage.pitr),
-        })),
+      (instance?.status?.backup?.storages ?? []).filter(
+        (storage) => storage.pitr
+      ),
     [instance]
   );
+  const storageReviews = useOperationReviews(
+    pitrCandidateStorages.map<OperationReviewRequest>((storage) => ({
+      operation: 'getBackupStorage',
+      params: { cluster: clusterName, namespace, name: storage.name },
+    }))
+  );
+  const isPermissionsLoading = storageReviews.some(
+    (review) => review.isLoading
+  );
+
+  // A failed review is unknown, not denied: the storage stays offered and the
+  // backend still enforces the read when the restore is submitted.
+  const readableStorageNames = pitrCandidateStorages
+    .filter((_, index) => {
+      const review = storageReviews[index];
+      return review && (isOperationReviewAvailable(review) || review.isError);
+    })
+    .map((storage) => storage.name);
+  // The reviews array is new on every render; keying on the names keeps
+  // pitrStorages, and the schema built from it, stable between reviews.
+  const readableStorageNamesKey = readableStorageNames.join('\0');
+
+  const pitrStorages = useMemo<RestorePitrStorageOption[]>(() => {
+    const readable = new Set(
+      readableStorageNamesKey ? readableStorageNamesKey.split('\0') : []
+    );
+    return pitrCandidateStorages
+      .filter((storage) => readable.has(storage.name))
+      .map((storage) => ({
+        name: storage.name,
+        window: resolvePitrWindow(storage.pitr),
+      }));
+  }, [pitrCandidateStorages, readableStorageNamesKey]);
+
+  // Hide only after permissions settle: while the check catches up to new
+  // candidates, pitrStorages is briefly empty and would flash the option away.
+  const isPitrHiddenByPermissions =
+    !isPermissionsLoading &&
+    pitrCandidateStorages.length > 0 &&
+    pitrStorages.length === 0;
 
   const succeededBackups = useMemo<RestorableBackupOption[]>(
     () =>
@@ -158,7 +204,10 @@ export const useRestoreDbModal = ({
   };
 
   return {
-    isLoading,
+    // Wait for the instance too: from the list view it is often uncached, and
+    // painting before it arrives makes hide/show flicker once candidates land.
+    isLoading: isBackupsLoading || isInstanceLoading || isPermissionsLoading,
+    isPitrHiddenByPermissions,
     succeededBackups,
     pitrStorages,
     submitting,
