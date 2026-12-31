@@ -197,6 +197,12 @@ copyright-run:
 
 HELM=$(TOOL) helm
 
+.PHONY: operatorhub-bundle
+operatorhub-bundle: ## Generate and validate the public OpenEverest OLM bundle.
+	@test -n "$(RELEASE_VERSION)" || { echo "Set RELEASE_VERSION=X.Y.Z"; exit 1; }
+	RELEASE_VERSION="$(RELEASE_VERSION)" CHART_REF="$(CHART_REF)" PREVIOUS_VERSION="$(PREVIOUS_VERSION)" \
+		./hack/operatorhub/generate.sh
+
 ##@ Build
 # GOOS and GOARCH default to the host but may be overridden from the
 # environment (e.g. GOARCH=arm64 make release) for cross-compilation.

@@ -1,0 +1,48 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  annotations:
+    capabilities: Basic Install
+    categories: Database
+    description: OpenEverest deploys and manages data platforms on Kubernetes.
+    repository: https://github.com/openeverest/openeverest
+    support: OpenEverest community
+    operators.operatorframework.io/suggested-namespace: openeverest-system
+  name: openeverest.v0.0.0
+  namespace: placeholder
+spec:
+  description: |
+    OpenEverest is an open-source, extensible control plane for deploying and
+    managing stateful workloads on Kubernetes. It provides a unified API and
+    lifecycle for databases, backups, restores, monitoring integrations, and
+    provider-installed extensions.
+  displayName: OpenEverest
+  installModes:
+    - supported: false
+      type: OwnNamespace
+    - supported: false
+      type: SingleNamespace
+    - supported: false
+      type: MultiNamespace
+    - supported: true
+      type: AllNamespaces
+  keywords:
+    - database
+    - dbaas
+    - kubernetes
+    - openeverest
+    - stateful
+  links:
+    - name: Source
+      url: https://github.com/openeverest/openeverest
+    - name: Documentation
+      url: https://openeverest.io
+  maintainers:
+    - email: maintainers@openeverest.io
+      name: OpenEverest maintainers
+  maturity: beta
+  minKubeVersion: 1.32.0
+  provider:
+    name: OpenEverest
+    url: https://openeverest.io
+  version: 0.0.0
