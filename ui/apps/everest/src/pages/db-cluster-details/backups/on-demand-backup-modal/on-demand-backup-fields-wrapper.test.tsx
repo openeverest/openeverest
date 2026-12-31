@@ -32,7 +32,7 @@ const mockBackupClasses = [
       displayName: 'Limited Class',
       providerManaged: {
         providerRef: { name: 'test-provider' },
-        limits: { maxStorages: 1, maxSchedulesPerStorage: 2 },
+        limits: { maxStorages: 1, maxSchedulesPerStorage: 0 },
       },
     },
   },
@@ -212,6 +212,13 @@ describe('OnDemandBackupFieldsWrapper', () => {
       const select = screen.getByLabelText('Backup class');
       expect(select).toHaveTextContent('Limited Class');
     });
+  });
+
+  it('fills the storage for an on-demand-only class', async () => {
+    renderFieldsWrapper('class-limited');
+
+    const storage = screen.getByTestId('text-input-storage-name');
+    await waitFor(() => expect(storage).toHaveValue('storage-a'));
   });
 
   it(

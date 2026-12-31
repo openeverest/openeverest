@@ -47,8 +47,6 @@ export const OnDemandBackupFieldsWrapper = () => {
   const availableClasses = backupClasses;
 
   const maxStorages = selectedClass?.spec?.providerManaged?.limits?.maxStorages;
-  const maxSchedulesPerStorage =
-    selectedClass?.spec?.providerManaged?.limits?.maxSchedulesPerStorage;
 
   const instanceStorages = instance.spec?.backup?.storages ?? [];
 
@@ -101,7 +99,6 @@ export const OnDemandBackupFieldsWrapper = () => {
         backupClass={selectedClassName || undefined}
         instanceStorages={liveInstanceStorages}
         maxStorages={maxStorages}
-        maxSchedulesPerStorage={maxSchedulesPerStorage}
         autoFillProps={{
           isRequired: true,
         }}
