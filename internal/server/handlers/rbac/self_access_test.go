@@ -25,11 +25,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 // unlistedBindings is an Authorizer that cannot list what it binds to a
@@ -154,7 +154,7 @@ func TestRBAC_GetWhoAmIRefusesDelegatedTokens(t *testing.T) {
 func TestRBAC_CreateSelfAccessReviewNeedsNoGrant(t *testing.T) {
 	t.Parallel()
 
-	review := &api.SelfAccessReviewRequest{Items: []api.SelfAccessReviewItem{{Id: "a", Operation: "getUserPermissions"}}}
+	review := &api.SelfAccessReviewRequest{Items: []api.SelfAccessReviewItem{{Id: "a", Operation: "getSettings"}}}
 	next := &handlers.MockHandler{}
 	next.On("CreateSelfAccessReview", mock.Anything, review).Return(&api.SelfAccessReview{}, nil)
 	authorizer, err := rbac.NewAuthorizer(t.Context(), newConfigMapMock(newPolicy()), zap.NewNop().Sugar())

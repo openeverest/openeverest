@@ -17,8 +17,8 @@
 import { FormDialog } from '../form-dialog';
 import { FormDialogProps } from '../form-dialog/form-dialog.types';
 import { SubmitHandler } from 'react-hook-form';
-import { TextInput } from '@percona/ui-lib';
-import { kebabize } from '@percona/utils';
+import { TextInput } from '@openeverest/ui-lib';
+import { kebabize } from '@openeverest/utils';
 import { customConfirmDialogDefaultValues } from './custom-confirm-dialog-consts';
 import { IrreversibleAction } from '../irreversible-action';
 import { Box, DialogContent, Tooltip } from '@mui/material';

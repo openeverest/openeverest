@@ -19,13 +19,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
-func maintenanceContext(t *testing.T, m *v1alpha1.MaintenanceSpec) *Context {
+func maintenanceContext(t *testing.T, m *oecorev1.MaintenanceSpec) *Context {
 	t.Helper()
-	in := &v1alpha1.Instance{}
+	in := &oecorev1.Instance{}
 	in.Spec.Maintenance = m
 	return NewContext(t.Context(), nil, in, "test-provider")
 }
@@ -47,7 +48,7 @@ func TestRequestMaintenance_Gating(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		maintenance *v1alpha1.MaintenanceSpec
+		maintenance *oecorev1.MaintenanceSpec
 		severity    MaintenanceSeverity
 		token       string
 		want        bool
@@ -66,42 +67,42 @@ func TestRequestMaintenance_Gating(t *testing.T) {
 		},
 		{
 			name:        "tolerance at rolling restart auto-applies rolling restart",
-			maintenance: &v1alpha1.MaintenanceSpec{AutoApproveUpTo: v1alpha1.MaintenanceRollingRestart},
+			maintenance: &oecorev1.MaintenanceSpec{AutoApproveUpTo: oecorev1.MaintenanceRollingRestart},
 			severity:    MaintenanceRollingRestart,
 			token:       "upgrade-to-0.3",
 			want:        true,
 		},
 		{
 			name:        "tolerance at rolling restart holds downtime",
-			maintenance: &v1alpha1.MaintenanceSpec{AutoApproveUpTo: v1alpha1.MaintenanceRollingRestart},
+			maintenance: &oecorev1.MaintenanceSpec{AutoApproveUpTo: oecorev1.MaintenanceRollingRestart},
 			severity:    MaintenanceDowntime,
 			token:       "upgrade-to-0.3",
 			want:        false,
 		},
 		{
 			name:        "matching token approves above tolerance",
-			maintenance: &v1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"},
+			maintenance: &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"},
 			severity:    MaintenanceDowntime,
 			token:       "upgrade-to-0.3",
 			want:        true,
 		},
 		{
 			name:        "stale token from an earlier action does not authorize a new one",
-			maintenance: &v1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"},
+			maintenance: &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"},
 			severity:    MaintenanceRollingRestart,
 			token:       "rotate-certs-2026H2",
 			want:        false,
 		},
 		{
 			name:        "empty token never matches an empty approval",
-			maintenance: &v1alpha1.MaintenanceSpec{},
+			maintenance: &oecorev1.MaintenanceSpec{},
 			severity:    MaintenanceRollingRestart,
 			token:       "",
 			want:        false,
 		},
 		{
 			name:        "unknown severity is held even at the widest tolerance",
-			maintenance: &v1alpha1.MaintenanceSpec{AutoApproveUpTo: v1alpha1.MaintenanceDowntime},
+			maintenance: &oecorev1.MaintenanceSpec{AutoApproveUpTo: oecorev1.MaintenanceDowntime},
 			severity:    MaintenanceSeverity("Catastrophic"),
 			token:       "upgrade-to-0.3",
 			want:        false,
@@ -149,7 +150,7 @@ func TestRequestMaintenance_ReArmsPerOccurrence(t *testing.T) {
 
 	// The owner approved the 0.3 convergence; a later 0.5 convergence is a
 	// new occurrence with a new token and must be held again.
-	c := maintenanceContext(t, &v1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"})
+	c := maintenanceContext(t, &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"})
 
 	assert.True(t, c.RequestMaintenance("upgrade-to-0.3", "converge to 0.3", MaintenanceRollingRestart))
 	assert.False(t, c.RequestMaintenance("upgrade-to-0.5", "converge to 0.5", MaintenanceRollingRestart))
@@ -160,10 +161,53 @@ func TestRequestMaintenance_ApprovedTokensDeduplicated(t *testing.T) {
 
 	// Requesting the same approved action twice in one pass must count as
 	// one approval, or the breaker would double-count its failures.
-	c := maintenanceContext(t, &v1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"})
+	c := maintenanceContext(t, &oecorev1.MaintenanceSpec{Approved: "upgrade-to-0.3"})
 
 	assert.True(t, c.RequestMaintenance("upgrade-to-0.3", "converge", MaintenanceRollingRestart))
 	assert.True(t, c.RequestMaintenance("upgrade-to-0.3", "converge", MaintenanceRollingRestart))
 
 	assert.Equal(t, []string{"upgrade-to-0.3"}, c.GetApprovedMaintenance())
+}
+
+func TestRequestMaintenance_HeldWhileStopped(t *testing.T) {
+	t.Parallel()
+
+	c := maintenanceContext(t, &oecorev1.MaintenanceSpec{
+		AutoApproveUpTo: oecorev1.MaintenanceDowntime,
+		Approved:        "rotate-certs",
+	})
+	c.in.Spec.Lifecycle = &oecorev1.InstanceLifecycleSpec{RunPolicy: oecorev1.InstanceLifecycleRunPolicyStopped}
+
+	assert.True(t, c.RequestMaintenance("refresh-labels", "update labels", MaintenanceNonDisruptive))
+	assert.False(t, c.MaintenanceStopHeld(), "a non-disruptive action is never held")
+
+	assert.False(t, c.RequestMaintenance("upgrade-to-0.3", "converge", MaintenanceRollingRestart),
+		"held despite the tolerance",
+	)
+	assert.False(t, c.RequestMaintenance("rotate-certs", "rotate certificates", MaintenanceDowntime),
+		"held despite the approval",
+	)
+	assert.True(t, c.MaintenanceStopHeld())
+	assert.Empty(t, c.GetApprovedMaintenance())
+	require.Len(t, c.GetPendingMaintenance(), 2)
+}
+
+func TestRequestMaintenance_HeldUntilStartConverges(t *testing.T) {
+	t.Parallel()
+
+	for _, condition := range []metav1.Condition{
+		{Type: oecorev1.ConditionStopped, Status: metav1.ConditionTrue, Reason: oecorev1.ReasonRequested},
+		{Type: oecorev1.ConditionStopped, Status: metav1.ConditionFalse, Reason: oecorev1.ReasonStarting},
+	} {
+		c := maintenanceContext(t, &oecorev1.MaintenanceSpec{AutoApproveUpTo: oecorev1.MaintenanceDowntime})
+		c.in.Status.Conditions = []metav1.Condition{condition}
+		assert.False(t, c.RequestMaintenance("upgrade", "upgrade", MaintenanceRollingRestart))
+		assert.True(t, c.MaintenanceStopHeld())
+	}
+
+	c := maintenanceContext(t, &oecorev1.MaintenanceSpec{AutoApproveUpTo: oecorev1.MaintenanceDowntime})
+	c.in.Status.Conditions = []metav1.Condition{{
+		Type: oecorev1.ConditionStopped, Status: metav1.ConditionFalse, Reason: oecorev1.ReasonRunning,
+	}}
+	assert.True(t, c.RequestMaintenance("upgrade", "upgrade", MaintenanceRollingRestart))
 }

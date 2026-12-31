@@ -16,7 +16,7 @@ import { useContext, useEffect } from 'react';
 import { Stack } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { Navigate } from 'react-router-dom';
-import { EverestHorizontalIcon } from '@percona/ui-lib';
+import { EverestHorizontalIcon } from '@openeverest/ui-lib';
 import { AuthContext } from 'contexts/auth';
 import { SSO_LOGIN_ERROR_KEY } from 'contexts/auth/auth.utils';
 import { useActiveBreakpoint } from 'hooks/utils/useActiveBreakpoint';

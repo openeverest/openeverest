@@ -1,0 +1,101 @@
+suite: v1 check
+templates:
+  - templates/check.yaml
+kubernetesProvider:
+  scheme:
+    apps/v1/Deployment:
+      gvr:
+        group: apps
+        version: v1
+        resource: deployments
+      namespaced: true
+    v1/Namespace:
+      gvr:
+        group: ""
+        version: v1
+        resource: namespaces
+      namespaced: false
+  objects: []
+tests:
+  - it: passes when nothing is installed
+    asserts:
+      - containsDocument: &passed
+          kind: ConfigMap
+          apiVersion: v1
+          name: passed
+
+  - it: refuses installing next to OpenEverest v1
+    kubernetesProvider:
+      objects: &v1
+        - apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: everest-system
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: everest-operator
+            namespace: everest-system
+    asserts:
+      - failedTemplate:
+          errorMessage: &refused >-
+            OpenEverest v1 runs in this cluster: the Deployment everest-operator
+            is in the Namespace everest-system. OpenEverest 2 can't be
+            installed next to it, nor over it with helm upgrade: only
+            openeverest-v1-to-v2 moves an installation from v1 to v2. See
+            https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/
+
+  - it: refuses upgrading a v1 release
+    release:
+      name: everest
+      namespace: everest-system
+      upgrade: true
+    kubernetesProvider:
+      objects: *v1
+    asserts:
+      - failedTemplate:
+          errorMessage: *refused
+
+  - it: passes while openeverest-v1-to-v2 switches the installation
+    release:
+      upgrade: true
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: everest-system
+            annotations:
+              migration.openeverest.io/switched: a0b1c2
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: everest-operator
+            namespace: everest-system
+    asserts:
+      - containsDocument: *passed
+
+  - it: passes once the migration deleted the v1 operator
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: everest-system
+    asserts:
+      - containsDocument: *passed
+
+  - it: passes when the v1 operator runs in another namespace
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: everest
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: everest-operator
+            namespace: everest
+    asserts:
+      - containsDocument: *passed

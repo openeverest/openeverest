@@ -28,12 +28,12 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListInstances returns list of instances in a namespace.
-func (h *k8sHandler) ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error) {
+func (h *k8sHandler) ListInstances(ctx context.Context, cluster, namespace string) (*oecorev1.InstanceList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func (h *k8sHandler) ListInstances(ctx context.Context, cluster, namespace strin
 }
 
 // GetInstance returns instance that matches the criteria.
-func (h *k8sHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.Instance, error) {
+func (h *k8sHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*oecorev1.Instance, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func (h *k8sHandler) GetInstance(ctx context.Context, cluster, namespace, name s
 }
 
 // CreateInstance creates an instance.
-func (h *k8sHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *k8sHandler) CreateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func (h *k8sHandler) CreateInstance(ctx context.Context, cluster string, instanc
 }
 
 // UpdateInstance updates an instance.
-func (h *k8sHandler) UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+func (h *k8sHandler) UpdateInstance(ctx context.Context, cluster string, instance *oecorev1.Instance) (*oecorev1.Instance, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func (h *k8sHandler) UpdateInstance(ctx context.Context, cluster string, instanc
 // PatchInstance applies a merge patch to an instance, leaving the read-modify-write to the API server.
 // Strict validation is not optional: without it a misspelt path is pruned and returns 200 having changed nothing.
 // The actor is stamped into the patch document, since the patch bytes are the request body and annotations set on the object below are never sent.
-func (h *k8sHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1alpha1.Instance, error) {
+func (h *k8sHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*oecorev1.Instance, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func (h *k8sHandler) PatchInstance(ctx context.Context, cluster, namespace, name
 		}
 	}
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
 	}
 	return kc.PatchInstance(ctx, instance,
@@ -119,7 +119,7 @@ func (h *k8sHandler) DeleteInstance(ctx context.Context, cluster, namespace, nam
 	actorChanged := stampActor(ctx, instance)
 	policyChanged := false
 	if params != nil && params.DeletionPolicy != nil {
-		policy := corev1alpha1.InstanceDeletionPolicy(*params.DeletionPolicy)
+		policy := oecorev1.InstanceDeletionPolicy(*params.DeletionPolicy)
 		if instance.Spec.DeletionPolicy != policy {
 			instance.Spec.DeletionPolicy = policy
 			policyChanged = true

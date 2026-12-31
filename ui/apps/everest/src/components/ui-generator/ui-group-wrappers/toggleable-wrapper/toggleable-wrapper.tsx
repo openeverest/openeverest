@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useEffect, useRef } from 'react';
-import { SwitchInput } from '@percona/ui-lib';
+import { SwitchInput } from '@openeverest/ui-lib';
 import { useWatch } from 'react-hook-form';
 import { TOGGLEABLE_SWITCHES_KEY } from 'components/ui-generator/utils/toggleable/toggleable';
 import { joinPath } from 'components/ui-generator/utils/object-path';

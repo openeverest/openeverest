@@ -13,21 +13,32 @@
 // limitations under the License.
 
 import {
-  useNamespacePermissionsForResource,
-  useRBACPermissions,
-} from 'hooks/rbac';
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStoragePermissions } from '../backup-storage-modal.types';
 
 // Adding a storage needs its class, so a user who can't read storage classes
 // adds none. Secret permissions are checked by the form.
 export const useBackupStoragePermissions = (): BackupStoragePermissions => {
-  const { canCreate, isPermissionsLoading: isCreateLoading } =
-    useNamespacePermissionsForResource('backup-storages');
-  const { canRead: canReadClasses, isPermissionsLoading: isClassesLoading } =
-    useRBACPermissions('backup-storage-classes');
+  const cluster = useClusterName();
+  const createReview = useNamespaceOperationReviews(
+    (reviewCluster, namespace) => ({
+      operation: 'createBackupStorage',
+      params: { cluster: reviewCluster, namespace },
+    })
+  );
+  const classesReview = useOperationReview({
+    operation: 'listBackupStorageClasses',
+    params: { cluster },
+  });
+  const canReadClasses =
+    isOperationReviewAvailable(classesReview) || classesReview.isError;
 
   return {
-    createNamespaces: canReadClasses ? canCreate : [],
-    isLoading: isCreateLoading || isClassesLoading,
+    createNamespaces: canReadClasses ? createReview.authorizedNamespaces : [],
+    isLoading: createReview.isLoading || classesReview.isLoading,
   };
 };

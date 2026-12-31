@@ -15,12 +15,11 @@
 import { fileURLToPath } from 'url';
 import path from 'path';
 
-const {
-  EVEREST_BUCKETS_NAMESPACES_MAP,
-  EVEREST_DIR,
-  TAG_FOR_UPGRADE,
-  FB_BUILD,
-} = process.env;
+const { OPENEVEREST_BUCKETS_NAMESPACES_MAP, OPENEVEREST_DIR } = process.env;
+
+// The namespace core is installed into: `make deploy` uses the same variable.
+export const OPENEVEREST_NAMESPACE =
+  process.env.OPENEVEREST_NAMESPACE || 'openeverest-system';
 
 type BucketsNamespaceMap = [string, string][];
 
@@ -51,11 +50,9 @@ export const technologyMap: Record<string, string> = {
 };
 
 export const getBucketNamespacesMap = (): BucketsNamespaceMap =>
-  JSON.parse(EVEREST_BUCKETS_NAMESPACES_MAP);
+  JSON.parse(OPENEVEREST_BUCKETS_NAMESPACES_MAP);
 
-export const everestdir = EVEREST_DIR;
-export const everestTagForUpgrade = TAG_FOR_UPGRADE;
-export const everestFeatureBuildForUpgrade = FB_BUILD;
+export const everestdir = OPENEVEREST_DIR;
 
 const second = 1_000;
 const minute = 60 * second;

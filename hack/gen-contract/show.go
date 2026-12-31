@@ -44,10 +44,10 @@ const (
 // Go, such as release workflows, take the paths of the contract and its
 // rules from one place rather than parse its files:
 //
-//	version         contract/VERSION, of the working tree or of -ref
-//	min-version     contract/MIN_VERSION, likewise
+//	version         api/contract/VERSION, of the working tree or of -ref
+//	min-version     api/contract/MIN_VERSION, likewise
 //	scheme          the fingerprint scheme this generator computes
-//	development     whether -version, or contract/VERSION, is a
+//	development     whether -version, or api/contract/VERSION, is a
 //	                development value: true or false
 //	record-schemes  the fingerprint schemes the record of release -version
 //	                holds, comma-separated, read from the working tree or
@@ -111,7 +111,7 @@ func showContractFile(root, ref, file string, notices io.Writer) (string, error)
 	return strings.TrimSpace(string(data)), nil
 }
 
-// showIsDevelopment returns whether v, or else contract/VERSION of the
+// showIsDevelopment returns whether v, or else api/contract/VERSION of the
 // working tree or of ref, is a development value.
 func showIsDevelopment(root, ref, v string, notices io.Writer) (string, error) {
 	if v != "" && ref != "" {
@@ -185,7 +185,14 @@ func readContractFile(root, ref, file string) ([]byte, bool, error) {
 // in the working tree or, when ref is set, in the tree of ref.
 func hasContractDir(root, ref, dir string) (bool, error) {
 	if ref != "" {
-		_, err := git(root, "cat-file", "-e", ref+":"+dir)
+		if _, err := git(root, "cat-file", "-e", ref+":"+dir); err == nil {
+			return true, nil
+		}
+		legacy, ok := legacyPath(dir)
+		if !ok {
+			return false, nil
+		}
+		_, err := git(root, "cat-file", "-e", ref+":"+legacy)
 		return err == nil, nil
 	}
 	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir)))
@@ -213,7 +220,7 @@ func missingFromRef(ref, v, file string, notices io.Writer) error {
 			"which brings the contract to a release branch cut before it.", branch,
 		)
 	}
-	return fmt.Errorf("%s has no %s, though only v1 predates the contract. %s See contract/MAINTAINING.md", where(ref), file, fix)
+	return fmt.Errorf("%s has no %s, though only v1 predates the contract. %s See api/contract/MAINTAINING.md", where(ref), file, fix)
 }
 
 // where names the tree a file is read from.

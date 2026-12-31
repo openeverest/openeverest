@@ -16,7 +16,7 @@ import { api } from './api';
 import { MonitoringClassList } from 'shared-types/monitoring-destinations.types';
 
 // The provider filter returns only the classes an Instance of that provider
-// can use (its status.providers entry carries a mode).
+// can use (its status.providers entry is Compatible).
 export const getMonitoringClassesFn = async (
   cluster: string,
   provider?: string

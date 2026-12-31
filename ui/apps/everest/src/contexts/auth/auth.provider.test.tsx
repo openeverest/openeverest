@@ -38,7 +38,9 @@ const mockUserManager = {
   getUser: vi.fn(),
 };
 
-vi.mock('oidc-react', () => ({
+vi.mock('oidc-react', async (importOriginal) => ({
+  hasCodeInUrl: (await importOriginal<typeof import('oidc-react')>())
+    .hasCodeInUrl,
   AuthProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
@@ -61,15 +63,40 @@ vi.mock('api/api', () => ({
 const mockRefreshSession = vi.fn();
 const mockGetAccessToken = vi.fn();
 const mockGetAccessTokenExpiry = vi.fn();
+const mockClearAuthorizationSession = vi.fn(() => Promise.resolve());
+const mockCommitSsoAccessToken = vi.fn<
+  (token: string, lifecycleVersion: number) => boolean
+>(() => true);
 
 vi.mock('api/session-token', () => ({
-  setAccessToken: vi.fn(),
+  beginAuthorizationSession: vi.fn(() => 1),
+  commitAccessToken: vi.fn(() => true),
+  commitSsoAccessToken: (token: string, lifecycleVersion: number) =>
+    mockCommitSsoAccessToken(token, lifecycleVersion),
   getAccessToken: (...args: unknown[]) => mockGetAccessToken(...args),
+  getAuthToken: () =>
+    mockGetAccessToken() || localStorage.getItem('openeverestToken'),
+  getAuthorizationLifecycleVersion: vi.fn(() => 1),
+  isAuthorizationLifecycleCurrent: vi.fn(() => true),
+  getAuthorizationSessionGeneration: vi.fn(() => 0),
   getAccessTokenExpiry: (...args: unknown[]) =>
     mockGetAccessTokenExpiry(...args),
   clearAccessToken: vi.fn(),
+  clearAuthorizationSession: () => mockClearAuthorizationSession(),
   refreshSession: (...args: unknown[]) => mockRefreshSession(...args),
+  renewSession: vi.fn(() => Promise.resolve('openeverest-jwt')),
   setSsoTokenRefresher: vi.fn(),
+  subscribeAuthorizationSession: vi.fn(() => vi.fn()),
+}));
+
+const mockStartAuthorizationRevisionSync = vi.fn();
+const mockStopAuthorizationRevisionSync = vi.fn();
+const mockRefreshAuthorizationRevisionSnapshot = vi.fn();
+vi.mock('api/authorization-revision-sync', () => ({
+  startAuthorizationRevisionSync: () => mockStartAuthorizationRevisionSync(),
+  stopAuthorizationRevisionSync: () => mockStopAuthorizationRevisionSync(),
+  refreshAuthorizationRevisionSnapshot: () =>
+    mockRefreshAuthorizationRevisionSnapshot(),
 }));
 
 // Mock notistack
@@ -78,20 +105,20 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: (...args: unknown[]) => mockEnqueueSnackbar(...args),
 }));
 
-// Mock rbac utils
-vi.mock('utils/rbac', () => ({
-  initializeAuthorizerFetchLoop: vi.fn(),
-  stopAuthorizerFetchLoop: vi.fn(),
+const mockInvalidateSelfAccessReviews = vi.fn();
+vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
+  invalidateSelfAccessReviews: () => mockInvalidateSelfAccessReviews(),
 }));
 
 // Mock consts
 vi.mock('consts', () => ({
-  EVEREST_JWT_ISSUER: 'everest',
+  DEFAULT_CLUSTER_NAME: 'main',
+  EVEREST_JWT_ISSUER: 'openeverest',
 }));
 
 // Mock jwt-decode
 vi.mock('jwt-decode', () => ({
-  jwtDecode: () => ({ iss: 'everest', sub: 'admin:', exp: 9999999999 }),
+  jwtDecode: () => ({ iss: 'openeverest', sub: 'admin:', exp: 9999999999 }),
 }));
 
 const { default: Provider } = await import('./auth.provider');
@@ -229,15 +256,57 @@ describe('AuthProvider — proactive refresh timer', () => {
 describe('AuthProvider — SSO renewal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCommitSsoAccessToken.mockReturnValue(true);
     mockGetAccessToken.mockReturnValue(null);
     mockRefreshSession.mockResolvedValue(null);
+  });
+
+  it('waits for a pending credential rotation before revoking logout', async () => {
+    let finishClear: (() => void) | undefined;
+    mockClearAuthorizationSession.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishClear = resolve;
+        })
+    );
+    mockGetAccessToken.mockReturnValue('access-token');
+    const { api } = await import('api/api');
+    vi.mocked(api.post).mockResolvedValue({ data: {} });
+
+    render(
+      <Provider>
+        <AuthContext.Consumer>
+          {({ logout }) => (
+            <button onClick={() => void logout()}>Log out</button>
+          )}
+        </AuthContext.Consumer>
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Log out' })).toBeVisible()
+    );
+    vi.mocked(api.post).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+
+    expect(api.post).not.toHaveBeenCalled();
+    finishClear?.();
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        '/auth/revoke',
+        {},
+        {
+          headers: { Authorization: 'Bearer access-token' },
+        }
+      )
+    );
   });
 
   it('exchanges the IdP ID token, not the access token', async () => {
     const { api } = await import('api/api');
     const { setSsoTokenRefresher } = await import('api/session-token');
     vi.mocked(api.post).mockResolvedValue({
-      data: { access_token: 'everest-jwt' },
+      data: { access_token: 'openeverest-jwt' },
     });
     mockUserManager.signinSilent.mockResolvedValue({
       access_token: 'idp-access-token',
@@ -245,7 +314,9 @@ describe('AuthProvider — SSO renewal', () => {
     });
 
     render(
-      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
         <div />
       </Provider>
     );
@@ -258,14 +329,48 @@ describe('AuthProvider — SSO renewal', () => {
       .mock.calls.map(([fn]) => fn)
       .find((fn) => fn !== null);
     expect(refresher).toBeDefined();
+    mockInvalidateSelfAccessReviews.mockClear();
 
-    await expect(refresher?.()).resolves.toBe('everest-jwt');
+    await expect(refresher?.()).resolves.toBe('openeverest-jwt');
     expect(api.post).toHaveBeenCalledWith(
       '/auth/token',
       expect.objectContaining({
         subject_token: 'idp-id-token',
         subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
       })
+    );
+    expect(mockInvalidateSelfAccessReviews).not.toHaveBeenCalled();
+  });
+
+  it('drops an SSO renewal that completes after session invalidation', async () => {
+    const { api } = await import('api/api');
+    const { setSsoTokenRefresher } = await import('api/session-token');
+    mockCommitSsoAccessToken.mockReturnValue(false);
+    vi.mocked(api.post).mockResolvedValue({
+      data: { access_token: 'late-openeverest-jwt' },
+    });
+    mockUserManager.signinSilent.mockResolvedValue({
+      id_token: 'idp-id-token',
+    });
+
+    render(
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
+        <div />
+      </Provider>
+    );
+    const refresher = vi
+      .mocked(setSsoTokenRefresher)
+      .mock.calls.map(([fn]) => fn)
+      .find((fn) => fn !== null);
+
+    await act(async () => {
+      await expect(refresher?.()).resolves.toBeNull();
+    });
+    expect(mockCommitSsoAccessToken).toHaveBeenCalledWith(
+      'late-openeverest-jwt',
+      1
     );
   });
 });
@@ -290,7 +395,9 @@ describe('AuthProvider — post-login redirect cleanup', () => {
     sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
 
     render(
-      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
         <div />
       </Provider>
     );
@@ -306,7 +413,9 @@ describe('AuthProvider — post-login redirect cleanup', () => {
 
   it('clears the pending redirect on explicit logout', async () => {
     render(
-      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+      <Provider
+        oidcConfig={{ authority: 'https://idp', clientId: 'openeverest' }}
+      >
         <>
           <RedirectProbe />
           <AuthContext.Consumer>
@@ -353,7 +462,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
   const dispatchCrossTabLogout = () => {
     window.dispatchEvent(
       new StorageEvent('storage', {
-        key: 'everest-auth-sync',
+        key: 'openeverest-auth-sync',
         newValue: JSON.stringify({
           type: 'logout',
           sender: 'another-tab',
@@ -362,6 +471,29 @@ describe('AuthProvider — cross-tab logout redirect', () => {
       })
     );
   };
+
+  it('refreshes the revision snapshot after cross-tab credential rotation', async () => {
+    render(
+      <Provider>
+        <RedirectProbe />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').textContent).toBe('loggedIn')
+    );
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'openeverestToken',
+          newValue: 'rotated-token',
+        })
+      );
+      await Promise.resolve();
+    });
+
+    expect(mockRefreshAuthorizationRevisionSnapshot).toHaveBeenCalledOnce();
+  });
 
   it('updates the destination to the current protected URL on cross-tab logout', async () => {
     const currentRedirect = '/settings/general?probe=current';
@@ -375,6 +507,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
     await waitFor(() =>
       expect(screen.getByTestId('auth-status').textContent).toBe('loggedIn')
     );
+    expect(mockStartAuthorizationRevisionSync).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Set redirect' }));
     window.history.replaceState({}, '', currentRedirect);
 
@@ -386,6 +519,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
     expect(screen.getByTestId('redirect-route').textContent).toBe(
       currentRedirect
     );
+    expect(mockStopAuthorizationRevisionSync).toHaveBeenCalledOnce();
   });
 
   it.each(['/login', '/login-callback'])(
@@ -413,4 +547,33 @@ describe('AuthProvider — cross-tab logout redirect', () => {
       );
     }
   );
+});
+
+describe('AuthProvider — SSO callback page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    mockGetAccessToken.mockReturnValue(null);
+    mockRefreshSession.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('bootstraps the callback page when SSO is not enabled', async () => {
+    window.history.replaceState({}, '', '/login-callback?code=abc&state=xyz');
+
+    render(
+      <Provider>
+        <RedirectProbe />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').textContent).toBe('loggedOut')
+    );
+    expect(mockRefreshSession).toHaveBeenCalledOnce();
+  });
 });

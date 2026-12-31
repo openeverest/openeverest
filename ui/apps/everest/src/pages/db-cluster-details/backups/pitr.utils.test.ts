@@ -18,7 +18,9 @@ import {
   countPitrEnabledStorages,
   getPitrBlockReason,
   setStoragePitr,
+  withStoragePitr,
 } from './pitr.utils';
+import { buildBackupInstance } from './__mocks__/backups-mocks';
 
 const storages: InstanceBackupStorage[] = [
   {
@@ -51,6 +53,32 @@ describe('setStoragePitr', () => {
     const result = setStoragePitr(storages, 'missing', { enabled: true });
 
     expect(result).toEqual(storages);
+  });
+});
+
+describe('withStoragePitr', () => {
+  const backupsOff = () => {
+    const instance = buildBackupInstance(storages);
+    instance.spec!.backup!.enabled = false;
+    return instance;
+  };
+
+  // PostgreSQL leaves backups turned off when it prunes its last storage.
+  it('turns backups back on when PITR is turned on', () => {
+    const result = withStoragePitr(backupsOff(), 's3-archive', {
+      enabled: true,
+    });
+
+    expect(result.spec?.backup?.enabled).toBe(true);
+    expect(result.spec?.backup?.storages?.[1].pitr).toEqual({ enabled: true });
+  });
+
+  it('leaves backups off when PITR stays off', () => {
+    const result = withStoragePitr(backupsOff(), 's3-archive', {
+      enabled: false,
+    });
+
+    expect(result.spec?.backup?.enabled).toBe(false);
   });
 });
 

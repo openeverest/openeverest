@@ -100,7 +100,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
       test(`Create cluster [${db} size ${size}]`, async ({ page, request }) => {
         expect(storageClasses.length).toBeGreaterThan(0);
 
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, db);
 
         await test.step('Populate basic information', async () => {
@@ -151,7 +151,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         });
 
         await test.step('Check db list and status', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Initializing', 30000);
           await waitForStatus(page, clusterName, 'Up', 720000);
         });
@@ -311,7 +311,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
           ).not.toBeEmpty();
           await page.getByTestId('form-dialog-restore').click();
 
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Restoring', 30000);
           await waitForStatus(page, clusterName, 'Up', 660000);
 

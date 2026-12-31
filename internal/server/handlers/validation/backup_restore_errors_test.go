@@ -21,7 +21,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
 )
 
 func TestIsValidationError(t *testing.T) {

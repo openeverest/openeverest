@@ -1,12 +1,9 @@
 {
-  "name": "@percona/utils",
+  "name": "@openeverest/utils",
   "version": "1.1.0",
+  "private": true,
   "description": "",
   "main": "dist/esm/index.js",
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
   "module": "dist/esm/index.js",
   "type": "module",
   "types": "dist/index.d.ts",
@@ -22,12 +19,12 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "prettier": "@percona/prettier-config",
+  "prettier": "@openeverest/prettier-config",
   "devDependencies": {
-    "@percona/eslint-config-react": "workspace:*",
-    "@percona/prettier-config": "workspace:*",
-    "@percona/tsconfig": "workspace:*",
-    "@percona/types": "workspace:*",
+    "@openeverest/eslint-config-react": "workspace:*",
+    "@openeverest/prettier-config": "workspace:*",
+    "@openeverest/tsconfig": "workspace:*",
+    "@openeverest/types": "workspace:*",
     "@rollup/plugin-commonjs": "^25.0.7",
     "@rollup/plugin-node-resolve": "^16.0.1",
     "@rollup/plugin-terser": "^0.4.4",

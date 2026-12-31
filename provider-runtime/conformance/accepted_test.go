@@ -24,13 +24,13 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // rulesProvider applies rules of its own, as a provider's Validate does.
 type rulesProvider struct {
-	rules func(*corev1alpha1.Instance) field.ErrorList
+	rules func(*oecorev1.Instance) field.ErrorList
 }
 
 func (p *rulesProvider) Name() string                       { return "rules" }
@@ -53,7 +53,7 @@ func enginePath() *field.Path { return field.NewPath("spec", "components").Key("
 
 // specOffering builds a spec whose "simple" topology renders fields in one
 // section and, unless supported is empty, gives engine those supportedFields.
-func specOffering(t *testing.T, supported, fields string) *corev1alpha1.ProviderSpec {
+func specOffering(t *testing.T, supported, fields string) *oecorev1.ProviderSpec {
 	t.Helper()
 
 	spec := testSpec()
@@ -75,7 +75,7 @@ func specOffering(t *testing.T, supported, fields string) *corev1alpha1.Provider
 	return spec
 }
 
-func checkOffering(t *testing.T, cfg Config, spec *corev1alpha1.ProviderSpec) acceptance {
+func checkOffering(t *testing.T, cfg Config, spec *oecorev1.ProviderSpec) acceptance {
 	t.Helper()
 
 	fields, err := uiFields(spec, "simple")
@@ -101,7 +101,7 @@ func TestCheckAccepted(t *testing.T) {
 	tests := map[string]struct {
 		supported    string
 		fields       string
-		rules        func(*corev1alpha1.Instance) field.ErrorList
+		rules        func(*oecorev1.Instance) field.ErrorList
 		unverifiable map[string]string
 		want         []string
 	}{
@@ -141,7 +141,7 @@ nodes:
   path: spec.components.engine.replicas
   validation: {min: 1, max: 4}
 `,
-			rules: func(in *corev1alpha1.Instance) field.ErrorList {
+			rules: func(in *oecorev1.Instance) field.ErrorList {
 				if r := in.Spec.Components["engine"].Replicas; r != nil && *r%2 == 0 {
 					return field.ErrorList{field.Invalid(enginePath().Child("replicas"), *r, "must be odd")}
 				}
@@ -156,7 +156,7 @@ disk:
   path: spec.components.engine.storage.size
   fieldParams: {badge: Gi, badgeToApi: true, defaultValue: 25}
 `,
-			rules: func(in *corev1alpha1.Instance) field.ErrorList {
+			rules: func(in *oecorev1.Instance) field.ErrorList {
 				if s := in.Spec.Components["engine"].Storage; s != nil {
 					return field.ErrorList{field.Forbidden(enginePath().Child("storage", "size"), "rejects every size")}
 				}
@@ -171,7 +171,7 @@ nodes:
   path: spec.components.engine.replicas
   validation: {min: 1, max: 5}
 `,
-			rules: func(in *corev1alpha1.Instance) field.ErrorList {
+			rules: func(in *oecorev1.Instance) field.ErrorList {
 				if r := in.Spec.Components["engine"].Replicas; r != nil && *r == 5 {
 					return field.ErrorList{field.Required(enginePath().Child("storage"), "needed with 5 replicas")}
 				}
@@ -189,7 +189,7 @@ nodes:
   path: spec.components.engine.replicas
   validation: {min: 1}
 `,
-			rules: func(in *corev1alpha1.Instance) field.ErrorList {
+			rules: func(in *oecorev1.Instance) field.ErrorList {
 				if in.Spec.Components["engine"].Storage == nil {
 					return field.ErrorList{field.Required(enginePath().Child("storage"), "")}
 				}
@@ -204,7 +204,7 @@ nodes:
   fieldParams: {defaultValue: 2}
   validation: {min: 1}
 `,
-			rules: func(in *corev1alpha1.Instance) field.ErrorList {
+			rules: func(in *oecorev1.Instance) field.ErrorList {
 				if r := in.Spec.Components["engine"].Replicas; r != nil && *r%2 == 0 {
 					return field.ErrorList{field.Invalid(enginePath().Child("replicas"), *r, "must be odd")}
 				}
@@ -259,7 +259,7 @@ func TestCheckAcceptedReportsARejectedBaseOnce(t *testing.T) {
 	t.Parallel()
 
 	got := checkOffering(t, Config{Provider: &rulesProvider{
-		rules: func(in *corev1alpha1.Instance) field.ErrorList {
+		rules: func(in *oecorev1.Instance) field.ErrorList {
 			if in.Spec.Components["engine"].Replicas == nil {
 				return field.ErrorList{field.Required(enginePath().Child("replicas"), "")}
 			}

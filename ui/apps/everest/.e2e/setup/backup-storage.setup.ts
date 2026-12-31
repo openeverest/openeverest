@@ -21,14 +21,14 @@ import { createBackupStorage, S3BackupStorage } from '../utils/backup-storage';
 import { EVEREST_CI_NAMESPACES, getBucketNamespacesMap } from '../constants';
 
 const {
-  EVEREST_LOCATION_ACCESS_KEY,
-  EVEREST_LOCATION_SECRET_KEY,
-  EVEREST_LOCATION_REGION,
-  EVEREST_LOCATION_URL,
-  EVEREST_S3_ACCESS_KEY,
-  EVEREST_S3_SECRET_KEY,
-  EVEREST_S3_REGION,
-  EVEREST_S3_URL,
+  OPENEVEREST_LOCATION_ACCESS_KEY,
+  OPENEVEREST_LOCATION_SECRET_KEY,
+  OPENEVEREST_LOCATION_REGION,
+  OPENEVEREST_LOCATION_URL,
+  OPENEVEREST_S3_ACCESS_KEY,
+  OPENEVEREST_S3_SECRET_KEY,
+  OPENEVEREST_S3_REGION,
+  OPENEVEREST_S3_URL,
 } = process.env;
 
 setup.describe.serial('Backup Storage setup', () => {
@@ -48,21 +48,21 @@ setup.describe.serial('Backup Storage setup', () => {
         ? {
             name: bucket,
             bucket,
-            endpointURL: EVEREST_S3_URL,
-            region: EVEREST_S3_REGION,
-            accessKeyId: EVEREST_S3_ACCESS_KEY,
-            secretAccessKey: EVEREST_S3_SECRET_KEY,
+            endpointURL: OPENEVEREST_S3_URL,
+            region: OPENEVEREST_S3_REGION,
+            accessKeyId: OPENEVEREST_S3_ACCESS_KEY,
+            secretAccessKey: OPENEVEREST_S3_SECRET_KEY,
             verifyTLS: true,
             forcePathStyle: false,
           }
         : {
             name: bucket,
             bucket,
-            endpointURL: EVEREST_LOCATION_URL,
-            region: EVEREST_LOCATION_REGION,
+            endpointURL: OPENEVEREST_LOCATION_URL,
+            region: OPENEVEREST_LOCATION_REGION,
             implementation: 'other',
-            accessKeyId: EVEREST_LOCATION_ACCESS_KEY,
-            secretAccessKey: EVEREST_LOCATION_SECRET_KEY,
+            accessKeyId: OPENEVEREST_LOCATION_ACCESS_KEY,
+            secretAccessKey: OPENEVEREST_LOCATION_SECRET_KEY,
             verifyTLS: false,
             forcePathStyle: true,
           };

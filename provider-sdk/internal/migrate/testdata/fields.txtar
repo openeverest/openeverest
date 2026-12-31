@@ -1,0 +1,194 @@
+A provider on the new modules that uses the fields the v1 API renamed or
+retyped. The test loads it with the api and provider-runtime modules of
+this repository. The
+files under want/ are what provider-sdk migrate leaves.
+
+-- provider.go --
+package provider
+
+import (
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+)
+
+func expose(svc *oecorev1.Service) ([]string, string) {
+	if svc.ServiceType == "LoadBalancer" && svc.LoadBalancerService != nil && svc.LoadBalancerService.SourceRanges != nil {
+		return svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges(), string(svc.ServiceType)
+	}
+	return nil, ""
+}
+
+func service() *oecorev1.Service {
+	return &oecorev1.Service{
+		ServiceType:         "LoadBalancer",
+		LoadBalancerService: &oecorev1.LoadBalancerService{SourceRanges: oecorev1.SourceRanges{"10.0.0.0/8"}},
+	}
+}
+
+func tls(required bool) []*oecorev1.ConnectionTLS {
+	return []*oecorev1.ConnectionTLS{{Required: true}, {Required: false}, {Required: required}}
+}
+
+func generation(b *backupv1.Backup, r *backupv1.Restore) int64 {
+	return b.Status.LastObservedGeneration + r.Status.LastObservedGeneration
+}
+
+func importable(spec *backupv1.BackupClassSpec) bool { return spec.SupportsImport }
+
+func class() backupv1.BackupClassSpec {
+	return backupv1.BackupClassSpec{SupportsImport: true, ProviderManaged: &backupv1.ProviderManagedSpec{SupportsPITR: true}}
+}
+
+func requires(r monitoringv1.SourceRequirements) bool { return !r.Logs && (r.Metrics || r.Connection) }
+
+func requirements() monitoringv1.SourceRequirements {
+	return monitoringv1.SourceRequirements{Connection: true, Logs: false}
+}
+
+func plugin(p *extensionsv1.PluginSpec) (bool, extensionsv1.PluginSpec) {
+	return p.Enabled, extensionsv1.PluginSpec{Enabled: false}
+}
+-- leftovers.go --
+package provider
+
+import (
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+)
+
+func leftovers(v *oecorev1.ComponentVersion, c *oecorev1.ConnectionTLS, b *backupv1.Backup, size string) {
+	_ = v.Deprecated
+	_ = c.Required
+	b.Status.Size = &size
+	_ = oecorev1.LoadBalancerService{}
+	_ = b.Status.Gone
+	_ = backupv1.Gone
+}
+-- values.go --
+package provider
+
+import (
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+)
+
+func values(target backupv1.RecoveryTarget) (backupv1.DataSourcePointInTime, oecorev1.BackupScheduleRetention, bool) {
+	latest := target == "latest"
+	return backupv1.DataSourcePointInTime{RecoveryTarget: "date"}, oecorev1.BackupScheduleRetention{Type: "count"}, latest
+}
+
+// verdict sets a promoted field, which a composite literal may do.
+func verdict() monitoringv1.ProviderCompatibility {
+	return monitoringv1.ProviderCompatibility{Name: "pmm"}
+}
+
+// storage does not build for a reason no rule of the migration knows.
+func storage() int {
+	return oecorev1.StorageTypeEphemeral
+}
+-- runtime.go --
+package provider
+
+import "github.com/openeverest/openeverest/provider-runtime/v2/controller"
+
+func execution(size string) controller.BackupExecutionStatus {
+	s := controller.BackupExecutionStatus{Size: &size, Message: "done"}
+	s.Size = &size
+	return s
+}
+-- want/provider.go --
+package provider
+
+import (
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+
+	"example.com/fields/internal/openeverestcompat"
+)
+
+func expose(svc *oecorev1.Service) ([]string, string) {
+	if svc.Type == "LoadBalancer" && svc.LoadBalancerSourceRanges != nil {
+		return svc.LoadBalancerSourceRanges.NormalizedSourceRanges(), string(svc.Type)
+	}
+	return nil, ""
+}
+
+func service() *oecorev1.Service {
+	return &oecorev1.Service{
+		Type:                     "LoadBalancer",
+		LoadBalancerSourceRanges: oecorev1.SourceRanges{"10.0.0.0/8"},
+	}
+}
+
+func tls(required bool) []*oecorev1.ConnectionTLS {
+	return []*oecorev1.ConnectionTLS{{Mode: oecorev1.ConnectionTLSRequired}, {}, {Mode: openeverestcompat.ConnectionTLSMode(required)}}
+}
+
+func generation(b *backupv1.Backup, r *backupv1.Restore) int64 {
+	return b.Status.ObservedGeneration + r.Status.ObservedGeneration
+}
+
+func importable(spec *backupv1.BackupClassSpec) bool { return spec.SupportsImport() }
+
+func class() backupv1.BackupClassSpec {
+	return backupv1.BackupClassSpec{BackupImport: backupv1.BackupCapabilitySupported, ProviderManaged: &backupv1.ProviderManagedSpec{PITR: backupv1.BackupCapabilitySupported}}
+}
+
+func requires(r monitoringv1.SourceRequirements) bool {
+	return r.Logs == nil && (r.Metrics != nil || r.Connection != nil)
+}
+
+func requirements() monitoringv1.SourceRequirements {
+	return monitoringv1.SourceRequirements{Connection: &monitoringv1.ConnectionRequirement{}}
+}
+
+func plugin(p *extensionsv1.PluginSpec) (bool, extensionsv1.PluginSpec) {
+	return p.IsEnabled(), extensionsv1.PluginSpec{State: extensionsv1.PluginStateDisabled}
+}
+-- want/values.go --
+package provider
+
+import (
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+)
+
+func values(target backupv1.RecoveryTarget) (backupv1.DataSourcePointInTime, oecorev1.BackupScheduleRetention, bool) {
+	latest := target == "Latest"
+	return backupv1.DataSourcePointInTime{RecoveryTarget: "Date"}, oecorev1.BackupScheduleRetention{Type: "Count"}, latest
+}
+
+// verdict sets a promoted field, which a composite literal may do.
+func verdict() monitoringv1.ProviderCompatibility {
+	return monitoringv1.ProviderCompatibility{Name: "pmm"}
+}
+
+// storage does not build for a reason no rule of the migration knows.
+func storage() int {
+	return oecorev1.StorageTypeEphemeral
+}
+-- want/internal/openeverestcompat/tls.go --
+// provider-sdk migrate wrote this file. It is yours now: change it, or
+// replace its calls by the APIs it uses and delete it.
+
+package openeverestcompat
+
+import oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+
+// ConnectionTLSMode returns the mode of a ConnectionTLS that refuses plain
+// connections when required is true, and no mode, which means
+// ConnectionTLSOptional, when it is false, as an unset Required was. It
+// replaces ConnectionTLS.Required, which the v1 API made the enum
+// ConnectionTLS.Mode.
+func ConnectionTLSMode(required bool) oecorev1.ConnectionTLSMode {
+	if required {
+		return oecorev1.ConnectionTLSRequired
+	}
+	return ""
+}

@@ -15,11 +15,13 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -29,6 +31,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 )
 
@@ -36,7 +40,7 @@ const (
 	// precheckHeader is the advisory header a client sends on a write to say
 	// what the review it asked first answered: allowed, conditional, none (it
 	// asked none) or error (the review failed).
-	precheckHeader = "Everest-Client-Precheck"
+	precheckHeader = contract.ClientPrecheckHeader
 	// precheckNone is the precheck of a request that did not say, or said
 	// something else than a precheck.
 	precheckNone = "none"
@@ -47,8 +51,8 @@ const (
 	unknownOperation = "unknown"
 )
 
-// apiMetrics are the API server's Prometheus metrics. Their labels are
-// bounded: never an object name or a user.
+// apiMetrics are the API server's Prometheus metrics, each of the replica
+// serving them. Their labels are bounded: never an object name or a user.
 type apiMetrics struct {
 	registry *prometheus.Registry
 	// denials counts the requests RBAC denied.
@@ -59,6 +63,16 @@ type apiMetrics struct {
 	// eventStreamsThrottled counts the event streams refused for their
 	// caller holding too many open.
 	eventStreamsThrottled prometheus.Counter
+	// reviewDuration times the reviews and authorization dry runs the
+	// in-flight limit let through, and inFlight counts those in flight:
+	// what the limit is tuned from.
+	reviewDuration *prometheus.HistogramVec
+	inFlight       prometheus.Gauge
+	// loginsThrottled counts the password logins refused for want of a
+	// password hashing slot, and passwordVerification times the password
+	// verifications: what PASSWORD_HASH_CONCURRENCY is tuned from.
+	loginsThrottled      prometheus.Counter
+	passwordVerification prometheus.Histogram
 }
 
 func newAPIMetrics() *apiMetrics {
@@ -66,17 +80,17 @@ func newAPIMetrics() *apiMetrics {
 		registry: prometheus.NewRegistry(),
 		denials: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
-				Name: "everest_rbac_denials_total",
+				Name: "openeverest_rbac_denials_total",
 				Help: "Requests the API denied for want of a permission, by the reason of a cause of the 403 " +
 					"(a request denied for several reasons counts once for each), the OpenAPI operation, " +
-					"what the client's own review answered before (Everest-Client-Precheck: allowed, conditional, " +
+					"what the client's own review answered before (OpenEverest-Client-Precheck: allowed, conditional, " +
 					"none or error) and whether the request was an authorization dry run (dryRun=Authorization).",
 			},
 			[]string{"code", "operation", "prechecked", "preflight"},
 		),
 		throttled: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
-				Name: "everest_rbac_reviews_throttled_total",
+				Name: "openeverest_rbac_reviews_throttled_total",
 				Help: "Review requests and authorization dry runs (dryRun=Authorization) answered 429 because their caller " +
 					"had too many in flight, by OpenAPI operation.",
 			},
@@ -89,6 +103,38 @@ func newAPIMetrics() *apiMetrics {
 					"held too many open on this replica.",
 			},
 		),
+		reviewDuration: prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Name: "openeverest_rbac_review_duration_seconds",
+				Help: "How long review requests and authorization dry runs (dryRun=Authorization) took, from when the " +
+					"per-user in-flight limit let them through until they were answered, by OpenAPI operation. " +
+					"A request answered 429 is counted by openeverest_rbac_reviews_throttled_total instead.",
+				Buckets: []float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+			},
+			[]string{"operation"},
+		),
+		inFlight: prometheus.NewGauge(
+			prometheus.GaugeOpts{
+				Name: "openeverest_rbac_reviews_in_flight",
+				Help: "Review requests and authorization dry runs (dryRun=Authorization) in flight on this API server " +
+					"replica, which the per-user in-flight limit (REVIEW_REQUESTS_IN_FLIGHT_PER_USER) let through.",
+			},
+		),
+		loginsThrottled: prometheus.NewCounter(
+			prometheus.CounterOpts{
+				Name: "openeverest_logins_throttled_total",
+				Help: "Password logins answered 503 because no password hashing slot (PASSWORD_HASH_CONCURRENCY) " +
+					"freed up in time on this API server replica.",
+			},
+		),
+		passwordVerification: prometheus.NewHistogram(
+			prometheus.HistogramOpts{
+				Name: "openeverest_password_verification_duration_seconds",
+				Help: "How long password verifications took on this API server replica, from when they got a password " +
+					"hashing slot. Every login attempt that reaches the accounts runs one, whoever the user is.",
+				Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+			},
+		),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
@@ -96,8 +142,30 @@ func newAPIMetrics() *apiMetrics {
 		m.denials,
 		m.throttled,
 		m.eventStreamsThrottled,
+		m.reviewDuration,
+		m.inFlight,
+		m.loginsThrottled,
+		m.passwordVerification,
 	)
 	return m
+}
+
+// timedHasher returns next, observing the time of each verification in
+// passwordVerification.
+func (m *apiMetrics) timedHasher(next password.Hasher) *timedHasher {
+	return &timedHasher{Hasher: next, verification: m.passwordVerification}
+}
+
+type timedHasher struct {
+	password.Hasher
+
+	verification prometheus.Observer
+}
+
+func (h *timedHasher) Verify(ctx context.Context, encoded, pw string) (bool, bool, error) {
+	start := time.Now()
+	defer func() { h.verification.Observe(time.Since(start).Seconds()) }()
+	return h.Hasher.Verify(ctx, encoded, pw)
 }
 
 // handler serves the metrics at /metrics in the Prometheus exposition format.

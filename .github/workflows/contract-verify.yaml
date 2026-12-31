@@ -5,7 +5,7 @@
 # hack/gen-contract, its dependencies or Go changes how an unchanged
 # contract hashes without naming a new scheme: every comparison with the
 # record is then wrong, and the contract version moves, or fails to move,
-# for no reason. See contract/MAINTAINING.md.
+# for no reason. See api/contract/MAINTAINING.md.
 #
 # Pull requests into main and release-* run it, and so do pushes to them,
 # when they touch the generator, go.mod, go.sum or the records: each run
@@ -33,7 +33,7 @@ on:
       - 'hack/gen-contract/**'
       - 'go.mod'
       - 'go.sum'
-      - 'contract/releases/**'
+      - 'api/contract/releases/**'
   push:
     branches:
       - main
@@ -42,7 +42,7 @@ on:
       - 'hack/gen-contract/**'
       - 'go.mod'
       - 'go.sum'
-      - 'contract/releases/**'
+      - 'api/contract/releases/**'
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
@@ -63,7 +63,7 @@ jobs:
       # The head of the pull request, or the commit the run is on: never
       # the code of another branch.
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          for path in contract/VERSION contract/releases; do
+          for path in api/contract/VERSION api/contract/releases; do
             if [[ -e $path ]]; then
               continue
             fi
@@ -86,14 +86,14 @@ jobs:
             else
               fix="Merge main into $BRANCH when preparing its next pre-release, which brings the contract to a release branch cut before it; until then this check fails."
             fi
-            echo "::error title=Contract verify::$BRANCH is a v2 branch, which carries the contract, but it has no $path, so the record of its latest release cannot be verified. $fix See contract/MAINTAINING.md."
+            echo "::error title=Contract verify::$BRANCH is a v2 branch, which carries the contract, but it has no $path, so the record of its latest release cannot be verified. $fix See api/contract/MAINTAINING.md."
             exit 1
           done
 
       # The cache is the run's own: that of the pull request, or of the
       # branch the code was pushed to or the run is on.
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -145,9 +145,9 @@ jobs:
               continue
             fi
             ok=1
-            for path in contract/VERSION contract/releases; do
-              if ! has "$branch" "$path"; then
-                echo "::error title=Contract verify::$branch is a v2 release branch, which carries the contract, but it has no $path, so the record of its latest release cannot be verified. Merge main into $branch when preparing its next pre-release, which brings the contract to a release branch cut before it; until then this check fails. See contract/MAINTAINING.md."
+            for path in api/contract/VERSION api/contract/releases; do
+              if ! has "$branch" "$path" && ! has "$branch" "${path#api/}"; then
+                echo "::error title=Contract verify::$branch is a v2 release branch, which carries the contract, but it has no $path, so the record of its latest release cannot be verified. Merge main into $branch when preparing its next pre-release, which brings the contract to a release branch cut before it; until then this check fails. See api/contract/MAINTAINING.md."
                 ok=0
                 failed=1
               fi

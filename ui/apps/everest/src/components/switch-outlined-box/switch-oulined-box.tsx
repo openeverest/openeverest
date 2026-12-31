@@ -13,8 +13,8 @@
 // limitations under the License.
 
 import { Box, useTheme, Theme } from '@mui/material';
-import { SwitchInput } from '@percona/ui-lib';
-import { kebabize } from '@percona/utils';
+import { SwitchInput } from '@openeverest/ui-lib';
+import { kebabize } from '@openeverest/utils';
 import { useActiveBreakpoint } from 'hooks/utils/useActiveBreakpoint';
 import { SwitchOutlinedBoxProps } from './switch-outlined-box.types';
 

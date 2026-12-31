@@ -14,7 +14,7 @@
 
 // Package backupadmission decides whether a Backup, Restore or BackupImport
 // may be created. It reads only the verdicts core publishes, through
-// backupv1alpha1.CurrentProviderVerdict and backupv1alpha1.CurrentVerdict,
+// backupv1.CurrentProviderVerdict and backupv1.CurrentVerdict,
 // and never recomputes them. It rejects only what cannot run until an object
 // it references changes: an Incompatible verdict or a terminal reference
 // problem. Core's validating webhook and the HTTP API's validation handler
@@ -29,20 +29,21 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // Reader reads the objects a decision depends on. A missing object is a
 // NotFound error. kubernetes.KubernetesConnector implements it, and
 // ClientReader adapts a controller-runtime client.Reader.
 type Reader interface {
-	GetInstance(ctx context.Context, key client.ObjectKey) (*corev1alpha1.Instance, error)
-	GetBackup(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.Backup, error)
-	GetBackupClass(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.BackupClass, error)
-	GetBackupStorage(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.BackupStorage, error)
-	GetBackupStorageClass(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.BackupStorageClass, error)
+	GetInstance(ctx context.Context, key client.ObjectKey) (*oecorev1.Instance, error)
+	GetBackup(ctx context.Context, key client.ObjectKey) (*backupv1.Backup, error)
+	GetBackupClass(ctx context.Context, key client.ObjectKey) (*backupv1.BackupClass, error)
+	GetBackupStorage(ctx context.Context, key client.ObjectKey) (*backupv1.BackupStorage, error)
+	GetBackupStorageClass(ctx context.Context, key client.ObjectKey) (*backupv1.BackupStorageClass, error)
 }
 
 // Decision is whether an operation may be created.
@@ -80,7 +81,7 @@ func (d Decision) Warnings() []string {
 // executes the class, and its storage's verdict for the class must not be
 // Incompatible, and its class must support where it is kept: a BackupStorage
 // or volume snapshots.
-func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, error) {
+func Backup(ctx context.Context, r Reader, b *backupv1.Backup) (Decision, error) {
 	j := newJudge(r, "Backup", b.GetNamespace())
 
 	var provider string
@@ -91,9 +92,12 @@ func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, 
 		}
 		if in != nil {
 			provider = in.Spec.ProviderRef.Name
+			if err := referents.ValidateInstanceNotStopped(in); err != nil {
+				j.deny(err)
+			}
 		}
 	}
-	var storage *backupv1alpha1.BackupStorage
+	var storage *backupv1.BackupStorage
 	if name := b.Spec.StorageRef.Name; name != "" {
 		var err error
 		if storage, err = j.storage(ctx, name); err != nil {
@@ -133,14 +137,14 @@ func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, 
 // restorable: a Succeeded Backup, or a stream the Instance archives to the
 // named storage with a class that supports point-in-time recovery, and a
 // recovery point inside the window that Instance publishes.
-func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decision, error) {
+func Restore(ctx context.Context, r Reader, rs *backupv1.Restore) (Decision, error) { //nolint:cyclop // predates #4158, which only renamed the API types on this line
 	j := newJudge(r, "Restore", rs.GetNamespace())
 
 	className, err := j.restoreSource(ctx, rs)
 	if err != nil {
 		return Decision{}, err
 	}
-	var class *backupv1alpha1.BackupClass
+	var class *backupv1.BackupClass
 	if className != "" {
 		if class, err = j.class(ctx, className); err != nil {
 			return Decision{}, err
@@ -150,8 +154,8 @@ func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decisio
 	if err != nil {
 		return Decision{}, err
 	}
-	var storage *backupv1alpha1.BackupStorage
-	if pitr := rs.Spec.DataSource.PointInTime; rs.Spec.DataSource.Type == backupv1alpha1.DataSourceTypePointInTime && pitr != nil {
+	var storage *backupv1.BackupStorage
+	if pitr := rs.Spec.DataSource.PointInTime; rs.Spec.DataSource.Type == backupv1.DataSourceTypePointInTime && pitr != nil {
 		if storage, err = j.storage(ctx, pitr.Source.StorageRef.Name); err != nil {
 			return Decision{}, err
 		}
@@ -180,6 +184,9 @@ func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decisio
 	}
 	if target != nil {
 		j.classFor(class, target.Spec.ProviderRef.Name)
+		if err := referents.ValidateInstanceNotStopped(target); err != nil {
+			j.deny(err)
+		}
 	}
 	if storage != nil {
 		if err := j.storageFor(ctx, storage, class); err != nil {
@@ -192,7 +199,7 @@ func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decisio
 // Import decides whether imp may be created. It has no Instance: the class's
 // verdict for the Provider that executes it and the storage's verdict for the
 // class must not be Incompatible, and the class must support import.
-func Import(ctx context.Context, r Reader, imp *backupv1alpha1.BackupImport) (Decision, error) {
+func Import(ctx context.Context, r Reader, imp *backupv1.BackupImport) (Decision, error) {
 	j := newJudge(r, "BackupImport", imp.GetNamespace())
 
 	class, err := j.class(ctx, imp.Spec.ClassRef.Name)
@@ -227,7 +234,7 @@ type judge struct {
 	namespace string
 	// instances caches the Instances read so far, nil for missing ones, so
 	// a Restore of an Instance's own stream reads and reports it once.
-	instances map[string]*corev1alpha1.Instance
+	instances map[string]*oecorev1.Instance
 	d         Decision
 }
 
@@ -235,7 +242,7 @@ func newJudge(r Reader, kind, namespace string) *judge {
 	return &judge{
 		r:         r,
 		namespace: namespace,
-		instances: make(map[string]*corev1alpha1.Instance),
+		instances: make(map[string]*oecorev1.Instance),
 		d:         Decision{kind: kind},
 	}
 }
@@ -249,10 +256,10 @@ func (j *judge) deny(err error) {
 
 // restoreSource checks the source of rs and returns the name of the class
 // its data was written with, or "" when it cannot be resolved.
-func (j *judge) restoreSource(ctx context.Context, rs *backupv1alpha1.Restore) (string, error) {
+func (j *judge) restoreSource(ctx context.Context, rs *backupv1.Restore) (string, error) {
 	ds := rs.Spec.DataSource
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil {
 			j.deny(fmt.Errorf("%w: spec.dataSource.backup is required when type is 'Backup'", referents.ErrInvalidReference))
 			return "", nil
@@ -268,7 +275,7 @@ func (j *judge) restoreSource(ctx context.Context, rs *backupv1alpha1.Restore) (
 		}
 		return source.Spec.ClassRef.Name, nil
 
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		if ds.PointInTime == nil {
 			j.deny(fmt.Errorf("%w: spec.dataSource.pointInTime is required when type is 'PointInTime'", referents.ErrInvalidReference))
 			return "", nil
@@ -296,17 +303,17 @@ func (j *judge) restoreSource(ctx context.Context, rs *backupv1alpha1.Restore) (
 
 // classFor checks the class's verdict for provider, the Provider that would
 // execute the operation.
-func (j *judge) classFor(class *backupv1alpha1.BackupClass, provider string) {
-	v := backupv1alpha1.CurrentProviderVerdict(class, provider)
+func (j *judge) classFor(class *backupv1.BackupClass, provider string) {
+	v := backupv1.CurrentProviderVerdict(class, provider)
 	switch v.Compatibility {
-	case backupv1alpha1.CompatibilityCompatible:
+	case common.CompatibilityCompatible:
 		return
-	case backupv1alpha1.CompatibilityIncompatible:
+	case common.CompatibilityIncompatible:
 		j.deny(fmt.Errorf("%w: BackupClass %q is Incompatible with Provider %q (%s): %s",
 			referents.ErrBackupClassIncompatible, class.Name, provider, v.Reason, v.Message,
 		))
 		return
-	case backupv1alpha1.CompatibilityPending:
+	case common.CompatibilityPending:
 	}
 	// Pending, or a level this build does not know: only what is known to be
 	// Incompatible is rejected.
@@ -316,7 +323,7 @@ func (j *judge) classFor(class *backupv1alpha1.BackupClass, provider string) {
 }
 
 // storageFor checks the storage's verdict for the class.
-func (j *judge) storageFor(ctx context.Context, storage *backupv1alpha1.BackupStorage, class *backupv1alpha1.BackupClass) error {
+func (j *judge) storageFor(ctx context.Context, storage *backupv1.BackupStorage, class *backupv1.BackupClass) error {
 	name := storage.Spec.BackupStorageClassRef.Name
 	storageClass, err := j.r.GetBackupStorageClass(ctx, client.ObjectKey{Name: name})
 	switch {
@@ -325,16 +332,16 @@ func (j *judge) storageFor(ctx context.Context, storage *backupv1alpha1.BackupSt
 	case err != nil:
 		return fmt.Errorf("failed to get backup storage class '%s': %w", name, err)
 	}
-	v := backupv1alpha1.CurrentVerdict(storage, class, storageClass)
+	v := backupv1.CurrentVerdict(storage, class, storageClass)
 	switch v.Compatibility {
-	case backupv1alpha1.CompatibilityCompatible:
+	case common.CompatibilityCompatible:
 		return nil
-	case backupv1alpha1.CompatibilityIncompatible:
+	case common.CompatibilityIncompatible:
 		j.deny(fmt.Errorf("%w: BackupStorage %q is Incompatible with BackupClass %q (%s): %s",
 			referents.ErrBackupStorageIncompatible, storage.Name, class.Name, v.Reason, v.Message,
 		))
 		return nil
-	case backupv1alpha1.CompatibilityPending:
+	case common.CompatibilityPending:
 	}
 	j.d.Pending = append(j.d.Pending, fmt.Sprintf("BackupStorage %q is %s for BackupClass %q (%s): %s",
 		storage.Name, v.Compatibility, class.Name, v.Reason, v.Message,
@@ -342,7 +349,7 @@ func (j *judge) storageFor(ctx context.Context, storage *backupv1alpha1.BackupSt
 	return nil
 }
 
-func (j *judge) instance(ctx context.Context, name string) (*corev1alpha1.Instance, error) {
+func (j *judge) instance(ctx context.Context, name string) (*oecorev1.Instance, error) {
 	if in, ok := j.instances[name]; ok {
 		return in, nil
 	}
@@ -357,21 +364,21 @@ func (j *judge) instance(ctx context.Context, name string) (*corev1alpha1.Instan
 	return in, nil
 }
 
-func (j *judge) backup(ctx context.Context, name string) (*backupv1alpha1.Backup, error) {
+func (j *judge) backup(ctx context.Context, name string) (*backupv1.Backup, error) {
 	b, err := j.r.GetBackup(ctx, client.ObjectKey{Namespace: j.namespace, Name: name})
 	return found(j, b, err, fmt.Sprintf("backup '%s'", name),
 		fmt.Errorf("%w: '%s' in namespace '%s'", referents.ErrBackupNotFound, name, j.namespace),
 	)
 }
 
-func (j *judge) class(ctx context.Context, name string) (*backupv1alpha1.BackupClass, error) {
+func (j *judge) class(ctx context.Context, name string) (*backupv1.BackupClass, error) {
 	class, err := j.r.GetBackupClass(ctx, client.ObjectKey{Name: name})
 	return found(j, class, err, fmt.Sprintf("backup class '%s'", name),
 		fmt.Errorf("%w: '%s'", referents.ErrBackupClassNotFound, name),
 	)
 }
 
-func (j *judge) storage(ctx context.Context, name string) (*backupv1alpha1.BackupStorage, error) {
+func (j *judge) storage(ctx context.Context, name string) (*backupv1.BackupStorage, error) {
 	storage, err := j.r.GetBackupStorage(ctx, client.ObjectKey{Namespace: j.namespace, Name: name})
 	return found(j, storage, err, fmt.Sprintf("backup storage '%s'", name),
 		fmt.Errorf("%w: backup storage '%s' does not exist", referents.ErrBackupStorageNotFound, name),
@@ -398,28 +405,28 @@ type ClientReader struct {
 }
 
 // GetInstance implements Reader.
-func (r ClientReader) GetInstance(ctx context.Context, key client.ObjectKey) (*corev1alpha1.Instance, error) {
-	return get[corev1alpha1.Instance](ctx, r.Reader, key)
+func (r ClientReader) GetInstance(ctx context.Context, key client.ObjectKey) (*oecorev1.Instance, error) {
+	return get[oecorev1.Instance](ctx, r.Reader, key)
 }
 
 // GetBackup implements Reader.
-func (r ClientReader) GetBackup(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.Backup, error) {
-	return get[backupv1alpha1.Backup](ctx, r.Reader, key)
+func (r ClientReader) GetBackup(ctx context.Context, key client.ObjectKey) (*backupv1.Backup, error) {
+	return get[backupv1.Backup](ctx, r.Reader, key)
 }
 
 // GetBackupClass implements Reader.
-func (r ClientReader) GetBackupClass(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.BackupClass, error) {
-	return get[backupv1alpha1.BackupClass](ctx, r.Reader, key)
+func (r ClientReader) GetBackupClass(ctx context.Context, key client.ObjectKey) (*backupv1.BackupClass, error) {
+	return get[backupv1.BackupClass](ctx, r.Reader, key)
 }
 
 // GetBackupStorage implements Reader.
-func (r ClientReader) GetBackupStorage(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.BackupStorage, error) {
-	return get[backupv1alpha1.BackupStorage](ctx, r.Reader, key)
+func (r ClientReader) GetBackupStorage(ctx context.Context, key client.ObjectKey) (*backupv1.BackupStorage, error) {
+	return get[backupv1.BackupStorage](ctx, r.Reader, key)
 }
 
 // GetBackupStorageClass implements Reader.
-func (r ClientReader) GetBackupStorageClass(ctx context.Context, key client.ObjectKey) (*backupv1alpha1.BackupStorageClass, error) {
-	return get[backupv1alpha1.BackupStorageClass](ctx, r.Reader, key)
+func (r ClientReader) GetBackupStorageClass(ctx context.Context, key client.ObjectKey) (*backupv1.BackupStorageClass, error) {
+	return get[backupv1.BackupStorageClass](ctx, r.Reader, key)
 }
 
 func get[T any, PT interface {

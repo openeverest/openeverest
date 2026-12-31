@@ -26,72 +26,72 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
-func instance(ns, name, provider string, conditions ...metav1.Condition) corev1alpha1.Instance {
-	return corev1alpha1.Instance{
+func instance(ns, name, provider string, conditions ...metav1.Condition) oecorev1.Instance {
+	return oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
-		Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: provider}},
-		Status:     corev1alpha1.InstanceStatus{Conditions: conditions},
+		Spec:       oecorev1.InstanceSpec{ProviderRef: common.ObjectRef{Name: provider}},
+		Status:     oecorev1.InstanceStatus{Conditions: conditions},
 	}
 }
 
 func TestSummarize(t *testing.T) {
 	t.Parallel()
 
-	ready := metav1.Condition{Type: corev1alpha1.ConditionReady, Status: metav1.ConditionTrue}
-	stalled := metav1.Condition{Type: corev1alpha1.ConditionStalled, Status: metav1.ConditionTrue}
+	ready := metav1.Condition{Type: oecorev1.ConditionReady, Status: metav1.ConditionTrue}
+	stalled := metav1.Condition{Type: oecorev1.ConditionStalled, Status: metav1.ConditionTrue}
 	withResources := instance("team-a", "db1", "percona-server-mongodb", ready)
-	withResources.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+	withResources.Spec.Components = map[string]oecorev1.ComponentSpec{
 		"engine": {
 			Replicas: ptr.To[int32](3),
 			Resources: &corev1.ResourceRequirements{Requests: corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("1"),
 				corev1.ResourceMemory: resource.MustParse("2Gi"),
 			}},
-			Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+			Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 		},
 		"proxy": {Resources: &corev1.ResourceRequirements{Requests: corev1.ResourceList{
 			corev1.ResourceCPU: resource.MustParse("500m"),
 		}}},
 	}
-	withResources.Spec.Backup = &corev1alpha1.InstanceBackupSpec{Storages: []corev1alpha1.InstanceBackupStorage{{}}}
-	withResources.Status.Backup = &corev1alpha1.InstanceBackupStatus{Storages: []corev1alpha1.InstanceBackupStorageStatus{
-		{Name: "store", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{}},
+	withResources.Spec.Backup = &oecorev1.InstanceBackupSpec{Storages: []oecorev1.InstanceBackupStorage{{}}}
+	withResources.Status.Backup = &oecorev1.InstanceBackupStatus{Storages: []oecorev1.InstanceBackupStorageStatus{
+		{Name: "store", PITR: &oecorev1.InstanceBackupStoragePITRStatus{}},
 	}}
 	now := time.Unix(1_700_000_000, 0)
 
 	snap := &Snapshot{
-		Providers: []corev1alpha1.Provider{
+		Providers: []oecorev1.Provider{
 			{ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"}},
 			{ObjectMeta: metav1.ObjectMeta{Name: "acme-internal-db"}},
 		},
-		Plugins: []extensionsv1alpha1.Plugin{
+		Plugins: []extensionsv1.Plugin{
 			{ObjectMeta: metav1.ObjectMeta{Name: "plugin-audit"}},
 			{ObjectMeta: metav1.ObjectMeta{Name: "acme-dashboard"}},
 		},
-		Instances: []corev1alpha1.Instance{
+		Instances: []oecorev1.Instance{
 			withResources,
 			instance("team-a", "db2", "acme-internal-db", stalled),
 			instance("team-b", "db3", "acme-internal-db"),
 		},
-		Backups: []backupv1alpha1.Backup{
-			{Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded}},
-			{Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateFailed}},
-			{Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateError}},
-			{Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateRunning}},
+		Backups: []backupv1.Backup{
+			{Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded}},
+			{Status: backupv1.BackupStatus{State: backupv1.BackupStateFailed}},
+			{Status: backupv1.BackupStatus{State: backupv1.BackupStateError}},
+			{Status: backupv1.BackupStatus{State: backupv1.BackupStateRunning}},
 		},
-		Restores: []backupv1alpha1.Restore{{}},
-		MonitoringClasses: []monitoringv1alpha1.MonitoringClass{
+		Restores: []backupv1.Restore{{}},
+		MonitoringClasses: []monitoringv1.MonitoringClass{
 			{ObjectMeta: metav1.ObjectMeta{Name: "pmm"}},
 			{ObjectMeta: metav1.ObjectMeta{Name: "acme-observability"}},
 		},
-		BackupStorageClasses: []backupv1alpha1.BackupStorageClass{{ObjectMeta: metav1.ObjectMeta{Name: "s3"}}},
+		BackupStorageClasses: []backupv1.BackupStorageClass{{ObjectMeta: metav1.ObjectMeta{Name: "s3"}}},
 	}
 
 	got := Summarize(snap, "cluster-1", now)

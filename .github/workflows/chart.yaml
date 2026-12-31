@@ -1,0 +1,126 @@
+---
+# Lints, renders and unit-tests the Helm chart in charts/openeverest, and
+# checks its bundled extensions against its compatibility window. The jobs
+# came with the chart from openeverest/helm-charts. CI's `make generate`
+# check catches a chart that disagrees with config/; this workflow checks the
+# chart itself, so it also runs on changes to config/, which the chart's
+# generated templates come from.
+name: Helm chart
+
+on:
+  pull_request:
+    paths:
+      - 'charts/**'
+      - 'config/**'
+      - 'test/chart/**'
+      - 'hack/bundled-compat-check/**'
+      - '.github/workflows/chart.yaml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'charts/**'
+      - 'config/**'
+      - 'test/chart/**'
+      - 'hack/bundled-compat-check/**'
+      - '.github/workflows/chart.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.17.0
+
+      - name: Add Helm repos
+        run: make -C charts/openeverest add-repos
+
+      - name: Build chart dependencies
+        run: make -C charts/openeverest deps-build
+
+      - name: Run helm lint
+        # A namespace that no example uses: the chart installs into any.
+        run: helm lint charts/openeverest --namespace oe-render-test
+
+      - name: Run helm lint on openeverest-crds
+        run: helm lint charts/openeverest-crds
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+
+      - name: Run ct lint
+        run: |
+          ct lint \
+            --charts charts/openeverest \
+            --validate-maintainers=false
+
+  test-values:
+    name: Test Values
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.17.0
+
+      - name: Add Helm repos
+        run: make -C charts/openeverest add-repos
+
+      - name: Build chart dependencies
+        run: make -C charts/openeverest deps-build
+
+      - name: Run helm template
+        run: make -C charts/openeverest test
+
+      - name: Run helm template on openeverest-crds
+        run: helm template openeverest-crds charts/openeverest-crds > /dev/null
+
+      - name: Run helm unit tests
+        run: make -C charts/openeverest test-unit
+
+  bundled-extensions:
+    name: Bundled Extensions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Test the check
+        run: |
+          go vet ./hack/bundled-compat-check/...
+          go test -race ./hack/bundled-compat-check/...
+
+      # Chart.yaml gets its compatibility window from the CRDs at release
+      # time. Record it here too, so that a dependency bump outside the window
+      # fails its pull request rather than the next release.
+      - name: Record the compatibility window as a release does
+        run: make -C charts/openeverest annotate-chart VERSION="$(yq '.appVersion' charts/openeverest/Chart.yaml)"
+
+      - name: Check bundled extensions
+        run: make -C charts/openeverest check-bundled-compat

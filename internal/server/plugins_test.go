@@ -36,12 +36,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	pluginv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 const testPluginBase = "/v1/clusters/main/plugins/sql-explorer"
@@ -102,19 +102,19 @@ func fakeJWT(next echo.HandlerFunc) echo.HandlerFunc {
 		if !ok || sub == "" {
 			return echo.NewHTTPError(http.StatusUnauthorized, "missing or malformed jwt")
 		}
-		token := &jwt.Token{Claims: jwt.MapClaims{
+		token := verifiedToken(jwt.MapClaims{
 			"sub": sub,
 			"iss": "test",
 			"jti": sub + "-session",
 			"exp": float64(time.Now().Add(time.Hour).Unix()),
-		}}
+		})
 		ctx := context.WithValue(c.Request().Context(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 		c.SetRequest(c.Request().WithContext(ctx))
 		return next(c)
 	}
 }
 
-func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func(*pluginv1alpha1.Plugin)) *echo.Echo {
+func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func(*pluginv1.Plugin)) *echo.Echo {
 	t.Helper()
 	return newTestPluginServerWithAuthorizer(t, backendURL, policy, behindFakeJWT, mutate...)
 }
@@ -133,24 +133,24 @@ func newTestPluginServerWithAuthorizer(
 	t *testing.T,
 	backendURL, policy string,
 	setup func(rbac.Authorizer) (rbac.Authorizer, []echo.MiddlewareFunc),
-	mutate ...func(*pluginv1alpha1.Plugin),
+	mutate ...func(*pluginv1.Plugin),
 ) *echo.Echo {
 	t.Helper()
 
-	plugin := &pluginv1alpha1.Plugin{
+	plugin := &pluginv1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer", UID: "sql-explorer-uid"},
-		Spec: pluginv1alpha1.PluginSpec{
+		Spec: pluginv1.PluginSpec{
 			DisplayName: "SQL Explorer",
-			Enabled:     true,
+			State:       pluginv1.PluginStateEnabled,
 			Icon:        "icon.svg",
-			Frontend: &pluginv1alpha1.PluginFrontend{
+			Frontend: &pluginv1.PluginFrontend{
 				BundlePath: "/dist/bundle.js",
-				ExtensionPoints: []pluginv1alpha1.PluginExtensionPoint{
+				ExtensionPoints: []pluginv1.PluginExtensionPoint{
 					{Type: "route", Icon: testPluginBase + "/route-icon.png"},
 					{Type: "sidebarItem", Icon: "https://cdn.example.com/icon.png"},
 				},
 			},
-			Backend: &pluginv1alpha1.PluginBackend{ExternalURL: backendURL},
+			Backend: &pluginv1.PluginBackend{ExternalURL: backendURL},
 		},
 	}
 	for _, m := range mutate {
@@ -397,37 +397,27 @@ g, alice, role:user`
 
 	testCases := []struct {
 		desc       string
-		backend    func(url string) *pluginv1alpha1.PluginBackend
+		backend    func(url string) *pluginv1.PluginBackend
 		wantAuthed int
 	}{
 		{
-			desc: "credentials Secret",
-			backend: func(url string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{
-					ExternalURL:          url,
-					CredentialsSecretRef: &commonv1alpha1.SecretRef{Name: "token"},
-				}
-			},
-			wantAuthed: http.StatusServiceUnavailable,
-		},
-		{
 			desc: "user info in the URL",
-			backend: func(url string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "http://user:pass@", 1)}
+			backend: func(url string) *pluginv1.PluginBackend {
+				return &pluginv1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "http://user:pass@", 1)}
 			},
 			wantAuthed: http.StatusInternalServerError,
 		},
 		{
 			desc: "non-HTTP scheme",
-			backend: func(url string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "ftp://", 1)}
+			backend: func(url string) *pluginv1.PluginBackend {
+				return &pluginv1.PluginBackend{ExternalURL: strings.Replace(url, "http://", "ftp://", 1)}
 			},
 			wantAuthed: http.StatusInternalServerError,
 		},
 		{
 			desc: "no host",
-			backend: func(string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{ExternalURL: "http:///path"}
+			backend: func(string) *pluginv1.PluginBackend {
+				return &pluginv1.PluginBackend{ExternalURL: "http:///path"}
 			},
 			wantAuthed: http.StatusInternalServerError,
 		},
@@ -437,7 +427,7 @@ g, alice, role:user`
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			backend := newPluginBackend(t)
-			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1alpha1.Plugin) {
+			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1.Plugin) {
 				p.Spec.Backend = tc.backend(backend.URL)
 			})
 
@@ -472,6 +462,10 @@ g, carol, role:staging`
 		{desc: "grant on another cluster", subject: "carol", target: "/v1/clusters/staging/plugins/sql-explorer/api/query"},
 		{desc: "served cluster spelled escaped", subject: "alice", target: "/v1/clusters/%6Dain/plugins/sql-explorer/api/query"},
 		{desc: "declared asset on another cluster", target: "/v1/clusters/staging/plugins/sql-explorer/dist/bundle.js"},
+		// A name that is not canonical is never served, nor authorised.
+		{desc: "a name with a dot", subject: "alice", target: "/v1/clusters/main/plugins/sql.explorer/api/query"},
+		{desc: "an upper-case name", subject: "alice", target: "/v1/clusters/main/plugins/SQL-explorer/api/query"},
+		{desc: "an asset of a name that is not canonical", target: "/v1/clusters/main/plugins/sql.explorer/dist/bundle.js"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
@@ -512,7 +506,7 @@ g, alice, role:user`
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			backend := newPluginBackend(t)
-			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1alpha1.Plugin) {
+			e := newTestPluginServer(t, backend.URL, policy, func(p *pluginv1.Plugin) {
 				p.Spec.Backend.ExternalURL += tc.basePath
 			})
 
@@ -582,7 +576,9 @@ func (a fixedRevisionAuthorizer) Revision(context.Context, rbac.User) (rbac.Revi
 
 // A plugin backend must not make clients revalidate their access decisions,
 // and a proxied response carries none of the server's revision either. The
-// proxy's own responses are the server's, and carry it.
+// proxy's own responses are the server's, and carry it. Nor does a proxied
+// response carry any other reserved header the backend sent, under an
+// OpenEverest name or a former Everest one.
 func TestPluginProxy_AuthzRevisionIsNeverProxied(t *testing.T) {
 	t.Parallel()
 
@@ -591,6 +587,11 @@ g, alice, role:user`
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set(authzRevisionHeader, "forged")
+		w.Header().Set("Everest-Authz-Revision", "forged-legacy")
+		w.Header().Set("Everest-Anything", "forged-anything")
+		w.Header().Set("X-Everest-User", "forged-user")
+		w.Header().Set("Openeverest-Anything", "forged-anything")
+		w.Header().Set("X-Plugin-Header", "kept")
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(backend.Close)
@@ -631,6 +632,14 @@ g, alice, role:user`
 
 			require.Equal(t, tc.code, rec.Code, rec.Body.String())
 			assert.Equal(t, tc.revision, rec.Header().Values(authzRevisionHeader))
+			for name := range rec.Header() {
+				if name != http.CanonicalHeaderKey(authzRevisionHeader) {
+					assert.False(t, contract.IsReservedHeader(name), "the response carries the plugin's %s", name)
+				}
+			}
+			if tc.code == http.StatusOK {
+				assert.Equal(t, "kept", rec.Header().Get("X-Plugin-Header"), "the plugin's own headers pass")
+			}
 		})
 	}
 }

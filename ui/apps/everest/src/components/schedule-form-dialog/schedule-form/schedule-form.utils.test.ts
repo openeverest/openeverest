@@ -44,7 +44,7 @@ const makeSchedule = (
   name: 'schedule-1',
   cron: '0 0 * * *',
   storageName: 'storage-a',
-  retention: { type: 'count', count: 3 },
+  retention: { type: 'Count', count: 3 },
   ...overrides,
 });
 
@@ -93,8 +93,8 @@ describe('parseRetentionDuration', () => {
 
 describe('retentionFieldsFromApi / retentionToApi', () => {
   const roundTripCases = [
-    { type: 'count', count: 7 },
-    { type: 'time', duration: '4w' },
+    { type: 'Count', count: 7 },
+    { type: 'Time', duration: '4w' },
     undefined,
   ] satisfies (ScheduleRetention | undefined)[];
 
@@ -105,7 +105,7 @@ describe('retentionFieldsFromApi / retentionToApi', () => {
   });
 
   it('fills inactive-type defaults when mapping from API', () => {
-    expect(retentionFieldsFromApi({ type: 'count', count: 7 })).toEqual({
+    expect(retentionFieldsFromApi({ type: 'Count', count: 7 })).toEqual({
       [ScheduleFormFields.retentionType]: RetentionType.count,
       [ScheduleFormFields.retentionCopies]: '7',
       [ScheduleFormFields.retentionDurationValue]:
@@ -114,7 +114,7 @@ describe('retentionFieldsFromApi / retentionToApi', () => {
         DEFAULT_RETENTION_DURATION_UNIT,
     });
 
-    expect(retentionFieldsFromApi({ type: 'time', duration: '4w' })).toEqual({
+    expect(retentionFieldsFromApi({ type: 'Time', duration: '4w' })).toEqual({
       [ScheduleFormFields.retentionType]: RetentionType.time,
       [ScheduleFormFields.retentionCopies]: DEFAULT_RETENTION_COPIES,
       [ScheduleFormFields.retentionDurationValue]: '4',
@@ -155,7 +155,7 @@ describe('getSchedulesPayload', () => {
       expect(result).toHaveLength(1);
       expect(result[0].name).toBe('new-schedule');
       expect(result[0].storageName).toBe('storage-b');
-      expect(result[0].retention).toEqual({ type: 'count', count: 5 });
+      expect(result[0].retention).toEqual({ type: 'Count', count: 5 });
       expect(result[0].enabled).toBe(true);
     });
 
@@ -240,7 +240,7 @@ describe('getSchedulesPayload', () => {
         mode: WizardMode.New,
         schedules: [],
       });
-      expect(result[0].retention).toEqual({ type: 'time', duration: '30d' });
+      expect(result[0].retention).toEqual({ type: 'Time', duration: '30d' });
     });
   });
 
@@ -287,7 +287,7 @@ describe('getSchedulesPayload', () => {
       const existing = [
         makeSchedule({
           name: 'target',
-          retention: { type: 'time', duration: '30d' },
+          retention: { type: 'Time', duration: '30d' },
         }),
       ];
       const result = getSchedulesPayload({

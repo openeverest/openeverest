@@ -28,7 +28,7 @@ export const ImportDbButton = ({ sx }: ImportDbButtonProps) => {
   return (
     <Button
       component={Link}
-      to="/databases/import"
+      to="/instances/import"
       size="small"
       variant="text"
       disabled={isLoading}

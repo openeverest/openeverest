@@ -17,6 +17,12 @@
 import { InstanceTone } from 'shared-types/instance.types';
 
 export const Messages = {
+  authorizationUnavailable:
+    "Couldn't verify instance access. Please try again.",
+  authorizationPartiallyUnavailable:
+    "Some namespaces couldn't be checked for access. The available data is still shown.",
+  noAccess:
+    "You don't have access to instances in any namespace. Ask your administrator for access.",
   createDatabase: 'Create',
   statusFilter: {
     error: 'Error',
@@ -27,6 +33,7 @@ export const Messages = {
     deleting: 'Deleting',
     ok: 'OK',
   } satisfies Record<InstanceTone, string>,
+  maintenanceAwaitingApprovalFilter: 'Maintenance awaiting approval',
   statusProvider: {
     up: 'Up',
     down: 'Down',
@@ -56,7 +63,7 @@ export const Messages = {
   },
   expandedRow: {
     connection: 'Connection',
-    dbClusterParams: 'DB Cluster parameters',
+    dbClusterParams: 'Instance parameters',
     k8sCluster: 'K8s Cluster Name',
     cpu: 'CPU',
     memory: 'Memory',
@@ -75,8 +82,8 @@ export const Messages = {
       'You currently do not have any instances. Create one to get started.',
   },
   responseMessages: {
-    restart: 'The database is being restarted',
-    resume: 'The database is being resumed',
-    pause: 'The database is being suspended',
+    restart: 'The instance is being restarted',
+    resume: 'The instance is being resumed',
+    pause: 'The instance is being suspended',
   },
 };

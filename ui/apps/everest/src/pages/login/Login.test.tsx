@@ -44,7 +44,7 @@ const renderLogin = (auth: Partial<AuthContextProps> = {}) => {
         <Routes>
           <Route path="/" element={<Login />} />
           <Route
-            path="/databases"
+            path="/instances"
             element={
               <>
                 <div>Databases page</div>
@@ -136,12 +136,12 @@ describe('Login', () => {
   it('redirects to the stored route including its query once logged in', () => {
     renderLogin({
       authStatus: 'loggedIn',
-      redirectRoute: '/databases?ns=default',
+      redirectRoute: '/instances?ns=default',
     });
 
     expect(screen.getByText('Databases page')).toBeInTheDocument();
     expect(screen.getByTestId('current-location')).toHaveTextContent(
-      '/databases?ns=default'
+      '/instances?ns=default'
     );
   });
 

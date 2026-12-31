@@ -24,10 +24,10 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_ClusterInstancePreset(t *testing.T) {
@@ -36,8 +36,8 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 	mockClusterInstancePresets := func() *handlers.MockHandler {
 		h := &handlers.MockHandler{}
 		h.On("ListClusterInstancePresets", mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.ClusterInstancePresetList{
-				Items: []corev1alpha1.ClusterInstancePreset{
+			&oecorev1.ClusterInstancePresetList{
+				Items: []oecorev1.ClusterInstancePreset{
 					{ObjectMeta: metav1.ObjectMeta{Name: "small"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "medium"}},
 					{ObjectMeta: metav1.ObjectMeta{Name: "large"}},
@@ -45,7 +45,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 			}, nil,
 		)
 		h.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(
-			&corev1alpha1.ClusterInstancePreset{ObjectMeta: metav1.ObjectMeta{Name: "small"}},
+			&oecorev1.ClusterInstancePreset{ObjectMeta: metav1.ObjectMeta{Name: "small"}},
 			nil,
 		)
 		return h
@@ -58,7 +58,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 			desc    string
 			cluster string
 			policy  string
-			assert  func(list *corev1alpha1.ClusterInstancePresetList) bool
+			assert  func(list *oecorev1.ClusterInstancePresetList) bool
 		}{
 			{
 				desc:    "admin",
@@ -66,7 +66,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:admin",
 				),
-				assert: func(list *corev1alpha1.ClusterInstancePresetList) bool {
+				assert: func(list *oecorev1.ClusterInstancePresetList) bool {
 					return len(list.Items) == 3
 				},
 			},
@@ -77,7 +77,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 					"p, role:test, cluster-instance-presets, read, prod/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ClusterInstancePresetList) bool {
+				assert: func(list *oecorev1.ClusterInstancePresetList) bool {
 					return len(list.Items) == 3
 				},
 			},
@@ -88,7 +88,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 					"p, role:test, cluster-instance-presets, read, prod/small",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ClusterInstancePresetList) bool {
+				assert: func(list *oecorev1.ClusterInstancePresetList) bool {
 					return len(list.Items) == 1 && list.Items[0].Name == "small"
 				},
 			},
@@ -99,7 +99,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 					"p, role:test, cluster-instance-presets, read, staging/*",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ClusterInstancePresetList) bool {
+				assert: func(list *oecorev1.ClusterInstancePresetList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -109,7 +109,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 				policy: newPolicy(
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ClusterInstancePresetList) bool {
+				assert: func(list *oecorev1.ClusterInstancePresetList) bool {
 					return len(list.Items) == 0
 				},
 			},
@@ -120,7 +120,7 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 					"p, role:test, cluster-instance-presets, read, */*",
 					"g, bob, role:test",
 				),
-				assert: func(list *corev1alpha1.ClusterInstancePresetList) bool {
+				assert: func(list *oecorev1.ClusterInstancePresetList) bool {
 					return len(list.Items) == 3
 				},
 			},

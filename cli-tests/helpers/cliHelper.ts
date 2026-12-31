@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -17,7 +18,7 @@ import Output from '@support/output';
 import shell from 'shelljs';
 
 export class CliHelper {
-  constructor(private pathToBinary = '../bin/everestctl') {}
+  constructor(private pathToBinary = '../bin/openeverest') {}
 
   /**
    * Shell(sh) exec() wrapper to use outside {@link test}
@@ -73,14 +74,14 @@ export class CliHelper {
   async everestExecSkipWizard(command: string) {
 
     return test.step(`Run "${command}" command with --skip-wizard`, async () => {
-      return this.execute(`${this.pathToBinary} ${command} --disable-telemetry --skip-wizard --version 0.0.0 --version-metadata-url https://check-dev.percona.com`);
+      return this.execute(`${this.pathToBinary} ${command} --disable-telemetry --skip-wizard --version 0.0.0`);
     });
   }
 
   async everestExecSkipWizardWithEnv(command, env: string) {
 
     return test.step(`Run "${command}" command with env variables`, async () => {
-      return this.execute(`${env} ${this.pathToBinary} ${command} --disable-telemetry --skip-wizard --version 0.0.0 --version-metadata-url https://check-dev.percona.com`);
+      return this.execute(`${env} ${this.pathToBinary} ${command} --disable-telemetry --skip-wizard --version 0.0.0`);
     });
   }
 

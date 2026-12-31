@@ -20,7 +20,7 @@ spec:
       try:
         - apply:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Provider
               metadata:
                 name: oa-provider
@@ -43,7 +43,7 @@ spec:
                         optional: false
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-no-gcs
@@ -52,8 +52,8 @@ spec:
                 providerManaged:
                   providerRef:
                     name: oa-provider
-                  supportsPITR: true
-                supportsImport: true
+                  pitr: Supported
+                backupImport: Supported
                 backupStorageClasses:
                   - name: s3
                     authModes: [AccessKey]
@@ -69,7 +69,7 @@ spec:
                             enum: [aws, minio, ceph, other]
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-drift
@@ -78,13 +78,13 @@ spec:
                 providerManaged:
                   providerRef:
                     name: oa-provider
-                supportsImport: true
+                backupImport: Supported
                 backupStorageClasses:
                   - name: s3
                     authModes: [AccessKey]
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-pending
@@ -93,13 +93,13 @@ spec:
                 providerManaged:
                   providerRef:
                     name: oa-provider
-                supportsImport: true
+                backupImport: Supported
                 backupStorageClasses:
                   - name: s3
                     authModes: [AccessKey]
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-no-import
@@ -123,7 +123,7 @@ spec:
                 AWS_SECRET_ACCESS_KEY: test-secret-key
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: oa-aws
@@ -142,7 +142,7 @@ spec:
                     name: oa-credentials
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: oa-gcs
@@ -164,7 +164,7 @@ spec:
         # without a change of the storage: its verdicts are Pending.
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: oa-no-credentials
@@ -183,7 +183,7 @@ spec:
                     name: oa-missing-credentials
         - apply:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: oa-db
@@ -201,7 +201,7 @@ spec:
                         enabled: true
         - apply:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: oa-elsewhere
@@ -221,7 +221,7 @@ spec:
               kubectl patch backupclass oa-drift --subresource=status --type=merge -p '{"status":{"conditions":[{"type":"Accepted","status":"False","reason":"SpecDrift","message":"the class differs from the one the provider ships","observedGeneration":1,"lastTransitionTime":"2026-01-01T00:00:00Z"}]}}'
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-no-gcs
@@ -232,7 +232,7 @@ spec:
                     classGeneration: 1
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-no-import
@@ -242,7 +242,7 @@ spec:
                     compatibility: Compatible
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-drift
@@ -253,7 +253,7 @@ spec:
                     reason: SpecDrift
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupClass
               metadata:
                 name: oa-pending
@@ -264,7 +264,7 @@ spec:
                     reason: ClassNotAccepted
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: oa-aws
@@ -275,7 +275,7 @@ spec:
                   - compatibility: Compatible
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: oa-gcs
@@ -285,7 +285,7 @@ spec:
                     reason: ParameterUnsupported
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupStorage
               metadata:
                 name: oa-no-credentials
@@ -297,7 +297,7 @@ spec:
         - script:
             content: kubectl get backupclass oa-no-gcs oa-no-import oa-drift oa-pending -o yaml; kubectl get backupstorage -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
     - name: backups
@@ -305,7 +305,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-compatible
@@ -320,7 +320,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-to-gcs
@@ -331,12 +331,12 @@ spec:
               YAML
             check:
               ($error != null): true
-              (contains($stderr, 'vbackup-v1alpha1.kb.io')): true
+              (contains($stderr, 'vbackup-v1.kb.io')): true
               "(contains($stderr, 'backup storage incompatible: BackupStorage \"oa-gcs\" is Incompatible with BackupClass \"oa-no-gcs\" (ParameterUnsupported)'))": true
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-drifted
@@ -351,7 +351,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-other-provider
@@ -366,7 +366,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-unclaimed
@@ -381,7 +381,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-storage-pending
@@ -395,32 +395,32 @@ spec:
               "(contains($stderr, 'Warning: BackupStorage \"oa-no-credentials\" is Pending for BackupClass \"oa-no-gcs\" (StorageNotAccepted)'))": true
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-unclaimed
         - error:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-to-gcs
         # Created outside chainsaw, so cleaned up here: it holds oa-aws.
         - delete:
             ref:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               name: oa-unclaimed
       catch:
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
     - name: restores
       try:
         - apply:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-done
@@ -438,7 +438,7 @@ spec:
             content: kubectl patch backup oa-done -n "$NAMESPACE" --subresource=status --type=merge -p '{"status":{"state":"Succeeded"}}'
         - assert:
             resource:
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Backup
               metadata:
                 name: oa-done
@@ -447,7 +447,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Restore
               metadata:
                 name: oa-restore
@@ -463,7 +463,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Restore
               metadata:
                 name: oa-restore-elsewhere
@@ -475,12 +475,12 @@ spec:
               YAML
             check:
               ($error != null): true
-              (contains($stderr, 'vrestore-v1alpha1.kb.io')): true
+              (contains($stderr, 'vrestore-v1.kb.io')): true
               "(contains($stderr, 'BackupClass \"oa-no-gcs\" is Incompatible with Provider \"oa-other-provider\" (ProviderUnsupported)'))": true
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: Restore
               metadata:
                 name: oa-restore-from-gcs
@@ -490,7 +490,7 @@ spec:
                   type: PointInTime
                   pointInTime:
                     source: {storageRef: {name: oa-gcs}}
-                    recoveryTarget: latest
+                    recoveryTarget: Latest
               YAML
             check:
               ($error != null): true
@@ -499,7 +499,7 @@ spec:
         - script:
             content: kubectl get backup oa-done -n $NAMESPACE -o yaml
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100
     - name: imports
@@ -507,7 +507,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupImport
               metadata:
                 name: oa-import
@@ -521,7 +521,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupImport
               metadata:
                 name: oa-import-unsupported
@@ -531,12 +531,12 @@ spec:
               YAML
             check:
               ($error != null): true
-              (contains($stderr, 'vbackupimport-v1alpha1.kb.io')): true
+              (contains($stderr, 'vbackupimport-v1.kb.io')): true
               (contains($stderr, 'backup import is not supported')): true
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupImport
               metadata:
                 name: oa-import-gcs
@@ -550,7 +550,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupImport
               metadata:
                 name: oa-import-drifted
@@ -564,7 +564,7 @@ spec:
         - script:
             content: |
               kubectl create -n "$NAMESPACE" --dry-run=server -f - <<'YAML'
-              apiVersion: backup.openeverest.io/v1alpha1
+              apiVersion: backup.openeverest.io/v1
               kind: BackupImport
               metadata:
                 name: oa-import-unclaimed
@@ -577,6 +577,6 @@ spec:
               "(contains($stderr, 'Warning: BackupClass \"oa-pending\" is Pending for Provider \"oa-provider\" (ClassNotAccepted)'))": true
       catch:
         - podLogs:
-            namespace: openeverest-system
+            namespace: ($values.coreNamespace)
             selector: control-plane=controller-manager
             tail: 100

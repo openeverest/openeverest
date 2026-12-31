@@ -28,12 +28,12 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // presetReviewPolicy is the policy the preset tests ask about: alice may
@@ -73,8 +73,8 @@ var presetReviewPolicy = newPolicy(
 // fakePresets lists fixed presets of the prod cluster, and counts its
 // lists. Any other cluster does not exist.
 type fakePresets struct {
-	instancePresets []corev1alpha1.InstancePreset
-	clusterPresets  []corev1alpha1.ClusterInstancePreset
+	instancePresets []oecorev1.InstancePreset
+	clusterPresets  []oecorev1.ClusterInstancePreset
 	// err fails every list.
 	err error
 	// anyCluster serves the presets on every cluster, rather than on prod
@@ -89,7 +89,7 @@ type fakePresets struct {
 	listed []string
 }
 
-func (f *fakePresets) ListInstancePresets(_ context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error) {
+func (f *fakePresets) ListInstancePresets(_ context.Context, cluster, namespace, provider string) (*oecorev1.InstancePresetList, error) {
 	f.instanceLists.Add(1)
 	f.mu.Lock()
 	f.listed = append(f.listed, cluster+"/"+namespace)
@@ -102,7 +102,7 @@ func (f *fakePresets) ListInstancePresets(_ context.Context, cluster, namespace,
 	case provider != "":
 		return nil, fmt.Errorf("a review lists every preset, not those of provider %s", provider)
 	}
-	list := &corev1alpha1.InstancePresetList{}
+	list := &oecorev1.InstancePresetList{}
 	for _, p := range f.instancePresets {
 		if namespace == "" || p.GetNamespace() == namespace {
 			list.Items = append(list.Items, p)
@@ -111,7 +111,7 @@ func (f *fakePresets) ListInstancePresets(_ context.Context, cluster, namespace,
 	return list, nil
 }
 
-func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
+func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, provider string) (*oecorev1.ClusterInstancePresetList, error) {
 	f.clusterLists.Add(1)
 	switch {
 	case f.err != nil:
@@ -121,7 +121,7 @@ func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, pro
 	case provider != "":
 		return nil, fmt.Errorf("a review lists every preset, not those of provider %s", provider)
 	}
-	return &corev1alpha1.ClusterInstancePresetList{Items: f.clusterPresets}, nil
+	return &oecorev1.ClusterInstancePresetList{Items: f.clusterPresets}, nil
 }
 
 // newFakePresets returns the presets of the preset tests:
@@ -139,42 +139,42 @@ func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, pro
 //     recovers an instance's stream alice may not read, and restored
 //     seeds from a backup.
 func newFakePresets() *fakePresets {
-	mysql := corev1alpha1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
+	mysql := oecorev1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"}
 	monitored := *mysql.DeepCopy()
-	monitored.Monitoring = &corev1alpha1.InstanceMonitoringSpec{Destinations: []corev1alpha1.InstanceMonitoringDestination{
+	monitored.Monitoring = &oecorev1.InstanceMonitoringSpec{Destinations: []oecorev1.InstanceMonitoringDestination{
 		{Name: "pmm", DestinationRef: apicommon.MonitoringDestinationRef{Name: "pmm"}},
 		{Name: "grafana", DestinationRef: apicommon.MonitoringDestinationRef{Name: "grafana"}},
 	}}
 	seeded := *mysql.DeepCopy()
 	seeded.UserSecretRef = &apicommon.SecretRef{Name: "admin"}
 	pitr := *mysql.DeepCopy()
-	pitr.DataSource = &backupv1alpha1.DataSource{
-		Type: backupv1alpha1.DataSourceTypePointInTime,
-		PointInTime: &backupv1alpha1.DataSourcePointInTime{
-			Source:         backupv1alpha1.StreamSource{InstanceRef: &apicommon.ObjectRef{Name: "db2"}, StorageRef: apicommon.ObjectRef{Name: "s3"}},
-			RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
+	pitr.DataSource = &backupv1.DataSource{
+		Type: backupv1.DataSourceTypePointInTime,
+		PointInTime: &backupv1.DataSourcePointInTime{
+			Source:         backupv1.StreamSource{InstanceRef: &apicommon.ObjectRef{Name: "db2"}, StorageRef: apicommon.ObjectRef{Name: "s3"}},
+			RecoveryTarget: backupv1.RecoveryTargetLatest,
 		},
 	}
 	restored := *mysql.DeepCopy()
-	restored.DataSource = &backupv1alpha1.DataSource{
-		Type:   backupv1alpha1.DataSourceTypeBackup,
-		Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
+	restored.DataSource = &backupv1.DataSource{
+		Type:   backupv1.DataSourceTypeBackup,
+		Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
 	}
 
-	instancePreset := func(namespace, name string, spec corev1alpha1.InstanceSpec) corev1alpha1.InstancePreset {
-		return corev1alpha1.InstancePreset{
+	instancePreset := func(namespace, name string, spec oecorev1.InstanceSpec) oecorev1.InstancePreset {
+		return oecorev1.InstancePreset{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Spec:       corev1alpha1.InstancePresetSpec{InstanceSpec: spec},
+			Spec:       oecorev1.InstancePresetSpec{InstanceSpec: spec},
 		}
 	}
-	clusterPreset := func(name string, spec corev1alpha1.InstanceSpec) corev1alpha1.ClusterInstancePreset {
-		return corev1alpha1.ClusterInstancePreset{
+	clusterPreset := func(name string, spec oecorev1.InstanceSpec) oecorev1.ClusterInstancePreset {
+		return oecorev1.ClusterInstancePreset{
 			ObjectMeta: metav1.ObjectMeta{Name: name},
-			Spec:       corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: spec},
+			Spec:       oecorev1.ClusterInstancePresetSpec{InstanceSpec: spec},
 		}
 	}
 	return &fakePresets{
-		instancePresets: []corev1alpha1.InstancePreset{
+		instancePresets: []oecorev1.InstancePreset{
 			instancePreset("presets", "small", mysql),
 			instancePreset("presets", "monitored", monitored),
 			instancePreset("presets", "seeded", seeded),
@@ -185,7 +185,7 @@ func newFakePresets() *fakePresets {
 			instancePreset("full", "standard", mysql),
 			instancePreset("full", "seeded", seeded),
 		},
-		clusterPresets: []corev1alpha1.ClusterInstancePreset{
+		clusterPresets: []oecorev1.ClusterInstancePreset{
 			clusterPreset("standard", mysql),
 			clusterPreset("pitr", pitr),
 			clusterPreset("restored", restored),
@@ -295,13 +295,13 @@ func TestReview_PresetCopy(t *testing.T) {
 		{
 			// openeverest#3890: the create checks allow the instance
 			// outright, but not the copy, which seeds from a secret the
-			// caller may not read; nor does the preset path. The copy is
+			// caller may not use; nor does the preset path. The copy is
 			// denied as the create checks deny it, provider included.
 			name:   "a caller with create is denied a copy its create checks deny",
 			params: params("cluster", "prod", "namespace", "full", "name", "x", "instancePreset", "seeded"),
 			want: denied(
 				refDenied("spec.providerRef.name", "providers", "read", "prod/mysql"),
-				refDenied("spec.userSecretRef.name", "secrets", "read", "prod/full/admin"),
+				refDenied("spec.userSecretRef.name", "secrets", "use", "prod/full/admin"),
 			),
 			wantLists: [2]int32{1, 0},
 		},
@@ -314,9 +314,9 @@ func TestReview_PresetCopy(t *testing.T) {
 			wantLists: [2]int32{1, 0},
 		},
 		{
-			name:      "a pinned user secret the caller may not read",
+			name:      "a pinned user secret the caller may not use",
 			params:    params("cluster", "prod", "namespace", "presets", "name", "x", "instancePreset", "seeded"),
-			want:      denied(refDenied("spec.userSecretRef.name", "secrets", "read", "prod/presets/admin")),
+			want:      denied(refDenied("spec.userSecretRef.name", "secrets", "use", "prod/presets/admin")),
 			wantLists: [2]int32{1, 0},
 		},
 		{
@@ -530,7 +530,7 @@ func TestRBAC_CreateSelfAccessReview_Presets(t *testing.T) {
 	next := &handlers.MockHandler{}
 	next.On("CreateSelfAccessReview", mock.Anything, review).Return(&api.SelfAccessReview{Items: []api.SelfAccessReviewAnswer{}}, nil).Once()
 	next.On("ListInstancePresets", mock.Anything, "prod", "presets", "").
-		Return(&corev1alpha1.InstancePresetList{Items: presets.instancePresets}, nil).Once()
+		Return(&oecorev1.InstancePresetList{Items: presets.instancePresets}, nil).Once()
 	h, ctx := newDenialHandler(t, presetReviewPolicy, next, rbac.User{Subject: "alice"})
 
 	got, err := h.CreateSelfAccessReview(ctx, review)
@@ -560,7 +560,7 @@ func TestRBAC_CreateInstance_PresetDestinations(t *testing.T) {
 	presets := newFakePresets()
 	monitored := presets.instancePresets[1]
 	require.Equal(t, "monitored", monitored.GetName())
-	copied := &corev1alpha1.Instance{
+	copied := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        "x",
 			Namespace:   "presets",
@@ -659,7 +659,7 @@ func TestRBAC_CreateInstance_PresetEdit(t *testing.T) {
 	presets := newFakePresets()
 	small := presets.instancePresets[0]
 	require.Equal(t, "small", small.GetName())
-	exactCopy := &corev1alpha1.Instance{
+	exactCopy := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        "x",
 			Namespace:   "presets",
@@ -687,7 +687,7 @@ func TestRBAC_CreateInstance_PresetEdit(t *testing.T) {
 	tests := []struct {
 		name     string
 		rules    []string
-		instance *corev1alpha1.Instance
+		instance *oecorev1.Instance
 		// wantCauses are the causes of the handler's 403, nil if it
 		// creates the instance.
 		wantCauses []handlers.Cause

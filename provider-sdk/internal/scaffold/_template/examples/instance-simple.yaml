@@ -1,0 +1,14 @@
+# Minimal Instance CR — smallest viable configuration.
+apiVersion: core.openeverest.io/v1
+kind: Instance
+metadata:
+  name: my-database-simple
+spec:
+  providerRef:
+    name: [[ .ProviderName ]]
+  components:
+    engine:
+      type: [[ .ComponentType ]]
+      replicas: 1
+      storage:
+        size: 10Gi

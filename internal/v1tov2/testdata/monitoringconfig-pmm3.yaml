@@ -1,0 +1,19 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: MonitoringConfig
+metadata:
+  creationTimestamp: "2026-12-01T11:10:41Z"
+  generation: 1
+  name: mig-pmm
+  namespace: everest
+  resourceVersion: "2602"
+  uid: 7d1c3a2b-9e4f-4b6a-8c2d-5e0f1a3b4c5d
+spec:
+  credentialsSecretName: mig-pmm
+  pmm:
+    image: ""
+    url: https://pmm.example.com
+  type: pmm
+  verifyTLS: true
+status:
+  inUse: false
+  lastObservedGeneration: 1
