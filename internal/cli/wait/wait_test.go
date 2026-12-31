@@ -116,6 +116,23 @@ func TestUntil_TimeoutReturnsErrTimeout(t *testing.T) {
 	require.ErrorIs(t, err, wait.ErrTimeout)
 }
 
+func TestUntil_SkipsPollWhenAlreadyCanceled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls := 0
+	poll := func(context.Context) (string, error) {
+		calls++
+		return "Ready", nil
+	}
+
+	err := wait.Until(ctx, poll, phaseCond, wait.Options{})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Zero(t, calls)
+}
+
 func TestUntil_ParentCancelReturnsContextCanceled(t *testing.T) {
 	t.Parallel()
 
