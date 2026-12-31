@@ -41,9 +41,11 @@ var (
 		Long: `Authenticate with an OpenEverest server and store credentials locally.
 
 Exchanges your username and password for an access token and refresh token,
-persisted to ~/.config/everest/config.yaml, or the file OPENEVEREST_CONFIG
-names. The context is named username@host:port by default; use
---context-name to override.
+persisted to the CLI's config file: openeverest/config.yaml in your user
+configuration directory (~/.config on Linux, ~/Library/Application Support
+on macOS, %AppData% on Windows), or the file OPENEVEREST_CONFIG names. The
+context is named username@host:port by default; use --context-name to
+override.
 
 The server, username and password default to OPENEVEREST_URL,
 OPENEVEREST_USERNAME and OPENEVEREST_PASSWORD; a flag takes precedence
