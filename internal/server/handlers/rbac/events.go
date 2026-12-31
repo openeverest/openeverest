@@ -25,12 +25,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/watch"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/events"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	extensionsv1 "github.com/openeverest/openeverest/api/v2/extensions/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/v2/internal/events"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // ListEvents returns the lifecycle events the caller can read.
@@ -111,16 +111,15 @@ type eventRule struct {
 //
 //nolint:gochecknoglobals // immutable lookup table
 var eventRules = map[schema.GroupKind]eventRule{
-	{Group: corev1alpha1.GroupVersion.Group, Kind: "Instance"}:                    {rbac.ResourceInstances, ownObjectGrants},
-	{Group: corev1alpha1.GroupVersion.Group, Kind: "Provider"}:                    {rbac.ResourceProviders, ownObjectGrants},
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "Backup"}:                    {rbac.ResourceBackups, backupGrants},
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "Restore"}:                   {rbac.ResourceRestores, owningInstanceGrants},
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupImport"}:              {rbac.ResourceBackupImports, ownObjectGrants},
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupStorage"}:             {rbac.ResourceBackupStorages, ownObjectGrants},
-	{Group: monitoringv1alpha1.GroupVersion.Group, Kind: "MonitoringDestination"}: {rbac.ResourceMonitoringDestinations, ownObjectGrants},
-	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "Plugin"}:                {rbac.ResourcePlugins, ownObjectGrants},
-	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "InstalledExtension"}:    {rbac.ResourceInstalledExtensions, ownObjectGrants},
-	{Group: corev1.GroupName, Kind: "Namespace"}:                                  {rbac.ResourceNamespaces, ownObjectGrants},
+	{Group: oecorev1.GroupVersion.Group, Kind: "Instance"}:                  {rbac.ResourceInstances, ownObjectGrants},
+	{Group: oecorev1.GroupVersion.Group, Kind: "Provider"}:                  {rbac.ResourceProviders, ownObjectGrants},
+	{Group: backupv1.GroupVersion.Group, Kind: "Backup"}:                    {rbac.ResourceBackups, backupGrants},
+	{Group: backupv1.GroupVersion.Group, Kind: "Restore"}:                   {rbac.ResourceRestores, owningInstanceGrants},
+	{Group: backupv1.GroupVersion.Group, Kind: "BackupImport"}:              {rbac.ResourceBackupImports, ownObjectGrants},
+	{Group: backupv1.GroupVersion.Group, Kind: "BackupStorage"}:             {rbac.ResourceBackupStorages, ownObjectGrants},
+	{Group: monitoringv1.GroupVersion.Group, Kind: "MonitoringDestination"}: {rbac.ResourceMonitoringDestinations, ownObjectGrants},
+	{Group: extensionsv1.GroupVersion.Group, Kind: "Plugin"}:                {rbac.ResourcePlugins, ownObjectGrants},
+	{Group: corev1.GroupName, Kind: "Namespace"}:                            {rbac.ResourceNamespaces, ownObjectGrants},
 }
 
 // eventResourceNames returns the RBAC resources lifecycle events are recorded

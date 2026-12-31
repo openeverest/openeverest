@@ -21,9 +21,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/contract/definitions"
-	"github.com/openeverest/openeverest/v2/contract/referents"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/api/v2/contract/definitions"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
 )
 
 // A provider still matching the deprecated sentinels must match the errors
@@ -44,6 +44,7 @@ func TestDeprecatedSentinelsMatchTheirReplacements(t *testing.T) {
 		{ErrBackupImportUnsupported, referents.ErrBackupImportUnsupported},
 		{ErrBackupClassIncompatible, referents.ErrBackupClassIncompatible},
 		{ErrBackupStorageIncompatible, referents.ErrBackupStorageIncompatible},
+		{ErrInstanceStopped, referents.ErrInstanceStopped},
 	} {
 		t.Run(tc.replacement.Error(), func(t *testing.T) {
 			t.Parallel()

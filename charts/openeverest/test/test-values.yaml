@@ -1,0 +1,137 @@
+# Comprehensive test values covering all major configurable fields in values.yaml
+
+telemetry: false
+
+imagePullSecrets:
+  - name: registry
+
+networkPolicy:
+  enabled: true
+
+server:
+  replicas: 2
+  image:
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  podAnnotations:
+    example.com/team: data
+  podLabels:
+    team: data
+  priorityClassName: system-cluster-critical
+  extraVolumes:
+    - name: oidc-ca
+      configMap:
+        name: oidc-ca
+  extraVolumeMounts:
+    - name: oidc-ca
+      mountPath: /etc/oidc-ca
+      readOnly: true
+  resources:
+    limits:
+      cpu: 400m
+      memory: 800Mi
+    requests:
+      cpu: 150m
+      memory: 32Mi
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations:
+      example.com/internal: "true"
+  rbac:
+    enabled: true
+    policy: |
+      g, admin, role:admin
+      g, dev, role:viewer
+  apiRequestsRateLimit: 50
+  reviewRequestsInFlightPerUser: 4
+  metrics:
+    enabled: true
+    port: 9443
+    serviceMonitor:
+      enabled: true
+      labels:
+        release: prometheus
+      interval: 30s
+  initialAdminPassword: "test-password"
+  oidc:
+    issuerUrl: https://idp.example.com
+    clientId: openeverest
+  workloadTokenAudience: "openeverest-workload:test"
+  tls:
+    enabled: false
+  env:
+    - name: LOG_LEVEL
+      value: debug
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - key: dedicated
+      operator: Equal
+      value: everest
+      effect: NoSchedule
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: node-type
+                operator: In
+                values: [everest]
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: openeverest
+          app.kubernetes.io/component: server
+
+controller:
+  replicas: 3
+  podLabels:
+    team: data
+  priorityClassName: system-cluster-critical
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - key: dedicated
+      operator: Equal
+      value: everest
+      effect: NoSchedule
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: openeverest
+          app.kubernetes.io/component: controller
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: openeverest
+              app.kubernetes.io/component: controller
+          topologyKey: topology.kubernetes.io/zone
+
+ingress:
+  enabled: true
+  ingressClassName: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+  hosts:
+    - host: everest.example.com
+      paths:
+        - path: /
+          pathType: ImplementationSpecific
+  tls:
+    - secretName: everest-tls
+      hosts:
+        - everest.example.com
+
+upgrade:
+  crdChecks: false
+
+secretProtection:
+  enabled: false

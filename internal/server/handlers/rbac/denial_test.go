@@ -27,13 +27,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // newDenialHandler returns the RBAC handler for policy in front of next, and
@@ -70,33 +70,33 @@ func notFoundOrDeniedCause() []handlers.Cause {
 
 // referencingInstance is an instance in prod/ns1 that references one object
 // of every kind an instance can reference.
-func referencingInstance() *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func referencingInstance() *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef:   apicommon.ObjectRef{Name: "psmdb"},
 			UserSecretRef: &apicommon.SecretRef{Name: "db1-users"},
-			Components: map[string]corev1alpha1.ComponentSpec{
-				"engine": {Type: "mongod", Storage: &corev1alpha1.Storage{StorageClass: new("gp3")}},
+			Components: map[string]oecorev1.ComponentSpec{
+				"engine": {Type: "mongod", Storage: &oecorev1.Storage{StorageClass: new("gp3")}},
 			},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pbm"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				Storages: []oecorev1.InstanceBackupStorage{
 					{
 						StorageRef: apicommon.ObjectRef{Name: "s3-granted"},
-						Schedules:  []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
+						Schedules:  []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
 					},
 					{StorageRef: apicommon.ObjectRef{Name: "s3-other"}},
 				},
 			},
-			Monitoring: &corev1alpha1.InstanceMonitoringSpec{
-				Destinations: []corev1alpha1.InstanceMonitoringDestination{
+			Monitoring: &oecorev1.InstanceMonitoringSpec{
+				Destinations: []oecorev1.InstanceMonitoringDestination{
 					{Name: "pmm", DestinationRef: apicommon.MonitoringDestinationRef{Name: "pmm-prod"}},
 				},
 			},
-			DataSource: &backupv1alpha1.DataSource{
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
+			DataSource: &backupv1.DataSource{
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
 			},
 		},
 	}
@@ -138,9 +138,9 @@ func TestCreateInstance_NamesEveryMissingGrant(t *testing.T) {
 		},
 		{
 			Reason:   handlers.ReasonReferenceNotPermitted,
-			Message:  "missing secrets:read:prod/ns1/db1-users",
+			Message:  "missing secrets:use:prod/ns1/db1-users",
 			Field:    "spec.userSecretRef.name",
-			Required: requirement(rbac.ResourceSecrets, rbac.ActionRead, "prod/ns1/db1-users"),
+			Required: requirement(rbac.ResourceSecrets, rbac.ActionUse, "prod/ns1/db1-users"),
 		},
 		{
 			Reason:   handlers.ReasonReferenceNotPermitted,
@@ -229,9 +229,9 @@ func TestCreateInstance_FromPresetNamesEveryMissingGrant(t *testing.T) {
 	presetField := "metadata.annotations[" + common.InstancePresetAnnotation + "]"
 	userSecret := handlers.Cause{
 		Reason:   handlers.ReasonReferenceNotPermitted,
-		Message:  "missing secrets:read:prod/ns1/db1-users",
+		Message:  "missing secrets:use:prod/ns1/db1-users",
 		Field:    "spec.userSecretRef.name",
-		Required: requirement(rbac.ResourceSecrets, rbac.ActionRead, "prod/ns1/db1-users"),
+		Required: requirement(rbac.ResourceSecrets, rbac.ActionUse, "prod/ns1/db1-users"),
 	}
 	testCases := []struct {
 		desc   string
@@ -266,18 +266,18 @@ func TestCreateInstance_FromPresetNamesEveryMissingGrant(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			instance := &corev1alpha1.Instance{
+			instance := &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "db1", Namespace: "ns1",
 					Annotations: map[string]string{common.InstancePresetAnnotation: "small"},
 				},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					ProviderRef:   apicommon.ObjectRef{Name: "psmdb"},
 					UserSecretRef: &apicommon.SecretRef{Name: "db1-users"},
 				},
 			}
-			preset := &corev1alpha1.InstancePreset{
-				Spec: corev1alpha1.InstancePresetSpec{InstanceSpec: corev1alpha1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "psmdb"}}},
+			preset := &oecorev1.InstancePreset{
+				Spec: oecorev1.InstancePresetSpec{InstanceSpec: oecorev1.InstanceSpec{ProviderRef: apicommon.ObjectRef{Name: "psmdb"}}},
 			}
 			next := &handlers.MockHandler{}
 			next.On("GetInstancePreset", mock.Anything, "prod", "ns1", "small").Return(preset, nil)
@@ -297,13 +297,13 @@ func TestCreateInstance_FromPresetNamesEveryMissingGrant(t *testing.T) {
 func TestDeleteBackup_RevealsNothingAboutItsOwner(t *testing.T) {
 	t.Parallel()
 
-	owned := &backupv1alpha1.Backup{
+	owned := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: "ns1"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "secret-project"}},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "secret-project"}},
 		},
 	}
-	answer := func(t *testing.T, backup *backupv1alpha1.Backup, fetchErr error) error {
+	answer := func(t *testing.T, backup *backupv1.Backup, fetchErr error) error {
 		t.Helper()
 		next := &handlers.MockHandler{}
 		next.On("GetBackup", mock.Anything, "prod", "ns1", "nightly").Return(backup, fetchErr)
@@ -328,17 +328,17 @@ func TestFetchedObjectDenials_AreNotFoundOrDenied(t *testing.T) {
 	t.Parallel()
 
 	instanceRef := apicommon.ObjectRef{Name: "secret-project"}
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: "ns1"},
-		Spec:       backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &instanceRef}},
+		Spec:       backupv1.BackupSpec{Origin: backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &instanceRef}},
 	}
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "ns1"},
-		Spec:       backupv1alpha1.RestoreSpec{InstanceRef: instanceRef},
+		Spec:       backupv1.RestoreSpec{InstanceRef: instanceRef},
 	}
-	backupImport := &backupv1alpha1.BackupImport{
+	backupImport := &backupv1.BackupImport{
 		ObjectMeta: metav1.ObjectMeta{Name: "import1", Namespace: "ns1"},
-		Spec:       backupv1alpha1.BackupImportSpec{StorageRef: apicommon.ObjectRef{Name: "secret-storage"}},
+		Spec:       backupv1.BackupImportSpec{StorageRef: apicommon.ObjectRef{Name: "secret-storage"}},
 	}
 	next := &handlers.MockHandler{}
 	next.On("GetBackup", mock.Anything, "prod", "ns1", "nightly").Return(backup, nil)
@@ -440,10 +440,10 @@ func TestPluginTokenDenied(t *testing.T) {
 func TestCreateRestore_DoesNotNameTheBackupsSource(t *testing.T) {
 	t.Parallel()
 
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: "ns1"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "source-db"}},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "source-db"}},
 		},
 	}
 	next := &handlers.MockHandler{}
@@ -453,14 +453,14 @@ func TestCreateRestore_DoesNotNameTheBackupsSource(t *testing.T) {
 		"p, bob, backups, read, prod/ns1/source-db",
 	)
 	h, ctx := newDenialHandler(t, policy, next, rbac.User{Subject: "bob"})
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "ns1"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: apicommon.ObjectRef{Name: "db1"},
-			DataSource: backupv1alpha1.DataSource{
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
-				PointInTime: &backupv1alpha1.DataSourcePointInTime{
-					Source: backupv1alpha1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "s3"}},
+			DataSource: backupv1.DataSource{
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
+				PointInTime: &backupv1.DataSourcePointInTime{
+					Source: backupv1.StreamSource{StorageRef: apicommon.ObjectRef{Name: "s3"}},
 				},
 			},
 		},

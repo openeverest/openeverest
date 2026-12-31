@@ -22,21 +22,21 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // specDeclaring builds a spec whose "simple" topology gives engine the schema.
-func specDeclaring(t *testing.T, schema string) *corev1alpha1.ProviderSpec {
+func specDeclaring(t *testing.T, schema string) *oecorev1.ProviderSpec {
 	t.Helper()
 
 	props := &apiextensionsv1.JSONSchemaProps{}
 	require.NoError(t, yaml.Unmarshal([]byte(schema), props))
 
 	spec := testSpec()
-	spec.Topologies["simple"] = corev1alpha1.Topology{
-		Components: map[string]corev1alpha1.TopologyComponent{
-			"engine": {SupportedFields: &commonv1alpha1.ParametersSchema{OpenAPIV3Schema: props}},
+	spec.Topologies["simple"] = oecorev1.Topology{
+		Components: map[string]oecorev1.TopologyComponent{
+			"engine": {SupportedFields: &commonv1.ParametersSchema{OpenAPIV3Schema: props}},
 		},
 	}
 	return spec
@@ -59,6 +59,11 @@ func TestDeclaredPaths(t *testing.T) {
 				"spec.components.engine.storage.size",
 				"spec.components.engine.storage.storageClass",
 			},
+		},
+		// A storage type has no token to trace, declared or not.
+		"a storage type is not probed": {
+			schema: "properties:\n  storage:\n    properties:\n      type: {enum: [Persistent, Ephemeral]}\n      size: {}",
+			want:   []string{"spec.components.engine.storage.size"},
 		},
 		// The case that makes an over-broad declaration observable: promising
 		// the whole policy has to hold for schedulerName, not only for the

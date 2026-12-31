@@ -1,0 +1,6 @@
+# The OpenEverest release of the chart under test, its appVersion.
+release: ""
+# The chart's annotations, as in its Chart.yaml.
+annotations: {}
+upgrade:
+  acknowledgeUnsupportedFrom: ""

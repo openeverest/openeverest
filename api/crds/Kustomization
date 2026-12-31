@@ -1,0 +1,17 @@
+# The CustomResourceDefinitions controller-gen writes here, for kustomize.
+# config/crd builds them with the rest of the deployment.
+resources:
+- core.openeverest.io_providers.yaml
+- core.openeverest.io_instances.yaml
+- backup.openeverest.io_backupclasses.yaml
+- backup.openeverest.io_backups.yaml
+- backup.openeverest.io_restores.yaml
+- backup.openeverest.io_backupstorages.yaml
+- extensions.openeverest.io_plugins.yaml
+- core.openeverest.io_instancepresets.yaml
+- backup.openeverest.io_backupimports.yaml
+- core.openeverest.io_clusterinstancepresets.yaml
+- monitoring.openeverest.io_monitoringclasses.yaml
+- monitoring.openeverest.io_monitoringdestinations.yaml
+- monitoring.openeverest.io_monitoringbindings.yaml
+- backup.openeverest.io_backupstorageclasses.yaml

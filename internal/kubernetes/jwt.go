@@ -1,0 +1,124 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package kubernetes
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"maps"
+
+	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/openeverest/openeverest/v2/internal/common"
+)
+
+const (
+	privateKeyFile = "id_rsa"
+	publicKeyFile  = "id_rsa.pub"
+
+	keySize = 4096
+)
+
+func encodeRSAPrivateKey(key *rsa.PrivateKey) []byte {
+	der := x509.MarshalPKCS1PrivateKey(key)
+	block := pem.Block{
+		Type:    "RSA PRIVATE KEY",
+		Headers: nil,
+		Bytes:   der,
+	}
+	return pem.EncodeToMemory(&block)
+}
+
+func encodeRSAPublicKey(key *rsa.PublicKey) []byte {
+	der := x509.MarshalPKCS1PublicKey(key)
+	block := pem.Block{
+		Type:    "RSA PUBLIC KEY",
+		Headers: nil,
+		Bytes:   der,
+	}
+	return pem.EncodeToMemory(&block)
+}
+
+func generatePrivateKey() (*rsa.PrivateKey, error) {
+	key, err := rsa.GenerateKey(rand.Reader, keySize)
+	if err != nil {
+		return nil, errors.Join(err, errors.New("failed to generate RSA key"))
+	}
+	if err := key.Validate(); err != nil {
+		return nil, errors.Join(err, errors.New("failed to validate RSA key"))
+	}
+	return key, nil
+}
+
+// jwtSecretData returns the data of the JWT key Secret that holds key: the
+// format the CLI writes through kubeconfig (accounts reset-jwt-keys) and
+// the server reads from the files it mounts. testdata/formats pins it.
+func jwtSecretData(key *rsa.PrivateKey) map[string][]byte {
+	return map[string][]byte{
+		publicKeyFile:  encodeRSAPublicKey(&key.PublicKey),
+		privateKeyFile: encodeRSAPrivateKey(key),
+	}
+}
+
+// NewJWTSecret returns the openeverest-jwt Secret for namespace, holding a new
+// key pair the API server signs its tokens with.
+func NewJWTSecret(namespace string) (*corev1.Secret, error) {
+	privateKey, err := generatePrivateKey()
+	if err != nil {
+		return nil, err
+	}
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      common.EverestJWTSecretName,
+			Namespace: namespace,
+		},
+		Data: jwtSecretData(privateKey),
+	}, nil
+}
+
+// CreateRSAKeyPair creates a new RSA key pair and stores it in a secret.
+func (k *Kubernetes) CreateRSAKeyPair(ctx context.Context) error {
+	fresh, err := NewJWTSecret(k.Namespace())
+	if err != nil {
+		return err
+	}
+
+	secret, err := k.GetSecret(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: common.EverestJWTSecretName})
+	switch {
+	case k8serrors.IsNotFound(err):
+		if _, err := k.CreateSecret(ctx, fresh); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	default:
+		if secret.Data == nil {
+			secret.Data = make(map[string][]byte)
+		}
+		maps.Copy(secret.Data, fresh.Data)
+		if _, err := k.UpdateSecret(ctx, secret); err != nil {
+			return err
+		}
+	}
+	// Restart the deployment to pick up the new secret.
+	return k.RestartDeployment(ctx, types.NamespacedName{Namespace: k.Namespace(), Name: common.PerconaEverestDeploymentName})
+}

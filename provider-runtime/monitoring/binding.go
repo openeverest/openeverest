@@ -33,22 +33,22 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 // ListBindingsForInstance lists the bindings controlled by the Instance.
 // Bindings of a deleted Instance with the same name, still awaiting garbage
 // collection, are skipped.
-func ListBindingsForInstance(ctx context.Context, c client.Client, in *corev1alpha1.Instance) ([]monitoringv1alpha1.MonitoringBinding, error) {
-	list := &monitoringv1alpha1.MonitoringBindingList{}
+func ListBindingsForInstance(ctx context.Context, c client.Client, in *oecorev1.Instance) ([]monitoringv1.MonitoringBinding, error) {
+	list := &monitoringv1.MonitoringBindingList{}
 	if err := c.List(ctx, list,
 		client.InNamespace(in.Namespace),
-		client.MatchingLabels{monitoringv1alpha1.BindingInstanceLabel: in.Name},
+		client.MatchingLabels{monitoringv1.BindingInstanceLabel: in.Name},
 	); err != nil {
 		return nil, fmt.Errorf("list monitoring bindings for instance %q: %w", in.Name, err)
 	}
-	return slices.DeleteFunc(list.Items, func(b monitoringv1alpha1.MonitoringBinding) bool {
+	return slices.DeleteFunc(list.Items, func(b monitoringv1.MonitoringBinding) bool {
 		return !metav1.IsControlledBy(&b, in)
 	}), nil
 }

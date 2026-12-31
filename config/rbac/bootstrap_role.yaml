@@ -1,9 +1,15 @@
+# The controller's rules in its own namespace. kubebuilder markers can only
+# write cluster-wide rules, so these live here; the chart's
+# openeverest-controller-bootstrap Role comes from this file.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: bootstrap-role
   namespace: system
 rules:
+# The defaults the bootstrap creates when they are missing (openeverest-rbac,
+# openeverest-settings) and the release record (openeverest-release), which
+# the startup check creates: RBAC can't limit create by name.
 - apiGroups:
   - ""
   resources:
@@ -11,3 +17,33 @@ rules:
   verbs:
   - create
   - get
+# The startup check updates the release record.
+- apiGroups:
+  - ""
+  resourceNames:
+  - openeverest-release
+  resources:
+  - configmaps
+  verbs:
+  - update
+# upgrade.RecordOwner reads the controller's own Deployment.
+- apiGroups:
+  - apps
+  resourceNames:
+  - openeverest-controller
+  resources:
+  - deployments
+  verbs:
+  - get
+# The server-service controller keeps the Service openeverest-v1-to-v2 kept
+# from v1 pointing at the server; it caches only the labelled Services of
+# its namespace.
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - get
+  - list
+  - watch
+  - update

@@ -1,7 +1,7 @@
 {
   "name": "@openeverest/plugin-theme",
-  "version": "0.1.0",
-  "description": "Themes an OpenEverest plugin's own MUI from the host design tokens (--everest-* CSS variables), so plugins look native and stay independent of the host's MUI version.",
+  "version": "0.2.0",
+  "description": "Themes an OpenEverest plugin's own MUI from the host design tokens (--openeverest-* CSS variables), so plugins look native and stay independent of the host's MUI version.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -20,7 +20,8 @@
   },
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "publishConfig": {
     "access": "public",
@@ -44,7 +45,8 @@
     "@emotion/react": "^11.11.0",
     "@emotion/styled": "^11.11.0",
     "@mui/material": "^7.3.0",
-    "@percona/tsconfig": "workspace:*",
+    "@openeverest/design": "workspace:*",
+    "@openeverest/tsconfig": "workspace:*",
     "@rollup/plugin-commonjs": "^25.0.7",
     "@rollup/plugin-node-resolve": "^16.0.1",
     "@rollup/plugin-terser": "^0.4.4",

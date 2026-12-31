@@ -48,7 +48,8 @@ See [Compatibility](#compatibility).
   `unit`**, not the raw API string:
   - `required`, `min`, `max`, `gt`, `lt`, `int`, `multipleOf`, `safe`, `regex`
   - `celExpressions` — compare against other fields or `original` in edit mode
-    (e.g. `size >= original.size`). Both sides are numbers in the same unit.
+    (e.g. `size >= original.size`). Both sides are numbers in the same unit. For a storage size,
+    `original` [follows the volumes](../validation.md#cel-evaluation-context).
 
 ## How Values Flow:
 
@@ -58,7 +59,7 @@ See [Compatibility](#compatibility).
 | **Form / CEL** | Number in `unit`. Edit-mode `original` is built from the same read     |
 | **Write**    | Number → quantity string (`10` + `Gi` → `"10Gi"`; `0.5` → `"0.5"`)        |
 | **Unchanged** | If the form number still equals the stored quantity, the stored string is kept (e.g. `"10240Mi"` stays, not rewritten as `"10Gi"`) |
-| **Display**  | Overview and wizard preview use `unitLabel` (or `unit`): `0.5 CPU`, `10 Gi` |
+| **Display**  | Overview and wizard preview use `unitLabel` (or `unit`): `0.5 CPU`, `10 Gi`. For a storage size, the overview shows the size the volumes have when they are smaller than requested (`10 Gi, 25 Gi requested`) or when no size is set |
 
 Bare numbers from the API are always the base unit (cores or bytes). Kubernetes
 itself emits them when it canonicalises (e.g. `"1000m"` → `"1"`). With

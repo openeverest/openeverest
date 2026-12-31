@@ -17,6 +17,9 @@ import { Instance } from 'shared-types/api.types';
 export interface DbInstanceContextProps {
   instance?: Instance;
   isLoading: boolean;
+  authorizationDenied?: boolean;
+  resourceUnavailable?: boolean;
+  reloadInstance?: () => void;
   instanceDeleted: boolean;
   //   canReadBackups: boolean;
   //   canUpdateDb: boolean;

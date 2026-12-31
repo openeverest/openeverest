@@ -22,7 +22,6 @@ import {
   GetBackupClassPayload,
   GetBackupPayload,
   ListBackupClassesPayload,
-  // DatabaseClusterPitrPayload,
 } from 'shared-types/backups.types';
 import { api } from './api';
 
@@ -112,15 +111,3 @@ export const getBackupClassFn = async (
 
   return response.data;
 };
-
-// TODO: PITR is not part of this task — uncomment when working on PITR feature
-// export const getPitrFn = async (dbClusterName: string, namespace: string) => {
-//   const response = await api.get<DatabaseClusterPitrPayload>(
-//     `/namespaces/${namespace}/database-clusters/${dbClusterName}/pitr`,
-//     {
-//       disableNotifications: true,
-//     }
-//   );
-//
-//   return response.data;
-// };

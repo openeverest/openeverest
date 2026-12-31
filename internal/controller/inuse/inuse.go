@@ -64,6 +64,12 @@ type Guard struct {
 	Recorder events.EventRecorder
 	// Finalizer is the finalizer the guard holds.
 	Finalizer string
+	// LegacyFinalizer, if set, is the name Finalizer had before the
+	// rename. The guard treats it as Finalizer and removes it whenever it
+	// sees it: Protect replaces it with Finalizer, and Unhold removes it
+	// together with Finalizer, so an object an older release protected
+	// never hangs on deletion.
+	LegacyFinalizer string
 	// ReferrerKind names the referrers Release is given in events, e.g.
 	// "Instance".
 	ReferrerKind string
@@ -84,12 +90,16 @@ type Referrers struct {
 }
 
 // Protect adds the finalizer to obj unless obj is already being deleted,
-// when no finalizer can be added any more.
+// when no finalizer can be added any more, and replaces LegacyFinalizer
+// with it.
 func (g Guard) Protect(ctx context.Context, obj client.Object) error {
-	if !obj.GetDeletionTimestamp().IsZero() || controllerutil.ContainsFinalizer(obj, g.Finalizer) {
+	if !obj.GetDeletionTimestamp().IsZero() || (controllerutil.ContainsFinalizer(obj, g.Finalizer) && !g.holdsLegacy(obj)) {
 		return nil
 	}
-	return g.patchFinalizers(ctx, obj, controllerutil.AddFinalizer)
+	return g.patchFinalizers(ctx, obj, func(o client.Object, finalizer string) bool {
+		g.removeLegacy(o)
+		return controllerutil.AddFinalizer(o, finalizer)
+	})
 }
 
 // Release removes the finalizer from obj, which is being deleted, when
@@ -127,7 +137,7 @@ func (g Guard) Release(ctx context.Context, obj client.Object, referrers []strin
 // by kind, e.g. "1 MonitoringDestination: a; 2 BackupStorages: b, c".
 func (g Guard) Unhold(obj client.Object, referrers ...Referrers) bool {
 	deleting := !obj.GetDeletionTimestamp().IsZero()
-	if (!deleting && !g.WhileInUse) || !controllerutil.ContainsFinalizer(obj, g.Finalizer) {
+	if (!deleting && !g.WhileInUse) || !g.holds(obj) {
 		return false
 	}
 	if message, inUse := blockedMessage(referrers); inUse {
@@ -136,7 +146,25 @@ func (g Guard) Unhold(obj client.Object, referrers ...Referrers) bool {
 		}
 		return false
 	}
-	return controllerutil.RemoveFinalizer(obj, g.Finalizer)
+	legacy := g.removeLegacy(obj)
+	return controllerutil.RemoveFinalizer(obj, g.Finalizer) || legacy
+}
+
+// holds reports whether obj carries the finalizer, under its name or its
+// legacy one.
+func (g Guard) holds(obj client.Object) bool {
+	return controllerutil.ContainsFinalizer(obj, g.Finalizer) || g.holdsLegacy(obj)
+}
+
+// holdsLegacy reports whether obj carries LegacyFinalizer.
+func (g Guard) holdsLegacy(obj client.Object) bool {
+	return g.LegacyFinalizer != "" && controllerutil.ContainsFinalizer(obj, g.LegacyFinalizer)
+}
+
+// removeLegacy removes LegacyFinalizer from obj in memory, and reports
+// whether it did.
+func (g Guard) removeLegacy(obj client.Object) bool {
+	return g.LegacyFinalizer != "" && controllerutil.RemoveFinalizer(obj, g.LegacyFinalizer)
 }
 
 // blockedMessage describes the referrers a deletion waits for, and reports

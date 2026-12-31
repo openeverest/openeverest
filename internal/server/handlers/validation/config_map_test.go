@@ -16,6 +16,7 @@ package validation
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,13 +29,36 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
+
+func TestValidateConfigMapName(t *testing.T) {
+	t.Parallel()
+
+	for name, valid := range map[string]bool{
+		"pg-config":             true,
+		"a":                     true,
+		strings.Repeat("a", 22): true,
+		strings.Repeat("a", 23): false,
+		"1config":               false,
+		"config-":               false,
+		"Config":                false,
+		"my_config":             false,
+		"":                      false,
+	} {
+		err := validateConfigMapName(name)
+		if valid {
+			assert.NoError(t, err, name)
+		} else {
+			assert.Error(t, err, name)
+		}
+	}
+}
 
 func TestCreateConfigMap_Validation(t *testing.T) {
 	t.Parallel()
@@ -43,14 +67,14 @@ func TestCreateConfigMap_Validation(t *testing.T) {
 	namespace := "test-namespace"
 	cluster := k8shandler.ServedClusterName
 
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "test-provider",
 		},
-		Spec: corev1alpha1.ProviderSpec{
-			ConfigMaps: map[string]corev1alpha1.ConfigMapDefinition{
+		Spec: oecorev1.ProviderSpec{
+			ConfigMaps: map[string]oecorev1.ConfigMapDefinition{
 				"custom-config": {
-					ParametersSchema: &commonv1alpha1.ParametersSchema{
+					ParametersSchema: &commonv1.ParametersSchema{
 						OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 							Type: "object",
 							Properties: map[string]apiextensionsv1.JSONSchemaProps{
@@ -67,7 +91,7 @@ func TestCreateConfigMap_Validation(t *testing.T) {
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 
 	tests := []struct {
 		name      string
@@ -175,6 +199,7 @@ func TestCreateConfigMap_Validation(t *testing.T) {
 			}
 
 			_, err := handler.CreateConfigMap(ctx, cluster, namespace, tt.configMap)
+			require.ErrorIs(t, err, ErrInvalidRequest)
 			require.ErrorContains(t, err, tt.err)
 		})
 	}
@@ -187,14 +212,14 @@ func TestCreateConfigMap_Success(t *testing.T) {
 	namespace := "test-namespace"
 	cluster := k8shandler.ServedClusterName
 
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "test-provider",
 		},
-		Spec: corev1alpha1.ProviderSpec{
-			ConfigMaps: map[string]corev1alpha1.ConfigMapDefinition{
+		Spec: oecorev1.ProviderSpec{
+			ConfigMaps: map[string]oecorev1.ConfigMapDefinition{
 				"custom-config": {
-					ParametersSchema: &commonv1alpha1.ParametersSchema{
+					ParametersSchema: &commonv1.ParametersSchema{
 						OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 							Type: "object",
 							Properties: map[string]apiextensionsv1.JSONSchemaProps{
@@ -225,7 +250,7 @@ func TestCreateConfigMap_Success(t *testing.T) {
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 
 	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(provider.DeepCopy()).Build()
 	kubeConnector := kubernetes.NewEmpty(zap.NewNop().Sugar(), namespace).WithKubernetesClient(fakeClient)

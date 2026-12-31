@@ -25,11 +25,13 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // reviewPolicy is the policy the review tests ask about: alice may work
@@ -237,26 +239,26 @@ func TestReview(t *testing.T) {
 			name:      "an unknown operation",
 			operation: "deleteBackups",
 			params:    params("cluster", "prod"),
-			want:      itemError(reviewInvalidRequest, "operation"),
+			want:      itemError(reviewNotImplemented, "operation"),
 		},
 		{
 			name:      "a route is no operation",
 			operation: "pluginProxy",
 			params:    params("cluster", "prod", "name", "audit"),
-			want:      itemError(reviewInvalidRequest, "operation"),
+			want:      itemError(reviewNotImplemented, "operation"),
 		},
 		{
 			name:      "a param the operation does not take",
 			operation: "getInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "instance", "db1", "provider", "psmdb"),
-			want:      itemError(reviewInvalidRequest, "params.provider"),
+			want:      itemError(reviewNotImplemented, "params.provider"),
 		},
 		{
 			name:      "expand",
 			operation: "getInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "instance", "db1"),
 			expand:    "namespace",
-			want:      itemError(reviewInvalidRequest, "expand"),
+			want:      itemError(reviewNotImplemented, "expand"),
 		},
 		{
 			name:      "an unbound param asks about a scope",
@@ -274,7 +276,7 @@ func TestReview(t *testing.T) {
 		// Operations open to every authenticated caller.
 		{
 			name:      "an operation that needs no grant",
-			operation: "getUserPermissions",
+			operation: "getSettings",
 			want:      allowed(),
 		},
 
@@ -567,7 +569,7 @@ func TestReview(t *testing.T) {
 			name:      "readEvents of a resource without events",
 			operation: "readEvents",
 			params:    params("cluster", "prod", "resource", "secrets", "namespace", "dev", "name", "creds"),
-			want:      itemError(reviewInvalidRequest, "params.resource"),
+			want:      itemError(reviewNotImplemented, "params.resource"),
 		},
 		{
 			name:      "readEvents without a resource",
@@ -655,6 +657,179 @@ func TestReview_DelegatedToken(t *testing.T) {
 	}
 }
 
+// TestReview_CreatePlugin checks createPlugin, which Plugin Hub asks with
+// only the cluster bound and installs only on an all scope: a grant on
+// every plugin of the cluster.
+func TestReview_CreatePlugin(t *testing.T) {
+	t.Parallel()
+
+	policy := newPolicy(
+		"p, role:admin, *, *, *",
+		"p, role:installer, plugins, create, prod/*",
+		"p, role:narrow, plugins, create, prod/foo",
+		"p, role:plugin-user, plugins, use, prod/*",
+		"p, role:staging, plugins, create, staging/*",
+		"g, admin, role:admin",
+		"g, installer, role:installer",
+		"g, narrow, role:narrow",
+		"g, plugin-user, role:plugin-user",
+		"g, staging, role:staging",
+	)
+	hub := func(subject string, declared ...plugintoken.Permission) rbac.User {
+		return rbac.User{Subject: subject, Kind: rbac.PrincipalDelegated, Actor: "plugin:main/plugin-hub", ActorPermissions: declared}
+	}
+	declaresCreate := plugintoken.Permission{Resource: rbac.ResourcePlugins, Verb: rbac.ActionCreate}
+	declaresUse := plugintoken.Permission{Resource: rbac.ResourcePlugins, Verb: rbac.ActionUse}
+	notDeclared := denied(handlers.Cause{
+		Reason:   handlers.ReasonPluginTokenDenied,
+		Message:  "plugin:main/plugin-hub does not declare plugins:create for the tokens it calls with",
+		Required: []handlers.Requirement{handlers.NewRequirement("plugins", "create", "prod/foo")},
+	})
+	tests := []struct {
+		name     string
+		user     rbac.User
+		disabled bool
+		params   map[string]string
+		want     wantAnswer
+	}{
+		{
+			name:   "admin, the cluster",
+			user:   rbac.User{Subject: "admin"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:   "a grant on every plugin of the cluster",
+			user:   rbac.User{Subject: "installer"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:   "a grant on one plugin, the cluster",
+			user:   rbac.User{Subject: "narrow"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeSome),
+		},
+		{
+			name:   "a grant on one plugin, that plugin",
+			user:   rbac.User{Subject: "narrow"},
+			params: params("cluster", "prod", "name", "foo"),
+			want:   allowed(),
+		},
+		{
+			name:   "a grant on one plugin, another plugin",
+			user:   rbac.User{Subject: "narrow"},
+			params: params("cluster", "prod", "name", "bar"),
+			want:   denied(missing("", "plugins", "create", "prod/bar")),
+		},
+		{
+			name:   "a grant in another cluster",
+			user:   rbac.User{Subject: "staging"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "use is not create",
+			user:   rbac.User{Subject: "plugin-user"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "no grant, the cluster",
+			user:   rbac.User{Subject: "nobody"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "no grant, a plugin",
+			user:   rbac.User{Subject: "nobody"},
+			params: params("cluster", "prod", "name", "foo"),
+			want:   denied(missing("", "plugins", "create", "prod/foo")),
+		},
+		{
+			name:   "a token declaring create, for an admin",
+			user:   hub("admin", declaresCreate),
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:   "a token declaring create, for a user with no grant",
+			user:   hub("nobody", declaresCreate),
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "a token not declaring create, for an admin",
+			user:   hub("admin", declaresUse),
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "a token not declaring create, for an admin, a plugin",
+			user:   hub("admin", declaresUse),
+			params: params("cluster", "prod", "name", "foo"),
+			want:   notDeclared,
+		},
+
+		// With RBAC disabled every user may do everything, but a token
+		// may still do only what its plugin declared.
+		{
+			name:     "RBAC disabled, no grant, the cluster",
+			user:     rbac.User{Subject: "nobody"},
+			disabled: true,
+			params:   params("cluster", "prod"),
+			want:     scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:     "RBAC disabled, no grant, a plugin",
+			user:     rbac.User{Subject: "nobody"},
+			disabled: true,
+			params:   params("cluster", "prod", "name", "foo"),
+			want:     allowed(),
+		},
+		{
+			name:     "RBAC disabled, a token declaring create",
+			user:     hub("nobody", declaresCreate),
+			disabled: true,
+			params:   params("cluster", "prod"),
+			want:     scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:     "RBAC disabled, a token not declaring create",
+			user:     hub("nobody", declaresUse),
+			disabled: true,
+			params:   params("cluster", "prod"),
+			want:     scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:     "RBAC disabled, a token not declaring create, a plugin",
+			user:     hub("nobody", declaresUse),
+			disabled: true,
+			params:   params("cluster", "prod", "name", "foo"),
+			want:     notDeclared,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cm := newConfigMapPolicy(policy)
+			if tt.disabled {
+				cm.Data["enabled"] = "false"
+			}
+			k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(
+				fakeclient.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).WithObjects(cm).Build(),
+			)
+			authorizer, err := rbac.NewAuthorizer(t.Context(), k, zap.NewNop().Sugar())
+			require.NoError(t, err)
+			r := &reviewer{authorizer: authorizer, user: tt.user}
+
+			got := r.review(t.Context(), api.SelfAccessReviewItem{Id: "item", Operation: "createPlugin", Params: &tt.params})
+			assert.Equal(t, tt.want, gotAnswer(t, got.answer))
+		})
+	}
+}
+
 // failingAuthorizer fails every decision.
 type failingAuthorizer struct {
 	rbac.Authorizer
@@ -678,6 +853,78 @@ func TestReview_PolicyFailure(t *testing.T) {
 	})
 	assert.Equal(t, itemError(reviewInternalError, ""), gotAnswer(t, got.answer))
 	assert.Contains(t, got.answer.Error.Message, "the policy engine is down")
+}
+
+// cancellingAuthorizer cancels the request after its first decision, as a
+// client going away mid-review does.
+type cancellingAuthorizer struct {
+	rbac.Authorizer
+
+	cancel    context.CancelFunc
+	decisions int
+}
+
+func (a *cancellingAuthorizer) Decide(ctx context.Context, user rbac.User, req rbac.Request) (rbac.Decision, error) {
+	a.decisions++
+	defer a.cancel()
+	return a.Authorizer.Decide(ctx, user, req)
+}
+
+// TestReview_Cancelled checks that a review whose request is cancelled
+// stops at the next item, so its in-flight slot is given back without
+// waiting for the rest of the items.
+func TestReview_Cancelled(t *testing.T) {
+	t.Parallel()
+
+	cancelling := func(t *testing.T, policy string) (context.Context, *reviewer, *cancellingAuthorizer, *fakePresets) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		r := newReviewer(t, policy, rbac.User{Subject: "alice"})
+		authorizer := &cancellingAuthorizer{Authorizer: r.authorizer, cancel: cancel}
+		r.authorizer = authorizer
+		presets := newFakePresets()
+		r.presets = presets
+		return ctx, r, authorizer, presets
+	}
+
+	t.Run("items", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, r, authorizer, _ := cancelling(t, reviewPolicy)
+		item := func(id string) api.SelfAccessReviewItem {
+			return api.SelfAccessReviewItem{Id: id, Operation: "getInstance", Params: paramsRef("cluster", "prod", "namespace", "dev", "instance", id)}
+		}
+		results := r.reviewAll(ctx, []api.SelfAccessReviewItem{item("db1"), item("db2"), item("db3")})
+
+		require.Len(t, results, 3)
+		assert.Equal(t, allowed(), gotAnswer(t, results[0].answer), "the item decided before the cancellation")
+		assert.Equal(t, itemError(reviewUnavailable, ""), gotAnswer(t, results[1].answer))
+		assert.Equal(t, itemError(reviewUnavailable, ""), gotAnswer(t, results[2].answer))
+		assert.Equal(t, 1, authorizer.decisions, "no item is decided once the request is cancelled")
+	})
+
+	t.Run("preset copies", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, r, _, presets := cancelling(t, presetReviewPolicy)
+		copyOf := func(id, name, presetParam, preset string) api.SelfAccessReviewItem {
+			return api.SelfAccessReviewItem{
+				Id:        id,
+				Operation: "createInstance",
+				Params:    paramsRef("cluster", "prod", "namespace", "presets", "name", name, presetParam, preset),
+			}
+		}
+		results := r.reviewAll(ctx, []api.SelfAccessReviewItem{
+			copyOf("copy", "db1", "instancePreset", "small"),
+			copyOf("cluster-copy", "db2", "clusterInstancePreset", "standard"),
+		})
+
+		require.Len(t, results, 2)
+		assert.Equal(t, itemError(reviewUnavailable, ""), gotAnswer(t, results[0].answer))
+		assert.Equal(t, itemError(reviewUnavailable, ""), gotAnswer(t, results[1].answer))
+		assert.Empty(t, presets.listed, "no preset is read once the request is cancelled")
+		assert.Zero(t, presets.clusterLists.Load(), "no cluster preset is read once the request is cancelled")
+	})
 }
 
 // TestReviewKnowsEveryHook checks that reviews classify every hook the
@@ -769,10 +1016,24 @@ func TestRBAC_CreateSelfAccessReview(t *testing.T) {
 		}
 		assert.Equal(t, []string{"b", "a", "c"}, ids)
 		assert.Equal(t, allowed(), gotAnswer(t, got.Items[0]))
-		assert.Equal(t, itemError(reviewInvalidRequest, "params.nope"), gotAnswer(t, got.Items[1]))
+		assert.Equal(t, itemError(reviewNotImplemented, "params.nope"), gotAnswer(t, got.Items[1]))
 		assert.Equal(t, denied(missing("", "instances", "delete", "prod/dev/db1")), gotAnswer(t, got.Items[2]))
 		assert.Nil(t, got.Revision, "no revision is computed yet")
 		next.AssertExpectations(t)
+	})
+
+	t.Run("a cancelled request is not answered", func(t *testing.T) {
+		t.Parallel()
+
+		next := &handlers.MockHandler{}
+		next.On("CreateSelfAccessReview", mock.Anything, review).Return(&api.SelfAccessReview{Items: []api.SelfAccessReviewAnswer{}}, nil).Once()
+		h, ctx := newDenialHandler(t, reviewPolicy, next, rbac.User{Subject: "alice"})
+		ctx, cancel := context.WithCancel(ctx)
+		cancel()
+
+		got, err := h.CreateSelfAccessReview(ctx, review)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Nil(t, got)
 	})
 
 	t.Run("a refused request is not answered", func(t *testing.T) {

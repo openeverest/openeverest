@@ -52,8 +52,13 @@ vi.mock('hooks/api/useClusterName', () => ({
   useClusterName: () => 'main',
 }));
 
-vi.mock('hooks/rbac', () => ({
-  useRBACPermissions: () => mockPermissions,
+vi.mock('hooks/api/self-access-reviews', () => ({
+  isOperationReviewAvailable: (review: { isAllowed: boolean }) =>
+    review.isAllowed,
+  useOperationReviews: () => [
+    { isAllowed: mockPermissions.canRead, scope: undefined, isError: false },
+    { isAllowed: mockPermissions.canCreate, scope: undefined, isError: false },
+  ],
 }));
 
 const LOADED = {

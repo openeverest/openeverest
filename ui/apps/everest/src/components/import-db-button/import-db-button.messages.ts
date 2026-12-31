@@ -13,5 +13,5 @@
 // limitations under the License.
 
 export const Messages = {
-  importDatabase: 'Import database',
+  importDatabase: 'Import instance',
 };

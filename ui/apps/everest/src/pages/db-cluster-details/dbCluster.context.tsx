@@ -14,14 +14,14 @@
 
 import React, { createContext, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { QueryObserverResult, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import {
   getDbInstancesQueryKey,
   getDbInstanceQueryKey,
   useDbInstance,
 } from 'hooks/api/db-instances';
-import { useRBACAction } from 'hooks/rbac';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { DbInstanceContextProps } from './dbCluster.context.types';
 import { Instance } from 'shared-types/api.types';
 import { isInstanceDeleting } from 'utils/instance-status';
@@ -29,6 +29,8 @@ import { isInstanceDeleting } from 'utils/instance-status';
 export const DbInstanceContext = createContext<DbInstanceContextProps>({
   instance: {} as Instance,
   isLoading: false,
+  authorizationDenied: false,
+  resourceUnavailable: false,
   instanceDeleted: false,
   //   canReadBackups: false,
   canReadCredentials: false,
@@ -50,16 +52,26 @@ export const DbInstanceContextProvider = ({
   const [instanceDeleted, setInstanceDeleted] = useState(false);
   const isDeleting = useRef(false);
   const queryClient = useQueryClient();
-  const queryResult: QueryObserverResult<Instance, unknown> = useDbInstance(
-    namespace,
-    instanceName,
-    {
-      enabled: !!namespace && !!instanceName && !instanceDeleted,
-      refetchInterval: refetchInterval,
-    }
-  );
+  const queryResult = useDbInstance(namespace, instanceName, {
+    enabled: !!namespace && !!instanceName && !instanceDeleted,
+    refetchInterval: refetchInterval,
+  });
 
-  const { data: instance, isLoading, error } = queryResult;
+  const {
+    data: instance,
+    isLoading: queryLoading,
+    authorizationLoading,
+    authorizationDenied: reviewDenied,
+    error,
+    refetch,
+  } = queryResult;
+  const isLoading = queryLoading || authorizationLoading;
+  const errorStatus =
+    error instanceof AxiosError ? error.response?.status : undefined;
+  const authorizationDenied =
+    reviewDenied || (errorStatus !== undefined && errorStatus === 403);
+  const resourceUnavailable =
+    !!error && errorStatus !== 403 && errorStatus !== 404;
 
   // const temporarilyIncreaseInterval = (
   //   interval: number,
@@ -71,14 +83,15 @@ export const DbInstanceContextProvider = ({
   //   }, timeoutTime);
   // };
 
-  const {
-    isAllowed: canReadCredentials,
-    isPermissionsLoading: isCredentialsPermissionLoading,
-  } = useRBACAction(
-    'read-connection',
-    'instances',
-    `${namespace}/${instanceName}`
+  const credentialReview = useOperationReview(
+    {
+      operation: 'getInstanceConnection',
+      params: { cluster: clusterName, namespace, instance: instanceName },
+    },
+    { enabled: Boolean(namespace && instanceName) }
   );
+  const canReadCredentials = credentialReview.isAllowed;
+  const isCredentialsPermissionLoading = credentialReview.isLoading;
   //   const { canUpdate: canUpdateDb } = useRBACPermissions(
   //     'database-clusters',
   //     `${dbCluster?.metadata.namespace}/${dbCluster?.metadata.name}`
@@ -113,6 +126,11 @@ export const DbInstanceContextProvider = ({
       value={{
         instance,
         isLoading,
+        authorizationDenied,
+        resourceUnavailable,
+        reloadInstance: () => {
+          void refetch();
+        },
         instanceDeleted,
         // canReadBackups,
         // canUpdateDb,

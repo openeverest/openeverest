@@ -92,7 +92,10 @@ const UIComponent: React.FC<ComponentProps> = ({ item, name }) => {
       label,
       error: !!error,
       helperText: error ?? defaultHelperText,
-      formControlProps: { sx: { minWidth: '450px', marginTop: '15px' } },
+      formControlProps:
+        _renderOverrides && uiType === 'select'
+          ? { sx: { minWidth: 0, width: '100%' } }
+          : { sx: { minWidth: '450px', marginTop: '15px' } },
     },
     children
   );

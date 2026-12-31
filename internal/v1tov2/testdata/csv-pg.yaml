@@ -1,0 +1,19 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  annotations:
+    olm.operatorGroup: everest-databases
+    olm.operatorNamespace: everest
+    olm.targetNamespaces: everest
+  labels:
+    operators.coreos.com/percona-postgresql-operator.everest: ""
+  name: percona-postgresql-operator.v3.1.0
+  namespace: everest
+spec:
+  displayName: Percona Operator for PostgreSQL
+  provider:
+    name: Percona
+  version: 3.1.0
+status:
+  phase: Succeeded
+  reason: InstallSucceeded

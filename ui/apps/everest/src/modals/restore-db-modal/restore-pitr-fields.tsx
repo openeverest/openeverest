@@ -14,7 +14,11 @@
 
 import { useEffect } from 'react';
 import { Alert, MenuItem } from '@mui/material';
-import { DateTimePickerInput, RadioGroup, SelectInput } from '@percona/ui-lib';
+import {
+  DateTimePickerInput,
+  RadioGroup,
+  SelectInput,
+} from '@openeverest/ui-lib';
 import { format } from 'date-fns';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { PITR_DATE_FORMAT } from 'consts';

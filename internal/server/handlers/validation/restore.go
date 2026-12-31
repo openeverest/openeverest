@@ -17,17 +17,17 @@ package validation
 import (
 	"context"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/v2/internal/backupadmission"
 )
 
 // GetRestore returns a specific restore by namespace and name.
-func (h *validateHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Restore, error) {
+func (h *validateHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1.Restore, error) {
 	return h.next.GetRestore(ctx, cluster, namespace, name)
 }
 
 // CreateRestore rejects a Restore that cannot run, or that references an object that does not exist, before creating it.
-func (h *validateHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
+func (h *validateHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1.Restore) (*backupv1.Restore, error) {
 	if readsCluster(cluster) {
 		d, err := backupadmission.Restore(ctx, h.kubeConnector, restore)
 		if err := admitOperation(ctx, d, err); err != nil {

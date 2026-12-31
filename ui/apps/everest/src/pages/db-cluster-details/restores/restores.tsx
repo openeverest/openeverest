@@ -18,7 +18,7 @@ import { capitalize } from '@mui/material';
 // import { Alert } from '@mui/material';
 import { MRT_ColumnDef } from 'material-react-table';
 import { format } from 'date-fns';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import { DATE_FORMAT } from 'consts';
 import StatusField from 'components/status-field/status-field';
 import { ConfirmDialog } from 'components/confirm-dialog/confirm-dialog';
@@ -41,7 +41,6 @@ import {
 import { useMemo, useState } from 'react';
 import { RESTORE_STATUS_TO_BASE_STATUS } from './restores.constants';
 import { useQueryClient } from '@tanstack/react-query';
-import TableActionsMenu from 'components/table-actions-menu';
 import { RestoreActionButtons } from './restores-menu-actions';
 import { useClusterName } from 'hooks/api/useClusterName';
 
@@ -172,15 +171,14 @@ const Restores = () => {
         }}
         noDataMessage="No restores"
         enableRowActions
-        renderRowActions={({ row }) => {
-          const menuItems = RestoreActionButtons(
-            row,
-            handleDeleteBackup,
-            namespace,
-            instanceName
-          );
-          return <TableActionsMenu menuItems={menuItems} />;
-        }}
+        renderRowActions={({ row }) => (
+          <RestoreActionButtons
+            restore={row.original}
+            handleDeleteRestore={handleDeleteBackup}
+            namespace={namespace}
+            instanceName={instanceName}
+          />
+        )}
       />
       {openDeleteDialog && (
         <ConfirmDialog

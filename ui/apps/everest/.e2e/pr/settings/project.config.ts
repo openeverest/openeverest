@@ -31,8 +31,6 @@ export const settingsProject: PlaywrightTestProject<
       'pr:settings:backup-storage',
       'pr:settings:backup-storage-rbac',
       // 'pr:settings:namespace',
-      // 'pr:settings:psp',
-      // 'pr:settings:operator-upgrade',
     ],
   },
   {
@@ -54,24 +52,6 @@ export const settingsProject: PlaywrightTestProject<
   //   name: 'pr:settings:namespace',
   //   testDir: './pr/settings',
   //   testMatch: /namespaces-list\.e2e\.ts/,
-  //   dependencies: ['global:auth:ci:setup'],
-  //   use: {
-  //     storageState: CI_USER_STORAGE_STATE_FILE,
-  //   },
-  // },
-  // {
-  //   name: 'pr:settings:psp',
-  //   testDir: './pr/settings',
-  //   testMatch: /pod-scheduling-policies\.e2e\.ts/,
-  //   dependencies: ['global:auth:ci:setup'],
-  //   use: {
-  //     storageState: CI_USER_STORAGE_STATE_FILE,
-  //   },
-  // },
-  // {
-  //   name: 'pr:settings:operator-upgrade',
-  //   testDir: './pr/settings',
-  //   testMatch: /operator-upgrade\.e2e\.ts/,
   //   dependencies: ['global:auth:ci:setup'],
   //   use: {
   //     storageState: CI_USER_STORAGE_STATE_FILE,

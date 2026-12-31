@@ -263,11 +263,46 @@ describe('collectSectionFields', () => {
 
       expect(tags).toMatchObject({
         value: '',
-        mapEntries: [
+        entries: [
           { key: 'aws-tags', value: 'Env=dev,Team=db' },
           { key: 'team', value: 'db' },
         ],
       });
+    });
+
+    it('hands a list over as its entries, and shows a dash for one the instance does not hold', () => {
+      const { components } = preprocessSchema({
+        replicaSet: {
+          sections: {
+            advanced: {
+              components: {
+                sourceRanges: {
+                  uiType: FieldType.List,
+                  path: 'spec.sourceRanges',
+                  fieldParams: { label: 'Source ranges' },
+                  itemTemplate: { uiType: FieldType.Text },
+                },
+              },
+            },
+          },
+        },
+      }).replicaSet.sections.advanced;
+
+      expect(
+        collectSectionFields(components, {
+          spec: { sourceRanges: ['10.0.0.0/8', '192.168.0.0/16'] },
+        })
+      ).toMatchObject([
+        {
+          label: 'Source ranges',
+          value: '',
+          entries: [{ value: '10.0.0.0/8' }, { value: '192.168.0.0/16' }],
+        },
+      ]);
+
+      const [unset] = collectSectionFields(components, { spec: {} });
+      expect(unset.entries).toBeUndefined();
+      expect(unset.value).toBe('\u2014');
     });
 
     it('masks password values, in a text field or a map row', () => {
@@ -276,7 +311,7 @@ describe('collectSectionFields', () => {
       });
 
       // The row is flagged, so the view offers no copy of the mask.
-      expect(env.mapEntries).toEqual([
+      expect(env.entries).toEqual([
         { key: 'API_KEY', value: '***************', masked: true },
       ]);
       expect(token.value).toBe('***************');
@@ -297,5 +332,32 @@ describe('collectSectionFields', () => {
         }).map(({ label, value }) => ({ label, value }))
       ).toEqual([{ label: 'region', value: 'eu' }]);
     });
+  });
+});
+
+describe('collectSectionFields storage size', () => {
+  const path = 'spec.components.engine.storage.size';
+
+  it.each([
+    ['smaller than requested', '25Gi', '10Gi', '10 Gi, 25 Gi requested'],
+    ['as requested', '10Gi', '10240Mi', '10 Gi'],
+    ['larger than requested', '10Gi', '12Gi', '10 Gi'],
+    ['known, with none requested', undefined, '10Gi', '10 Gi'],
+  ])('shows a size that is %s', (_case, requested, provisioned, expected) => {
+    const [field] = collectSectionFields(
+      // In a group, as providers nest it.
+      {
+        group: {
+          uiType: 'group',
+          components: { disk: quantityField(path, 'Disk', { unit: 'Gi' }) },
+        },
+      },
+      { spec: { components: { engine: { storage: { size: requested } } } } },
+      undefined,
+      undefined,
+      [{ componentName: 'engine', path, size: provisioned }]
+    );
+
+    expect(field.value).toBe(expected);
   });
 });

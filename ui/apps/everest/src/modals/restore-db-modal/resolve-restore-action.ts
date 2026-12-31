@@ -86,7 +86,7 @@ const resolveRestoreDataSourceInput = (
     return {
       type: 'PointInTime',
       storageName: storage.name,
-      recoveryTarget: 'date',
+      recoveryTarget: 'Date',
       date: toRestoreDateISO(data.pointInTimeDate),
       ...(sourceInstanceName ? { sourceInstanceName } : {}),
     };
@@ -95,7 +95,7 @@ const resolveRestoreDataSourceInput = (
   return {
     type: 'PointInTime',
     storageName: storage.name,
-    recoveryTarget: 'latest',
+    recoveryTarget: 'Latest',
     ...(sourceInstanceName ? { sourceInstanceName } : {}),
   };
 };

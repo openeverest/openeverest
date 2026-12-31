@@ -18,6 +18,16 @@ import './plugin-runtime-host';
 import ReactDOM from 'react-dom/client';
 import App from 'App';
 
+// Drop what the UI stored under its pre-2.0 names (#4363), such as an SSO
+// token: nothing reads them any more.
+try {
+  ['everestToken', 'everest-auth-sync', 'everest.devMode'].forEach((key) =>
+    localStorage.removeItem(key)
+  );
+} catch {
+  // Storage is unavailable, so there is nothing to drop.
+}
+
 // We don't use SSR, so we suppress this SSR annoying waring about first-child
 const consoleError = console.error;
 

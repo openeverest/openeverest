@@ -14,12 +14,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Stack, Typography } from '@mui/material';
+import { Box, FormHelperText, Stack, Typography } from '@mui/material';
 import EditableItem from 'components/editable-item/editable-item';
 import { Messages } from './schedules.messages';
 import { useEffect, useMemo, useState } from 'react';
 import { DbWizardFormFields } from 'consts.ts';
-import { useFormContext } from 'react-hook-form';
+import { useController, useFormContext } from 'react-hook-form';
 import {
   getSchedulesPayload,
   removeScheduleFromArray,
@@ -28,7 +28,7 @@ import { ScheduleContent } from './schedule-body';
 import { ScheduleFormDialog } from 'components/schedule-form-dialog';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
 import { ScheduleFormData } from 'components/schedule-form-dialog/schedule-form/schedule-form-schema';
-import { ActionableLabeledContent } from '@percona/ui-lib';
+import { ActionableLabeledContent } from '@openeverest/ui-lib';
 import { useDatabasePageMode } from '../../../hooks/use-database-page-mode';
 import {
   dbWizardToScheduleFormDialogMap,
@@ -51,7 +51,10 @@ type Props = {
 };
 
 export const Schedules = ({ backupStorages }: Props) => {
-  const { watch, setValue } = useFormContext();
+  const { control, watch, setValue } = useFormContext();
+  const {
+    fieldState: { error },
+  } = useController({ control, name: BACKUP_SCHEDULES_FIELD });
   const dbWizardMode = useDatabasePageMode();
   const clusterName = useClusterName();
   const provider: string = watch(DbWizardFormFields.provider);
@@ -121,7 +124,11 @@ export const Schedules = ({ backupStorages }: Props) => {
   };
 
   return (
-    <>
+    <Box
+      tabIndex={-1}
+      data-testid="backup-schedules-authorization-anchor"
+      data-authorization-field={BACKUP_SCHEDULES_FIELD}
+    >
       <ActionableLabeledContent
         label={Messages.label}
         actionButtonProps={{
@@ -156,6 +163,11 @@ export const Schedules = ({ backupStorages }: Props) => {
           )}
         </Stack>
       </ActionableLabeledContent>
+      {error?.message && (
+        <FormHelperText error sx={{ mt: 1 }}>
+          {String(error.message)}
+        </FormHelperText>
+      )}
       {openScheduleModal && (
         <ScheduleFormDialogContext.Provider
           value={{
@@ -184,6 +196,6 @@ export const Schedules = ({ backupStorages }: Props) => {
           <ScheduleFormDialog />
         </ScheduleFormDialogContext.Provider>
       )}
-    </>
+    </Box>
   );
 };

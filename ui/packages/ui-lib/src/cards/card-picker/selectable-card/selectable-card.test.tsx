@@ -14,7 +14,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material';
-import { everestThemeOptions } from '@percona/design';
+import { everestThemeOptions } from '@openeverest/design';
 import { SelectableCard } from './selectable-card';
 
 const theme = createTheme(everestThemeOptions('light'));

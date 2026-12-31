@@ -20,21 +20,22 @@ export type InstanceCondition = NonNullable<
   NonNullable<Instance['status']>['conditions']
 >[number];
 
-// Mirrors the constants in api/core/v1alpha1/instance_types.go: condition
+// Mirrors the constants in api/core/v1/instance_types.go: condition
 // types aren't in the generated contract.
 export const InstanceConditionType = {
   Available: 'Available',
   Ready: 'Ready',
   Stalled: 'Stalled',
   NeedsAttention: 'NeedsAttention',
-  Suspended: 'Suspended',
   // Written by core, never by a provider, while nobody attends to the
   // Instance's current spec.
   Unattended: 'Unattended',
+  Stopped: 'Stopped',
   ConnectionDetailsReady: 'ConnectionDetailsReady',
   Restoring: 'Restoring',
   Upgrading: 'Upgrading',
   StorageResizing: 'StorageResizing',
+  MaintenancePending: 'MaintenancePending',
 } as const;
 
 // Whether to wait or to act. It comes from condition statuses only, so a

@@ -23,20 +23,20 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/events"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/v2/internal/events"
 )
 
 // observedAt says which generation the Instance's status describes.
-func observedAt(in *corev1alpha1.Instance, generation int64) *corev1alpha1.Instance {
+func observedAt(in *oecorev1.Instance, generation int64) *oecorev1.Instance {
 	in.Status.ObservedGeneration = generation
 	return in
 }
 
 // unattended adds core's condition saying that nobody attends to in.
-func unattended(in *corev1alpha1.Instance, status metav1.ConditionStatus, reason string) *corev1alpha1.Instance {
+func unattended(in *oecorev1.Instance, status metav1.ConditionStatus, reason string) *oecorev1.Instance {
 	meta.SetStatusCondition(&in.Status.Conditions, metav1.Condition{
-		Type: corev1alpha1.ConditionUnattended, Status: status, Reason: reason,
+		Type: oecorev1.ConditionUnattended, Status: status, Reason: reason,
 	})
 	return in
 }
@@ -46,7 +46,7 @@ func TestInstanceStatusWord(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		in            *corev1alpha1.Instance
+		in            *oecorev1.Instance
 		wantWord      string
 		wantAttention bool
 	}{
@@ -57,36 +57,36 @@ func TestInstanceStatusWord(t *testing.T) {
 		},
 		{
 			name:     "the provider's word",
-			in:       observedAt(instance(1, corev1alpha1.ReasonCreating, time.Minute), 1),
-			wantWord: corev1alpha1.ReasonCreating,
+			in:       observedAt(instance(1, oecorev1.ReasonCreating, time.Minute), 1),
+			wantWord: oecorev1.ReasonCreating,
 		},
 		{
 			name:          "a new Instance nobody responds to",
-			in:            unattended(observedAt(instance(1, "", 10*time.Minute), -1), metav1.ConditionUnknown, corev1alpha1.ReasonNotResponding),
-			wantWord:      corev1alpha1.ReasonNotResponding,
+			in:            unattended(observedAt(instance(1, "", 10*time.Minute), -1), metav1.ConditionUnknown, oecorev1.ReasonNotResponding),
+			wantWord:      oecorev1.ReasonNotResponding,
 			wantAttention: true,
 		},
 		{
 			name: "an edit whose Provider is not installed",
-			in: unattended(observedAt(instance(3, corev1alpha1.ReasonReady, time.Hour), 2),
-				metav1.ConditionTrue, corev1alpha1.ReasonProviderNotFound,
+			in: unattended(observedAt(instance(3, oecorev1.ReasonReady, time.Hour), 2),
+				metav1.ConditionTrue, oecorev1.ReasonProviderNotFound,
 			),
-			wantWord:      corev1alpha1.ReasonProviderNotFound,
+			wantWord:      oecorev1.ReasonProviderNotFound,
 			wantAttention: true,
 		},
 		{
 			name: "the condition is answered once the status is current",
-			in: unattended(observedAt(instance(3, corev1alpha1.ReasonReady, time.Hour), 3),
-				metav1.ConditionUnknown, corev1alpha1.ReasonNotResponding,
+			in: unattended(observedAt(instance(3, oecorev1.ReasonReady, time.Hour), 3),
+				metav1.ConditionUnknown, oecorev1.ReasonNotResponding,
 			),
-			wantWord: corev1alpha1.ReasonReady,
+			wantWord: oecorev1.ReasonReady,
 		},
 		{
 			name: "core never writes it False",
-			in: unattended(observedAt(instance(3, corev1alpha1.ReasonReady, time.Hour), 2),
-				metav1.ConditionFalse, corev1alpha1.ReasonNotResponding,
+			in: unattended(observedAt(instance(3, oecorev1.ReasonReady, time.Hour), 2),
+				metav1.ConditionFalse, oecorev1.ReasonNotResponding,
 			),
-			wantWord: corev1alpha1.ReasonReady,
+			wantWord: oecorev1.ReasonReady,
 		},
 		{
 			name:          "a problem the provider reports",
@@ -112,9 +112,9 @@ func TestRecorder_Unattended(t *testing.T) {
 	r, emitter := newTestRecorder(t)
 	handler := instanceHandler(t, r)
 	created := observedAt(instance(1, "", 10*time.Minute), -1)
-	verdict := unattended(created.DeepCopy(), metav1.ConditionUnknown, corev1alpha1.ReasonNotResponding)
+	verdict := unattended(created.DeepCopy(), metav1.ConditionUnknown, oecorev1.ReasonNotResponding)
 	verdict.ResourceVersion = "101"
-	answered := observedAt(instance(1, corev1alpha1.ReasonCreating, 10*time.Minute), 1)
+	answered := observedAt(instance(1, oecorev1.ReasonCreating, 10*time.Minute), 1)
 	answered.ResourceVersion = "102"
 
 	handler.OnUpdate(created, verdict)
@@ -123,9 +123,9 @@ func TestRecorder_Unattended(t *testing.T) {
 
 	require.Len(t, emitter.records, 2)
 	assert.Equal(t, []events.Reason{events.ReasonPhaseChanged, events.ReasonPhaseChanged}, emitter.reasons())
-	assert.Equal(t, corev1alpha1.ReasonNotResponding, emitter.records[0].PhaseTo)
+	assert.Equal(t, oecorev1.ReasonNotResponding, emitter.records[0].PhaseTo)
 	assert.True(t, emitter.records[0].Warning)
-	assert.Equal(t, corev1alpha1.ReasonNotResponding, emitter.records[1].PhaseFrom)
-	assert.Equal(t, corev1alpha1.ReasonCreating, emitter.records[1].PhaseTo)
+	assert.Equal(t, oecorev1.ReasonNotResponding, emitter.records[1].PhaseFrom)
+	assert.Equal(t, oecorev1.ReasonCreating, emitter.records[1].PhaseTo)
 	assert.False(t, emitter.records[1].Warning)
 }

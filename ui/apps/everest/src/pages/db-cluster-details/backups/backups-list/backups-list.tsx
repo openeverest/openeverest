@@ -13,7 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Table } from '@percona/ui-lib';
+import { Typography } from '@mui/material';
+import { Table } from '@openeverest/ui-lib';
 import StatusField from 'components/status-field';
 import { CustomConfirmDialog } from 'components/custom-confirm-dialog/custom-confirm-dialog';
 import { CustomConfirmDialogType } from 'components/custom-confirm-dialog/custom-confirm-dialog.types';
@@ -45,9 +46,12 @@ import { getBackupActionButtons } from './backups-list-menu-actions';
 import { useClusterName } from 'hooks/api/useClusterName.ts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
-import { Instance } from 'shared-types/api.types';
-import { removeUnusedStorages } from '../backups.utils';
-import { useRBACPermissions } from 'hooks/rbac';
+import { cleanUpStorages, isLastPitrBaseBackup } from '../backups.utils';
+import { StorageRemovalNotice } from '../storage-removal-notice';
+import {
+  useOperationReview,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews';
 import { useCanRestore } from 'hooks/api/restores/useCanRestore';
 import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateClusterFromBackup';
 
@@ -63,11 +67,6 @@ export const BackupsList = () => {
 
   const { instance, setOpenOnDemandModal, setOpenScheduleModal, setMode } =
     useContext(ScheduleModalContext);
-
-  const { canDelete } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
-  );
 
   const hasSchedules = !!instance.spec?.backup?.storages?.some(
     (storage) => !!storage.schedules?.length
@@ -89,6 +88,25 @@ export const BackupsList = () => {
     {
       refetchInterval: 10 * 1000,
     }
+  );
+  const deleteReviews = useOperationReviews(
+    backups.map((backup) => ({
+      operation: 'deleteBackup',
+      params: {
+        cluster: clusterName,
+        namespace,
+        backup: backup.metadata?.name,
+        instance: instanceName,
+        storage: backup.spec?.storageRef?.name,
+      },
+    }))
+  );
+  const canDelete = new Set(
+    backups.flatMap((backup, index) =>
+      deleteReviews[index]?.isAllowed && backup.metadata?.name
+        ? [backup.metadata.name]
+        : []
+    )
   );
 
   const { mutate: deleteBackupMutate, isPending: deletingBackup } =
@@ -114,13 +132,27 @@ export const BackupsList = () => {
     setOpenRestoreModal(true);
   };
 
+  const { isAllowed: canUpdateInstance } = useOperationReview({
+    operation: 'updateInstance',
+    params: { cluster: clusterName, namespace, instance: instanceName },
+  });
+  const cleanup = cleanUpStorages(
+    instance,
+    instance.spec?.backup?.storages ?? [],
+    backups.filter((backup) => backup.metadata?.name !== selectedBackup)
+  );
+  // A user may delete backups without the right to change the instance.
+  const removedStorageNames = canUpdateInstance
+    ? cleanup.removedStorageNames
+    : [];
+
   const handleConfirmDelete = (data: CustomConfirmDialogType) => {
-    const deleteStorageData = data.dataCheckbox;
+    const deletionPolicy = data.dataCheckbox ? 'Delete' : 'Retain';
     setOpenDeleteDialog(false);
     deleteBackupMutate(
       {
         backupName: selectedBackup,
-        deletionPolicy: deleteStorageData ? 'Delete' : 'Retain',
+        deletionPolicy,
       },
       {
         onSuccess: () => {
@@ -136,6 +168,7 @@ export const BackupsList = () => {
                       b.metadata?.name === selectedBackup
                         ? {
                             ...b,
+                            spec: { ...b.spec, deletionPolicy },
                             status: {
                               ...b.status,
                               state: BackupStatus.DELETING,
@@ -154,33 +187,8 @@ export const BackupsList = () => {
             ),
           });
 
-          // Clean up instance storages that are no longer referenced.
-          const remainingBackups = backups.filter(
-            (b) => b.metadata?.name !== selectedBackup
-          );
-          const existingStorages = instance.spec?.backup?.storages ?? [];
-          const remainingStorages = removeUnusedStorages(
-            existingStorages,
-            remainingBackups
-          );
-          if (remainingStorages.length < existingStorages.length) {
-            const updatedInstance: Instance = {
-              ...instance,
-              spec: {
-                ...instance.spec,
-                backup:
-                  remainingStorages.length > 0
-                    ? {
-                        classRef: instance.spec?.backup?.classRef ?? {
-                          name: '',
-                        },
-                        enabled: instance.spec?.backup?.enabled ?? true,
-                        storages: remainingStorages,
-                      }
-                    : undefined,
-              },
-            };
-            updateInstance(updatedInstance);
+          if (removedStorageNames.length > 0) {
+            updateInstance(cleanup.updatedInstance);
           }
         },
       }
@@ -298,7 +306,7 @@ export const BackupsList = () => {
               permissions: {
                 canRestore,
                 canCreateNewDb: canCreateClusterFromBackup,
-                canDelete,
+                canDelete: canDelete.has(row.original.metadata?.name ?? ''),
               },
               isDeleting:
                 deletingBackup &&
@@ -315,7 +323,17 @@ export const BackupsList = () => {
           handleConfirm={handleConfirmDelete}
           selectedId={selectedBackup}
           alertMessage={Messages.deleteDialog.alertMessage}
-          dialogContent={Messages.deleteDialog.content(selectedBackup)}
+          dialogContent={
+            <>
+              {Messages.deleteDialog.content(selectedBackup)}
+              {isLastPitrBaseBackup(instance, backups, selectedBackup) && (
+                <Typography sx={{ mt: 2 }}>
+                  {Messages.deleteDialog.pitrUnavailable}
+                </Typography>
+              )}
+              <StorageRemovalNotice storageNames={removedStorageNames} />
+            </>
+          }
           submitMessage={Messages.deleteDialog.confirmButton}
           checkboxMessage={Messages.deleteDialog.checkboxMessage}
           confirmationInput={false}

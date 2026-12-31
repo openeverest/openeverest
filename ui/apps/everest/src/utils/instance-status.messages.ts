@@ -18,7 +18,7 @@
 // everestctl uses: a test compares it with the fixtures both share.
 export const REASON_LABELS: Record<string, string> = {
   Ready: 'Ready',
-  Suspended: 'Stopped',
+  Stopped: 'Stopped',
   Creating: 'Creating',
   ApplyingChanges: 'Applying changes',
   Deleting: 'Deleting',

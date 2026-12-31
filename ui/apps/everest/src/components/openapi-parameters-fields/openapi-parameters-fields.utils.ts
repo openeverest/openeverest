@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { z } from 'zod';
-import { KeyValuePair } from '@percona/ui-lib';
+import { KeyValuePair } from '@openeverest/ui-lib';
 import { isPlainObject } from 'components/ui-generator/utils/object-path';
 import {
   getOpenApiConstraintError,

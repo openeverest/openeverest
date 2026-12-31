@@ -14,8 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { DbType } from '@percona/types';
-import { DbCluster, ProxyExposeType } from 'shared-types/dbCluster.types';
+import { DbType } from '@openeverest/types';
 import { Instance } from 'shared-types/api.types';
 
 export type OverviewCardProps = {
@@ -27,52 +26,6 @@ export type BasicInformationOverviewCardProps = {
   name: string;
   namespace: string;
   version: string;
-} & OverviewCardProps;
-
-export type ConnectionDetailsOverviewCardProps = {
-  loadingClusterDetails: boolean;
-  // Since we do hostname.split, we must do proper checks
-  hostname?: string;
-  port: number;
-  username: string;
-  password: string;
-  connectionUrl: string;
-  splitHorizonUrl?: string;
-  clusterName?: string;
-  clusterNamespace?: string;
-  type: DbType;
-  exposeType?: ProxyExposeType;
-} & OverviewCardProps;
-
-export type AdvancedConfigurationOverviewCardProps = {
-  externalAccess: boolean;
-  parameters: boolean;
-  storageClass: string;
-  podSchedulingPolicy?: string;
-  loadBalancerConfig?: string;
-  splitHorizonDNS?: string;
-  splitHorizonDomains?: {
-    domain?: string;
-    privateIP?: string;
-    publicIP?: string;
-  }[];
-} & OverviewCardProps;
-
-export type MonitoringConfigurationOverviewCardProps = {
-  monitoring?: string;
-} & OverviewCardProps;
-
-export type DatabaseDetailsOverviewCardProps =
-  BasicInformationOverviewCardProps &
-    ConnectionDetailsOverviewCardProps &
-    AdvancedConfigurationOverviewCardProps &
-    MonitoringConfigurationOverviewCardProps &
-    OverviewCardProps;
-
-export type ResourcesDetailsOverviewProps = {
-  dbCluster: DbCluster;
-  sharding: DbCluster['spec']['sharding'];
-  canUpdate: boolean;
 } & OverviewCardProps;
 
 export type BackupsDetailsOverviewCardProps = {
