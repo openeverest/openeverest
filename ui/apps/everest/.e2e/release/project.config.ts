@@ -22,8 +22,8 @@ export const releaseProject: PlaywrightTestProject[] = [
   {
     name: 'release',
     testMatch: /.^/,
-    // Release lane runs the PITR golden, restore-to-new-cluster and the
-    // instance presets for now.
+    // PXC is retained only for the PITR golden. Core backup/restore and
+    // preset coverage use the same-commit lightweight test provider.
     // Restore the rest incrementally: 'pr', 'release:session:rate-limiting',
     // ...sessionProject.
     dependencies: [
@@ -48,8 +48,8 @@ export const releaseProject: PlaywrightTestProject[] = [
     },
   },
   {
-    // Restore-to-new-cluster (create new DB from a backup) golden. Shares the
-    // same global backup storage setup as the PITR lane.
+    // Creates a test-provider Instance, writes a real S3 backup, and seeds a
+    // second Instance from that Backup. Shares global backup storage setup.
     name: 'release:restore-new-cluster',
     testDir: './release',
     testMatch: /restore-new-cluster\.e2e\.ts/,
@@ -59,8 +59,8 @@ export const releaseProject: PlaywrightTestProject[] = [
     },
   },
   {
-    // Instance presets in the create wizard (PXC). The namespace preset pins
-    // the backup storage of the global setup project.
+    // Instance presets in the create wizard using the lightweight provider.
+    // The namespace preset configures a schedule but does not run one.
     name: 'release:presets',
     testDir: './release',
     testMatch: /presets\.e2e\.ts/,

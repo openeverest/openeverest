@@ -681,6 +681,29 @@ deploy-pxc-provider: ## Build + Helm-install the PXC provider into the test clus
 		--set operator.replicaCount=1 \
 		--wait --timeout 5m
 
+E2E_TEST_PROVIDER_IMG ?= openeverest/e2e-test-provider:dev
+.PHONY: docker-build-e2e-test-provider
+docker-build-e2e-test-provider: ensure-localbin ## Build the release lane's lightweight backup/restore test provider image.
+	mkdir -p "$(LOCALBIN)/e2e-test-provider"
+	CGO_ENABLED=0 GOOS=linux go build -o "$(LOCALBIN)/e2e-test-provider/provider" ./test/e2e-provider
+	docker build -f test/e2e-provider/Dockerfile -t $(E2E_TEST_PROVIDER_IMG) "$(LOCALBIN)/e2e-test-provider"
+
+.PHONY: deploy-e2e-test-provider
+deploy-e2e-test-provider: docker-build-e2e-test-provider ## Build and deploy the lightweight test provider into the test cluster.
+	$(MAKE) $(CLUSTER_PROVIDER)-upload-e2e-test-provider-image
+	kubectl create namespace provider-e2e --dry-run=client -o yaml | kubectl apply -f -
+	kubectl apply -f test/e2e-provider/manifest.yaml
+	kubectl set image deployment/core-e2e-test provider=$(E2E_TEST_PROVIDER_IMG) --namespace=provider-e2e
+	kubectl rollout status deployment/core-e2e-test --namespace=provider-e2e --timeout=5m
+
+.PHONY: k3d-upload-e2e-test-provider-image
+k3d-upload-e2e-test-provider-image:
+	k3d image import -c $(PXC_PROVIDER_K3D_CLUSTER) $(E2E_TEST_PROVIDER_IMG)
+
+.PHONY: kind-upload-e2e-test-provider-image
+kind-upload-e2e-test-provider-image:
+	kind load docker-image --name $(KIND_CLUSTER_NAME) $(E2E_TEST_PROVIDER_IMG)
+
 .PHONY: k3d-upload-pxc-provider-image
 k3d-upload-pxc-provider-image:
 	k3d image import -c $(PXC_PROVIDER_K3D_CLUSTER) $(PXC_PROVIDER_IMG)
