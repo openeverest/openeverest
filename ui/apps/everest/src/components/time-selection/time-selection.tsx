@@ -16,6 +16,7 @@ import { Alert, Box, MenuItem } from '@mui/material';
 import { SelectInput } from '@openeverest/ui-lib';
 import { useMemo, useEffect } from 'react';
 import { useFormContext } from 'react-hook-form';
+import { CustomField } from './fields/custom-field';
 import { HoursField } from './fields/hours-field';
 import { MonthsField } from './fields/months-field';
 import { TimeFields } from './fields/time-fields';
@@ -38,9 +39,21 @@ export const TimeSelection = ({
   sxTimeFields,
   shouldRestrictSelectableHours = false,
 }: TimeSelectionProps) => {
-  const { watch, setValue, getFieldState, resetField } = useFormContext();
+  const {
+    watch,
+    setValue,
+    getFieldState,
+    resetField,
+    formState: { defaultValues },
+  } = useFormContext();
 
   const selectedTime: TimeValue = watch(TimeSelectionFields.selectedTime);
+  const isCustom = selectedTime === TimeValue.custom;
+  const timeOptions = Object.values(TimeValue).filter(
+    (value) =>
+      value !== TimeValue.custom ||
+      defaultValues?.[TimeSelectionFields.selectedTime] === TimeValue.custom
+  );
   const minute: number = watch(TimeSelectionFields.minute);
   const hour: number = watch(TimeSelectionFields.hour);
   const amPm: string = watch(TimeSelectionFields.amPm);
@@ -161,7 +174,7 @@ export const TimeSelection = ({
           {
             display: 'flex',
             flexWrap: 'wrap',
-            alignItems: 'center',
+            alignItems: isCustom ? 'flex-start' : 'center',
             gap: 2,
           },
           ...(Array.isArray(sx) ? sx : [sx]),
@@ -173,7 +186,7 @@ export const TimeSelection = ({
             sx: { minWidth: '120px' },
           }}
         >
-          {Object.values(TimeValue).map((value) => (
+          {timeOptions.map((value) => (
             <MenuItem key={value} value={value} data-testid={`${value}-option`}>
               {timeValueHumanized[value]}
             </MenuItem>
@@ -185,9 +198,11 @@ export const TimeSelection = ({
             alignItems: 'center',
             gap: 2,
             flexWrap: 'wrap',
+            ...(isCustom && { flex: 1, minWidth: '260px' }),
             ...sxTimeFields,
           }}
         >
+          {isCustom && <CustomField />}
           {selectedTime === TimeValue.hours && <HoursField />}
           {selectedTime === TimeValue.weeks && <WeeksField />}
           {selectedTime === TimeValue.months && <MonthsField />}
@@ -207,7 +222,7 @@ export const TimeSelection = ({
         </Box>
       </Box>
       {errorInfoAlert}
-      {showInfoAlert && (
+      {showInfoAlert && !isCustom && (
         <Alert severity="info">{Messages.infoText(timeInfoText)}</Alert>
       )}
     </Box>

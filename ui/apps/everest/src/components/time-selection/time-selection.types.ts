@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -43,6 +44,7 @@ export enum TimeSelectionFields {
   amPm = 'amPm',
   weekDay = 'weekDay',
   onDay = 'onDay',
+  cronExpression = 'cronExpression',
 }
 
 export enum TimeValue {
@@ -50,12 +52,14 @@ export enum TimeValue {
   days = 'day',
   weeks = 'week',
   months = 'month',
+  custom = 'custom',
 }
 export const timeValueHumanized: Record<TimeValue, string> = {
   [TimeValue.hours]: 'Hourly',
   [TimeValue.days]: 'Daily',
   [TimeValue.weeks]: 'Weekly',
   [TimeValue.months]: 'Monthly',
+  [TimeValue.custom]: 'Custom',
 };
 export interface TimeSelectionProps {
   showInfoAlert?: boolean;
@@ -72,6 +76,7 @@ export type TimeProps = {
   amPm?: string;
   onDay?: number;
   weekDay?: WeekDays;
+  cronExpression?: string;
 };
 
 export type TimeSelectionData = z.infer<typeof timeSelectionSchema>;

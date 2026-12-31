@@ -26,6 +26,13 @@ export const Messages = {
   help: 'Help',
   infoText: (value: string) =>
     `Everest will create a backup of your instance every ${value}`,
+  cronExpression: {
+    label: 'Cron expression',
+    helperText:
+      'Minute, hour, day of month, month and day of week. For example, 0 2 * * 1-5 runs at 2:00 AM on weekdays.',
+    invalid:
+      'Enter a five-field cron expression, for example 0 2 * * 1-5. Days of the week are 0-6, where 0 is Sunday, or SUN-SAT.',
+  },
   getTimeText: {
     hours: 'hour, starting at minute',
     days: 'day, at',
