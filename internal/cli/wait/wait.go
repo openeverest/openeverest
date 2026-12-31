@@ -183,6 +183,10 @@ func Until[T any](ctx context.Context, poll PollFunc[T], cond Condition[T], opts
 		}
 		first = false
 
+		// The first poll skips the select, and a tick can race cancellation.
+		if err := deadlineErr(ctx, tctx); err != nil {
+			return err
+		}
 		inst, err := poll(tctx)
 		if err != nil {
 			if done, rerr := classifyPollErr(ctx, tctx, err, opts.OnRetry); done {
