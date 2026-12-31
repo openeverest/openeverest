@@ -98,7 +98,7 @@ func (h *rbacHandler) ensurePointInTimeReadable(ctx context.Context, cluster, na
 // of source, the instance a backup referenced at field was taken from, when
 // target is seeded from a different instance. The source's data and DB
 // users end up in target, and some providers copy its users secret too, so
-// this follows the same reasoning as ensureUserSecretReadable. Restoring an
+// this follows the same reasoning as ensureUserSecretUsable. Restoring an
 // instance from its own backups needs no extra permission. The source is
 // read from the backup, not from the request, so a denial does not name it.
 func (h *rbacHandler) ensureBackupSourceReadable(ctx context.Context, cluster, namespace, target, source, field string) error {

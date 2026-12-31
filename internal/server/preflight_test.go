@@ -51,8 +51,10 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
-// preflightPolicy grants alice everything, bob only reading instances, and
-// carol creating instances without the objects an instance may refer to.
+// preflightPolicy grants alice everything, bob only reading instances,
+// carol creating instances without the objects an instance may refer to,
+// and dave what carol has, the monitoring destination pmm and reading, but
+// not using, the Secret creds.
 const preflightPolicy = `p, role:admin, *, *, *
 p, role:admin, *, *, */*
 p, role:admin, *, *, */*/*
@@ -60,7 +62,11 @@ g, alice, role:admin
 p, role:reader, instances, read, main/*/*
 g, bob, role:reader
 p, role:creator, instances, create, main/ns/*
-g, carol, role:creator`
+g, carol, role:creator
+p, role:secret-reader, monitoring-destinations, read, main/ns/pmm
+p, role:secret-reader, secrets, read, main/ns/creds
+g, dave, role:creator
+g, dave, role:secret-reader`
 
 // heldInstance is the instance whose read the fixture holds until released.
 const heldInstance = "held"
@@ -386,6 +392,17 @@ func TestAuthorizationDryRunDenied(t *testing.T) {
 			body:       partial,
 			wantCode:   http.StatusForbidden,
 			wantCauses: []string{"spec.monitoring.destinations[0].destinationRef.name", "spec.userSecretRef.name"},
+			wantSeries: []string{"ReferenceNotPermitted,createInstance,none,true"},
+		},
+		{
+			// read returns no Secret data, so the dry run, like the write,
+			// needs use on the user secret.
+			name:       "a readable user secret still needs use",
+			user:       "dave",
+			target:     instances + "?dryRun=Authorization",
+			body:       partial,
+			wantCode:   http.StatusForbidden,
+			wantCauses: []string{"spec.userSecretRef.name"},
 			wantSeries: []string{"ReferenceNotPermitted,createInstance,none,true"},
 		},
 		{
