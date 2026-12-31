@@ -28,6 +28,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
+	"github.com/percona/everest/api"
 	"github.com/percona/everest/pkg/common"
 	"github.com/percona/everest/pkg/kubernetes"
 )
@@ -451,6 +452,59 @@ func TestCreateDatabaseClusterSecret(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, createdSecret)
 			tc.verifyFunc(t, createdSecret)
+		})
+	}
+}
+
+func TestGetDatabaseClusterPitrBackupTimestamps(t *testing.T) {
+	t.Parallel()
+	created := metav1.NewTime(time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC))
+	completed := metav1.NewTime(created.Add(time.Minute))
+	restorable := metav1.NewTime(completed.Add(time.Hour))
+	for _, tc := range []struct {
+		name      string
+		created   *metav1.Time
+		completed *metav1.Time
+		want      *api.DatabaseClusterPitr
+	}{
+		{name: "completion time missing", created: &created, want: &api.DatabaseClusterPitr{}},
+		{name: "creation time missing", completed: &completed, want: &api.DatabaseClusterPitr{}},
+		{name: "completed backup", created: &created, completed: &completed, want: &api.DatabaseClusterPitr{
+			EarliestDate:     &completed.Time,
+			LatestDate:       &restorable.Time,
+			LatestBackupName: new("backup-1"),
+			Gaps:             new(false),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cluster := &everestv1alpha1.DatabaseCluster{
+				ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "databases"},
+				Spec:       everestv1alpha1.DatabaseClusterSpec{Engine: everestv1alpha1.Engine{Type: everestv1alpha1.DatabaseEnginePostgresql}},
+			}
+			backup := &everestv1alpha1.DatabaseClusterBackup{
+				ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: cluster.Namespace, Labels: map[string]string{common.DatabaseClusterNameLabel: cluster.Name}},
+				Status: everestv1alpha1.DatabaseClusterBackupStatus{
+					State:                everestv1alpha1.BackupSucceeded,
+					CreatedAt:            tc.created,
+					CompletedAt:          tc.completed,
+					LatestRestorableTime: &restorable,
+				},
+			}
+			c := fakeclient.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).WithObjects(cluster, backup).Build()
+			h := &k8sHandler{kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar()).WithKubernetesClient(c)}
+			got, err := h.GetDatabaseClusterPitr(t.Context(), cluster.Namespace, cluster.Name)
+			require.NoError(t, err)
+			if tc.want.LatestDate == nil {
+				require.Equal(t, tc.want, got)
+				return
+			}
+			require.NotNil(t, got.EarliestDate)
+			require.NotNil(t, got.LatestDate)
+			require.WithinDuration(t, *tc.want.EarliestDate, *got.EarliestDate, 0)
+			require.WithinDuration(t, *tc.want.LatestDate, *got.LatestDate, 0)
+			require.Equal(t, tc.want.LatestBackupName, got.LatestBackupName)
+			require.Equal(t, tc.want.Gaps, got.Gaps)
 		})
 	}
 }
