@@ -137,6 +137,29 @@ func TestRun_Conflict_ReturnsFriendlyError(t *testing.T) {
 	assert.Contains(t, err.Error(), `restore "restore-from-backup" already exists in namespace "everest"`)
 }
 
+func TestRun_Forbidden_SaysWhatIsMissing(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/clusters/main/namespaces/everest/restores", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"reason": "Forbidden", "message": "insufficient permissions for performing the operation: missing restores:create:main/everest/my-mongo"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	cr := NewCreateRunner(Config{Pretty: true}, zap.NewNop().Sugar())
+	err := cr.Run(context.Background(), CreateOptions{
+		Instance:  "my-mongo",
+		Backup:    "my-backup",
+		Namespace: "everest",
+		Cluster:   "main",
+	}, newConfigPath(t, srv.URL))
+
+	require.EqualError(t, err, "server error: insufficient permissions for performing the operation: missing restores:create:main/everest/my-mongo")
+}
+
 func TestRun_Wait_SucceedsOnTerminalState(t *testing.T) {
 	t.Parallel()
 
