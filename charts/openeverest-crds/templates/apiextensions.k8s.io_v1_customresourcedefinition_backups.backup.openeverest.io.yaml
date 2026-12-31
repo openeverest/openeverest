@@ -3,8 +3,8 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
-    openeverest.io/contract-version: 2.0.0-rc.1
-    openeverest.io/min-contract-version: 2.0.0-rc.1
+    openeverest.io/contract-version: 2.0.0
+    openeverest.io/min-contract-version: 2.0.0
     openeverest.io/upgradable-from: ""
     helm.sh/resource-policy: keep
   name: backups.backup.openeverest.io
