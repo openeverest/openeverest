@@ -1,9 +1,9 @@
 ---
 # Release e2e test lane.
 #
-# These tests stand up a full kind cluster (core Everest + the PXC provider +
-# MinIO + PMM) and drive the UI against real databases, so they are slow and
-# heavy — hence they run on a schedule and on demand, NOT on every push.
+# These tests stand up a full kind cluster (core Everest + the lightweight
+# core-e2e provider + the PXC provider + MinIO + PMM). PXC remains for the PITR
+# golden; the core backup/restore coverage uses the same-commit test provider.
 #
 # Triggers:
 #   * schedule            — nightly regression run.
@@ -82,8 +82,7 @@ jobs:
     env:
       PROJECT: ${{ github.event.inputs.project || 'release' }}
       CLUSTER_PROVIDER: kind
-      # deploy-pxc-provider defaults PXC_PROVIDER_DIR to ../provider-…; on CI we
-      # check the provider out under the workspace and point at it explicitly.
+      # deploy-pxc-provider uses the PXC checkout under the workspace.
       PXC_PROVIDER_DIR: ${{ github.workspace }}/provider-percona-xtradb-cluster
       # Core in a namespace of its own per run, under a Service name that
       # isn't the default, and the PXC provider in another one
@@ -150,6 +149,9 @@ jobs:
       - name: Deploy the PXC provider
         run: make deploy-pxc-provider
 
+      - name: Deploy the core e2e test provider
+        run: make deploy-e2e-test-provider
+
       - name: Prepare test environment (MinIO, PMM, DB namespace)
         working-directory: ui/apps/everest/.e2e
         run: make ci-init
@@ -173,6 +175,7 @@ jobs:
           kubectl -n everest get events --sort-by=.lastTimestamp | tail -50 || true
           kubectl -n provider-system logs deploy/provider-percona-xtradb-cluster --tail=200 || true
           kubectl -n provider-system logs deploy/provider-percona-xtradb-cluster-operator --tail=200 || true
+          kubectl -n provider-e2e logs deploy/core-e2e-test --tail=200 || true
           # The 200-line tails above only cover teardown; keep full logs in the artifact.
           DIAG=ui/apps/everest/.e2e/cluster-diagnostics
           mkdir -p "$DIAG"
@@ -182,6 +185,7 @@ jobs:
           kubectl get events -A --sort-by=.lastTimestamp > "$DIAG/events.txt" 2>&1 || true
           kubectl -n provider-system logs deploy/provider-percona-xtradb-cluster > "$DIAG/provider.log" 2>&1 || true
           kubectl -n provider-system logs deploy/provider-percona-xtradb-cluster-operator > "$DIAG/pxc-operator.log" 2>&1 || true
+          kubectl -n provider-e2e logs deploy/core-e2e-test > "$DIAG/core-e2e-test-provider.log" 2>&1 || true
 
       - name: Upload Playwright report
         if: ${{ always() && steps.e2e.outcome != 'skipped' }}

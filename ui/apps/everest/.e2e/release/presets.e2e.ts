@@ -22,7 +22,6 @@ import {
 } from '@e2e/constants';
 import { getCITokenFromLocalStorage } from '@e2e/utils/localStorage';
 import { openDbCreationForm } from '@e2e/utils/db-wizard';
-import { prepareTestDB } from '@e2e/utils/db-cmd-line';
 import { clickOnDemandBackup } from '@e2e/pr/db-cluster-details/utils';
 import { waitForInstanceStatus, waitForStatus } from '@e2e/utils/table';
 import {
@@ -33,9 +32,8 @@ import {
   PresetSpec,
 } from '@e2e/utils/presets';
 
-// Only the PXC provider is deployed in the release lane.
-const PROVIDER = 'percona-xtradb-cluster';
-const BACKUP_CLASS = 'pxc';
+const PROVIDER = 'core-e2e-test';
+const BACKUP_CLASS = 'core-e2e-test';
 
 const NAMESPACE = EVEREST_CI_NAMESPACES.EVEREST_UI;
 // Any other namespace the wizard offers: it only has to hold a preset.
@@ -54,10 +52,8 @@ const INSTANCES = [
   INSTANCE_FROM_CLUSTER_PRESET,
 ];
 
-// What every preset of this spec describes: the smallest instance the provider
-// takes, because both goldens bring it up next to the PITR and restore ones.
+// What every preset of this spec describes: the smallest test-provider instance.
 const ENGINE = { replicas: 1, cpu: '1', memoryGi: '1', diskGi: '1' };
-const PROXY = { type: 'haproxy', replicas: 1 };
 // Monthly, so the overview can describe it and it does not run during the test.
 const SCHEDULE = { name: 'monthly', enabled: true, cron: '0 0 1 * *' };
 const SCHEDULE_TEXT = 'Monthly on day 1 at 12:00 AM';
@@ -71,7 +67,7 @@ const authHeaders = (token: string) => ({ Authorization: `Bearer ${token}` });
 const presetSpec = (version: string, extra: PresetSpec = {}): PresetSpec => ({
   providerRef: { name: PROVIDER },
   version,
-  topology: { type: 'cluster' },
+  topology: { type: 'standalone' },
   components: {
     engine: {
       replicas: ENGINE.replicas,
@@ -80,15 +76,19 @@ const presetSpec = (version: string, extra: PresetSpec = {}): PresetSpec => ({
       },
       storage: { size: `${ENGINE.diskGi}Gi` },
     },
-    proxy: PROXY,
   },
   ...extra,
 });
 
-const getBackupStorage = () =>
-  getBucketNamespacesMap().find(
+const getBackupStorage = () => {
+  const storage = getBucketNamespacesMap().find(
     ([, namespace]) => namespace === NAMESPACE
   )?.[0];
+  if (!storage) {
+    throw new Error(`No CI BackupStorage is configured for ${NAMESPACE}`);
+  }
+  return storage;
+};
 
 const scratchCard = (page: Page) =>
   page.getByRole('button', { name: /^Start from scratch/ });
@@ -208,7 +208,6 @@ const expectOverviewRow = (
 // they show what was really applied, not what the wizard sent.
 const expectPresetOnOverview = async (page: Page, version: string) => {
   const resources = page.getByTestId('resources-overview-section');
-  const proxy = page.getByTestId('proxy-overview-section');
 
   await expectOverviewRow(
     page,
@@ -230,13 +229,6 @@ const expectPresetOnOverview = async (page: Page, version: string) => {
     `${ENGINE.memoryGi} Gi`
   );
   await expectOverviewRow(resources, 'disk', 'Disk', `${ENGINE.diskGi} Gi`);
-  await expectOverviewRow(proxy, 'proxy-type', 'Proxy type', PROXY.type);
-  await expectOverviewRow(
-    proxy,
-    'number-of-proxy-nodes',
-    'Number of proxy nodes',
-    PROXY.replicas
-  );
 };
 
 const expectPresetInEditDialogs = async (page: Page) => {
@@ -258,16 +250,6 @@ const expectPresetInEditDialogs = async (page: Page) => {
   );
   await dialog.getByTestId('form-dialog-cancel').click();
   await expect(dialog).toBeHidden();
-
-  await page.getByTestId('proxy-edit-button').click();
-  await expect(
-    dialog.getByTestId('select-input-spec.components.proxy.type')
-  ).toHaveValue(PROXY.type);
-  await expect(field('spec.components.proxy.replicas')).toHaveValue(
-    String(PROXY.replicas)
-  );
-  await dialog.getByTestId('form-dialog-cancel').click();
-  await expect(dialog).toBeHidden();
 };
 
 test.describe('Instance presets', { tag: '@release' }, () => {
@@ -284,12 +266,10 @@ test.describe('Instance presets', { tag: '@release' }, () => {
   let clusterVersion: string;
   let namespaceVersion: string;
   let otherNamespaceVersion: string;
-  const backupStorage = getBackupStorage()!;
+  const backupStorage = getBackupStorage();
 
   test.beforeAll(async ({ request }) => {
     token = await getCITokenFromLocalStorage();
-    expect(backupStorage, 'a backup storage in the CI namespace').toBeTruthy();
-
     const providers = await request.get(`${clusterUrl}/providers`, {
       headers: authHeaders(token),
     });
@@ -316,7 +296,6 @@ test.describe('Instance presets', { tag: '@release' }, () => {
           {
             storageRef: { name: backupStorage },
             schedules: [SCHEDULE],
-            pitr: { enabled: true },
           },
         ],
       },
@@ -377,9 +356,6 @@ test.describe('Instance presets', { tag: '@release' }, () => {
 
     await expect(page.getByTestId('section-backups')).toContainText(
       `${SCHEDULE_TEXT} → ${backupStorage}`
-    );
-    await expect(page.getByTestId('section-backups')).toContainText(
-      `PITR: enabled on ${backupStorage}`
     );
     await expect(page.getByTestId('section-database-version')).toContainText(
       namespaceVersion
@@ -506,7 +482,6 @@ test.describe('Instance presets', { tag: '@release' }, () => {
       await expect(
         page.getByTestId('schedules-overview-section')
       ).toContainText(SCHEDULE_TEXT);
-      await expectOverviewRow(page, 'pitr-status', 'Status', 'Enabled');
       await expectOverviewRow(
         page,
         'backup-storage',
@@ -516,7 +491,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
       await expectPresetInEditDialogs(page);
     });
 
-    test('has the schedule and the PITR of the preset on the Backups tab', async ({
+    test('has the schedule of the preset on the Backups tab', async ({
       page,
     }) => {
       await openOverview(page, name);
@@ -526,11 +501,6 @@ test.describe('Instance presets', { tag: '@release' }, () => {
       const schedule = page.getByTestId(`schedule-${SCHEDULE.name}`);
       await expect(schedule).toContainText(SCHEDULE_TEXT);
       await expect(schedule).toContainText(`Storage: ${backupStorage}`);
-
-      await page.getByTestId('storages-toggle').click();
-      await expect(
-        page.getByTestId(`pitr-toggle-${backupStorage}`).getByRole('switch')
-      ).toBeChecked();
     });
 
     test('takes a backup to the storage the preset pins', async ({ page }) => {
@@ -551,29 +521,6 @@ test.describe('Instance presets', { tag: '@release' }, () => {
         'Succeeded',
         TIMEOUTS.TenMinutes
       );
-    });
-
-    test('takes data, and PITR covers it', async ({ request }) => {
-      // Writes three rows through the proxy and reads them back.
-      await prepareTestDB(name, NAMESPACE);
-
-      // PITR is recoverable once the binlogs of a write that follows a full
-      // backup reach the storage.
-      await expect
-        .poll(
-          async () => {
-            const instance = await getInstance(
-              request,
-              await getCITokenFromLocalStorage(),
-              name
-            );
-            return instance.status?.backup?.storages?.find(
-              (storage: { name: string }) => storage.name === backupStorage
-            )?.pitr?.state;
-          },
-          { timeout: TIMEOUTS.TenMinutes, intervals: [5000, 5000, 10000] }
-        )
-        .toBe('Available');
     });
   });
 
@@ -610,7 +557,6 @@ test.describe('Instance presets', { tag: '@release' }, () => {
       await expect(
         page.getByTestId('schedules-overview-section')
       ).toContainText('0 active schedules');
-      await expectOverviewRow(page, 'pitr-status', 'Status', 'Disabled');
       await expectPresetInEditDialogs(page);
     });
   });
