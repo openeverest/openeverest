@@ -50,18 +50,19 @@ var wantProviders = map[inventory.Engine]string{
 }
 
 // wantChosen holds, per engine, the oldest provider release assess may
-// choose from the live Plugin Hub index: the first adoption-ready one.
+// choose from the live Plugin Hub index: the first adoption-ready one
+// built for OpenEverest 2.0.0-rc.1, the oldest contract the core serves.
 // Newer releases may come. An engine missing has no release to choose.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var wantChosen = map[inventory.Engine]string{
-	inventory.EnginePXC: "0.6.0",
-	// 0.7.0 bundles operator 1.24, a minor ahead of v1's 1.23: switch
+	inventory.EnginePXC: "0.7.0",
+	// 0.8.0 bundles operator 1.24, a minor ahead of v1's 1.23: switch
 	// takes PSMDB over with one operator minor of skew (D1).
-	inventory.EnginePSMDB: "0.7.0",
-	// 0.8.1 is the first whose adoption leaves the postgres user's tables
-	// in public (provider-percona-postgresql#152).
-	inventory.EnginePostgreSQL: "0.8.1",
+	inventory.EnginePSMDB: "0.8.0",
+	// Its adoption leaves the postgres user's tables in public, as every
+	// release since 0.8.1 does (provider-percona-postgresql#152).
+	inventory.EnginePostgreSQL: "0.10.0",
 }
 
 // wantPinned holds, per engine, the release planPins pins with --provider
@@ -80,6 +81,11 @@ var wantPinned = map[inventory.Engine]string{
 // tool's floor, not by a mark in the Plugin Hub index, which no pin
 // overrides: on pull requests the index is pinned, so this holds; at night
 // the live index is read, and the test skips a release it marks.
+//
+// Every release below a floor was built for an OpenEverest older than
+// 2.0.0-rc.1, so the core refuses it whatever the pin, and the test skips
+// it too. It runs again once a floor rises above a release the core
+// takes: pin that release here.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var wantBelowFloor = map[inventory.Engine]string{
@@ -229,7 +235,12 @@ func TestAssess(t *testing.T) {
 		writeArtifact(t, "assess.json", pinned.Stdout)
 		p := &assess.Assessment{}
 		require.NoError(t, pinned.DecodeJSON(p), pinned.String())
-		if marked := heldBackByHub(p, wantBelowFloor); len(marked) > 0 && cfg.LiveIndex() {
+		if older := rejectedPins(p, wantBelowFloor, providers.RuleContract); len(older) > 0 {
+			t.Skipf("%s was built for an older OpenEverest, which no pin overrides: "+
+				"pin a release below the floor that this core takes in wantBelowFloor", strings.Join(older, ", "),
+			)
+		}
+		if marked := rejectedPins(p, wantBelowFloor, providers.RuleAdoptionStatus); len(marked) > 0 && cfg.LiveIndex() {
 			t.Skipf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
 				"pin another release in wantBelowFloor", strings.Join(marked, ", "),
 			)
@@ -325,9 +336,11 @@ func TestAssessBlocksPausedDatabase(t *testing.T) {
 	assert.NotContains(t, codes(paused.Findings), assess.NotReady, "Paused replaces NotReady")
 }
 
-// heldBackByHub returns the releases of pins, as "<engine> <version>", that
-// the Plugin Hub index holds back from adoption.
-func heldBackByHub(a *assess.Assessment, pins map[inventory.Engine]string) []string {
+// rejectedPins returns the releases of pins, as "<engine> <version>", that
+// assess rejected by rule: providers.RuleAdoptionStatus for those the
+// Plugin Hub index holds back from adoption, providers.RuleContract for
+// those built for an older OpenEverest.
+func rejectedPins(a *assess.Assessment, pins map[inventory.Engine]string, rule providers.Rule) []string {
 	var out []string
 	if a.Providers == nil {
 		return nil
@@ -339,7 +352,7 @@ func heldBackByHub(a *assess.Assessment, pins map[inventory.Engine]string) []str
 		}
 		for _, c := range s.Candidates {
 			if c.Version == version && slices.ContainsFunc(c.Rejections, func(r providers.Rejection) bool {
-				return r.Rule == providers.RuleAdoptionStatus
+				return r.Rule == rule
 			}) {
 				out = append(out, string(s.Extension)+" "+version)
 			}
