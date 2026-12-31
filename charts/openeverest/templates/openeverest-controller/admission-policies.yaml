@@ -133,6 +133,13 @@ spec:
 # Both kinds name their Secrets at the same paths,
 # spec.authentication.credentialsSecretRef and spec.tls.ca.secretKeyRef.
 #
+# It also requires get on the Secret an Instance names in
+# spec.userSecretRef, on CREATE and on any UPDATE that sets or changes the
+# reference: the engine is seeded with the Secret's credentials. The rest of
+# an Instance's spec steers them nowhere, and the reference is immutable
+# once set, so other spec changes, such as those controllers make, are not
+# checked, as the API's RBAC handler does not check them either.
+#
 # Rendered whatever controller.enabled says: the API server evaluates it, and
 # the CRDs it matches ship with this chart.
 # Keep in sync with config/policy/secret_reference.yaml in the openeverest
@@ -155,6 +162,10 @@ spec:
       apiVersions: ["*"]
       operations: ["CREATE", "UPDATE"]
       resources: ["backupstorages"]
+    - apiGroups: ["core.openeverest.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["instances"]
   validations:
   - expression: >-
       !object.spec.?authentication.?credentialsSecretRef.hasValue() ||
@@ -173,6 +184,14 @@ spec:
     messageExpression: >-
       'you need get on Secret ' + object.spec.tls.ca.secretKeyRef.name +
       ' to reference it or to change an object that uses it'
+    reason: Forbidden
+  - expression: >-
+      !object.spec.?userSecretRef.hasValue() ||
+      (oldObject != null && oldObject.spec.?userSecretRef.?name.orValue('') == object.spec.userSecretRef.name) ||
+      authorizer.group('').resource('secrets').namespace(object.metadata.namespace)
+      .name(object.spec.userSecretRef.name).check('get').allowed()
+    messageExpression: >-
+      'you need get on Secret ' + object.spec.userSecretRef.name + ' to reference it'
     reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
