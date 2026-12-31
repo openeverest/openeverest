@@ -34,7 +34,8 @@ var (
 		Example: "openeverest auth logout",
 		Short:   "Log out of the current OpenEverest server",
 		Long: `Revoke the current session on the OpenEverest server and remove its credentials
-from the local config (~/.config/everest/config.yaml).`,
+from the CLI's config file: openeverest/config.yaml in your user configuration
+directory, or the file OPENEVEREST_CONFIG names.`,
 		PreRun: logoutPreRun,
 		Run:    logoutRun,
 	}
