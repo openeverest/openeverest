@@ -12,7 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+} from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DbClusterView } from './DbClusterView';
@@ -117,5 +123,23 @@ describe('DbClusterView navigation', () => {
       expect(pathname).toContain('/psmdb-primary');
       expect(pathname).toMatch(/\/overview$/);
     });
+  });
+
+  it('returns to the list with one step back after a row click', async () => {
+    const router = renderWithRouter();
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+    });
+
+    const rows = screen.getAllByRole('row');
+    const dataRow =
+      rows.find((row) => row.getAttribute('data-index') === '0') ?? rows[1];
+    fireEvent.click(dataRow);
+    await screen.findByTestId('overview-page');
+
+    await act(() => router.navigate(-1));
+
+    expect(router.state.location.pathname).toBe('/instances');
   });
 });

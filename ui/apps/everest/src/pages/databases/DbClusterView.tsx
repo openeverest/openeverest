@@ -248,23 +248,6 @@ export const DbClusterView = () => {
                 <DbActions dbInstance={row.original.raw} showDetailsAction />
               );
             }}
-            muiTableBodyRowProps={({ row, isDetailPanel }) => ({
-              onClick: (e) => {
-                if (
-                  !isDetailPanel &&
-                  e.currentTarget.contains(e.target as Node)
-                ) {
-                  navigate(
-                    `/instances/${row.original.namespace}/${row.original.instanceName}/overview`
-                  );
-                }
-              },
-              sx: {
-                ...(!isDetailPanel && {
-                  cursor: 'pointer', // you might want to change the cursor too when adding an onClick
-                }),
-              },
-            })}
             enableRowHoverAction
             rowHoverAction={(row) =>
               navigate(
