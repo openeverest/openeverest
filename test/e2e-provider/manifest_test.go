@@ -21,12 +21,15 @@ import (
 	"os"
 	"testing"
 
-	"github.com/openeverest/openeverest/provider-runtime/v2/uischema"
 	"github.com/stretchr/testify/require"
 	yamlutil "k8s.io/apimachinery/pkg/util/yaml"
+
+	"github.com/openeverest/openeverest/provider-runtime/v2/uischema"
 )
 
 func TestProviderManifestUISchema(t *testing.T) {
+	t.Parallel()
+
 	type providerDocument struct {
 		Kind string `json:"kind"`
 		Spec struct {

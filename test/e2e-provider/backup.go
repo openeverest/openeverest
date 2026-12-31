@@ -23,13 +23,14 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+
 	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	s3client "github.com/openeverest/openeverest/backupstorageclasses/v2/s3/client"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
-	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 func (*provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (controller.BackupExecutionStatus, error) {
@@ -79,35 +80,29 @@ func (*provider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (con
 	}, nil
 }
 
+func restoreWaitingStatus(restore *backupv1.Restore) (controller.RestoreExecutionStatus, bool) {
+	if restore.Status.State == backupv1.RestoreStateRunning {
+		return controller.RestoreExecutionStatus{}, false
+	}
+	now := metav1.NewTime(time.Now())
+	return controller.RestoreExecutionStatus{
+		State:     backupv1.RestoreStateRunning,
+		Message:   "test restore is waiting for its next reconcile",
+		StartedAt: &now,
+	}, true
+}
+
 func (*provider) SyncRestore(c *controller.Context, restore *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
-	if restore.Status.State != backupv1.RestoreStateRunning {
-		now := metav1.NewTime(time.Now())
-		return controller.RestoreExecutionStatus{
-			State:     backupv1.RestoreStateRunning,
-			Message:   "test restore is waiting for its next reconcile",
-			StartedAt: &now,
-		}, nil
+	if status, waiting := restoreWaitingStatus(restore); waiting {
+		return status, nil
 	}
 
-	if restore.Spec.DataSource.Type != backupv1.DataSourceTypeBackup || restore.Spec.DataSource.Backup == nil {
-		return controller.RestoreExecutionStatus{
-			State:   backupv1.RestoreStateFailed,
-			Message: "the test provider restores from Backup data sources only",
-		}, nil
+	source, status, err := sourceBackup(c, restore)
+	if err != nil {
+		return controller.RestoreExecutionStatus{}, err
 	}
-
-	source := &backupv1.Backup{}
-	if err := c.Client().Get(c.Context(), types.NamespacedName{
-		Namespace: restore.Namespace,
-		Name:      restore.Spec.DataSource.Backup.BackupRef.Name,
-	}, source); err != nil {
-		return controller.RestoreExecutionStatus{}, fmt.Errorf("get source Backup: %w", err)
-	}
-	if source.Status.State != backupv1.BackupStateSucceeded {
-		return controller.RestoreExecutionStatus{
-			State:   backupv1.RestoreStateFailed,
-			Message: fmt.Sprintf("source Backup %q has not succeeded", source.Name),
-		}, nil
+	if status.State != "" {
+		return status, nil
 	}
 
 	storage, err := c.BackupStorage(source.Spec.StorageRef.Name)
@@ -156,6 +151,30 @@ func (*provider) SyncRestore(c *controller.Context, restore *backupv1.Restore) (
 		StartedAt:   startedAt,
 		CompletedAt: &now,
 	}, nil
+}
+
+func sourceBackup(c *controller.Context, restore *backupv1.Restore) (*backupv1.Backup, controller.RestoreExecutionStatus, error) {
+	if restore.Spec.DataSource.Type != backupv1.DataSourceTypeBackup || restore.Spec.DataSource.Backup == nil {
+		return nil, controller.RestoreExecutionStatus{
+			State:   backupv1.RestoreStateFailed,
+			Message: "the test provider restores from Backup data sources only",
+		}, nil
+	}
+
+	source := &backupv1.Backup{}
+	if err := c.Client().Get(c.Context(), types.NamespacedName{
+		Namespace: restore.Namespace,
+		Name:      restore.Spec.DataSource.Backup.BackupRef.Name,
+	}, source); err != nil {
+		return nil, controller.RestoreExecutionStatus{}, fmt.Errorf("get source Backup: %w", err)
+	}
+	if source.Status.State != backupv1.BackupStateSucceeded {
+		return nil, controller.RestoreExecutionStatus{
+			State:   backupv1.RestoreStateFailed,
+			Message: fmt.Sprintf("source Backup %q has not succeeded", source.Name),
+		}, nil
+	}
+	return source, controller.RestoreExecutionStatus{}, nil
 }
 
 func (*provider) CleanupBackup(c *controller.Context, backup *backupv1.Backup) (bool, error) {
@@ -212,7 +231,7 @@ func s3Client(c *controller.Context, storage *backupv1.BackupStorage) (*awss3.Cl
 func backupObjectKey(c *controller.Context, backup *backupv1.Backup, storage *backupv1.BackupStorage) (string, error) {
 	location := c.BackupLocation(backup, storage)
 	if location == "" {
-		return "", fmt.Errorf("Backup %q has no recorded storage path", backup.Name)
+		return "", fmt.Errorf("backup %q has no recorded storage path", backup.Name)
 	}
 	return path.Join(location, backup.Name, "payload"), nil
 }
