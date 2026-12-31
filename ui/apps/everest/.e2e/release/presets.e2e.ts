@@ -60,7 +60,7 @@ const ENGINE = { replicas: 1, cpu: '1', memoryGi: '1', diskGi: '1' };
 const PROXY = { type: 'haproxy', replicas: 1 };
 // Monthly, so the overview can describe it and it does not run during the test.
 const SCHEDULE = { name: 'monthly', enabled: true, cron: '0 0 1 * *' };
-const SCHEDULE_TEXT = 'Monthly on day 1 at 12:00 AM';
+const SCHEDULE_TEXT = 'Monthly on day 1 at 12:00 AM UTC';
 const DEMAND_BACKUP = 'e2e-preset-backup';
 
 const clusterUrl = `/v1/clusters/${EVEREST_CI_CLUSTER}`;
