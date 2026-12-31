@@ -230,9 +230,9 @@ type pass struct {
 	report *controller.Status
 	// providerRan is true when the provider was called and did not fail.
 	providerRan bool
-	// backupUsable is true when the runtime's own checks of the backup
-	// configuration passed.
-	backupUsable bool
+	// backupClassConfigurationUsable is true when the runtime's generic
+	// BackupClass limits and schema checks passed.
+	backupClassConfigurationUsable bool
 	// backupStorages are the Instance's backup storage entries with the
 	// verdicts that decide whether each can be configured.
 	backupStorages []controller.ResolvedBackupStorage
@@ -603,7 +603,7 @@ func (p *pass) recordOutcome(err error) {
 // pass: the cause is gone, and whether the engine accepts the configuration
 // is not known until Sync has applied it.
 func (p *pass) withdrawBackupVerdict() {
-	if !p.backupUsable || p.touched[oecorev1.ConditionBackupConfigured] {
+	if !p.backupClassConfigurationUsable || p.touched[oecorev1.ConditionBackupConfigured] {
 		return
 	}
 	c := p.find(oecorev1.ConditionBackupConfigured)

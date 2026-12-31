@@ -704,6 +704,31 @@ func TestInstanceAdmissionBackupClass(t *testing.T) {
 			wantCauses: []string{"spec.backup.storages"},
 		},
 		{
+			name: "schedule parameters do not match the class schema",
+			in: admissionInstance(func(in *oecorev1.Instance) {
+				withBackup(true, "s3-a")(in)
+				in.Spec.Backup.Storages[0].Schedules = []oecorev1.InstanceBackupSchedule{{
+					Name: "nightly", Enabled: true, Cron: "0 0 * * *",
+					Parameters: &runtime.RawExtension{Raw: []byte(`{"type":"invalid"}`)},
+				}}
+			}),
+			class: func() *backupv1.BackupClass {
+				bc := compatibleBackupClass()
+				bc.Spec.ParametersSchema.OpenAPIV3Schema = &apiextensionsv1.JSONSchemaProps{
+					Type:     "object",
+					Required: []string{"type"},
+					Properties: map[string]apiextensionsv1.JSONSchemaProps{
+						"type": {
+							Type: "string",
+							Enum: []apiextensionsv1.JSON{{Raw: []byte(`"full"`)}},
+						},
+					},
+				}
+				return bc
+			}(),
+			wantCauses: []string{"spec.backup.storages[0].schedules[0].parameters"},
+		},
+		{
 			name:         "missing class",
 			in:           admissionInstance(withBackup(true, "s3-a")),
 			wantAllowed:  true,

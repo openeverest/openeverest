@@ -95,13 +95,13 @@ func setBackupConfigured(p *pass, storages []controller.ResolvedBackupStorage, v
 
 // setBackupStatus writes status.backup.storages: one entry per judged
 // storage with its location, reason and message, and the PITR window the
-// provider reported for it. An entry that is not configured keeps the
-// location it was last configured with. It writes
-// status.backup.volumeSnapshot from the judged volume snapshot
-// configuration.
+// provider reported for it. An entry that is not configured, or whose
+// BackupClass configuration was not applied, keeps its last recorded
+// location. It writes status.backup.volumeSnapshot from the judged volume
+// snapshot configuration.
 func setBackupStatus(
 	in *oecorev1.Instance, storages []controller.ResolvedBackupStorage, vs *controller.ResolvedVolumeSnapshot,
-	reported []oecorev1.InstanceBackupStorageStatus,
+	reported []oecorev1.InstanceBackupStorageStatus, backupClassConfigurationUsable bool,
 ) {
 	previous := make(map[string]string)
 	if in.Status.Backup != nil {
@@ -126,7 +126,7 @@ func setBackupStatus(
 			Message:  s.Message,
 			PITR:     pitr[s.Name()],
 		}
-		if s.Apply() {
+		if backupClassConfigurationUsable && s.Apply() {
 			st.Location = s.Path
 		}
 		out = append(out, st)

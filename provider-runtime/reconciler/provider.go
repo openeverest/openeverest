@@ -31,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/workqueue"
@@ -682,16 +683,20 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 		switch {
 		case errors.Is(backupConfigErr, controller.ErrPITRConfigInvalid):
 			reason = controller.PITRConfigInvalidReason
+		case errors.Is(backupConfigErr, controller.ErrBackupScheduleParametersInvalid):
+			reason = controller.ScheduleParametersInvalidReason
 		case errors.Is(backupConfigErr, controller.ErrBackupClassLimitsExceeded):
 			reason = controller.LimitsExceededReason
 		default:
 			return false, backupConfigErr
 		}
 		logger.Info("Backup configuration is invalid", "reason", reason, "message", backupConfigErr.Error())
+		p.backupClassConfigurationUsable = false
 		p.check(oecorev1.ConditionBackupConfigured, metav1.ConditionFalse, reason, backupConfigErr.Error())
 	} else {
-		p.backupUsable = true
+		p.backupClassConfigurationUsable = true
 	}
+	inCtx.SetBackupClassConfigurationUsable(p.backupClassConfigurationUsable)
 
 	errs, err := r.validate(ctx, in)
 	if err != nil {
@@ -718,6 +723,9 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 
 			return false, err
 		}
+		if !p.backupClassConfigurationUsable {
+			errs = withoutBackupReferenceErrors(errs)
+		}
 		if len(errs) > 0 {
 			message := validation.Summary(errs)
 			logger.Info("Reference validation failed", "errors", message)
@@ -730,6 +738,19 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 	p.check(oecorev1.ConditionReferencesResolved, metav1.ConditionTrue, oecorev1.ReasonResolved, "")
 
 	return true, nil
+}
+
+// withoutBackupReferenceErrors keeps invalid Instance backup settings from
+// blocking core reconciliation while preserving errors on unrelated fields.
+func withoutBackupReferenceErrors(errs field.ErrorList) field.ErrorList {
+	filtered := make(field.ErrorList, 0, len(errs))
+	for _, err := range errs {
+		if err.Field == "spec.backup" || strings.HasPrefix(err.Field, "spec.backup.") {
+			continue
+		}
+		filtered = append(filtered, err)
+	}
+	return filtered
 }
 
 // acceptedEarlier reports whether the Instance's current generation was
@@ -765,6 +786,7 @@ func (r *ProviderReconciler) syncContext(ctx context.Context, p *pass) (*control
 	p.version = effectiveBundleName
 
 	syncCtx := newContext(ctx, r.Client, r.apiReader, resolvedIn, r.provider, r.provider.Name())
+	syncCtx.SetBackupClassConfigurationUsable(p.backupClassConfigurationUsable)
 	syncCtx.BlockMaintenance(r.breaker.blockedTokens(client.ObjectKeyFromObject(in), approvedMaintenanceValue(in))...)
 	if ip, ok := r.provider.(controller.MonitoringIntegrationsProvider); ok {
 		syncCtx.SetMonitoringIntegrations(ip.MonitoringIntegrations()...)
@@ -805,7 +827,7 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 		return false, err
 	}
 	p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
-	if r.isBackupProvider() && p.backupUsable {
+	if r.isBackupProvider() && p.backupClassConfigurationUsable {
 		setBackupConfigured(p, backupStorages, volumeSnapshot)
 	}
 
@@ -912,7 +934,7 @@ func (r *ProviderReconciler) observe(
 		}
 	}
 	if reports || r.isBackupProvider() {
-		setBackupStatus(in, p.backupStorages, p.volumeSnapshot, reported)
+		setBackupStatus(in, p.backupStorages, p.volumeSnapshot, reported, p.backupClassConfigurationUsable)
 	}
 
 	// Freeze the effective bundle name in status so it remains stable across
@@ -1405,10 +1427,9 @@ func fetchBackupClassForInstance(ctx context.Context, c client.Client, in *oecor
 // validateInstanceBackupConfig enforces the generic backup configuration
 // rules declared on a ProviderManaged BackupClass against an Instance's
 // .spec.backup: the numeric limits (maxStorages, maxPITREnabledStorages,
-// maxSchedulesPerStorage) and the per-storage PITR config schema. It is a
-// no-op when no class is referenced or when the class is Job-mode. Returns
-// the sentinels controller.ErrBackupClassLimitsExceeded and
-// controller.ErrPITRConfigInvalid that providers see via the helpers.
+// maxSchedulesPerStorage), per-storage PITR schema, and storage schedule
+// parameters schema. It is a no-op when no class is referenced or when the
+// class is Job-mode.
 func validateInstanceBackupConfig(ctx context.Context, c client.Client, in *oecorev1.Instance) error {
 	bc, err := fetchBackupClassForInstance(ctx, c, in)
 	if err != nil {
@@ -1417,5 +1438,8 @@ func validateInstanceBackupConfig(ctx context.Context, c client.Client, in *oeco
 	if err := controller.ValidateInstanceBackupAgainstClass(in, bc); err != nil {
 		return err
 	}
-	return controller.ValidateInstanceBackupPITRParameters(in, bc)
+	if err := controller.ValidateInstanceBackupPITRParameters(in, bc); err != nil {
+		return err
+	}
+	return controller.ValidateInstanceBackupScheduleParameters(in, bc)
 }
