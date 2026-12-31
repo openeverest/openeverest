@@ -16,12 +16,13 @@ import { ComponentType, ReactNode } from 'react';
 import { Provider } from 'shared-types/api.types';
 import type { kubernetesUnit } from 'utils/k8ResourceParser';
 
-export enum FormMode {
-  New = 'new',
-  Edit = 'edit',
-  Restore = 'restore',
-  Import = 'import',
-}
+export const FormMode = {
+  New: 'new',
+  Edit: 'edit',
+  Restore: 'restore',
+  Import: 'import',
+} as const;
+export type FormMode = (typeof FormMode)[keyof typeof FormMode];
 
 export type ComponentModeOverrides = Partial<
   Record<FormMode, { uiType?: FieldType | 'hidden' }>
@@ -53,37 +54,46 @@ export interface DataSource {
   provider: string;
 }
 
-export enum FieldType {
-  Number = 'number',
-  Quantity = 'quantity',
-  Select = 'select',
-  Text = 'text',
-  Toggle = 'toggle',
-  Hidden = 'hidden',
-  Secret = 'secret',
-  Map = 'map',
-  List = 'list',
-}
+export const FieldType = {
+  Number: 'number',
+  Quantity: 'quantity',
+  Select: 'select',
+  Text: 'text',
+  Toggle: 'toggle',
+  Hidden: 'hidden',
+  Secret: 'secret',
+  Map: 'map',
+  List: 'list',
+} as const;
+export type FieldType = (typeof FieldType)[keyof typeof FieldType];
 
-export enum WidgetType {
-  // Public marker a provider authors to place the scheduling section; the
-  // consumer expands it (per-component support, tabs) at render time.
-  PodSchedulingPolicy = 'podSchedulingPolicy',
-  // Internal to the scheduling orchestrator's own UIGenerator, not authored by
-  // providers.
-  Affinity = 'affinity',
-}
+// Public markers providers may author. The consumer expands them at render time.
+export const WidgetType = {
+  PodSchedulingPolicy: 'podSchedulingPolicy',
+} as const;
+export type WidgetType = (typeof WidgetType)[keyof typeof WidgetType];
+
+// Host-only widgets injected by the scheduling orchestrator — not authored by
+// providers, so kept out of the public WidgetType contract.
+export const InternalWidgetType = {
+  Affinity: 'affinity',
+} as const;
+export type InternalWidgetType =
+  (typeof InternalWidgetType)[keyof typeof InternalWidgetType];
+
+export type AnyWidgetType = WidgetType | InternalWidgetType;
 
 // Host-rendered component; `widgetType` picks the renderer, like `groupType`
 // picks a group's layout.
 export const WIDGET_UI_TYPE = 'widget' as const;
 
-export enum GroupType {
-  Accordion = 'accordion',
-  Bordered = 'bordered',
-  Line = 'line',
-  Toggleable = 'toggleable',
-}
+export const GroupType = {
+  Accordion: 'accordion',
+  Bordered: 'bordered',
+  Line: 'line',
+  Toggleable: 'toggleable',
+} as const;
+export type GroupType = (typeof GroupType)[keyof typeof GroupType];
 
 interface CommonFieldParams {
   label?: string;
@@ -325,7 +335,7 @@ type FieldComponentOf<K extends keyof FieldParamsMap> =
     fieldParams: FieldParamsMap[K];
   } & PathOrId;
 
-export type RowsFieldType = FieldType.Map | FieldType.List;
+export type RowsFieldType = typeof FieldType.Map | typeof FieldType.List;
 
 type ScalarFieldType = Exclude<keyof FieldParamsMap, RowsFieldType>;
 
@@ -339,7 +349,7 @@ export const ROW_ROLES = ['key', 'value'] as const;
 export type RowRole = (typeof ROW_ROLES)[number];
 
 export type MapComponent = Omit<
-  FieldComponentOf<FieldType.Map>,
+  FieldComponentOf<typeof FieldType.Map>,
   keyof PathOrId
 > &
   WholeValuePath & {
@@ -350,7 +360,10 @@ export type MapComponent = Omit<
   };
 
 type ScalarItem<
-  K extends FieldType.Text | FieldType.Number | FieldType.Select,
+  K extends
+    | typeof FieldType.Text
+    | typeof FieldType.Number
+    | typeof FieldType.Select,
 > = ComponentCommonFields & {
   uiType: K;
   fieldParams?: FieldParamsMap[K];
@@ -360,14 +373,14 @@ type ScalarItem<
 };
 
 export type ListItemTemplate =
-  | ScalarItem<FieldType.Text>
-  | ScalarItem<FieldType.Number>
-  | (ScalarItem<FieldType.Select> & {
+  | ScalarItem<typeof FieldType.Text>
+  | ScalarItem<typeof FieldType.Number>
+  | (ScalarItem<typeof FieldType.Select> & {
       fieldParams: { options: SelectOptionsItem[]; multiple?: false };
     });
 
 export type ListComponent = Omit<
-  FieldComponentOf<FieldType.List>,
+  FieldComponentOf<typeof FieldType.List>,
   keyof PathOrId
 > &
   WholeValuePath & {
@@ -387,7 +400,7 @@ export interface WidgetTarget {
 
 export type WidgetComponent = ComponentCommonFields & {
   uiType: typeof WIDGET_UI_TYPE;
-  widgetType: WidgetType;
+  widgetType: AnyWidgetType;
   validation?: CommonValidation;
   // No widget type reads schema params yet; add per-widget params here when one does.
   fieldParams?: never;
@@ -538,7 +551,7 @@ export type WidgetRendererProps = {
   item: WidgetComponent;
 };
 export type WidgetRenderer = ComponentType<WidgetRendererProps>;
-export type WidgetRegistry = Partial<Record<WidgetType, WidgetRenderer>>;
+export type WidgetRegistry = Partial<Record<AnyWidgetType, WidgetRenderer>>;
 
 export type ComponentGroup = {
   uiType: 'group' | 'hidden';

@@ -18,10 +18,10 @@ import {
   DataSource,
   FieldType,
   FormMode,
+  InternalWidgetType,
   SelectFieldParams,
   TopologyUISchemas,
   WIDGET_UI_TYPE,
-  WidgetType,
 } from '../../ui-generator.types';
 import { Provider } from 'shared-types/api.types';
 import { isSelectComponent } from '../../ui-component/utils/select-component-handler';
@@ -265,7 +265,7 @@ describe('preprocessSchema', () => {
                 // No resolver sets this widget's targets, so the schema's
                 // would stand: the widget would write the Secret reference.
                 uiType: WIDGET_UI_TYPE,
-                widgetType: WidgetType.Affinity,
+                widgetType: InternalWidgetType.Affinity,
                 _widgetTargets: [{ key: 'engine', path: 'spec.secret' }],
               },
               url: {
