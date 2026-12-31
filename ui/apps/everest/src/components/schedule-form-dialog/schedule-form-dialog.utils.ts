@@ -15,7 +15,7 @@
 // limitations under the License.
 
 import { FlattenedSchedule } from './schedule-form-dialog-context/schedule-form-dialog-context.types';
-import { getFormValuesFromCronExpression } from 'components/time-selection/time-selection.utils.ts';
+import { getTimeSelectionFromCron } from 'components/time-selection/time-selection.utils.ts';
 import { TIME_SELECTION_DEFAULTS } from '../time-selection/time-selection.constants';
 import { ScheduleFormData } from './schedule-form/schedule-form-schema';
 import { ScheduleFormFields } from './schedule-form/schedule-form.types';
@@ -30,13 +30,12 @@ export const scheduleModalDefaultValues = (
 ): ScheduleFormData => {
   if (mode === WizardMode.Edit && selectedSchedule) {
     const { name, storageName, cron, retention, parameters } = selectedSchedule;
-    const formValues = getFormValuesFromCronExpression(cron);
     return {
       [ScheduleFormFields.scheduleName]: name || '',
       [ScheduleFormFields.storageLocation]: { metadata: { name: storageName } },
       ...retentionFieldsFromApi(retention),
       [ScheduleFormFields.backupClassName]: initialBackupClassName ?? '',
-      ...formValues,
+      ...getTimeSelectionFromCron(cron),
       // UIGenerator fields are registered under sectionKey "parameters"
       // (e.g. parameters.compressionType). Wrap the flat parameters so
       // react-hook-form maps values to the correct field paths.

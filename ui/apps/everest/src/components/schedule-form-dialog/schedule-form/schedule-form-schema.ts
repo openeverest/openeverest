@@ -21,7 +21,12 @@ import { ScheduleFormFields } from './schedule-form.types.ts';
 import { rfc_123_schema } from 'utils/common-validation';
 import { timeSelectionSchemaObject } from '../../time-selection/time-selection-schema.ts';
 import { FlattenedSchedule } from '../schedule-form-dialog-context/schedule-form-dialog-context.types';
-import { getCronExpressionFromFormValues } from '../../time-selection/time-selection.utils';
+import { Messages as TimeSelectionMessages } from 'components/time-selection/time-selection.messages';
+import { TimeValue } from 'components/time-selection/time-selection.types';
+import {
+  getCronExpressionFromFormValues,
+  isStandardCron,
+} from 'components/time-selection/time-selection.utils';
 import { sameScheduleFunc } from '../schedule-form-dialog.utils';
 import { WizardMode } from 'shared-types/wizard.types.ts';
 import {
@@ -125,16 +130,30 @@ export const schema = (schedules: FlattenedSchedule[], mode: WizardMode) => {
         });
       }
 
-      const { selectedTime, hour, minute, onDay, weekDay, amPm, scheduleName } =
-        data;
-      const currentSchedule = getCronExpressionFromFormValues({
-        selectedTime,
-        amPm,
-        hour,
-        minute,
-        onDay,
-        weekDay,
-      });
+      const { scheduleName, selectedTime } = data;
+      const currentSchedule = getCronExpressionFromFormValues(data);
+      const storedSchedule =
+        mode === WizardMode.Edit
+          ? schedules.find(({ name }) => name === scheduleName)
+          : undefined;
+      // A stored cron the user leaves alone must not block other edits, even
+      // one this form would not accept.
+      if (currentSchedule === storedSchedule?.cron) {
+        return;
+      }
+
+      if (
+        selectedTime === TimeValue.custom &&
+        !isStandardCron(currentSchedule)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: TimeSelectionMessages.cronExpression.invalid,
+          path: [ScheduleFormFields.cronExpression],
+        });
+        return;
+      }
+
       const sameSchedule = sameScheduleFunc(
         schedules,
         mode,

@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,11 +14,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import cronParser from 'cron-parser';
 import CronTime from 'cron-time-generator';
 import { Messages } from './time-selection.messages';
 import {
   AmPM,
   TimeProps,
+  TimeSelectionData,
   TimeSelectionFields,
   TimeValue,
   WeekDays,
@@ -53,7 +56,8 @@ export const getTimeText = (
 export const getCronExpressionFromFormValues = (
   timeProps: TimeProps
 ): string => {
-  const { minute, hour, amPm, onDay, weekDay, selectedTime } = timeProps;
+  const { minute, hour, amPm, onDay, weekDay, selectedTime, cronExpression } =
+    timeProps;
 
   const parsedMinute = Number(minute);
   const parsedHour = Number(hour);
@@ -77,8 +81,8 @@ export const getCronExpressionFromFormValues = (
       return CronTime.onSpecificDaysAt([weekDay!], hour24, parsedMinute);
     case TimeValue.months:
       return CronTime.everyMonthOn(parsedDay, hour24, parsedMinute);
-    default:
-      return CronTime.everyHourAt(5);
+    case TimeValue.custom:
+      return cronExpression ?? '';
   }
 };
 
@@ -138,4 +142,40 @@ export const getFormValuesFromCronExpression = (cron: string) => {
       cronObj.dayOfWeek
     ),
   };
+};
+
+// The time fields fall back to defaults for the parts of a cron they can't
+// hold, so they are used only when they write the very same cron back.
+export const getTimeSelectionFromCron = (cron: string): TimeSelectionData => {
+  const timeFields = getFormValuesFromCronExpression(cron);
+  const { weekDay = TIME_SELECTION_DEFAULTS.weekDay } = timeFields;
+
+  if (getCronExpressionFromFormValues({ ...timeFields, weekDay }) === cron) {
+    return timeFields;
+  }
+  return {
+    ...timeFields,
+    weekDay,
+    selectedTime: TimeValue.custom,
+    cronExpression: cron,
+  };
+};
+
+// cron-parser also reads `L`, `#` and the weekday 7, which a standard cron
+// doesn't have.
+const hasNonStandardDays = (dayOfMonth: string, dayOfWeek: string) =>
+  /L/i.test(dayOfMonth) || /L|#|(^|[,-])7/i.test(dayOfWeek);
+
+export const isStandardCron = (cron: string): boolean => {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5 || hasNonStandardDays(fields[2], fields[4])) {
+    return false;
+  }
+  try {
+    // Parsing alone accepts a date that never comes, like February 30.
+    cronParser.parseExpression(cron, { tz: 'UTC' }).next();
+    return true;
+  } catch {
+    return false;
+  }
 };

@@ -31,21 +31,7 @@ import {
 import { ScheduleFormFields } from './schedule-form.types';
 
 /** Known static field keys in ScheduleFormData (everything else is dynamic config). */
-const STATIC_KEYS = new Set<string>([
-  ScheduleFormFields.scheduleName,
-  ScheduleFormFields.backupClassName,
-  ScheduleFormFields.storageLocation,
-  ScheduleFormFields.retentionType,
-  ScheduleFormFields.retentionCopies,
-  ScheduleFormFields.retentionDurationValue,
-  ScheduleFormFields.retentionDurationUnit,
-  ScheduleFormFields.selectedTime,
-  ScheduleFormFields.minute,
-  ScheduleFormFields.hour,
-  ScheduleFormFields.amPm,
-  ScheduleFormFields.onDay,
-  ScheduleFormFields.weekDay,
-]);
+const STATIC_KEYS = new Set<string>(Object.values(ScheduleFormFields));
 
 const retentionFieldDefaults = {
   [ScheduleFormFields.retentionCopies]: DEFAULT_RETENTION_COPIES,
@@ -143,24 +129,8 @@ export const getSchedulesPayload = ({
   mode,
   schedules,
 }: UpdateScheduleArrayProps): FlattenedSchedule[] => {
-  const {
-    selectedTime,
-    minute,
-    hour,
-    amPm,
-    onDay,
-    weekDay,
-    scheduleName,
-    storageLocation,
-  } = formData;
-  const cron = getCronExpressionFromFormValues({
-    selectedTime,
-    minute,
-    hour,
-    amPm,
-    onDay,
-    weekDay,
-  });
+  const { scheduleName, storageLocation } = formData;
+  const cron = getCronExpressionFromFormValues(formData);
 
   const storageName =
     typeof storageLocation === 'string'

@@ -72,18 +72,29 @@ export const ScheduleFormWrapper = () => {
     }
   }, [availableBackupClasses, selectedBackupClassName, setValue]);
 
-  const [amPm, hour, minute, onDay, weekDay, selectedTime] = watch([
-    ScheduleFormFields.amPm,
-    ScheduleFormFields.hour,
-    ScheduleFormFields.minute,
-    ScheduleFormFields.onDay,
-    ScheduleFormFields.weekDay,
-    ScheduleFormFields.selectedTime,
-  ]);
+  const [amPm, hour, minute, onDay, weekDay, selectedTime, cronExpression] =
+    watch([
+      ScheduleFormFields.amPm,
+      ScheduleFormFields.hour,
+      ScheduleFormFields.minute,
+      ScheduleFormFields.onDay,
+      ScheduleFormFields.weekDay,
+      ScheduleFormFields.selectedTime,
+      ScheduleFormFields.cronExpression,
+    ]);
 
   useEffect(() => {
     trigger();
-  }, [amPm, hour, minute, onDay, weekDay, selectedTime, trigger]);
+  }, [
+    amPm,
+    hour,
+    minute,
+    onDay,
+    weekDay,
+    selectedTime,
+    cronExpression,
+    trigger,
+  ]);
 
   useEffect(() => {
     if (mode === WizardMode.Edit && setSelectedScheduleName) {
