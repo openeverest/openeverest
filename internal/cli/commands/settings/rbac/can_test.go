@@ -15,6 +15,7 @@
 package rbac
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"testing"
@@ -61,4 +62,26 @@ func TestCanExamples(t *testing.T) {
 		assert.Len(t, strings.Split(object, "/"), want, "%q: the objects of %s have %d segments", line, resource, want)
 	}
 	assert.Positive(t, examples, "no example found")
+}
+
+func TestWriteCan(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                string
+		can, pretty, asYAML bool
+		want                string
+	}{
+		{"allow", true, true, false, "Yes\n"},
+		{"deny", false, true, false, "No\n"},
+		{"json allow", true, false, false, "{\"can\":true}\n"},
+		{"json deny", false, false, false, "{\"can\":false}\n"},
+		{"yaml", false, false, true, "can: false\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			require.NoError(t, writeCan(&out, tc.can, tc.pretty, tc.asYAML))
+			assert.Equal(t, tc.want, out.String())
+		})
+	}
 }
