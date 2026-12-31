@@ -24,6 +24,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -35,14 +36,32 @@ import (
 
 type backupTestProvider struct {
 	readyTestProvider
-	sync func(*controller.Context)
+	sync            func(*controller.Context)
+	references      func(*controller.Context) (field.ErrorList, error)
+	referenceUsable []bool
+	syncUsable      []bool
+	statusUsable    []bool
+}
+
+func (p *backupTestProvider) ValidateReferences(c *controller.Context) (field.ErrorList, error) {
+	p.referenceUsable = append(p.referenceUsable, c.BackupClassConfigurationUsable())
+	if p.references != nil {
+		return p.references(c)
+	}
+	return nil, nil
 }
 
 func (p *backupTestProvider) Sync(c *controller.Context) error {
+	p.syncUsable = append(p.syncUsable, c.BackupClassConfigurationUsable())
 	if p.sync != nil {
 		p.sync(c)
 	}
 	return p.readyTestProvider.Sync(c)
+}
+
+func (p *backupTestProvider) Status(c *controller.Context) (controller.Status, error) {
+	p.statusUsable = append(p.statusUsable, c.BackupClassConfigurationUsable())
+	return p.readyTestProvider.Status(c)
 }
 
 func (p *backupTestProvider) SyncBackup(*controller.Context, *backupv1.Backup) (controller.BackupExecutionStatus, error) {

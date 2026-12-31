@@ -186,7 +186,8 @@ func (a *instanceAdmission) check(
 		warnings = append(warnings, fmt.Sprintf("spec.backup.volumeSnapshot is not applied: %s", message))
 	}
 	errs = append(errs, backupclass.LimitErrors(in, class)...)
-	return append(errs, backupclass.PITRErrors(in, class)...), warnings, nil
+	errs = append(errs, backupclass.PITRErrors(in, class)...)
+	return append(errs, backupclass.ScheduleParameterErrors(in, class)...), warnings, nil
 }
 
 // referenceWarnings reports what the reconciler would find wrong with the

@@ -35,6 +35,10 @@ const LimitsExceededReason = "LimitsExceeded"
 // Instance does not conform to the schema declared by its BackupClass.
 const PITRConfigInvalidReason = "PITRConfigInvalid"
 
+// ScheduleParametersInvalidReason is the reason used when a schedule's
+// parameters do not conform to its BackupClass's parametersSchema.
+const ScheduleParametersInvalidReason = "ScheduleParametersInvalid"
+
 // ErrBackupClassLimitsExceeded is the sentinel returned by
 // ValidateInstanceBackupAgainstClass when an Instance violates the limits
 // declared by its BackupClass.
@@ -44,6 +48,11 @@ var ErrBackupClassLimitsExceeded = errors.New("backup class limits exceeded")
 // ValidateInstanceBackupPITRParameters when per-storage PITR parameters do not
 // conform to the BackupClass's providerManaged.pitrParametersSchema.
 var ErrPITRConfigInvalid = errors.New("PITR config invalid")
+
+// ErrBackupScheduleParametersInvalid is the sentinel returned by
+// ValidateInstanceBackupScheduleParameters when a schedule's parameters do
+// not conform to the BackupClass's parametersSchema.
+var ErrBackupScheduleParametersInvalid = errors.New("backup schedule parameters invalid")
 
 // ValidateInstanceNotStopped rejects backup and restore operations against
 // an Instance that has requested a stop.
@@ -87,6 +96,17 @@ func ValidateInstanceBackupAgainstClass(in *oecorev1.Instance, bc *backupv1.Back
 func ValidateInstanceBackupPITRParameters(in *oecorev1.Instance, bc *backupv1.BackupClass) error {
 	if errs := backupclass.PITRErrors(in, bc); len(errs) > 0 {
 		return fmt.Errorf("%w: %w", ErrPITRConfigInvalid, errs.ToAggregate())
+	}
+	return nil
+}
+
+// ValidateInstanceBackupScheduleParameters validates each storage schedule's
+// parameters against the BackupClass's parametersSchema. It is a no-op when
+// backups are disabled, no class is available, or the class is not
+// ProviderManaged.
+func ValidateInstanceBackupScheduleParameters(in *oecorev1.Instance, bc *backupv1.BackupClass) error {
+	if errs := backupclass.ScheduleParameterErrors(in, bc); len(errs) > 0 {
+		return fmt.Errorf("%w: %w", ErrBackupScheduleParametersInvalid, errs.ToAggregate())
 	}
 	return nil
 }

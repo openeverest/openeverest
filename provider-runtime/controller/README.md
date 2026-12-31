@@ -35,7 +35,23 @@ c.ApplyShared(obj)   // Write fields into an object someone else created
 c.Get(obj, name)     // Read resource
 c.Delete(obj)        // Delete resource
 c.ProviderSpec()     // Fetch Provider spec from cache (always up-to-date)
+c.BackupClassConfigurationUsable() // Runtime's generic class limits and schemas passed
 ```
+
+`BackupClassConfigurationUsable` is true by default, including for directly
+constructed Contexts. During Instance reconciliation the runtime sets it to
+the result of its generic BackupClass limits and schema checks before calling
+`ValidateReferences`, and carries the same value into `Sync` and `Status`.
+Providers may use false to hold Instance-owned backup settings while still
+applying the database resource. It does not validate provider-specific backup
+settings, storage, credentials, secrets, or backup operations. Do not use it
+to skip unrelated reference checks, and do not return success from `Sync`
+unless the provider has successfully reconciled its core resources.
+
+Storage schedule parameters are validated by the runtime against
+`BackupClass.spec.parametersSchema`, as the API contract requires. Engine-only
+constraints and backup resources managed separately from the database
+resource remain the provider's responsibility.
 
 ### Applying objects
 
@@ -165,6 +181,12 @@ previous Instance as `Old`, and errors the stored Instance already had do not
 block the write. Objects the Instance names that are missing, or whose
 contents `ValidateReferences` rejects, come back as warnings and never block a
 write: they may be created after the Instance.
+
+If a later `BackupClass` change makes a stored Instance's backup configuration
+violate its limits or PITR schema, the runtime reports `BackupConfigured=False`
+without rejecting the otherwise-valid Instance spec. The provider's `Sync`
+still runs, and `Status` runs when `Sync` completes, so engine changes continue
+to converge while the backup violation is surfaced.
 
 A component's `storage.type` is `Persistent` unless the Instance says
 otherwise, and the runtime refuses a Persistent storage whose size is not

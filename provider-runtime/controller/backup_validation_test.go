@@ -285,6 +285,25 @@ func TestValidateInstanceBackupPITRParameters(t *testing.T) {
 	}
 }
 
+func TestValidateInstanceBackupScheduleParameters(t *testing.T) {
+	t.Parallel()
+
+	bc := mkClass(nil)
+	bc.Spec.ParametersSchema.OpenAPIV3Schema = &apiextensionsv1.JSONSchemaProps{
+		Type: "object",
+		Properties: map[string]apiextensionsv1.JSONSchemaProps{
+			"type": {Type: "string"},
+		},
+	}
+	in := mkInstance(mkStorage("a", false, 0))
+	in.Spec.Backup.Storages[0].Schedules = []oecorev1.InstanceBackupSchedule{{
+		Parameters: &runtime.RawExtension{Raw: []byte(`{"unknown":true}`)},
+	}}
+
+	err := ValidateInstanceBackupScheduleParameters(in, bc)
+	require.ErrorIs(t, err, ErrBackupScheduleParametersInvalid)
+}
+
 func TestValidateClassSupportsProvider(t *testing.T) {
 	t.Parallel()
 

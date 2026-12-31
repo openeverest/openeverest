@@ -136,6 +136,32 @@ func PITRErrors(in *oecorev1.Instance, bc *backupv1.BackupClass) field.ErrorList
 	return errs
 }
 
+// ScheduleParameterErrors returns the storage schedule parameters that the
+// BackupClass's parametersSchema rejects. It returns nothing when backups are
+// off or the class is not ProviderManaged.
+func ScheduleParameterErrors(in *oecorev1.Instance, bc *backupv1.BackupClass) field.ErrorList {
+	if !applies(in, bc) {
+		return nil
+	}
+
+	var errs field.ErrorList
+	storagesPath := field.NewPath("spec", "backup", "storages")
+	for i, storage := range in.Spec.Backup.Storages {
+		for j, schedule := range storage.Schedules {
+			if schedule.Parameters == nil || schedule.Parameters.Raw == nil {
+				continue
+			}
+			if err := bc.Spec.ParametersSchema.Validate(schedule.Parameters); err != nil {
+				errs = append(errs, field.Invalid(
+					storagesPath.Index(i).Child("schedules").Index(j).Child("parameters"),
+					field.OmitValueType{}, err.Error(),
+				))
+			}
+		}
+	}
+	return errs
+}
+
 func applies(in *oecorev1.Instance, bc *backupv1.BackupClass) bool {
 	return in != nil && in.Spec.Backup != nil && in.Spec.Backup.Enabled &&
 		bc != nil && bc.Spec.ExecutionMode == backupv1.BackupExecutionModeProviderManaged

@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -216,4 +217,37 @@ func TestPITRErrors(t *testing.T) {
 		fields(PITRErrors(instance(withPITR(""), withPITR(`{"interval":"10m"}`)), class(nil))),
 		"PITR parameters on a class without a schema",
 	)
+}
+
+func TestScheduleParameterErrors(t *testing.T) {
+	t.Parallel()
+
+	bc := class(nil)
+	bc.Spec.ParametersSchema.OpenAPIV3Schema = &apiextensionsv1.JSONSchemaProps{
+		Type:     "object",
+		Required: []string{"type"},
+		Properties: map[string]apiextensionsv1.JSONSchemaProps{
+			"type": {
+				Type: "string",
+				Enum: []apiextensionsv1.JSON{{Raw: []byte(`"full"`)}},
+			},
+		},
+	}
+	in := instance(oecorev1.InstanceBackupStorage{
+		Schedules: []oecorev1.InstanceBackupSchedule{{
+			Parameters: &runtime.RawExtension{Raw: []byte(`{"type":"invalid"}`)},
+		}},
+	})
+
+	assert.Equal(t,
+		[]string{"spec.backup.storages[0].schedules[0].parameters"},
+		fields(ScheduleParameterErrors(in, bc)),
+	)
+
+	in.Spec.Backup.Storages[0].Schedules[0].Parameters = &runtime.RawExtension{
+		Raw: []byte(`{"type":"full"}`),
+	}
+	assert.Empty(t, ScheduleParameterErrors(in, bc))
+	in.Spec.Backup.Storages[0].Schedules[0].Parameters = nil
+	assert.Empty(t, ScheduleParameterErrors(in, bc), "unset parameters use engine defaults")
 }

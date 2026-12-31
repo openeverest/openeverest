@@ -230,6 +230,18 @@ func TestContext_PodLabels(t *testing.T) {
 	assert.Equal(t, []string{"engine", "proxy"}, c.LabelledComponents())
 }
 
+func TestContext_BackupClassConfigurationUsable(t *testing.T) {
+	t.Parallel()
+
+	c := NewContext(
+		t.Context(), nil, &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db"}}, "psmdb",
+	)
+	assert.True(t, c.BackupClassConfigurationUsable())
+
+	c.SetBackupClassConfigurationUsable(false)
+	assert.False(t, c.BackupClassConfigurationUsable())
+}
+
 // ObjectMeta labels objects with the runtime's own Instance label, never with
 // app.kubernetes.io/instance, which Helm and Argo CD own.
 func TestContext_ObjectMeta(t *testing.T) {

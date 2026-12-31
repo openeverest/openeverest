@@ -115,6 +115,10 @@ type Context struct {
 	// reads the verdicts back after Sync.
 	backupStorages []ResolvedBackupStorage
 
+	// backupClassConfigurationUsable reports whether the runtime's generic
+	// BackupClass limits and schemas accept the Instance's backup settings.
+	backupClassConfigurationUsable bool
+
 	// backupStorageRejections holds the verdicts staged with
 	// RejectBackupStorage, keyed by BackupStorage name.
 	backupStorageRejections map[string]backupStorageRejection
@@ -136,7 +140,24 @@ type Context struct {
 
 // NewContext creates a new Context handle (used internally by the reconciler).
 func NewContext(ctx context.Context, c client.Client, in *oecorev1.Instance, providerName string) *Context {
-	return &Context{ctx: ctx, client: c, apiReader: c, in: in, providerName: providerName}
+	return &Context{
+		ctx: ctx, client: c, apiReader: c, in: in, providerName: providerName,
+		backupClassConfigurationUsable: true,
+	}
+}
+
+// BackupClassConfigurationUsable reports whether the runtime's pre-Sync
+// checks of BackupClass-level limits and schemas passed. It does not report
+// whether provider-specific settings, storages, credentials, secrets, or
+// backup operations are usable.
+func (c *Context) BackupClassConfigurationUsable() bool {
+	return c.backupClassConfigurationUsable
+}
+
+// SetBackupClassConfigurationUsable sets the result of the runtime's generic
+// BackupClass validation. Providers must not call this method.
+func (c *Context) SetBackupClassConfigurationUsable(usable bool) {
+	c.backupClassConfigurationUsable = usable
 }
 
 // SetAPIReader sets the uncached reader Apply and ApplyShared read an
