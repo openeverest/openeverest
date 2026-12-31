@@ -42,7 +42,7 @@ func TestRootHelp(t *testing.T) {
 	admin := strings.Index(help, "Administration through kubeconfig:")
 	require.NotEqual(t, -1, api, help)
 	require.NotEqual(t, -1, admin, help)
-	for _, name := range []string{"auth", "instance", "backup", "backup-class", "backup-storage", "restore", "provider"} {
+	for _, name := range []string{"auth", "instance", "backup", "backup-class", "backup-import", "backup-storage", "restore", "provider"} {
 		at := strings.Index(help, "\n  "+name+" ")
 		assert.True(t, api < at && at < admin, "%s is listed under the API commands", name)
 	}
