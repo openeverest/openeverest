@@ -17,9 +17,9 @@ OpenEverest - Run Data Workloads on Kubernetes
 [![Join Slack](https://img.shields.io/badge/Join_Slack-blue)](https://cloud-native.slack.com/archives/C09RRGZL2UX)
 
 > [!IMPORTANT]
-> This branch (`main`) carries OpenEverest v2, progressing toward GA — not yet for production. The architecture is in place; APIs may still change before GA, though less often than during the Developer Previews.
+> This branch (`main`) carries OpenEverest v2, the current stable release. See [what's new in 2.0.0](https://openeverest.io/docs/current/release-notes/OpenEverest-2.0.0-2026-12-31/).
 >
-> OpenEverest v1 remains the current GA release on [`v1.x`](https://github.com/openeverest/openeverest/tree/v1.x). After v2 GA it receives bug and security fixes for 6 months — see [RELEASE.md](RELEASE.md).
+> OpenEverest v1 lives on [`v1.x`](https://github.com/openeverest/openeverest/tree/v1.x). It enters maintenance mode on 31 March 2027 (security patches and critical bug fixes only) and reaches end of life on 31 December 2027. To move to v2, see [Upgrade from OpenEverest v1](https://openeverest.io/docs/current/upgrade/from_v1/upgrade_from_v1/).
 
 [OpenEverest](https://openeverest.io/) is an open source cloud-native database platform that helps developers deploy code faster, scale deployments rapidly, and reduce database administration overhead while regaining control over their data, database configuration, and DBaaS costs.
 
