@@ -386,6 +386,19 @@ func TestRun_DefaultPreset_Payloads(t *testing.T) {
 			}`,
 		},
 		{
+			desc: "--set version overrides the provider default",
+			opts: CreateOptions{Provider: "psmdb", StorageSize: "50Gi", Set: []string{"version=7.0"}},
+			wantPayload: `{
+				"metadata": {"name": "my-db"},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"version": "7.0",
+					"topology": {"type": "replicaset"},
+					"components": {"engine": {"storage": {"size": "50Gi"}}}
+				}
+			}`,
+		},
+		{
 			desc: "--storage-size skips the default preset",
 			opts: CreateOptions{Provider: "psmdb", StorageSize: "50Gi"},
 			wantPayload: `{
@@ -508,6 +521,21 @@ func TestRun_DefaultPreset_Payloads(t *testing.T) {
 					"version": "7.0",
 					"topology": {"type": "standalone"},
 					"components": {"engine": {"replicas": 1, "storage": {"size": "10Gi"}}}
+				}
+			}`,
+		},
+		{
+			desc:     "values file version overrides the pinned cluster preset",
+			opts:     CreateOptions{ClusterPreset: "my-preset"},
+			file:     "version: '7.0'\n",
+			wantGets: []string{"my-preset"},
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "my-preset"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"version": "7.0",
+					"topology": {"type": "replicaset"},
+					"components": {"engine": {"replicas": 3}}
 				}
 			}`,
 		},

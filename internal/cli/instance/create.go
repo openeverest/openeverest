@@ -153,14 +153,6 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 
 	prov := provResp.JSON200
 
-	// A preset that pins no version is copied as it is: the runtime resolves
-	// the provider's default bundle and freezes it in status.version, and an
-	// instances:create-from-preset user may only send an exact copy.
-	resolvedVersion := opts.Version
-	if resolvedVersion == "" && pr == nil {
-		resolvedVersion = defaultVersion(prov)
-	}
-
 	// Merge order: preset < -f file < --set flags < sizing flags.
 	specOverrides, err := buildSpecOverrides(opts.ValuesFile, opts.Set)
 	if err != nil {
@@ -205,9 +197,6 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 		}
 		annotations = map[string]string{common.ClusterInstancePresetAnnotation: dp.name}
 		appliedPreset = dp.name
-		if opts.Version == "" {
-			resolvedVersion = dp.version
-		}
 		presetSpecBase = dp.specMap
 	}
 	if presetSpecBase != nil {
@@ -226,6 +215,14 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 		if missing := missingComponents(prov, resolvedTopology, specOverrides); len(missing) > 0 {
 			return ic.missingComponentsError(ctx, c, opts, resolvedTopology, missing, appliedPreset)
 		}
+	}
+
+	// A preset that pins no version is copied as it is: the runtime resolves
+	// the provider's default bundle and freezes it in status.version, and an
+	// instances:create-from-preset user may only send an exact copy.
+	resolvedVersion := opts.Version
+	if _, specified := specOverrides["version"]; !specified && resolvedVersion == "" && presetSpecBase == nil {
+		resolvedVersion = defaultVersion(prov)
 	}
 
 	payload := buildPayload(opts.Name, opts.Provider, resolvedVersion, resolvedTopology, specOverrides, annotations)
@@ -399,7 +396,7 @@ func writeInstance(inst *client.Instance, asYAML bool) error {
 	return nil
 }
 
-// applyPresetDefaults copies provider/version/topology from the preset into opts,
+// applyPresetDefaults copies provider and topology from the preset into opts,
 // validating that an explicit --provider matches the preset's provider.
 func applyPresetDefaults(opts *CreateOptions, pr *presetResult) error {
 	presetName := opts.Preset
@@ -416,9 +413,6 @@ func applyPresetDefaults(opts *CreateOptions, pr *presetResult) error {
 		}
 		opts.Provider = pr.provider
 	}
-	if opts.Version == "" {
-		opts.Version = pr.version
-	}
 	if pr.topology != "" {
 		opts.Topology = pr.topology
 	}
@@ -428,7 +422,6 @@ func applyPresetDefaults(opts *CreateOptions, pr *presetResult) error {
 type presetResult struct {
 	specMap  map[string]any
 	provider string
-	version  string
 	topology string
 }
 
@@ -449,7 +442,6 @@ func (ic *InstanceCreator) getInstancePreset(ctx context.Context, c *client.Clie
 	pr := &presetResult{
 		provider: spec.ProviderRef.Name,
 	}
-	pr.version = spec.Version
 	if spec.Topology != nil {
 		pr.topology = spec.Topology.Type
 	}
@@ -486,7 +478,6 @@ func presetFromCluster(preset *client.ClusterInstancePreset) (*presetResult, err
 	pr := &presetResult{
 		provider: spec.ProviderRef.Name,
 	}
-	pr.version = spec.Version
 	if spec.Topology != nil {
 		pr.topology = spec.Topology.Type
 	}
