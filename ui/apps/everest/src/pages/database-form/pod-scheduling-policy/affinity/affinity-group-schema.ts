@@ -45,7 +45,7 @@ const groupBaseSchema = z.object({
   [AffinityFormFields.type]: z.nativeEnum(AffinityType),
   [AffinityFormFields.priority]: z.nativeEnum(AffinityPriority),
   [AffinityFormFields.weight]: z
-    .union([z.number(), z.string().transform((s) => parseInt(s, 10))])
+    .union([z.number(), z.string().transform(Number)])
     .optional(),
   [AffinityFormFields.topologyKey]: z.string().optional(),
   [CONDITIONS]: z.array(conditionSchema),
@@ -64,11 +64,16 @@ export const affinityGroupSchema = groupBaseSchema.superRefine((group, ctx) => {
 
   if (
     priority === AffinityPriority.Preferred &&
-    (weight === undefined || !(weight >= 1 && weight <= 100))
+    (weight === undefined ||
+      !Number.isInteger(weight) ||
+      weight < 1 ||
+      weight > 100)
   ) {
-    ctx.addIssue(
-      PerconaZodCustomIssue.between(AffinityFormFields.weight, 1, 100)
-    );
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [AffinityFormFields.weight],
+      message: Messages.invalidWeight,
+    });
   }
 
   if (type !== AffinityType.NodeAffinity && !topologyKey) {
