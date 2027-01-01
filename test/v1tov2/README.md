@@ -50,7 +50,7 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 | `E2E_INDEX` | live | Plugin Hub index of the phases that take `--index` (assess, plan, run), in every lane: a URL or a file |
 | `E2E_INDEX_LIVE` | | `1`: `E2E_INDEX` is a copy of the live index, as the nightly downloads it, so tests expect what the live index may change |
 | `E2E_CORE_CHART` | | OpenEverest chart that plan installs, an archive or a directory (`make v1-to-v2-e2e-core`); empty downloads the release `E2E_CORE_CHART_VERSION` names |
-| `E2E_CORE_CHART_VERSION` | `2.0.0-rc.1` | Published OpenEverest chart that plan installs without `E2E_CORE_CHART` (`framework.DefaultCoreChartVersion`) |
+| `E2E_CORE_CHART_VERSION` | `2.0.0` | Published OpenEverest chart that plan installs without `E2E_CORE_CHART` (`framework.DefaultCoreChartVersion`) |
 | `E2E_CORE_IMAGES` | | Image archive, as `docker save` writes it, that the suite loads into the cluster: the images of `E2E_CORE_CHART` |
 | `E2E_CHARTS` | registry | Directory of provider charts, `<chart>-<version>.tgz` as `helm pull` saves them, of the phases that take `--charts` (assess, plan, run), in every lane |
 | `E2E_TOOL` | | `openeverest-v1-to-v2` binary to test; empty builds it from the checkout |
