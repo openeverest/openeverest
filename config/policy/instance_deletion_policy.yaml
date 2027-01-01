@@ -1,0 +1,25 @@
+# Refuses changing spec.deletionPolicy once an Instance is being deleted, so
+# the teardown cannot switch between Cascade and Orphan halfway through.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: instance-deletion-policy.core.openeverest.io
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:   ["core.openeverest.io"]
+      apiVersions: ["*"]
+      operations:  ["UPDATE"]
+      resources:   ["instances"]
+  validations:
+    - expression: "!has(oldObject.metadata.deletionTimestamp) || object.spec.deletionPolicy == oldObject.spec.deletionPolicy"
+      message: "spec.deletionPolicy is immutable once deletion has started"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: instance-deletion-policy.core.openeverest.io
+spec:
+  policyName: instance-deletion-policy.core.openeverest.io
+  validationActions: [Deny]

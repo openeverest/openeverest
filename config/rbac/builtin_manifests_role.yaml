@@ -6,6 +6,7 @@ rules:
 - apiGroups:
   - admissionregistration.k8s.io
   resourceNames:
+  - instance-deletion-policy.core.openeverest.io
   - lifecycle-actor-authoring.openeverest.io
   - lifecycle-event-authoring.openeverest.io
   - monitoringdestination-in-use.monitoring.openeverest.io
