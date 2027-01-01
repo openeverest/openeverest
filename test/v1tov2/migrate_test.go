@@ -99,11 +99,11 @@ func migrationTool(t *testing.T) *framework.Tool {
 const adoptToolTimeout = 40 * time.Minute
 
 // pgProviderVersion is the PostgreSQL provider release the lanes pin with
-// --provider: E2E_PG_PROVIDER, by default 0.9.0. The pin keeps every lane
+// --provider: E2E_PG_PROVIDER, by default 0.10.0. The pin keeps every lane
 // on the same release whichever the Plugin Hub index offers, and lets
 // E2E_PG_PROVIDER test a build of the provider.
 func pgProviderVersion() string {
-	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.9.0")
+	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.10.0")
 }
 
 // providerPins returns the --provider flags of the plan: the PostgreSQL

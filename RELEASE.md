@@ -22,8 +22,8 @@ A major release usually goes through dev builds, then alphas, betas and release 
 
 | Line | Branch | Status |
 | ---- | ------ | ------ |
-| v2 | `main` | Active development. Dev, alpha and beta builds, then release candidates, until v2.0 GA. |
-| v1 | `v1.x` | Receives features until v2.0 GA. After v2.0 GA: bug and security fixes only, for **6 months**, then end of life. |
+| v2 | `main` | Current stable line, in active development. |
+| v1 | `v1.x` | From **31 March 2027** (v2.0 GA + 3 months): maintenance mode, security patches and critical bug fixes only. **31 December 2027** (GA + 12 months): end of life, no more releases. |
 
 Each minor release gets a `release-X.Y` branch, which receives patch releases. Security fixes are provided for the versions listed in [SECURITY.md](SECURITY.md#supported-versions).
 

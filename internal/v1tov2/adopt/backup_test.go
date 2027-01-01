@@ -16,6 +16,7 @@ package adopt
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -281,6 +284,64 @@ func TestBackupPostgreSQLWaitsForThePITRWindowOfItsFirstStorage(t *testing.T) {
 			assert.True(t, first.Equal(dp.FirstV2BackupAt.Time))
 			assert.Contains(t, out.String(), "v2 recovers db-a/orders to any point from 2026-12-21T13:56:21Z on; "+
 				"to none between its handover at 2026-12-21T13:55:39Z and then")
+		})
+	}
+}
+
+// TestBackupPITRWindowReadsThatFail checks how reads of the Instance
+// that fail end the wait for its point-in-time recovery window. The last
+// read may run when the grace ends and fail for that deadline alone, so a
+// read that succeeded earlier ends the wait with the note, as when every
+// read succeeds; only reads that all failed are an error.
+func TestBackupPITRWindowReadsThatFail(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// reads is how many reads of the Instance succeed before every
+		// read after them fails.
+		reads   int64
+		wantErr bool
+	}{
+		{name: "the last reads fail", reads: 1},
+		{name: "every read fails", reads: 0, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := pitrDatabase(inventory.EnginePostgreSQL, true)
+			var reads atomic.Int64
+			c := interceptor.NewClient(adoptionCluster(t, d), interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if u, ok := obj.(*unstructured.Unstructured); ok && u.GroupVersionKind() == InstanceGVK() &&
+						reads.Add(1) > tc.reads {
+						return context.DeadlineExceeded
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			})
+			sc, out := newContext(t, c)
+			require.NoError(t, updateDatabase(t.Context(), sc, d, func(dp *state.DatabaseProgress, _ *state.Progress) {
+				at := metav1.NewTime(time.Date(2026, 12, 21, 13, 55, 39, 0, time.UTC))
+				dp.HandoverAt = &at
+			}))
+			in := d.Instance.DeepCopy()
+			pitrStatus(in, map[string]any{"state": "Unavailable", "message": "Waiting for the operator to report a restorable time"})
+			require.NoError(t, c.Create(t.Context(), in))
+			done := make(chan struct{})
+			t.Cleanup(func() { close(done) })
+			go complete(t, c, done)
+
+			res := &Result{}
+			err := runSteps(t, sc, d, res, StepBackup)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Empty(t, res.Notes)
+				return
+			}
+			require.NoError(t, err, out.String())
+			assert.Len(t, res.Notes, 1)
+			assert.Contains(t, out.String(), "hasn't opened yet")
+			assert.Nil(t, res.FirstV2BackupAt)
 		})
 	}
 }
