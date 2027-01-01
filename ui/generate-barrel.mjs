@@ -4,11 +4,15 @@
 // across OpenAPI specs.
 // Called automatically by generate-openapi-types / generate-openapi-type targets.
 
-import { readdirSync, writeFileSync } from 'fs';
+import { readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
-const apiUiDir = join(dirname(fileURLToPath(import.meta.url)), 'api');
+const uiDir = dirname(fileURLToPath(import.meta.url));
+const apiUiDir = join(uiDir, 'api');
+// Without a header of its own, index.ts gets one from hack/add_copyright.py
+// with the current year, so it would change every January.
+const licenseHeader = readFileSync(join(uiDir, '../hack/boilerplate.go.txt'), 'utf8').trim();
 
 const files = readdirSync(apiUiDir)
   .filter((f) => f.endsWith('.types.ts') || f.endsWith('.gen.ts'))
@@ -29,6 +33,8 @@ const toNamespace = (filename) =>
     .join('');
 
 const lines = [
+  licenseHeader,
+  '',
   '// AUTO-GENERATED — do not edit manually.',
   '// Re-run `make generate-openapi-types` in ui/ to update.',
   '//',
