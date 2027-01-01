@@ -42,7 +42,7 @@ import (
 
 // DefaultCoreChartVersion is the published OpenEverest chart the suite
 // migrates into without E2E_CORE_CHART: the latest v2 release.
-const DefaultCoreChartVersion = "2.0.0-rc.1"
+const DefaultCoreChartVersion = "2.0.0"
 
 // Config is how a run of the suite is set up, from the environment.
 type Config struct {

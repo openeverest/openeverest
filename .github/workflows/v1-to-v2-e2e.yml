@@ -68,12 +68,12 @@ permissions:
   contents: read
 
 env:
-  # openeverest/hub at 2026-12-30, after hub#246: the releases built for
-  # OpenEverest 2.0.0-rc.1, provider-percona-postgresql 0.10.0,
-  # provider-percona-server-mongodb 0.8.0, provider-percona-xtradb-cluster
-  # 0.7.0 and monitoring-pmm 0.2.0. Every older release was built for an
-  # older OpenEverest, which a core of contract 2.0.0-rc.1 refuses.
-  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/17e5a405f93da67f01e0ccb7ffb71b66a45a2721/index/index.json
+  # openeverest/hub at 2026-12-31, after hub#258 and hub#260: the releases
+  # built for OpenEverest 2.0.0, provider-percona-postgresql 1.0.0,
+  # provider-percona-server-mongodb 1.0.0, provider-percona-xtradb-cluster
+  # 1.0.0 and monitoring-pmm 0.3.0. Every older release was built for an
+  # older OpenEverest, which a core of contract 2.0.0 refuses.
+  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/01d95b0643b84f469bfc9bcc0a6617da60b4b2fd/index/index.json
   # The live index: the tool's providers.DefaultIndexURL.
   LIVE_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/main/index/index.json
   NIGHTLY_ISSUE: "openeverest-v1-to-v2 nightly e2e is failing"
