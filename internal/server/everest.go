@@ -356,6 +356,10 @@ func (e *EverestServer) registerRoutes() error {
 
 	apiGroup := e.echo.Group(basePath)
 
+	// Bound request bodies before OpenAPI validation buffers them with io.ReadAll
+	// and before unauthenticated endpoints such as POST /v1/auth/token run.
+	apiGroup.Use(requestBodyLimit(maxAPIRequestBodyBytes))
+
 	// Use our validation middleware to check all requests against the OpenAPI schema.
 	apiGroup.Use(requestValidator(swagger))
 
@@ -661,9 +665,12 @@ func (e *EverestServer) errorHandlerChain() echo.HTTPErrorHandler {
 func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 	return func(err error, c echo.Context) {
 		echoErrTarget := &echo.HTTPError{}
+		maxBytesErrTarget := &http.MaxBytesError{}
 		inUseMessage, inUse := inUseDenialMessage(err)
 		notWritable, managedElsewhere := secretManagedElsewhere(err)
 		switch {
+		case errors.As(err, &maxBytesErrTarget):
+			err = echo.ErrStatusRequestEntityTooLarge
 		case errors.As(err, &echoErrTarget):
 		case inUse:
 			err = &echo.HTTPError{
