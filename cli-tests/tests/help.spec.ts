@@ -22,13 +22,17 @@ test.describe('Everest CLI "--help" validation', async () => {
     await out.assertSuccess();
     await out.outContainsNormalizedMany([
       'Usage:',
-      'everestctl [command]',
-      'Available Commands:',
+      'openeverest [command]',
+      'API commands (preview):',
+      'instance Manage OpenEverest instances (preview)',
+      'Administration through kubeconfig:',
+      'accounts Manage OpenEverest accounts',
+      'Additional Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
       'Flags:',
-      '-h, --help[=true|false] help for everest',
-      'Use "everestctl [command] --help" for more information about a command.',
+      '-h, --help[=true|false] help for openeverest',
+      'Use "openeverest [command] --help" for more information about a command.',
     ]);
   });
 
@@ -38,13 +42,17 @@ test.describe('Everest CLI "--help" validation', async () => {
     await out.assertSuccess();
     await out.outContainsNormalizedMany([
       'Usage:',
-      'everestctl [command]',
-      'Available Commands:',
+      'openeverest [command]',
+      'API commands (preview):',
+      'instance Manage OpenEverest instances (preview)',
+      'Administration through kubeconfig:',
+      'accounts Manage OpenEverest accounts',
+      'Additional Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
       'Flags:',
-      '-h, --help[=true|false] help for everest',
-      'Use "everestctl [command] --help" for more information about a command.',
+      '-h, --help[=true|false] help for openeverest',
+      'Use "openeverest [command] --help" for more information about a command.',
     ]);
   });
 
@@ -53,10 +61,10 @@ test.describe('Everest CLI "--help" validation', async () => {
 
     await out.assertSuccess();
     await out.outContainsNormalizedMany([
-      'Generate the autocompletion script for everestctl for the specified shell.',
+      'Generate the autocompletion script for openeverest for the specified shell.',
       "See each sub-command's help for details on how to use the generated script.",
       'Usage:',
-      'everestctl completion [command]',
+      'openeverest completion [command]',
       'Available Commands:',
       'bash Generate the autocompletion script for bash',
       'fish Generate the autocompletion script for fish',
@@ -64,7 +72,7 @@ test.describe('Everest CLI "--help" validation', async () => {
       'zsh Generate the autocompletion script for zsh',
       'Flags:',
       '-h, --help[=true|false] help for completion',
-      'Use "everestctl completion [command] --help" for more information about a command.',
+      'Use "openeverest completion [command] --help" for more information about a command.',
     ]);
   });
 

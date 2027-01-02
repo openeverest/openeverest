@@ -1,6 +1,6 @@
 # The Provider of provider-percona-server-mongodb, as its chart renders it from
 # charts/provider-percona-server-mongodb/generated/provider-spec.yaml, without the UI schemas.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: percona-server-mongodb
@@ -176,7 +176,7 @@ spec:
     engine:
       parametersSchema:
         openAPIV3Schema:
-          description: MongodParameters defines structured parameters for mongod components.
+          description: EngineParameters defines structured parameters for the engine component.
           properties:
             configuration:
               description: |-
@@ -184,6 +184,16 @@ spec:
                 `configuration` is the conventional property name for the engine
                 configuration file inside a component's parameters (mirrors the
                 upstream Percona `configuration` field).
+              type: string
+            storageReclaimPolicy:
+              description: |-
+                StorageReclaimPolicy controls what happens to the data volumes of every
+                replica set, config servers included, when the Instance is deleted.
+                One of "Delete" (default) or "Retain". Retained volumes are re-attached
+                when an Instance with the same name is created in the same namespace.
+              enum:
+                - Retain
+                - Delete
               type: string
           type: object
       type: mongod
@@ -208,6 +218,12 @@ spec:
     componentTypes:
       mongod:
         connection: Supported
+        logs:
+          source: Native
+          types:
+            - type: mongodb/server
+            - sensitive: true
+              type: audit
         metrics: Exporter
     integrations:
       pmm:
@@ -381,7 +397,7 @@ spec:
           type: object
       type: object
   release:
-    version: 0.7.0
+    version: 0.8.0
   secrets:
     user:
       parametersSchema:
@@ -435,8 +451,6 @@ spec:
                 service: {}
                 storage: {}
                 version: {}
-              required:
-                - storage
         hidden:
           optional: true
           supportedFields:
@@ -471,8 +485,6 @@ spec:
                     affinity: {}
                     topologySpreadConstraints: {}
                 storage: {}
-              required:
-                - storage
         engine:
           supportedFields:
             openAPIV3Schema:
@@ -487,8 +499,6 @@ spec:
                     topologySpreadConstraints: {}
                 storage: {}
                 version: {}
-              required:
-                - storage
         proxy:
           supportedFields:
             openAPIV3Schema:

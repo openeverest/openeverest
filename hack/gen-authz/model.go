@@ -26,7 +26,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-// The model mirrors the types of pkg/rbac/requirements.go, which the
+// The model mirrors the types of internal/rbac/requirements.go, which the
 // generator does not import: it must run when the file it writes there
 // does not build.
 
@@ -48,14 +48,14 @@ const (
 
 // The extensions http-api.yaml carries.
 const (
-	authzExt            = "x-everest-authz"
-	pseudoOperationsExt = "x-everest-authz-pseudo-operations"
-	routesExt           = "x-everest-authz-routes"
-	resourceNameExt     = "x-everest-resource-name"
-	additionalNamesExt  = "x-everest-additional-resource-names"
+	authzExt            = "x-openeverest-authz"
+	pseudoOperationsExt = "x-openeverest-authz-pseudo-operations"
+	routesExt           = "x-openeverest-authz-routes"
+	resourceNameExt     = "x-openeverest-resource-name"
+	additionalNamesExt  = "x-openeverest-additional-resource-names"
 )
 
-// actions are the RBAC actions a requirement may name: pkg/rbac's, without
+// actions are the RBAC actions a requirement may name: internal/rbac's, without
 // "*", which only policies use.
 //
 //nolint:gochecknoglobals // a constant list
@@ -315,7 +315,7 @@ func checkIDsAndResources(t *table, resources map[string]bool) []error {
 			ids[op.ID] = true
 			for _, r := range grantResources(op) {
 				if !resources[r] {
-					errs = append(errs, fmt.Errorf("%s: resource %q is not the x-everest-resource-name of any path", op.ID, r))
+					errs = append(errs, fmt.Errorf("%s: resource %q is not the x-openeverest-resource-name of any path", op.ID, r))
 				}
 			}
 		}
@@ -485,7 +485,7 @@ func buildAccess(op *operation, spec authzSpec) error {
 	op.Access = accessGranted
 	switch {
 	case spec.Resource == "":
-		return errors.New("no resource: the path has no x-everest-resource-name")
+		return errors.New("no resource: the path has no x-openeverest-resource-name")
 	case spec.Object == "" && spec.ObjectResolver == "":
 		return errors.New("no object")
 	case spec.Object != "" && spec.ObjectResolver != "":

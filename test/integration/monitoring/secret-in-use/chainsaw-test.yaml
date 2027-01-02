@@ -148,7 +148,7 @@ spec:
           stringData:
             ca.crt: not checked here
           ---
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: a
@@ -165,7 +165,7 @@ spec:
                   name: shared-ca
                   key: ca.crt
           ---
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: b
@@ -178,7 +178,7 @@ spec:
                   name: shared-ca
                   key: ca.crt
           ---
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: c
@@ -332,7 +332,7 @@ spec:
           stringData:
             token: x
           ---
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: together
@@ -450,7 +450,7 @@ spec:
           stringData:
             password: x
           ---
-          apiVersion: monitoring.openeverest.io/v1alpha1
+          apiVersion: monitoring.openeverest.io/v1
           kind: MonitoringDestination
           metadata:
             name: held
@@ -489,7 +489,7 @@ spec:
     - script:
         content: kubectl get monitoringdestinations,secrets -n $NAMESPACE-term -o yaml
     - podLogs:
-        namespace: openeverest-system
+        namespace: ($values.coreNamespace)
         selector: control-plane=controller-manager
         tail: 100
 
@@ -499,6 +499,6 @@ spec:
   - script:
       content: kubectl get events.events.k8s.io -n $NAMESPACE
   - podLogs:
-      namespace: openeverest-system
+      namespace: ($values.coreNamespace)
       selector: control-plane=controller-manager
       tail: 100

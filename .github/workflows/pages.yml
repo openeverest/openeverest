@@ -1,0 +1,104 @@
+---
+# Builds and deploys this repository's Pages site, https://openeverest.io/openeverest/:
+# the Helm repository of the core chart, index.yaml and artifacthub-repo.yml
+# at its root, and an index.html that sends visitors to the docs. Storybook
+# is not published: only the UI's own developers use it, locally
+# (pnpm --dir ui/packages/ui-lib storybook).
+#
+# Each deploy replaces the whole site, so each run builds all of it, and
+# hack/chart-index reconciles the whole index: it starts from the live one
+# and adds every chart of a published release that it lacks, not only the
+# release that triggered the run. That matters because a newer run queued in
+# the pages group cancels a pending one. A run that can't read the live
+# index fails rather than deploy an index without its entries; the bootstrap
+# input lets the first deploy of the Helm repository start from none.
+name: Pages
+
+on:
+  push:
+    branches: ["main"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: "First deploy of the Helm repository only: start from an empty index when the site has none (404)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy at a time. A run queued behind it replaces any run still
+# pending; the deploy in progress always completes.
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  # A run triggered by a release runs on the tag, and the github-pages
+  # environment deploys from main only, so it starts a run on main instead,
+  # which adds the release's charts with everything else.
+  redeploy-from-main:
+    name: Deploy from main
+    if: github.repository == 'openeverest/openeverest' && github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start a deploy on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "::notice::Started a deploy on main to add the charts of $TAG to the Helm repository."
+
+  build:
+    name: Build the site
+    if: github.repository == 'openeverest/openeverest' && github.event_name != 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SITE: _site
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - name: Build the Helm repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP: ${{ inputs.bootstrap || false }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$SITE"
+          go run ./hack/chart-index -repo "$GITHUB_REPOSITORY" -bootstrap="$BOOTSTRAP" -out "$SITE/index.yaml" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          cp charts/artifacthub-repo.yml "$SITE/artifacthub-repo.yml"
+          cp hack/pages/index.html "$SITE/index.html"
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ env.SITE }}
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -22,6 +22,8 @@ export const Messages = {
     title: 'Disable PITR?',
     body: (storageName: string) =>
       `Point-in-time recovery for “${storageName}” will stop. Saved settings are kept.`,
+    bodyStorageRemoved: (storageName: string) =>
+      `Point-in-time recovery for “${storageName}” will stop, and its settings will be lost.`,
     confirm: 'Disable',
     cancel: 'Cancel',
   },

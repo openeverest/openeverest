@@ -15,9 +15,9 @@
 import type { ScheduleRetention } from 'shared-types/backups.types';
 
 const API_RETENTION_TYPES = {
-  count: 'count',
-  time: 'time',
-} as const satisfies { [K in ScheduleRetention['type']]: K };
+  count: 'Count',
+  time: 'Time',
+} as const satisfies Record<string, ScheduleRetention['type']>;
 
 export const RetentionType = {
   ...API_RETENTION_TYPES,

@@ -82,10 +82,10 @@ func TestRollbackRefuses(t *testing.T) {
 	adopted.SetNamespace("db")
 	adopted.SetName("orders")
 	adopted.SetUID("cr-1")
-	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: "i-1", Controller: &controller}})
+	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "orders", UID: "i-1", Controller: &controller}})
 	adoptedLedger := &state.Ledger{PerconaCRs: []state.PerconaCRRecord{{ObjRef: kube.RefOf(adopted)}}}
 	userStorage := &unstructured.Unstructured{}
-	userStorage.SetAPIVersion("backup.openeverest.io/v1alpha1")
+	userStorage.SetAPIVersion("backup.openeverest.io/v1")
 	userStorage.SetKind("BackupStorage")
 	userStorage.SetNamespace("db")
 	userStorage.SetName("s3-new")
@@ -94,7 +94,7 @@ func TestRollbackRefuses(t *testing.T) {
 		"metadata": map[string]any{"name": "backupstorages.backup.openeverest.io"},
 		"spec": map[string]any{
 			"group": "backup.openeverest.io", "names": map[string]any{"kind": "BackupStorage", "plural": "backupstorages"},
-			"versions": []any{map[string]any{"name": "v1alpha1", "served": true, "storage": true}},
+			"versions": []any{map[string]any{"name": "v1", "served": true, "storage": true}},
 		},
 	}}
 	exported := map[string]string{"namespaces/db.yaml": "kind: Namespace\nmetadata:\n  name: db\n"}

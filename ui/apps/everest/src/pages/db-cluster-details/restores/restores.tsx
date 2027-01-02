@@ -18,7 +18,7 @@ import { capitalize } from '@mui/material';
 // import { Alert } from '@mui/material';
 import { MRT_ColumnDef } from 'material-react-table';
 import { format } from 'date-fns';
-import { Table } from '@percona/ui-lib';
+import { Table } from '@openeverest/ui-lib';
 import { DATE_FORMAT } from 'consts';
 import StatusField from 'components/status-field/status-field';
 import { ConfirmDialog } from 'components/confirm-dialog/confirm-dialog';

@@ -14,7 +14,7 @@
 
 import { useEffect } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { TextInput } from '@percona/ui-lib';
+import { TextInput } from '@openeverest/ui-lib';
 import { SECRET_NAME_FIELD } from '../secret-create-modal.constants';
 import { Messages } from '../secret-create-modal.messages';
 import { SecretNameInputProps } from './secret-name-input.types';

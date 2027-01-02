@@ -44,12 +44,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/rollback"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -131,7 +130,9 @@ var rollbackAllow = []framework.Allow{
 		Why: "OLM and the v1 releases create their roles and bindings again, OLM's under generated names",
 	},
 	{Kind: "ServiceAccount", Changes: []framework.Change{framework.Replaced}, Why: "the operators' service accounts are created again"},
-	{Kind: "Service", Namespace: "everest-system", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's Services are created again"},
+	// Not the server's Service, everest: switch keeps it, and rollback
+	// gives it back to v1 in place, which assertV1Back checks.
+	{Kind: "Service", Namespace: "everest-system", Name: "everest-*", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's other Services are created again"},
 	{Kind: "ConfigMap", Namespace: "everest-system", Changes: []framework.Change{framework.Replaced}, Why: "the v1 release's ConfigMaps but the platform ones are created again"},
 	{Kind: "Secret", Name: "*-token-*", Why: "service account tokens follow their accounts"},
 	{Group: "admissionregistration.k8s.io", Changes: []framework.Change{framework.Replaced, framework.Created}, Why: "the webhooks of v1's operators are created again"},
@@ -143,10 +144,8 @@ var rollbackAllow = []framework.Allow{
 	{Kind: "Service", Name: "percona-xtradb-cluster-operator", Why: "the PXC operator creates its webhook's Service when it starts"},
 	{Kind: "Secret", Namespace: "everest-system", Name: "webhook-server-cert", Changes: []framework.Change{framework.Replaced}, Why: "v1's release generates its operator's webhook certificate again"},
 	{Group: "networking.k8s.io", Kind: "IPAddress", Why: "the cluster IPs of the Services created again"},
-	{
-		Kind: "Secret", Namespace: "everest-system", Name: "everest-*", Changes: []framework.Change{framework.Changed}, Parts: []string{framework.PartAnnotations},
-		Why: "the platform Secrets get Helm's annotations back, but for the resource policy switch added in the annotations hash",
-	},
+	// None for v1's platform Secrets and ConfigMaps: switch leaves them as
+	// they are, and v2 has its own, which rollback deletes.
 }
 
 // TestRollback rolls back from a switch crashed after each step in turn, a
@@ -184,8 +183,8 @@ func TestRollback(t *testing.T) {
 		// prepare ran with the core chart: plan again with one whose images
 		// don't exist, then prepare again for the lockfile.
 		broken := brokenCoreChart(ctx, t)
-		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins, migration.ignore)...)
-		run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins)...)
+		run(ctx, t, tool, 0, nil, "prepare", "--yes")
 		res := runSwitch(ctx, t, tool, cli.ExitFailed, "", "--install-timeout", installTimeout)
 		assert.Contains(t, res.String(), ledger.StepInstallCore, "switch fails installing v2's core")
 	})
@@ -474,7 +473,11 @@ func runSwitch(ctx context.Context, t *testing.T, tool *framework.Tool, exit int
 	if fault != "" {
 		env = []string{fault}
 	}
-	return run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	res := run(ctx, t, tool, exit, env, append([]string{"switch", "--yes", "--break-lock"}, args...)...)
+	if exit == 0 {
+		checkCoreImages(ctx, t)
+	}
+	return res
 }
 
 // rollbackV1 rolls back, breaking the lock a crash left.
@@ -500,8 +503,6 @@ func run(ctx context.Context, t *testing.T, tool *framework.Tool, exit int, env 
 type migrationArgs struct {
 	// pins are the --provider arguments of plan.
 	pins []string
-	// ignore are the --ignore-blocker arguments of plan and prepare.
-	ignore []string
 }
 
 // migration are the arguments of the lane's plans and prepares, which
@@ -511,22 +512,15 @@ type migrationArgs struct {
 var migration migrationArgs
 
 // planFor returns the arguments that plan and prepare the migration of
-// the installation as the switch lanes do: PostgreSQL on the release
-// pinned below the adoption floor (wantPinned), until
-// provider-percona-postgresql#152, and the monitoring blocker ignored
-// with PMM. It first deletes the databases no provider release takes
+// the installation as the switch lanes do, with the releases of
+// wantPinned. It first deletes the databases no provider release takes
 // over yet.
 func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationArgs {
 	t.Helper()
 	var m migrationArgs
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		m.ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
-	var pins map[inventory.Engine]string
-	pins, m.pins = planPins(ctx, t, tool)
-	if engines := unplannable(pins); len(engines) > 0 {
+	var pins, refused map[inventory.Engine]string
+	pins, m.pins, refused = planPins(ctx, t, tool)
+	if engines := unplannable(pins, refused); len(engines) > 0 {
 		removeDatabases(ctx, t, engines)
 	}
 	require.NotEmpty(t, installation.Databases)
@@ -536,14 +530,16 @@ func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationA
 // prepare plans and prepares the migration, again after a rollback.
 func prepare(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
-	args, _ := coreChartArgs(ctx, t, t.TempDir())
-	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins, migration.ignore)...)
-	run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+	args, _ := coreChartArgs(ctx, t)
+	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins)...)
+	run(ctx, t, tool, 0, nil, "prepare", "--yes")
 }
 
 // serverImage is the server's image repository in the core chart's
-// values, which the controller's defaults to.
-var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/\S+$`)
+// values, which the controller's defaults to: the first image repository
+// set there, ghcr.io/openeverest/openeverest in a published chart and
+// openeverest.local/openeverest in the checkout's (make v1-to-v2-e2e-core).
+var serverImage = regexp.MustCompile(`(?m)^    repository: [a-z0-9.-]+/\S+$`)
 
 // brokenCoreChart returns the core chart with images that don't exist,
 // for switch to fail at install-core, as when a registry is unreachable:
@@ -551,7 +547,8 @@ var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/
 // that ran it could never uninstall v2.
 func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	in, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
+	c := coreChart(ctx, t)
+	in, err := os.ReadFile(c.Path)
 	require.NoError(t, err)
 	zr, err := gzip.NewReader(bytes.NewReader(in))
 	require.NoError(t, err)
@@ -582,7 +579,7 @@ func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	require.True(t, changed, "the core chart's values name its image repository")
 	require.NoError(t, tw.Close())
 	require.NoError(t, zw.Close())
-	p := filepath.Join(t.TempDir(), "openeverest-"+coreChartVersion()+".tgz")
+	p := filepath.Join(t.TempDir(), "openeverest-"+c.Version+".tgz")
 	require.NoError(t, os.WriteFile(p, out.Bytes(), 0o600))
 	return p
 }
@@ -645,6 +642,11 @@ func assertV1Back(ctx context.Context, t *testing.T, tool *framework.Tool, befor
 	crds, err := cluster.Kubectl(ctx, "get", "crds", "-o", "name")
 	require.NoError(t, err)
 	assert.NotContains(t, crds, ".openeverest.io", "v2's CRDs are deleted: v1's next upgrade fails on them")
+
+	svc := &corev1.Service{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: "everest"}, svc))
+	assert.NotContains(t, svc.Labels, common.ServerServiceLabel, "v2's controller no longer keeps the server's Service")
+	assert.NotEqual(t, common.ServerSelectorLabels(), svc.Spec.Selector, "the server's Service selects v1's server")
 
 	api, err := framework.LoginV1(ctx, cluster, "admin", framework.AdminPassword)
 	require.NoError(t, err, "v1's admin logs in")

@@ -29,10 +29,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 )
 
 // v1's RBAC resources, from pkg/rbac on the v1.x branch.
@@ -56,7 +57,7 @@ const (
 	// localCluster is the name v2 gives the cluster it runs in.
 	localCluster = "main"
 	// commentPrefix starts the comments the translation writes.
-	commentPrefix = "# everest-v1-to-v2: "
+	commentPrefix = "# openeverest-v1-to-v2: "
 	// policyField is the field notes on the policy are about.
 	policyField = "data[" + PolicyKey + "]"
 )
@@ -200,6 +201,34 @@ func validateV1(lines []policyLine) error {
 		}
 	}
 	return nil
+}
+
+// IsV1Policy reports whether text is an RBAC policy of OpenEverest 1.x: v1
+// would load it, and it names only v1's resources, at least one of which
+// OpenEverest 2 doesn't have under that name (namespaces and
+// backup-storages are in both). openeverest-v1-to-v2 converts such a
+// policy. The CLI's settings rbac validate says so instead of listing the
+// resources v2 doesn't know. Lines may end in CRLF, as in a file saved on
+// Windows.
+func IsV1Policy(text string) bool {
+	lines, err := parseV1Policy(strings.ReplaceAll(text, "\r\n", "\n"))
+	if err != nil || validateV1(lines) != nil {
+		return false
+	}
+	v1Only := false
+	for _, l := range lines {
+		if l.rule == nil || l.rule[1] == "*" {
+			continue
+		}
+		r, ok := lookupV1Resource(l.rule[1])
+		if !ok {
+			return false
+		}
+		if r.v2 != r.name {
+			v1Only = true
+		}
+	}
+	return v1Only
 }
 
 func lookupV1Resource(name string) (v1Resource, bool) {
@@ -733,7 +762,7 @@ func credentials(g grant, kind string) ([]addition, []grant) {
 // convertRBAC converts the RBAC ConfigMap: its keys are copied, and its
 // policy translated and validated as v2 validates it.
 func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap, error) {
-	object := "ConfigMap " + in.Namespace + "/" + common.EverestRBACConfigMapName
+	object := "ConfigMap " + in.Namespace + "/" + names.V1(names.RBAC)
 	policy, ok := in.RBAC.Data[PolicyKey]
 	if !ok {
 		return nil, fmt.Errorf("the %s has no key %s, which v1 requires", object, PolicyKey)
@@ -742,7 +771,7 @@ func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap,
 	if err != nil {
 		return nil, fmt.Errorf("v1 rejects the RBAC policy in the %s, so it enforces an earlier one or none: fix it in v1 first: %w", object, err)
 	}
-	cm := newConfigMap(in.Namespace, common.EverestRBACConfigMapName)
+	cm := newConfigMap(in.Namespace, names.V2(names.RBAC))
 	cm.Data = maps.Clone(in.RBAC.Data)
 	cm.Data[PolicyKey] = t.text
 	validation, err := validateV2(ctx, cm)
@@ -778,7 +807,10 @@ func validateV2(ctx context.Context, cm *corev1.ConfigMap) (rbac.Validation, err
 	if cm.Namespace == "" {
 		return rbac.Validation{}, errors.New("the RBAC ConfigMap has no namespace")
 	}
-	c := fake.NewClientBuilder().WithObjects(cm.DeepCopy()).Build()
+	// v2 reads its policy from a ConfigMap of its own name.
+	v2 := cm.DeepCopy()
+	v2.Name = common.EverestRBACConfigMapName
+	c := fake.NewClientBuilder().WithObjects(v2).Build()
 	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), cm.Namespace).WithKubernetesClient(c)
 	return rbac.ValidatePolicy(ctx, k, "")
 }

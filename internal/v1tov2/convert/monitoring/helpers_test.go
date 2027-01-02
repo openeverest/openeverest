@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
@@ -76,9 +76,9 @@ func dbFixture(t *testing.T, engine, name, config string) *inventory.Database {
 }
 
 // classFixture reads the pmm MonitoringClass of testdata.
-func classFixture(t *testing.T) *monitoringv1alpha1.MonitoringClass {
+func classFixture(t *testing.T) *monitoringv1.MonitoringClass {
 	t.Helper()
-	class := &monitoringv1alpha1.MonitoringClass{}
+	class := &monitoringv1.MonitoringClass{}
 	readYAML(t, "testdata", "monitoringclass-pmm.yaml", class)
 	return class
 }

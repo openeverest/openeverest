@@ -21,8 +21,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/inuse/uninstall"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/v2/internal/inuse/uninstall"
 )
 
 // TestUninstallCheckCoversBackupStorageFinalizer keeps the uninstall check
@@ -31,7 +31,7 @@ import (
 func TestUninstallCheckCoversBackupStorageFinalizer(t *testing.T) {
 	t.Parallel()
 
-	kind := backupv1alpha1.GroupVersion.WithKind("BackupStorage")
+	kind := backupv1.GroupVersion.WithKind("BackupStorage")
 	registry := uninstall.Registry()
 	i := slices.IndexFunc(registry, func(p uninstall.Protected) bool { return p.Kind == kind })
 	require.NotEqual(t, -1, i, "uninstall.Registry has no BackupStorage entry")

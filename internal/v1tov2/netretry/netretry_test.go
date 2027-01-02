@@ -38,9 +38,17 @@ import (
 //nolint:gochecknoglobals // a constant, which Go can't declare of a struct.
 var fast = netretry.Policy{Attempts: 4, Wait: time.Millisecond, MaxWait: 5 * time.Millisecond}
 
+// The tests ask each server with its own client, srv.Client(), rather than
+// with http.DefaultClient, the default of a nil one: httptest.Server.Close
+// closes the idle connections of http.DefaultTransport, and the Transport
+// puts a connection back in the idle pool before it hands over an answer
+// without a body. A parallel test's server closing in between breaks the
+// request: "transport connection broken: http: CloseIdleConnections
+// called".
+
 // failing serves failures, the status codes in codes, before it serves
 // body, and counts the requests.
-func failing(t *testing.T, body string, codes ...int) (string, *atomic.Int32) {
+func failing(t *testing.T, body string, codes ...int) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -51,14 +59,27 @@ func failing(t *testing.T, body string, codes ...int) (string, *atomic.Int32) {
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	return srv.URL, &n
+	return srv, &n
+}
+
+// TestGetDefaultsToTheDefaultClient is the one test that asks with
+// http.DefaultClient, so it doesn't run in parallel with the others.
+//
+//nolint:paralleltest // http.DefaultTransport, which every test's server closing resets.
+func TestGetDefaultsToTheDefaultClient(t *testing.T) {
+	srv, requests := failing(t, "index", http.StatusBadGateway)
+
+	data, err := netretry.GetWith(t.Context(), fast, nil, srv.URL, nil, 1<<10)
+	require.NoError(t, err)
+	assert.Equal(t, "index", string(data))
+	assert.Equal(t, int32(2), requests.Load())
 }
 
 func TestGetRetriesAGatewayTimeout(t *testing.T) {
 	t.Parallel()
-	u, requests := failing(t, "index", http.StatusGatewayTimeout, http.StatusGatewayTimeout)
+	srv, requests := failing(t, "index", http.StatusGatewayTimeout, http.StatusGatewayTimeout)
 
-	data, err := netretry.GetWith(t.Context(), fast, nil, u, nil, 1<<10)
+	data, err := netretry.GetWith(t.Context(), fast, srv.Client(), srv.URL, nil, 1<<10)
 	require.NoError(t, err)
 	assert.Equal(t, "index", string(data))
 	assert.Equal(t, int32(3), requests.Load())
@@ -66,12 +87,12 @@ func TestGetRetriesAGatewayTimeout(t *testing.T) {
 
 func TestGetGivesUpAfterItsAttempts(t *testing.T) {
 	t.Parallel()
-	u, requests := failing(t, "index",
+	srv, requests := failing(t, "index",
 		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusTooManyRequests, http.StatusGatewayTimeout,
 	)
 
-	_, err := netretry.GetWith(t.Context(), fast, nil, u, nil, 1<<10)
-	require.EqualError(t, err, "GET "+u+": 504 Gateway Timeout (tried 4 times)")
+	_, err := netretry.GetWith(t.Context(), fast, srv.Client(), srv.URL, nil, 1<<10)
+	require.EqualError(t, err, "GET "+srv.URL+": 504 Gateway Timeout (tried 4 times)")
 	assert.Equal(t, int32(4), requests.Load())
 }
 
@@ -80,10 +101,10 @@ func TestGetDoesNotRetryAClientError(t *testing.T) {
 	for _, code := range []int{http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotImplemented} {
 		t.Run(statusText(code), func(t *testing.T) {
 			t.Parallel()
-			u, requests := failing(t, "index", code)
+			srv, requests := failing(t, "index", code)
 
-			_, err := netretry.GetWith(t.Context(), fast, nil, u, nil, 1<<10)
-			require.EqualError(t, err, fmt.Sprintf("GET %s: %d %s", u, code, http.StatusText(code)))
+			_, err := netretry.GetWith(t.Context(), fast, srv.Client(), srv.URL, nil, 1<<10)
+			require.EqualError(t, err, fmt.Sprintf("GET %s: %d %s", srv.URL, code, http.StatusText(code)))
 			assert.Equal(t, int32(1), requests.Load())
 		})
 	}
@@ -124,17 +145,17 @@ func TestGetCapsRetryAfterAtMaxWait(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	start := time.Now()
-	_, err := netretry.GetWith(t.Context(), fast, nil, srv.URL, nil, 1<<10)
+	_, err := netretry.GetWith(t.Context(), fast, srv.Client(), srv.URL, nil, 1<<10)
 	require.NoError(t, err)
 	assert.Less(t, time.Since(start), time.Second, "an hour's Retry-After is capped at MaxWait")
 }
 
 func TestGetRefusesALargerBody(t *testing.T) {
 	t.Parallel()
-	u, requests := failing(t, "0123456789")
+	srv, requests := failing(t, "0123456789")
 
-	_, err := netretry.GetWith(t.Context(), fast, nil, u, nil, 4)
-	require.EqualError(t, err, "GET "+u+": larger than 4 bytes")
+	_, err := netretry.GetWith(t.Context(), fast, srv.Client(), srv.URL, nil, 4)
+	require.EqualError(t, err, "GET "+srv.URL+": larger than 4 bytes")
 	assert.Equal(t, int32(1), requests.Load())
 }
 
@@ -197,7 +218,7 @@ func TestDoWaitsWhatRetryAfterAsks(t *testing.T) {
 			return nil
 		},
 	)
-	data, err := netretry.GetWith(t.Context(), p, nil, srv.URL, nil, 1<<10)
+	data, err := netretry.GetWith(t.Context(), p, srv.Client(), srv.URL, nil, 1<<10)
 	require.NoError(t, err)
 	assert.Equal(t, "index", string(data))
 	want := []time.Duration{

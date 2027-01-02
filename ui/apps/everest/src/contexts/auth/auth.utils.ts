@@ -60,7 +60,7 @@ export const isSsoCallbackInProgress = async (
 };
 
 // Survives the OIDC round-trip when React state is lost on the IdP redirect.
-export const POST_LOGIN_REDIRECT_KEY = 'everestPostLoginRedirect';
+export const POST_LOGIN_REDIRECT_KEY = 'openeverestPostLoginRedirect';
 
 // Accepts only same-app relative paths to avoid open redirects.
 export const getSafeRedirectPath = (
@@ -83,7 +83,7 @@ export const getSafeRedirectPath = (
 };
 
 const SSO_EXCHANGE_MAX_RETRIES = 3;
-const SSO_RENEW_LOCK_NAME = 'everest-sso-renew';
+const SSO_RENEW_LOCK_NAME = 'openeverest-sso-renew';
 const MIN_REUSABLE_TOKEN_VALIDITY_MS = 60_000;
 
 // Exchanges the OIDC ID token for an Everest-signed JWT via the RFC 8693 token-exchange grant.

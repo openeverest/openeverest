@@ -24,9 +24,9 @@ import (
 	"github.com/labstack/echo/v4"
 	middleware "github.com/oapi-codegen/echo-middleware"
 
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 // An authorization dry run (dryRun=Authorization, openeverest#3818) asks

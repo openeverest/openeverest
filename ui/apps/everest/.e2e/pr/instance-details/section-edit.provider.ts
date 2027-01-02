@@ -15,11 +15,59 @@
 // A Provider with no controller behind it: the UI and the API only read its
 // CR, so what they do with an instance is testable without a running database.
 export const PROVIDER_NAME = 'e2e-section-edit';
+export const STORAGE_PROVIDER_NAME = 'e2e-storage-size';
 
-export const providerManifest = {
-  apiVersion: 'core.openeverest.io/v1alpha1',
+const badgedDisk = {
+  uiType: 'number',
+  path: 'spec.components.engine.storage.size',
+  fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
+};
+
+const nonShrinkableDisk = {
+  uiType: 'quantity',
+  path: 'spec.components.engine.storage.size',
+  fieldParams: { label: 'Disk', unit: 'Gi' },
+  validation: {
+    required: true,
+    modes: {
+      edit: {
+        celExpressions: [
+          {
+            celExpr:
+              'spec.components.engine.storage.size >= original.spec.components.engine.storage.size',
+            message: 'The disk cannot shrink',
+          },
+        ],
+      },
+    },
+  },
+};
+
+const hiddenNodes = {
+  uiType: 'group',
+  groupType: 'toggleable',
+  label: 'Hidden nodes',
+  components: {
+    replicas: {
+      uiType: 'number',
+      path: 'spec.components.hidden.replicas',
+      fieldParams: { label: 'Hidden replicas' },
+    },
+    disk: {
+      uiType: 'number',
+      path: 'spec.components.hidden.storage.size',
+      fieldParams: { label: 'Hidden disk', badge: 'Gi', badgeToApi: true },
+    },
+  },
+};
+
+const buildProviderManifest = (
+  name: string,
+  storageFields: Record<string, object>
+) => ({
+  apiVersion: 'core.openeverest.io/v1',
   kind: 'Provider',
-  metadata: { name: PROVIDER_NAME },
+  metadata: { name },
   spec: {
     componentTypes: {
       postgresql: {
@@ -27,8 +75,13 @@ export const providerManifest = {
         versions: [{ version: '17.0', image: 'postgres:17.0' }],
       },
     },
-    components: { engine: { type: 'postgresql' } },
-    topologies: { cluster: { components: { engine: {} } } },
+    components: {
+      engine: { type: 'postgresql' },
+      hidden: { type: 'postgresql' },
+    },
+    topologies: {
+      cluster: { components: { engine: {}, hidden: { optional: true } } },
+    },
     uiSchema: {
       cluster: {
         sections: {
@@ -45,11 +98,7 @@ export const providerManifest = {
                 path: 'spec.components.engine.resources.limits.memory',
                 fieldParams: { label: 'Memory', unit: 'Gi' },
               },
-              disk: {
-                uiType: 'number',
-                path: 'spec.components.engine.storage.size',
-                fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
-              },
+              ...storageFields,
             },
           },
         },
@@ -57,11 +106,23 @@ export const providerManifest = {
       },
     },
   },
-};
+});
+
+export const providerManifest = buildProviderManifest(PROVIDER_NAME, {
+  disk: badgedDisk,
+  hiddenNodes,
+});
+export const storageProviderManifest = buildProviderManifest(
+  STORAGE_PROVIDER_NAME,
+  { disk: nonShrinkableDisk }
+);
 
 // What a provider reports once it has brought the instance up.
-export const readyStatus = () => ({
+export const readyStatus = (diskSize?: string) => ({
   phase: 'Provisioned',
+  ...(diskSize && {
+    components: [{ name: 'engine', storage: { size: diskSize } }],
+  }),
   conditions: [
     {
       type: 'Ready',

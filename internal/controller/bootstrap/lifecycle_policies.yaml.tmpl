@@ -1,8 +1,8 @@
 # The admission policies on lifecycle provenance, rendered for the namespace
 # OpenEverest runs in: they name its API server's and controller's
 # ServiceAccounts. Keep in sync with
-# templates/everest-controller/admission-policies.yaml in the helm-charts
-# repo, which renders the same policies for Helm installs.
+# charts/openeverest/templates/openeverest-controller/admission-policies.yaml,
+# which renders the same policies for Helm installs.
 #
 # Only Everest's API and controller may write lifecycle-labeled Events. Other
 # Kubernetes Events remain unaffected.

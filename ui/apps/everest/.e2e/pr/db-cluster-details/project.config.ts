@@ -1,3 +1,17 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 import { CI_USER_STORAGE_STATE_FILE } from '@e2e/constants';
 import { PlaywrightTestProject } from '@playwright/test';
 
@@ -6,34 +20,9 @@ export const dbClusterDetailsProject: PlaywrightTestProject[] = [
     name: 'pr:db-cluster-details',
     testMatch: /.^/,
     dependencies: [
-      'pr:db-cluster-details:components',
       'pr:db-cluster-details:edit-db-cluster',
       'pr:db-cluster:db-wizard',
     ],
-  },
-  {
-    name: 'pr:db-cluster-details:components:setup',
-    testDir: './pr/db-cluster-details/components',
-    testMatch: /components\.setup\.ts/,
-    dependencies: ['global:auth:ci:setup'],
-    teardown: 'pr:db-cluster-details:components:teardown',
-    use: {
-      storageState: CI_USER_STORAGE_STATE_FILE,
-    },
-  },
-  {
-    name: 'pr:db-cluster-details:components:teardown',
-    testDir: './pr/db-cluster-details/components',
-    testMatch: /components\.teardown\.ts/,
-  },
-  {
-    name: 'pr:db-cluster-details:components',
-    testDir: './pr/db-cluster-details/components',
-    testMatch: /components\.e2e\.ts/,
-    dependencies: ['pr:db-cluster-details:components:setup'],
-    use: {
-      storageState: CI_USER_STORAGE_STATE_FILE,
-    },
   },
   {
     name: 'pr:db-cluster-details:edit-db-cluster',

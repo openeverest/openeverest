@@ -150,7 +150,7 @@ func (t *Transport) mutated(req *http.Request) {
 func counts(req *http.Request) bool {
 	// The record is created before the first step runs, so a step only
 	// ever updates it.
-	return writes(req) && !isLease(req) && !strings.HasSuffix(req.URL.Path, "/configmaps/everest-v1-to-v2-progress")
+	return writes(req) && !isLease(req) && !strings.HasSuffix(req.URL.Path, "/configmaps/openeverest-v1-to-v2-progress")
 }
 
 // writes reports whether req writes, unlike a dry run.

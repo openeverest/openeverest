@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package kube builds the Kubernetes client everest-v1-to-v2 uses, and reads
-// objects as unstructured.
+// Package kube builds the Kubernetes client openeverest-v1-to-v2 uses, and
+// reads objects as unstructured.
 //
 // v1 and Percona objects are read as unstructured, so that the tool depends
 // neither on the v1 operator module nor on any Percona operator's.

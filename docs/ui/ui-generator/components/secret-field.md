@@ -140,6 +140,9 @@ The field is optional on create, read-only on edit, and hidden on restore.
   Secrets being deleted are hidden.
 - **Create button**: shown when the definition has a `uiSchema`, the user may create and read
   Secrets in the namespace, and the field is editable. It is hidden in edit mode.
+- **Permissions**: `read` on Secrets (`secrets:read`) lists them. Saving an object that names one,
+  such as an instance's `spec.userSecretRef`, also needs `use` on it (`secrets:use`); without it
+  the save fails with 403.
 - **Value not in the list** (e.g. from a preset): kept and shown as
   `<name> (not managed by OpenEverest)`.
 - **Read-only or disabled**: shows the selected name; no list is requested.

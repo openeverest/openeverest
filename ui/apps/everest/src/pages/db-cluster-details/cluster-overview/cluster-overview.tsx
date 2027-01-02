@@ -16,7 +16,11 @@
 
 import { useMemo, useState, useCallback } from 'react';
 import { Stack } from '@mui/material';
-import { DatabaseIcon, MasonryColumns, OverviewCard } from '@percona/ui-lib';
+import {
+  DatabaseIcon,
+  MasonryColumns,
+  OverviewCard,
+} from '@openeverest/ui-lib';
 import { Messages } from './cluster-overview.messages';
 import { useClusterOverviewData } from './hooks/use-cluster-overview-data';
 import BasicInfoSection from './sections/basic-info-section';
@@ -26,6 +30,7 @@ import { BackupsDetails } from './old-cards/backups-details';
 // TODO: Re-enable OtherFieldsCard when uncovered fields are properly formatted
 // import OtherFieldsCard from './sections/other-fields-card';
 import { SectionEditModal } from './sections/section-edit-modal';
+import { NoSettingsFormAlert } from './sections/no-settings-form-alert/no-settings-form-alert';
 import { UnknownTopologyAlert } from './sections/unknown-topology-alert/unknown-topology-alert';
 import { MonitoringCard } from './sections/monitoring-card/monitoring-card';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
@@ -46,6 +51,7 @@ export const ClusterOverview = () => {
     provider,
     sections,
     possibleTopologies,
+    topologyWithoutForm,
     backupsSupported,
   } = useClusterOverviewData();
 
@@ -80,6 +86,9 @@ export const ClusterOverview = () => {
     <>
       {isTopologyUnknown && (
         <UnknownTopologyAlert topologies={possibleTopologies} />
+      )}
+      {topologyWithoutForm && (
+        <NoSettingsFormAlert topology={topologyWithoutForm} />
       )}
       <MasonryColumns
         minColumnWidth={440}

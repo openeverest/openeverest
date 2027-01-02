@@ -81,7 +81,7 @@ func TestHelp(t *testing.T) {
 	for _, p := range []string{"assess", "plan", "prepare", "switch", "adopt", "finalize", "run"} {
 		assert.Regexp(t, `(?m)^  `+p+` +\S`, out, p)
 	}
-	assert.Contains(t, out, "./everest-v1-to-v2-<context>")
+	assert.Contains(t, out, "./openeverest-v1-to-v2-<context>")
 }
 
 func TestEveryPhaseImplemented(t *testing.T) {
@@ -259,17 +259,17 @@ func TestWorkdir(t *testing.T) {
 		{
 			name:           "the current context",
 			currentContext: "k3d-everest",
-			want:           "everest-v1-to-v2-k3d-everest",
+			want:           "openeverest-v1-to-v2-k3d-everest",
 		},
 		{
 			name:           "--context",
 			args:           []string{"--context", "arn:aws:eks:eu-west-1:123456789012:cluster/prod"},
 			currentContext: "k3d-everest",
-			want:           "everest-v1-to-v2-arn_aws_eks_eu-west-1_123456789012_cluster_prod",
+			want:           "openeverest-v1-to-v2-arn_aws_eks_eu-west-1_123456789012_cluster_prod",
 		},
 		{
 			name: "no current context",
-			want: "everest-v1-to-v2-in-cluster",
+			want: "openeverest-v1-to-v2-in-cluster",
 		},
 		{
 			name:           "--workdir",
@@ -315,11 +315,11 @@ func TestWorkdirFor(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]string{
-		"kind-kind":           "everest-v1-to-v2-kind-kind",
-		"gke_proj_zone_name":  "everest-v1-to-v2-gke_proj_zone_name",
-		"admin@cluster.local": "everest-v1-to-v2-admin_cluster.local",
-		"../..":               "everest-v1-to-v2-.._..",
-		"ünïcode":             "everest-v1-to-v2-_n_code",
+		"kind-kind":           "openeverest-v1-to-v2-kind-kind",
+		"gke_proj_zone_name":  "openeverest-v1-to-v2-gke_proj_zone_name",
+		"admin@cluster.local": "openeverest-v1-to-v2-admin_cluster.local",
+		"../..":               "openeverest-v1-to-v2-.._..",
+		"ünïcode":             "openeverest-v1-to-v2-_n_code",
 	}
 	for kubeContext, want := range testCases {
 		assert.Equal(t, want, workdirFor(kubeContext), kubeContext)

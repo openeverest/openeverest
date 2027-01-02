@@ -200,7 +200,7 @@ func (r *rollback) removeV2() []steps.Step {
 // restoreV1 returns the steps that restore v1.
 func (r *rollback) restoreV1() []steps.Step {
 	return []steps.Step{
-		{ID: StepRestorePlatform, Title: "Restore v1's accounts, settings and RBAC", Impact: impactNoOperator, Run: r.restorePlatform},
+		{ID: StepRestorePlatform, Title: "Give the accounts, settings and RBAC back to v1", Impact: impactNoOperator, Run: r.restorePlatform},
 		{ID: StepRemovePins, Title: "Remove the init image pins", Impact: impactNoOperator, Run: r.removePins},
 		{ID: StepRestoreOwnership, Title: "Restore the owner references and finalizers of v1", Impact: impactNoOperator, Run: r.restoreOwnership},
 		{ID: StepRestoreHelmOwnership, Title: "Give the namespaces back to the v1 Helm releases", Impact: impactNoOperator, Run: r.restoreHelmOwnership},
@@ -304,6 +304,7 @@ const (
 	kindSecret    = "Secret"
 	kindConfigMap = "ConfigMap"
 	kindNamespace = "Namespace"
+	kindService   = "Service"
 )
 
 // schemaV1 returns the kind of the core API group named kind.

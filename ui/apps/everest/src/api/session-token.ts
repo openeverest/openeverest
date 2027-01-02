@@ -20,7 +20,7 @@
 // token is recovered with a silent refresh against /v1/auth/token.
 //
 // OIDC (SSO) sessions keep the Everest JWT obtained from the token-exchange
-// grant in the 'everestToken' localStorage entry. No refresh token is issued for
+// grant in the 'openeverestToken' localStorage entry. No refresh token is issued for
 // them; they are renewed through the IdP session (see setSsoTokenRefresher).
 
 import axios from 'axios';
@@ -137,7 +137,7 @@ export const clearAccessToken = () => {
 // TODO: Remove localStorage fallback once OIDC is migrated to the same
 // cookie-based token mechanism (requires backend support).
 export const getAuthToken = () =>
-  accessToken || localStorage.getItem('everestToken');
+  accessToken || localStorage.getItem('openeverestToken');
 
 export const getAuthorizationSessionGeneration = (): number => {
   syncAuthorizationIdentity();
@@ -150,7 +150,7 @@ export const readAuthorizationSessionGeneration = (): number =>
   authorizationSessionGeneration;
 
 const setSsoAccessToken = (token: string) => {
-  localStorage.setItem('everestToken', token);
+  localStorage.setItem('openeverestToken', token);
   authorizationSessionActive = true;
   syncAuthorizationIdentity();
   authorizationCredentialSubscribers.forEach((subscriber) => subscriber());
@@ -179,7 +179,7 @@ export const clearAuthorizationSession = async () => {
   refreshController = null;
   refreshPromise = null;
   ssoRefreshPromise = null;
-  localStorage.removeItem('everestToken');
+  localStorage.removeItem('openeverestToken');
   clearAccessToken();
   await pendingRefresh;
 };

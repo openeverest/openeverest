@@ -35,6 +35,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/names"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -49,40 +50,61 @@ var wantProviders = map[inventory.Engine]string{
 }
 
 // wantChosen holds, per engine, the oldest provider release assess may
-// choose from the live Plugin Hub index: the first adoption-ready one.
+// choose from the live Plugin Hub index: the first adoption-ready one
+// built for OpenEverest 2.0.0-rc.1, the oldest contract the core serves.
 // Newer releases may come. An engine missing has no release to choose.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var wantChosen = map[inventory.Engine]string{
-	inventory.EnginePXC: "0.6.0",
-	// 0.7.0 bundles operator 1.24, a minor ahead of v1's 1.23: switch
+	inventory.EnginePXC: "0.7.0",
+	// 0.8.0 bundles operator 1.24, a minor ahead of v1's 1.23: switch
 	// takes PSMDB over with one operator minor of skew (D1).
-	inventory.EnginePSMDB: "0.7.0",
-	// PostgreSQL: see wantHeldBack and wantPinned.
+	inventory.EnginePSMDB: "0.8.0",
+	// Its adoption leaves the postgres user's tables in public, as every
+	// release since 0.8.1 does (provider-percona-postgresql#152).
+	inventory.EnginePostgreSQL: "0.10.0",
 }
 
-// wantHeldBack holds, per engine that no release takes over although one
-// otherwise would, what its NoProviderRelease blocker must name: the issue
-// that holds every release back.
+// wantPinned holds, per engine, the release planPins pins with --provider
+// in the lanes that plan, as providerPins does in those that run the
+// whole migration: PostgreSQL's pgProviderVersion.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
-var wantHeldBack = map[inventory.Engine]string{
-	// Adoption with 0.8.0 creates a postgres schema that shadows public.
-	// TODO(provider-percona-postgresql#152): expect the release that fixes
-	// it in wantChosen once the tool's floor names it.
-	inventory.EnginePostgreSQL: "https://github.com/openeverest/provider-percona-postgresql/issues/152",
+var wantPinned = map[inventory.Engine]string{
+	inventory.EnginePostgreSQL: pgProviderVersion(),
 }
 
-// wantPinned holds, per engine, the release a user may pin with --provider
-// although it is below the adoption floor, taking the risk the
-// ProviderPinBelowFloor warning gives. PostgreSQL 0.8.0 is held back by the
+// wantBelowFloor holds, per engine, a release a user may pin with
+// --provider although it is below the adoption floor, taking the risk the
+// ProviderPinBelowFloor warning gives: PostgreSQL 0.8.0, whose adoption
+// creates a postgres schema that shadows public. It is held back by the
 // tool's floor, not by a mark in the Plugin Hub index, which no pin
 // overrides: on pull requests the index is pinned, so this holds; at night
 // the live index is read, and the test skips a release it marks.
 //
+// Every release below a floor was built for an OpenEverest older than
+// 2.0.0-rc.1, so the core refuses it whatever the pin, and the test skips
+// it too. It runs again once a floor rises above a release the core
+// takes: pin that release here.
+//
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
-var wantPinned = map[inventory.Engine]string{
+var wantBelowFloor = map[inventory.Engine]string{
 	inventory.EnginePostgreSQL: "0.8.0",
+}
+
+// belowFloor reports whether version of the provider of engine e is below
+// the tool's adoption floor, so that a pin of it warns
+// ProviderPinBelowFloor.
+func belowFloor(t *testing.T, e inventory.Engine, version string) bool {
+	t.Helper()
+	floor, ok := providers.DefaultFloors()[providers.Extension(e)]
+	require.True(t, ok, "no adoption floor for %s", e)
+	if floor.Version == "" {
+		return true
+	}
+	v, err := semver.ParseTolerant(version)
+	require.NoError(t, err, "%s: version %q", e, version)
+	return v.LT(semver.MustParse(floor.Version))
 }
 
 // wantBlockers returns the blockers assess must report, by scope (as
@@ -94,12 +116,6 @@ func wantBlockers(chosen map[inventory.Engine]string) map[string][]assess.Code {
 		if _, ok := chosen[inventory.Engine(d.Engine)]; !ok {
 			want["engine "+string(d.Engine)] = []assess.Code{assess.NoProviderRelease}
 		}
-		// TODO(openeverest/monitoring-pmm#27): drop once a monitoring-pmm
-		// release built for the target core is out and the PMM floor
-		// admits it (D3).
-		if d.MonitoringConfig != "" {
-			want["database "+d.Key()] = []assess.Code{assess.NoMonitoringRelease}
-		}
 	}
 	return want
 }
@@ -110,7 +126,7 @@ func wantBlockers(chosen map[inventory.Engine]string) map[string][]assess.Code {
 // wantChosen chosen, exactly the blockers of wantBlockers, the PMM server
 // asked its version and answering 3.x, and that assess changed nothing: no
 // object of the cluster, no database, no acknowledged write. It then pins
-// the releases of wantPinned, and expects them chosen with a warning.
+// the releases of wantBelowFloor, and expects them chosen with a warning.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestAssess(t *testing.T) {
@@ -134,7 +150,7 @@ func TestAssess(t *testing.T) {
 	t.Run("inventory", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		inv := a.Inventory
 		require.NotNil(t, inv.Release, "the v1 Helm release wasn't found")
-		assert.Equal(t, cfg.V1Version, inv.Release.ChartVersion)
+		assert.Equal(t, cfg.V1Version, inv.Release.AppVersion)
 		assert.Equal(t, installation.V1.ReleaseName(), inv.Release.Name)
 		assert.Equal(t, sorted(installation.V1.DBNamespaces()), sorted(inv.DBNamespaces))
 		got := make([]string, 0, len(a.Databases))
@@ -151,25 +167,15 @@ func TestAssess(t *testing.T) {
 
 	t.Run("providers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		checkProviders(t, a, wantChosen)
-		for _, e := range a.Engines {
-			issue, ok := wantHeldBack[e.Engine]
-			if !ok {
-				continue
-			}
-			var held []string
-			for _, f := range e.Findings {
-				if f.Code == assess.NoProviderRelease {
-					held = append(held, f.Message+" "+f.Remedy)
-				}
-			}
-			if assert.Len(t, held, 1, "%s: a NoProviderRelease blocker", e.Engine) {
-				assert.Contains(t, held[0], issue, "%s: the blocker names what holds every release back", e.Engine)
-			}
-		}
+		checkMonitoringChosen(t, a)
 	})
 
 	t.Run("blockers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		checkBlockers(t, a, res, wantBlockers(wantChosen))
+	})
+
+	t.Run("buffer pool", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		checkBufferPool(t, a)
 	})
 
 	t.Run("PMM server", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
@@ -216,25 +222,35 @@ func TestAssess(t *testing.T) {
 		for _, d := range installation.Databases {
 			assert.Contains(t, table.Stdout, d.Key())
 		}
+		assert.Contains(t, table.Stdout, "Names that change")
+	})
+
+	t.Run("names", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		checkNames(t, a)
 	})
 
 	t.Run("pinned below the floor", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
-		pinned, err := newTool(t).Run(ctx, append([]string{"assess", "--json"}, pinArgs(wantPinned)...)...)
+		pinned, err := newTool(t).Run(ctx, append([]string{"assess", "--json"}, pinArgs(wantBelowFloor)...)...)
 		require.NoError(t, err)
 		writeArtifact(t, "assess.json", pinned.Stdout)
 		p := &assess.Assessment{}
 		require.NoError(t, pinned.DecodeJSON(p), pinned.String())
-		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.Index == "" {
+		if older := rejectedPins(p, wantBelowFloor, providers.RuleContract); len(older) > 0 {
+			t.Skipf("%s was built for an older OpenEverest, which no pin overrides: "+
+				"pin a release below the floor that this core takes in wantBelowFloor", strings.Join(older, ", "),
+			)
+		}
+		if marked := rejectedPins(p, wantBelowFloor, providers.RuleAdoptionStatus); len(marked) > 0 && cfg.LiveIndex() {
 			t.Skipf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
-				"pin another release in wantPinned", strings.Join(marked, ", "),
+				"pin another release in wantBelowFloor", strings.Join(marked, ", "),
 			)
 		}
 
 		chosen := maps.Clone(wantChosen)
-		maps.Copy(chosen, wantPinned)
+		maps.Copy(chosen, wantBelowFloor)
 		checkProviders(t, p, chosen)
 		for _, e := range p.Engines {
-			version, ok := wantPinned[e.Engine]
+			version, ok := wantBelowFloor[e.Engine]
 			if !ok {
 				continue
 			}
@@ -253,6 +269,40 @@ func TestAssess(t *testing.T) {
 		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll)
 	})
+}
+
+// checkNames checks that assess lists the names that change for the
+// installation: v1's platform objects with their v2 names, the server's
+// Service under its name, each database's credentials Secret, and the
+// Provider of each engine in use.
+func checkNames(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	got := make(map[string]string, len(a.Names))
+	for _, r := range a.Names {
+		got[r.Object()+" "+string(r.ID)] = r.V2Object()
+	}
+	sys := framework.SystemNamespace
+	want := map[string]string{
+		"Namespace " + sys + " " + string(names.SystemNamespace):     "Namespace " + sys,
+		"Service " + sys + "/everest " + string(names.ServerService): "Service " + sys + "/everest",
+	}
+	for _, id := range []names.ID{names.Accounts, names.JWT, names.RBAC, names.Settings} {
+		r := names.Get(id)
+		want[r.Kind+" "+sys+"/"+r.V1+" "+string(id)] = r.Kind + " " + sys + "/" + r.V2
+	}
+	for _, d := range installation.Databases {
+		id := names.Credentials
+		if d.Engine == framework.PostgreSQL {
+			id = names.PGCredentials
+		}
+		v1 := "Secret " + d.Namespace + "/" + names.V1CredentialsSecret(d.Name)
+		want[v1+" "+string(id)] = "Secret " + d.Namespace + "/" + names.CredentialsSecret(string(d.Engine), d.Name)
+		provider, _ := names.ProviderName(string(d.Engine))
+		want["DatabaseEngine "+provider+" "+string(names.Provider)] = "Provider " + provider
+	}
+	for k, v := range want {
+		assert.Equal(t, v, got[k], "assess names %s", k)
+	}
 }
 
 // TestAssessBlocksPausedDatabase pauses a database and expects assess to
@@ -286,9 +336,11 @@ func TestAssessBlocksPausedDatabase(t *testing.T) {
 	assert.NotContains(t, codes(paused.Findings), assess.NotReady, "Paused replaces NotReady")
 }
 
-// heldBackByHub returns the releases of pins, as "<engine> <version>", that
-// the Plugin Hub index holds back from adoption.
-func heldBackByHub(a *assess.Assessment, pins map[inventory.Engine]string) []string {
+// rejectedPins returns the releases of pins, as "<engine> <version>", that
+// assess rejected by rule: providers.RuleAdoptionStatus for those the
+// Plugin Hub index holds back from adoption, providers.RuleContract for
+// those built for an older OpenEverest.
+func rejectedPins(a *assess.Assessment, pins map[inventory.Engine]string, rule providers.Rule) []string {
 	var out []string
 	if a.Providers == nil {
 		return nil
@@ -300,7 +352,7 @@ func heldBackByHub(a *assess.Assessment, pins map[inventory.Engine]string) []str
 		}
 		for _, c := range s.Candidates {
 			if c.Version == version && slices.ContainsFunc(c.Rejections, func(r providers.Rejection) bool {
-				return r.Rule == providers.RuleAdoptionStatus
+				return r.Rule == rule
 			}) {
 				out = append(out, string(s.Extension)+" "+version)
 			}
@@ -341,6 +393,53 @@ func checkProviders(t *testing.T, a *assess.Assessment, want map[inventory.Engin
 	}
 	for _, d := range a.Databases {
 		assert.Equal(t, chosen[d.Engine], d.Provider, "provider release of %s", d.Key())
+	}
+}
+
+// checkMonitoringChosen checks that, when databases are monitored, assess
+// chose a release of monitoring-pmm to take their monitoring over, at
+// wantMonitoring or newer, and none otherwise.
+func checkMonitoringChosen(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	i := slices.IndexFunc(a.Providers.Selections, func(s providers.Selection) bool { return s.Extension == providers.PMM })
+	if len(monitoredDatabases()) == 0 {
+		assert.Negative(t, i, "no database is monitored, yet assess chose a monitoring-pmm release")
+		return
+	}
+	require.GreaterOrEqual(t, i, 0, "databases are monitored, but assess chose no monitoring-pmm release")
+	chosen := a.Providers.Selections[i].Chosen
+	require.NotNil(t, chosen, "no release of monitoring-pmm takes monitoring over: %s", describeSelection(&a.Providers.Selections[i]))
+	got, err := semver.Parse(chosen.Version)
+	require.NoError(t, err)
+	assert.True(t, got.GTE(semver.MustParse(wantMonitoring)), "chose monitoring-pmm %s, older than %s", chosen.Version, wantMonitoring)
+}
+
+// checkBufferPool checks that assess reports, for every PXC database, the
+// buffer pool v1 gives it, which doesn't fit its 1G (Database.Object): a
+// BufferPoolExceedsMemory warning, or a NotAdmittedByProvider blocker if the
+// release chosen refuses it (openeverest/openeverest#4118). No release does
+// yet; one that did would also block the suite's migrations, until the
+// databases have the 2G it fits.
+func checkBufferPool(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	pxc := 0
+	for _, d := range a.Databases {
+		if d.Engine != inventory.EnginePXC {
+			continue
+		}
+		pxc++
+		want, other := assess.BufferPoolExceedsMemory, assess.NotAdmittedByProvider
+		if d.Provider != nil {
+			if _, refuses := providers.RefusesBufferPool(providers.DefaultBufferPoolRules(), providers.PXC, d.Provider.Version); refuses {
+				want, other = other, want
+			}
+		}
+		got := codes(d.Findings)
+		assert.Contains(t, got, want, "%s: v1's buffer pool doesn't fit its memory limit", d.Key())
+		assert.NotContains(t, got, other, d.Key())
+	}
+	if pxc == 0 {
+		t.Skip("no PXC database in this profile")
 	}
 }
 

@@ -84,7 +84,7 @@ func NewBlobStore(c client.Client, namespace string) *BlobStore {
 // ChunkName returns the name of the Secret of chunk i of generation g of
 // the blob name.
 func ChunkName(name string, g int64, i int) string {
-	return fmt.Sprintf("everest-v1-to-v2-%s-%d-%d", name, g, i)
+	return fmt.Sprintf("openeverest-v1-to-v2-%s-%d-%d", name, g, i)
 }
 
 // Put writes data as a new generation of the blob name and returns its

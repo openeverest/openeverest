@@ -1,4 +1,4 @@
 module.exports = {
   root: true,
-  extends: ['@percona/eslint-config-react'],
+  extends: ['@openeverest/eslint-config-react'],
 };

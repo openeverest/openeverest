@@ -14,7 +14,7 @@
 
 import { useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { ActionableLabeledContent } from '@percona/ui-lib';
+import { ActionableLabeledContent } from '@openeverest/ui-lib';
 import { useSecrets } from 'hooks/api/secrets';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
@@ -67,7 +67,8 @@ export const SecretField = ({ item, name }: SecretFieldProps) => {
   const canCreate =
     isOperationReviewAvailable(permissionReviews[1]) ||
     permissionReviews[1].isError;
-  // Without read access the new Secret isn't listed, and the instance can't use it.
+  // Without read access the new Secret isn't listed. Naming it on the instance
+  // also needs secrets:use, which the instance's create checks.
   const canAdd =
     hasContext &&
     isEditable &&

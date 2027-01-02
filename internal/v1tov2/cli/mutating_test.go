@@ -402,11 +402,11 @@ func TestPrintError(t *testing.T) {
 	var b bytes.Buffer
 	PrintError(&b, &steps.Failure{
 		Phase: "switch", Step: "remove-olm", What: "delete Subscription", RerunSafe: true,
-		Next: "everest-v1-to-v2 switch", Err: errors.New("boom"),
+		Next: "openeverest-v1-to-v2 switch", Err: errors.New("boom"),
 	})
 	const want = "Failed          switch/remove-olm: delete Subscription\n" +
 		"Safe to re-run  yes\n" +
-		"Next            everest-v1-to-v2 switch\n"
+		"Next            openeverest-v1-to-v2 switch\n"
 	assert.Equal(t, want, b.String())
 
 	b.Reset()

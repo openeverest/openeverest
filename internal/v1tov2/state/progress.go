@@ -32,13 +32,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 const (
 	// ProgressName is the name of the ConfigMap that holds the progress
 	// record, in the system namespace.
-	ProgressName = "everest-v1-to-v2-progress"
+	ProgressName = "openeverest-v1-to-v2-progress"
 	// ProgressKey is the key of the record in the ConfigMap.
 	ProgressKey = "progress.json"
 	// ProgressSchemaVersion is the version of the record's format.

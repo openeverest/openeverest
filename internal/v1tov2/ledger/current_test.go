@@ -45,7 +45,7 @@ func TestCheckCurrent(t *testing.T) {
 		t.Parallel()
 		c := v1test.NewClient(t, nil, v1test.Rendered(t)...)
 		s := ledgerOf(t, c)
-		assert.Equal(t, []string{"Namespace " + v1test.DBNamespace}, names(s.Ledger.DBNamespaces))
+		assert.Equal(t, []string{"Namespace " + v1test.DBNamespace}, refNames(s.Ledger.DBNamespaces))
 		require.NoError(t, CheckCurrent(t.Context(), c, s.Ledger))
 	})
 	t.Run("changed", func(t *testing.T) {

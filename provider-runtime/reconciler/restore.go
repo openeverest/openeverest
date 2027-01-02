@@ -23,19 +23,16 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/referents"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	"github.com/openeverest/openeverest/api/v2/contract/referents"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
-
-const restoreRuntimeFinalizer = "everest.percona.com/restore-runtime-finalizer"
 
 // restoreRuntimeReconciler dispatches Restore CRs to the provider's
 // BackupProvider implementation. Restores whose resolved BackupClass is
@@ -56,20 +53,20 @@ func setupRestoreReconciler(mgr ctrl.Manager, bp controller.BackupProvider, prov
 		providerName: providerName,
 	}
 	b := ctrl.NewControllerManagedBy(mgr).
-		For(&backupv1alpha1.Restore{}).
-		Watches(&backupv1alpha1.BackupClass{},
+		For(&backupv1.Restore{}).
+		Watches(&backupv1.BackupClass{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForClass),
 			builder.WithPredicates(existenceChanged()),
 		).
-		Watches(&backupv1alpha1.Backup{},
+		Watches(&backupv1.Backup{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForSource),
 			builder.WithPredicates(existenceChanged()),
 		).
-		Watches(&corev1alpha1.Instance{},
+		Watches(&oecorev1.Instance{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForInstance),
 			builder.WithPredicates(predicate.Or(existenceChanged(), lifecycleChanged())),
 		).
-		Watches(&backupv1alpha1.BackupStorage{},
+		Watches(&backupv1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForStorage),
 			builder.WithPredicates(acceptanceChanged()),
 		).
@@ -84,7 +81,7 @@ func setupRestoreReconciler(mgr ctrl.Manager, bp controller.BackupProvider, prov
 func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
 	logger := log.FromContext(ctx).WithValues("provider", r.providerName, "restore", req.NamespacedName)
 
-	restore := &backupv1alpha1.Restore{}
+	restore := &backupv1.Restore{}
 	if err := r.client.Get(ctx, req.NamespacedName, restore); err != nil {
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
@@ -110,7 +107,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 	// PITR options.
 	if pitrErr := referents.ValidateRestorePITR(restore, bc); pitrErr != nil {
 		logger.Info("Rejecting restore", "reason", pitrErr.Error())
-		restore.Status.State = backupv1alpha1.RestoreStateFailed
+		restore.Status.State = backupv1.RestoreStateFailed
 		restore.Status.Message = pitrErr.Error()
 		if err := r.updateStatus(ctx, restore, bc); err != nil {
 			return reconcile.Result{}, err
@@ -120,7 +117,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 
 	inCtx := newContext(ctx, r.client, r.reader, instance, r.provider, r.providerName)
 
-	if controllerutil.AddFinalizer(restore, restoreRuntimeFinalizer) {
+	if restoreFinalizer.ensure(restore) {
 		if err := r.client.Update(ctx, restore); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -134,19 +131,19 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 	if err := referents.ValidateInstanceNotStopped(instance); err != nil &&
 		restoreNotStarted(restore) && instanceStopped(instance) {
 		logger.Info("Rejecting restore", "reason", err.Error())
-		restore.Status.State = backupv1alpha1.RestoreStateFailed
+		restore.Status.State = backupv1.RestoreStateFailed
 		restore.Status.Message = fmt.Sprintf("InstanceStopped: %v", err)
 		return reconcile.Result{}, r.updateStatus(ctx, restore, bc)
 	}
 
 	if pitr := restore.Spec.DataSource.PointInTime; pitr != nil &&
-		(restore.Status.State == "" || restore.Status.State == backupv1alpha1.RestoreStatePending) {
+		(restore.Status.State == "" || restore.Status.State == backupv1.RestoreStatePending) {
 		missing, err := missingBackupStorage(ctx, r.client, restore.Namespace, pitr.Source.StorageRef.Name)
 		if err != nil {
 			return reconcile.Result{}, err
 		}
 		if missing.reason != "" {
-			restore.Status.State = backupv1alpha1.RestoreStatePending
+			restore.Status.State = backupv1.RestoreStatePending
 			restore.Status.Message = missing.message
 			return reconcile.Result{}, r.updateStatus(ctx, restore, bc)
 		}
@@ -163,7 +160,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 			logger.Info("SyncRestore waiting", "reason", err.Error())
 			return reconcile.Result{RequeueAfter: controller.GetWaitDuration(err)}, nil
 		}
-		restore.Status.State = backupv1alpha1.RestoreStateError
+		restore.Status.State = backupv1.RestoreStateError
 		restore.Status.Message = err.Error()
 		_ = r.updateStatus(ctx, restore, bc)
 		return reconcile.Result{}, err
@@ -174,8 +171,8 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		return reconcile.Result{}, err
 	}
 
-	if restore.Status.State == backupv1alpha1.RestoreStateRunning ||
-		restore.Status.State == backupv1alpha1.RestoreStatePending {
+	if restore.Status.State == backupv1.RestoreStateRunning ||
+		restore.Status.State == backupv1.RestoreStatePending {
 		return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
 	}
 	return reconcile.Result{}, nil
@@ -183,22 +180,24 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 
 // reconcileDeletion runs the provider's cleanup of a Restore that is being
 // deleted and then removes the shared finalizer.
-func (r *restoreRuntimeReconciler) reconcileDeletion(ctx context.Context, restore *backupv1alpha1.Restore) (reconcile.Result, error) {
-	if !controllerutil.ContainsFinalizer(restore, restoreRuntimeFinalizer) {
+func (r *restoreRuntimeReconciler) reconcileDeletion(ctx context.Context, restore *backupv1.Restore) (reconcile.Result, error) {
+	if !restoreFinalizer.held(restore) {
 		return reconcile.Result{}, nil
 	}
 	// Every provider runtime watches every Restore and the finalizer is
 	// shared, so a runtime must leave the cleanup of a Restore that another
-	// provider executes to that provider. A Restore whose class cannot be
-	// resolved any more is still finalized here, or nothing would ever do it.
-	if _, bc, ours, err := resolveRestoreOwnership(ctx, r.client, restore, r.providerName); err != nil {
+	// provider executes to that provider. When the BackupClass can no longer
+	// be resolved, fall back to the target Instance's provider.
+	foreign, err := restoreOwnedByAnotherProvider(ctx, r.client, restore, r.providerName)
+	if err != nil {
 		return reconcile.Result{}, err
-	} else if bc != nil && !ours {
+	}
+	if foreign {
 		return reconcile.Result{}, nil
 	}
 	// Build a minimal context using the Restore's namespace. CleanupRestore
 	// only performs namespace-scoped Get/Delete and does not access Instance fields.
-	cleanupInst := &corev1alpha1.Instance{}
+	cleanupInst := &oecorev1.Instance{}
 	cleanupInst.Namespace = restore.Namespace
 	inCtx := newContext(ctx, r.client, r.reader, cleanupInst, r.provider, r.providerName)
 	done, cerr := r.provider.CleanupRestore(inCtx, restore)
@@ -211,11 +210,35 @@ func (r *restoreRuntimeReconciler) reconcileDeletion(ctx context.Context, restor
 	if !done {
 		return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
 	}
-	controllerutil.RemoveFinalizer(restore, restoreRuntimeFinalizer)
+	restoreFinalizer.release(restore)
 	if err := r.client.Update(ctx, restore); err != nil {
 		return reconcile.Result{}, err
 	}
 	return reconcile.Result{}, nil
+}
+
+// restoreOwnedByAnotherProvider reports whether another provider is responsible
+// for cleaning up a deleted Restore: it checks the BackupClass executor first
+// and falls back to the target Instance when the class cannot be resolved.
+func restoreOwnedByAnotherProvider(
+	ctx context.Context,
+	c client.Client,
+	restore *backupv1.Restore,
+	providerName string,
+) (bool, error) {
+	_, bc, _, err := resolveRestoreOwnership(ctx, c, restore, providerName)
+	if err != nil {
+		return false, err
+	}
+	if bc != nil {
+		return bc.Spec.ExecutorProvider() != providerName, nil
+	}
+	instance := &oecorev1.Instance{}
+	key := client.ObjectKey{Namespace: restore.Namespace, Name: restore.Spec.InstanceRef.Name}
+	if err := c.Get(ctx, key, instance); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return instance.Spec.ProviderRef.Name != providerName, nil
 }
 
 // resolveRestoreOwnership resolves the BackupClass and Instance for a Restore
@@ -225,9 +248,9 @@ func (r *restoreRuntimeReconciler) reconcileDeletion(ctx context.Context, restor
 func resolveRestoreOwnership(
 	ctx context.Context,
 	c client.Client,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	providerName string,
-) (*corev1alpha1.Instance, *backupv1alpha1.BackupClass, bool, error) {
+) (*oecorev1.Instance, *backupv1.BackupClass, bool, error) {
 	bcName, err := backupClassNameForRestore(ctx, c, restore)
 	if err != nil {
 		return nil, nil, false, err
@@ -235,7 +258,7 @@ func resolveRestoreOwnership(
 	if bcName == "" {
 		return nil, nil, false, nil
 	}
-	bc := &backupv1alpha1.BackupClass{}
+	bc := &backupv1.BackupClass{}
 	if err := c.Get(ctx, client.ObjectKey{Name: bcName}, bc); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil, false, nil
@@ -247,7 +270,7 @@ func resolveRestoreOwnership(
 	if bc.Spec.ExecutorProvider() != providerName {
 		return nil, bc, false, nil
 	}
-	instance := &corev1alpha1.Instance{}
+	instance := &oecorev1.Instance{}
 	if err := c.Get(ctx, client.ObjectKey{
 		Namespace: restore.Namespace,
 		Name:      restore.Spec.InstanceRef.Name,
@@ -275,14 +298,14 @@ func resolveRestoreOwnership(
 //
 // An empty name means no class could be resolved, and the Restore is left
 // alone: this reconciler must stay silent about Restores that are not its own.
-func backupClassNameForRestore(ctx context.Context, c client.Client, restore *backupv1alpha1.Restore) (string, error) {
+func backupClassNameForRestore(ctx context.Context, c client.Client, restore *backupv1.Restore) (string, error) {
 	ds := restore.Spec.DataSource
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil {
 			return "", nil
 		}
-		backup := &backupv1alpha1.Backup{}
+		backup := &backupv1.Backup{}
 		if err := c.Get(ctx, client.ObjectKey{
 			Namespace: restore.Namespace,
 			Name:      ds.Backup.BackupRef.Name,
@@ -294,9 +317,9 @@ func backupClassNameForRestore(ctx context.Context, c client.Client, restore *ba
 		}
 		return backup.Spec.ClassRef.Name, nil
 
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		name := referents.RestoreStreamInstanceName(restore)
-		instance := &corev1alpha1.Instance{}
+		instance := &oecorev1.Instance{}
 		if err := c.Get(ctx, client.ObjectKey{
 			Namespace: restore.Namespace,
 			Name:      name,
@@ -319,17 +342,17 @@ func backupClassNameForRestore(ctx context.Context, c client.Client, restore *ba
 
 func (r *restoreRuntimeReconciler) updateStatus(
 	ctx context.Context,
-	restore *backupv1alpha1.Restore,
-	bc *backupv1alpha1.BackupClass,
+	restore *backupv1.Restore,
+	bc *backupv1.BackupClass,
 ) error {
 	if bc != nil {
 		restore.Status.ExecutionMode = bc.Spec.ExecutionMode
 	}
-	restore.Status.LastObservedGeneration = restore.Generation
+	restore.Status.ObservedGeneration = restore.Generation
 	return r.client.Status().Update(ctx, restore)
 }
 
-func applyRestoreExecutionStatus(restore *backupv1alpha1.Restore, bc *backupv1alpha1.BackupClass, exec controller.RestoreExecutionStatus) {
+func applyRestoreExecutionStatus(restore *backupv1.Restore, bc *backupv1.BackupClass, exec controller.RestoreExecutionStatus) {
 	if bc != nil {
 		restore.Status.ExecutionMode = bc.Spec.ExecutionMode
 	}
@@ -352,12 +375,12 @@ func applyRestoreExecutionStatus(restore *backupv1alpha1.Restore, bc *backupv1al
 
 // restoreNotStarted reports whether the operator has not started the Restore,
 // whether or not the provider has already requested it.
-func restoreNotStarted(restore *backupv1alpha1.Restore) bool {
+func restoreNotStarted(restore *backupv1.Restore) bool {
 	state := restore.Status.State
-	waiting := state == "" || state == backupv1alpha1.RestoreStatePending || state == backupv1alpha1.RestoreStateError
+	waiting := state == "" || state == backupv1.RestoreStatePending || state == backupv1.RestoreStateError
 	return waiting && restore.Status.StartedAt == nil
 }
 
-func instanceStopped(in *corev1alpha1.Instance) bool {
-	return meta.IsStatusConditionTrue(in.Status.Conditions, corev1alpha1.ConditionStopped)
+func instanceStopped(in *oecorev1.Instance) bool {
+	return meta.IsStatusConditionTrue(in.Status.Conditions, oecorev1.ConditionStopped)
 }

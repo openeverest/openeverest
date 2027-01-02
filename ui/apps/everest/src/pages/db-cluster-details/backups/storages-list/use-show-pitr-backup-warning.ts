@@ -26,8 +26,7 @@ import { BackupStatus } from 'shared-types/backups.types';
 // backup still leaves PITR unusable.
 export const useShowPitrBackupWarning = (instance: Instance): boolean => {
   const activeClass = useActiveBackupClass(instance);
-  const supportsPITR =
-    activeClass?.spec?.providerManaged?.supportsPITR ?? false;
+  const supportsPITR = activeClass?.spec?.providerManaged?.pitr === 'Supported';
 
   const clusterName = useClusterName();
   const namespace = instance.metadata?.namespace ?? '';

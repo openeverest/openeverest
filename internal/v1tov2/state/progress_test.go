@@ -32,7 +32,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 func TestMain(m *testing.M) {
@@ -179,7 +179,7 @@ func TestCheckTool(t *testing.T) {
 		t.Run(tc.started+"->"+tc.current, func(t *testing.T) {
 			t.Parallel()
 			p := &Progress{Tool: version.Info{Version: tc.started}}
-			warning, err := p.CheckTool(version.Info{ProjectName: "everest-v1-to-v2", Version: tc.current})
+			warning, err := p.CheckTool(version.Info{ProjectName: "openeverest-v1-to-v2", Version: tc.current})
 			if tc.wantErr {
 				require.ErrorIs(t, err, report.ErrPrecondition)
 				return

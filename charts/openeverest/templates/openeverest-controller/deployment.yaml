@@ -1,0 +1,158 @@
+{{- if .Values.controller.enabled }}
+{{- $replicas := int .Values.controller.replicas }}
+{{- if and (gt $replicas 1) (not .Values.controller.leaderElection.enabled) }}
+{{- fail "controller.replicas above 1 requires controller.leaderElection.enabled" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openeverest-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
+spec:
+  replicas: {{ $replicas }}
+  revisionHistoryLimit: 1
+  selector:
+    matchLabels:
+      {{- include "openeverest.selectorLabels" "controller" | nindent 6 }}
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        {{- include "openeverest.podLabels" (list $ "controller" .Values.controller.podLabels) | nindent 8 }}
+      {{- with .Values.controller.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "openeverest.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.controller.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.controller.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- else }}
+      {{- if gt $replicas 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  {{- include "openeverest.selectorLabels" "controller" | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
+      {{- end }}
+      containers:
+      - name: controller
+        image: {{ include "openeverest.image" (list $ .Values.controller.image) }}
+        imagePullPolicy: {{ .Values.controller.image.pullPolicy | default .Values.server.image.pullPolicy }}
+        # A refusal to start, such as next to OpenEverest v1, shows in the
+        # pod's status too.
+        terminationMessagePolicy: FallbackToLogsOnError
+        command:
+        - /openeverest-controller
+        args:
+        {{- if .Values.controller.leaderElection.enabled }}
+        - --leader-elect
+        {{- end }}
+        - --metrics-bind-address={{ ternary (printf ":%v" .Values.controller.metrics.port) "0" .Values.controller.metrics.enabled }}
+        - --health-probe-bind-address=:8081
+        - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
+        - --apply-builtin-manifests=false
+        - --helm-release={{ .Release.Name }}
+        {{- with .Values.upgrade.acknowledgeUnsupportedFrom }}
+        - --acknowledge-unsupported-from={{ . }}
+        {{- end }}
+        {{- /* The controller protects Secrets by default; only turning it off
+        needs the flag, so the default render suits any controller image. */}}
+        {{- if not .Values.secretProtection.enabled }}
+        - --secret-protection=false
+        {{- end }}
+        ports:
+        - containerPort: 8081
+          name: health
+          protocol: TCP
+        - containerPort: 9443
+          name: webhook
+          protocol: TCP
+        {{- if .Values.controller.metrics.enabled }}
+        - containerPort: {{ .Values.controller.metrics.port }}
+          name: metrics
+          protocol: TCP
+        {{- end }}
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+            scheme: HTTP
+          initialDelaySeconds: 15
+          periodSeconds: 20
+          failureThreshold: 3
+          timeoutSeconds: 1
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
+          timeoutSeconds: 1
+        resources: {{ toYaml .Values.controller.resources | nindent 10 }}
+        env:
+        # The namespace the controller runs in, where it bootstraps and
+        # checks the upgrade path, without reading the ServiceAccount file.
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        {{- with .Values.controller.env }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /tmp/k8s-webhook-server/serving-certs
+          name: webhook-tls
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      # Kubernetes would inject <SERVICE>_SERVICE_HOST and the like for every
+      # Service in the namespace, into the OPENEVEREST_ prefix too.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        {{- include "openeverest.podRunAsUser" . | nindent 8 }}
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: openeverest-controller
+      terminationGracePeriodSeconds: 10
+      volumes:
+      - name: webhook-tls
+        secret:
+          secretName: openeverest-controller-webhook-tls
+{{- end }}

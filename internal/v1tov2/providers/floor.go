@@ -79,17 +79,12 @@ func DefaultFloors() map[Extension]Floor {
 			// postgres user's Secret) and the contract stamp (#118) are
 			// all first in 0.8.0, but adoption with 0.8.0 creates a
 			// postgres schema that shadows public for the postgres user
-			// (#152), so the floor is the first release that fixes it,
-			// once there is one. --provider postgresql=0.8.0 still pins
-			// it, with a warning.
-			Needs: []Fix{
-				{
-					Issue:   "https://github.com/openeverest/provider-percona-postgresql/issues/152",
-					Summary: "adoption must not create a postgres schema that shadows public for the postgres user",
-				},
-			},
-			Note: "0.8.0 keeps an existing cluster's crVersion and the postgres user's Secret, but its adoption changes " +
-				"which schema the postgres user's unqualified names resolve to",
+			// (#152), which #165 fixes, first in 0.8.1.
+			// --provider postgresql=0.8.0 still pins 0.8.0, with a
+			// warning.
+			Version: "0.8.1",
+			Note: "the first release whose adoption leaves the postgres user's unqualified names in public; 0.8.0 " +
+				"adopts with a postgres schema that shadows public",
 			PinRisk: "With 0.8.0, adoption creates a schema named postgres in each database, which comes before public in the " +
 				"postgres user's default search_path (\"$user\", public): from then on, tables and other objects that user " +
 				"creates or looks up without a schema name go to postgres, not public. After adoption, drop that schema " +
@@ -97,18 +92,14 @@ func DefaultFloors() map[Extension]Floor {
 				"(ALTER ROLE postgres SET search_path = public), and check the applications that connect as postgres.",
 		},
 		PMM: {
-			// The tool converts PMM 3 monitoring (#3915), but 0.1.0, the
-			// only release of monitoring-pmm, predates contract stamping
-			// (monitoring-pmm#22) and was never tried with adoption. The
-			// floor is the first release built for v2 that takes v1's
-			// monitoring over (monitoring-pmm#27), once there is one.
-			Needs: []Fix{
-				{
-					Issue:   "https://github.com/openeverest/monitoring-pmm/issues/27",
-					Summary: "monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring",
-				},
-			},
-			Note: "0.1.0, the only release, predates contract stamping and was never checked with adoption",
+			// The tool converts PMM 3 monitoring (#3915). monitoring-pmm
+			// 0.1.0 predates contract stamping (monitoring-pmm#22), and
+			// 0.1.1 was never published; 0.1.2 is the first release
+			// built for OpenEverest 2.0.0-alpha.2 (monitoring-pmm#27),
+			// and the e2e suite's full-smoke lane checks it takes v1's
+			// PMM 3 monitoring over.
+			Version: "0.1.2",
+			Note:    "the first release built for OpenEverest v2, checked to take over v1's PMM 3 monitoring",
 		},
 	}
 }

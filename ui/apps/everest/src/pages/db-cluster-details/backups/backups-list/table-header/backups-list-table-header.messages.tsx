@@ -17,12 +17,10 @@ export const Messages = {
   schedule: 'Schedule',
   deleteModal: {
     header: 'Delete schedule',
-    content: (scheduleName: string, willDisablePITR: boolean) => (
+    content: (scheduleName: string) => (
       <>
         Are you sure you want to permanently delete schedule{' '}
-        <b>{scheduleName}</b>?{' '}
-        {willDisablePITR &&
-          ' This will disable point-in-time recovery, as it requires a full backup.'}
+        <b>{scheduleName}</b>?
       </>
     ),
   },

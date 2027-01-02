@@ -33,14 +33,14 @@ export const buildBackupInstance = (
   }) as unknown as Instance;
 
 interface ProviderManagedConfig {
-  supportsPITR: boolean;
+  pitr: 'Supported' | 'None';
   limits?: { maxPITREnabledStorages?: number };
 }
 
 export const buildProviderClass = (
   name: string = BACKUP_CLASS_NAME,
   providerManaged: ProviderManagedConfig = {
-    supportsPITR: true,
+    pitr: 'Supported',
     limits: { maxPITREnabledStorages: 1 },
   }
 ) => ({

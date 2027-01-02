@@ -49,7 +49,7 @@ const (
 func ProviderInstallation(inv *inventory.Inventory) providers.Installation {
 	inst := providers.Installation{Engines: make(map[providers.Extension]providers.Engine)}
 	if inv.Release != nil {
-		inst.V1Version = inv.Release.ChartVersion
+		inst.V1Version = inv.Release.AppVersion
 	}
 	for _, e := range inv.EnginesInUse() {
 		if e.OperatorName() == "" {

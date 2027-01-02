@@ -27,7 +27,7 @@ import (
 // end-to-end tests. It holds one or more specs separated by commas, each
 // <mode>:<pattern>[:<n>]. pattern is matched with path.Match against the
 // full ID of a step, e.g. switch/remove-olm or adopt/*/*/handover.
-const FaultEnv = "EVEREST_V1TOV2_FAULT"
+const FaultEnv = "OPENEVEREST_V1TOV2_FAULT"
 
 // ExitCrash is the exit status of an injected crash, that of a process
 // killed by SIGKILL.

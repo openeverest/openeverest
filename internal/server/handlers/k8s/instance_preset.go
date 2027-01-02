@@ -22,12 +22,12 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 // ListInstancePresets returns namespace-scoped instance presets, optionally filtered by provider.
 // The provider filter is evaluated server-side via the CRD's selectable fields.
-func (h *k8sHandler) ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error) {
+func (h *k8sHandler) ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*oecorev1.InstancePresetList, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -46,7 +46,7 @@ func (h *k8sHandler) ListInstancePresets(ctx context.Context, cluster, namespace
 }
 
 // GetInstancePreset returns a namespace-scoped instance preset by name and namespace.
-func (h *k8sHandler) GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.InstancePreset, error) {
+func (h *k8sHandler) GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*oecorev1.InstancePreset, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func (h *k8sHandler) GetInstancePreset(ctx context.Context, cluster, namespace, 
 }
 
 // CreateInstancePreset creates a namespace-scoped instance preset.
-func (h *k8sHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *k8sHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func (h *k8sHandler) CreateInstancePreset(ctx context.Context, cluster string, p
 }
 
 // UpdateInstancePreset updates a namespace-scoped instance preset.
-func (h *k8sHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+func (h *k8sHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *oecorev1.InstancePreset) (*oecorev1.InstancePreset, error) {
 	kc, err := h.connector(cluster)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func (h *k8sHandler) DeleteInstancePreset(ctx context.Context, cluster, namespac
 	if err != nil {
 		return err
 	}
-	preset := &corev1alpha1.InstancePreset{
+	preset := &oecorev1.InstancePreset{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
 	}
 

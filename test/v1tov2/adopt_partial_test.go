@@ -210,11 +210,7 @@ func checkContinueOnError(ctx context.Context, t *testing.T, tool *framework.Too
 
 	checkAdoptOutages(ctx, t, tool, others, statsOf(stats, others))
 	framework.CheckOutages(t, []*framework.Database{left}, statsOf(stats, []*framework.Database{left}), framework.NoOutage)
-	// The adopted databases through verifyWrites: an adopted PG database's
-	// writes from before its handover read as lost while
-	// provider-percona-postgresql#152 is open, and must then be in public.
-	require.NoError(t, framework.VerifyWrites(ctx, cluster, []*framework.Database{left}, statsOf(stats, []*framework.Database{left})))
-	verifyWrites(ctx, t, others, statsOf(stats, others))
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, others, reports, replaced)
 	framework.AssertUnchanged(ctx, t, before, framework.KeptAll, allow...)
 	_, err = framework.Get(ctx, cluster.Client, instanceGVK, left.Namespace, left.Name)
@@ -253,7 +249,7 @@ func checkDropUnadopted(ctx context.Context, t *testing.T, tool *framework.Tool,
 	stats := writers.Stop()
 	framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
-	framework.AssertUnchanged(ctx, t, before, framework.KeptAll, finalizeAllowed(nil)...)
+	framework.AssertUnchanged(ctx, t, before, framework.KeptAll, finalizeAllowed(nil, left)...)
 
 	cr, err := framework.Get(ctx, cluster.Client, left.UpstreamGVK(), left.Namespace, left.Name)
 	if assert.NoError(t, err, "%s: its custom resource is gone", left.Key()) {

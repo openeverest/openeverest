@@ -15,9 +15,13 @@
 package framework
 
 import (
+	"context"
 	"fmt"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 )
 
@@ -88,12 +92,51 @@ func (d *Database) Restored(name string) *Database {
 	return &r
 }
 
-// UsersSecret returns the name of the Secret with the database's users.
+// UsersSecret returns the name of the Secret with the database's users
+// under v1.
 func (d *Database) UsersSecret() string {
 	if d.UserSecretsName != "" {
 		return d.UserSecretsName
 	}
 	return "everest-secrets-" + d.Name
+}
+
+// pgSuperuser is the PostgreSQL user whose Secret v1 names.
+const pgSuperuser = "postgres"
+
+// ReadUsersSecret returns the name of the Secret the database's cluster
+// reads its users from, as its Percona custom resource names it: v1's,
+// UsersSecret, until its provider points the cluster at v2's, which adopt
+// copied v1's to. UsersSecret too while the cluster doesn't exist yet.
+func (d *Database) ReadUsersSecret(ctx context.Context, c client.Reader) (string, error) {
+	cr, err := Get(ctx, c, d.UpstreamGVK(), d.Namespace, d.Name)
+	if apierrors.IsNotFound(err) {
+		return d.UsersSecret(), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the cluster of %s: %w", d.Key(), err)
+	}
+	var name string
+	switch d.Engine {
+	case PXC:
+		name, _, _ = unstructured.NestedString(cr.Object, "spec", "secretsName")
+	case PSMDB:
+		name, _, _ = unstructured.NestedString(cr.Object, "spec", "secrets", "users")
+	case PostgreSQL:
+		users, _, _ := unstructured.NestedSlice(cr.Object, "spec", "users")
+		for _, item := range users {
+			if u, ok := item.(map[string]any); ok && u["name"] == pgSuperuser {
+				name, _ = u["secretName"].(string)
+				if name == "" {
+					name = d.Name + "-pguser-" + pgSuperuser
+				}
+			}
+		}
+	}
+	if name == "" {
+		return d.UsersSecret(), nil
+	}
+	return name, nil
 }
 
 // UpstreamGVK returns the kind of the Percona custom resource.
