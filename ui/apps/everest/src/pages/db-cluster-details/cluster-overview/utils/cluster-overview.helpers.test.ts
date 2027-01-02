@@ -64,6 +64,59 @@ const components: Record<string, Component | ComponentGroup> = {
 };
 
 describe('collectSectionFields', () => {
+  it.each([
+    { order: undefined, labels: ['CPU', 'Memory', 'Disk'] },
+    { order: [], labels: ['CPU', 'Memory', 'Disk'] },
+    { order: ['memory'], labels: ['Memory', 'CPU', 'Disk'] },
+    { order: ['unknown', 'disk'], labels: ['Disk', 'CPU', 'Memory'] },
+  ])(
+    'keeps unlisted overview fields when componentsOrder is $order',
+    ({ order, labels }) => {
+      const instance = {
+        spec: {
+          components: {
+            engine: {
+              resources: { limits: { cpu: '1', memory: '1Gi' } },
+              storage: { size: '25Gi' },
+            },
+          },
+        },
+      };
+      expect(
+        collectSectionFields(components, instance, order).map(
+          (field) => field.label
+        )
+      ).toEqual(labels);
+    }
+  );
+
+  it.each([{ order: [] }, { order: ['memory'] }])(
+    'keeps unlisted fields inside a group ordered by $order',
+    ({ order }) => {
+      const grouped: Record<string, Component | ComponentGroup> = {
+        resources: {
+          uiType: 'group',
+          groupType: GroupType.Bordered,
+          components,
+          componentsOrder: order,
+        },
+      };
+      const fields = collectSectionFields(grouped, {
+        spec: {
+          components: {
+            engine: {
+              resources: { limits: { cpu: '1', memory: '1Gi' } },
+              storage: { size: '25Gi' },
+            },
+          },
+        },
+      });
+      expect(fields.map((field) => field.label)).toEqual(
+        order.length ? ['Memory', 'CPU', 'Disk'] : ['CPU', 'Memory', 'Disk']
+      );
+    }
+  );
+
   it('renders a badged field in its badge unit, converting Kubernetes-normalised quantities', () => {
     const instance = {
       spec: {

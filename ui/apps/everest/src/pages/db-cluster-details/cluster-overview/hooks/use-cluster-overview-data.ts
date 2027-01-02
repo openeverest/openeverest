@@ -34,6 +34,7 @@ import {
   formatDisplayValue,
 } from 'components/ui-generator/utils/object-path/object-path';
 import { collectAllSchemaPaths } from 'components/ui-generator/utils/schema-walker';
+import { getOrderedSectionKeys } from 'components/ui-generator/utils/section-order';
 import { getInstanceTopology } from 'utils/default-topology';
 import { hasConnectionDetails } from 'utils/instance-gating';
 import { getProvisionedSizes } from 'utils/provisioned-storage';
@@ -107,7 +108,10 @@ export const useClusterOverviewData = () => {
 
     return {
       sections: topology.sections,
-      sectionsOrder: topology.sectionsOrder ?? Object.keys(topology.sections),
+      sectionsOrder: getOrderedSectionKeys(
+        topology.sections,
+        topology.sectionsOrder
+      ),
     };
   }, [provider, topologyType]);
 

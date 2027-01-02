@@ -51,6 +51,7 @@ import {
   getWidgetTargets,
   readWidgetTargetValues,
 } from 'components/ui-generator/utils/widget-targets';
+import { orderComponents } from 'components/ui-generator/utils/component-renderer/order-components';
 import {
   isBelowRequested,
   type ProvisionedSize,
@@ -132,12 +133,7 @@ export const collectSectionFields = (
   provisionedSizes: ProvisionedSize[] = []
 ): SectionField[] => {
   const fields: SectionField[] = [];
-  const keys = componentsOrder ?? Object.keys(components);
-
-  for (const key of keys) {
-    const comp = components[key];
-    if (!comp) continue;
-
+  for (const [key, comp] of orderComponents(components, componentsOrder)) {
     if (comp.uiType === 'group' || comp.uiType === 'hidden') {
       const group = comp as ComponentGroup;
       const toggleable = getToggleableMeta(group);

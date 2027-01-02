@@ -16,6 +16,7 @@ import type { Section } from '../../ui-generator.types';
 import { generateFieldId } from './generate-field-id';
 import { getComponentTargetPaths } from '../preprocess/normalized-component';
 import { walkLeafComponents } from '../schema-walker';
+import { getOrderedSectionKeys } from '../section-order';
 
 export interface SectionFieldRegistry {
   fieldToStep: Record<string, string>;
@@ -29,7 +30,7 @@ export const buildSectionFieldRegistry = (
   const fieldToStep: Record<string, string> = {};
   const targetToField: Record<string, string> = {};
 
-  const orderedKeys = sectionsOrder || Object.keys(sections);
+  const orderedKeys = getOrderedSectionKeys(sections, sectionsOrder);
   orderedKeys.forEach((sectionKey) => {
     const section = sections[sectionKey];
     if (!section?.components) return;

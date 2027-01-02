@@ -388,4 +388,9 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-29
+  `componentsOrder` is an ordering preference for section and group components,
+  not a filter: overview field collection uses the same `orderComponents` helper
+  as rendering. Listed existing keys come first, followed by the remaining fields;
+  an omitted or empty list retains their declaration order. Unknown keys are skipped.
+
+- Last updated: 2026-12-31

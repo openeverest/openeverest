@@ -1,6 +1,6 @@
 # UI Generator
 
-Last updated: 2026-12-29
+Last updated: 2026-12-31
 
 ## Table of Contents
 
@@ -116,7 +116,10 @@ replica:
 - **`label`** (optional): Display name for the section
 - **`description`** (optional): Description text for the section
 - **`components`**: An object containing Component or ComponentGroup definitions
-- **`componentsOrder`** (optional): An array specifying the order of components
+- **`componentsOrder`** (optional): An array specifying the order of components.
+  Listed fields appear first and unlisted fields follow in declaration order,
+  including in the overview and inside groups. An omitted or empty list keeps
+  all fields in declaration order; unknown keys are skipped.
 
 Example:
 
@@ -327,12 +330,17 @@ objects, is not supported yet — see [Known Limitations](known-limitations.md#m
 
 ### Components Order
 
+Last updated: 2026-12-31
+
 Both sections and groups can specify the order of their child elements using the `Order` suffix:
 
 - **`sectionsOrder`**: Array of section keys defining section order
 - **`componentsOrder`**: Array of component keys defining component order within a section or group
 
 If not specified, the order is determined by the object key insertion order. If only a few sections are ordered, they will be ordered and displayed first. The remaining sections/components will be displayed next by the object key insertion order.
+
+`sectionsOrder` controls ordering, not visibility: an empty array still includes every section.
+The wizard, validation error navigation, preview, overview, and API value processing all use this same order.
 
 **Example:**
 
@@ -630,4 +638,4 @@ uiSchema:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-29
+- Last updated: 2026-12-31
