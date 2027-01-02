@@ -87,29 +87,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 	}
 
 	if !restore.DeletionTimestamp.IsZero() {
-		if !restoreFinalizer.held(restore) {
-			return reconcile.Result{}, nil
-		}
-		// Build a minimal context using the Restore's namespace. CleanupRestore
-		// only performs namespace-scoped Get/Delete and does not access Instance fields.
-		cleanupInst := &oecorev1.Instance{}
-		cleanupInst.Namespace = restore.Namespace
-		inCtx := newContext(ctx, r.client, r.reader, cleanupInst, r.provider, r.providerName)
-		done, cerr := r.provider.CleanupRestore(inCtx, restore)
-		if cerr != nil {
-			if controller.IsWaitError(cerr) {
-				return reconcile.Result{RequeueAfter: controller.GetWaitDuration(cerr)}, nil
-			}
-			return reconcile.Result{}, cerr
-		}
-		if !done {
-			return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
-		}
-		restoreFinalizer.release(restore)
-		if err := r.client.Update(ctx, restore); err != nil {
-			return reconcile.Result{}, err
-		}
-		return reconcile.Result{}, nil
+		return r.reconcileDeletion(ctx, restore)
 	}
 
 	instance, bc, ours, err := resolveRestoreOwnership(ctx, r.client, restore, r.providerName)
@@ -198,6 +176,69 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
 	}
 	return reconcile.Result{}, nil
+}
+
+// reconcileDeletion runs the provider's cleanup of a Restore that is being
+// deleted and then removes the shared finalizer.
+func (r *restoreRuntimeReconciler) reconcileDeletion(ctx context.Context, restore *backupv1.Restore) (reconcile.Result, error) {
+	if !restoreFinalizer.held(restore) {
+		return reconcile.Result{}, nil
+	}
+	// Every provider runtime watches every Restore and the finalizer is
+	// shared, so a runtime must leave the cleanup of a Restore that another
+	// provider executes to that provider. When the BackupClass can no longer
+	// be resolved, fall back to the target Instance's provider.
+	foreign, err := restoreOwnedByAnotherProvider(ctx, r.client, restore, r.providerName)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if foreign {
+		return reconcile.Result{}, nil
+	}
+	// Build a minimal context using the Restore's namespace. CleanupRestore
+	// only performs namespace-scoped Get/Delete and does not access Instance fields.
+	cleanupInst := &oecorev1.Instance{}
+	cleanupInst.Namespace = restore.Namespace
+	inCtx := newContext(ctx, r.client, r.reader, cleanupInst, r.provider, r.providerName)
+	done, cerr := r.provider.CleanupRestore(inCtx, restore)
+	if cerr != nil {
+		if controller.IsWaitError(cerr) {
+			return reconcile.Result{RequeueAfter: controller.GetWaitDuration(cerr)}, nil
+		}
+		return reconcile.Result{}, cerr
+	}
+	if !done {
+		return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
+	}
+	restoreFinalizer.release(restore)
+	if err := r.client.Update(ctx, restore); err != nil {
+		return reconcile.Result{}, err
+	}
+	return reconcile.Result{}, nil
+}
+
+// restoreOwnedByAnotherProvider reports whether another provider is responsible
+// for cleaning up a deleted Restore: it checks the BackupClass executor first
+// and falls back to the target Instance when the class cannot be resolved.
+func restoreOwnedByAnotherProvider(
+	ctx context.Context,
+	c client.Client,
+	restore *backupv1.Restore,
+	providerName string,
+) (bool, error) {
+	_, bc, _, err := resolveRestoreOwnership(ctx, c, restore, providerName)
+	if err != nil {
+		return false, err
+	}
+	if bc != nil {
+		return bc.Spec.ExecutorProvider() != providerName, nil
+	}
+	instance := &oecorev1.Instance{}
+	key := client.ObjectKey{Namespace: restore.Namespace, Name: restore.Spec.InstanceRef.Name}
+	if err := c.Get(ctx, key, instance); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return instance.Spec.ProviderRef.Name != providerName, nil
 }
 
 // resolveRestoreOwnership resolves the BackupClass and Instance for a Restore
