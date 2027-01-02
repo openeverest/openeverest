@@ -6,7 +6,7 @@ metadata:
   labels:
     {{- include "openeverest.labels" (list $ "controller") | nindent 4 }}
   annotations:
-    openeverest.io/contract-version: 2.0.0-alpha.2.next
+    openeverest.io/contract-version: 2.0.0
   name: s3
 spec:
   authModes:

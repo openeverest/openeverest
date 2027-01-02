@@ -1791,6 +1791,41 @@ and Argo CD can show it as out of sync or prune it. Use
 an operator creates, and selecting on it there, is fine: the operator owns
 those labels.
 
+#### Objects the Instance must not own
+
+`c.Apply` makes the Instance the controller owner of what it applies, so the
+garbage collector deletes the object with the Instance. A foreground deletion
+of the Instance deletes what it owns at once, before `Cleanup` runs. When that
+would take data with it, for example an engine cluster whose volumes are to be
+kept, apply the object without an owner:
+
+```go
+if retainVolumes {
+    err = c.Apply(cluster, controller.WithoutOwner())
+} else {
+    err = c.Apply(cluster)
+}
+```
+
+`controller.WithoutOwner()` adds no owner reference. It marks the object with
+the Instance's UID in the `core.openeverest.io/instance-uid` annotation
+(`controller.InstanceUIDAnnotation`) instead, and writes an existing object
+only if the Instance controls it, or if it has no controller and carries this
+Instance's UID there. Like `c.Apply`, it never takes over an object created
+outside the Instance, nor one left behind by an earlier Instance of the same
+name, and returns a `*controller.ResourceNotControlledError` for one.
+
+The two write the same object in turn, so the choice can follow the spec:
+`WithoutOwner` removes every owner reference to the Instance the object has, and
+a later `c.Apply` without it makes the Instance the controller owner again and
+removes the annotation. Don't remove the owner reference yourself first: an
+object with neither the reference nor the annotation is refused. The object is
+not deleted with the Instance, so delete or keep it in `Cleanup`. `WatchOwned`
+doesn't see an object without an owner reference: map events of its kind to the
+Instance with `WatchExternal`, by `controller.InstanceLabel` or by name. See
+[Applying objects](../provider-runtime/controller/README.md#applying-objects)
+for the details.
+
 ### Status
 
 Read what the engine looks like and report it as facts: whether it runs what
@@ -3759,8 +3794,10 @@ before OpenEverest 2) where the module still writes one; it never rewrites them,
 recognising what an older release left behind is their one use.
 
 Changes in behaviour that no rename covers are yours: the provider runtime no longer takes
-over an object an Instance doesn't control (`Context.ApplyShared`), and enum values that
-reach an error message, such as a retention type, are PascalCase. The entries of
+over an object an Instance doesn't control (`Context.ApplyShared`, and
+`controller.WithoutOwner` for an object the Instance manages but must not own, see [Objects
+the Instance must not own](#objects-the-instance-must-not-own)), and enum values that reach
+an error message, such as a retention type, are PascalCase. The entries of
 `api/contract/CHANGES` list every change for extensions. `migrate` works on one Go module:
 the charts of a plugin whose Go backend is a module of its own, in a subdirectory, are yours
 to move.

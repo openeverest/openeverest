@@ -43,6 +43,9 @@ resources:
   kind: Backup
   path: github.com/openeverest/openeverest/api/v2/backup/v1
   version: v1
+  webhooks:
+    validation: true
+    webhookVersion: v1
 - api:
     crdVersion: v1
     namespaced: true
@@ -52,6 +55,9 @@ resources:
   kind: Restore
   path: github.com/openeverest/openeverest/api/v2/backup/v1
   version: v1
+  webhooks:
+    validation: true
+    webhookVersion: v1
 - api:
     crdVersion: v1
     namespaced: true
@@ -63,7 +69,6 @@ resources:
   version: v1
 - api:
     crdVersion: v1
-    namespaced: false
   controller: true
   domain: openeverest.io
   group: extensions
@@ -87,6 +92,9 @@ resources:
   kind: BackupImport
   path: github.com/openeverest/openeverest/api/v2/backup/v1
   version: v1
+  webhooks:
+    validation: true
+    webhookVersion: v1
 - api:
     crdVersion: v1
   domain: openeverest.io
@@ -96,7 +104,6 @@ resources:
   version: v1
 - api:
     crdVersion: v1
-    namespaced: false
   domain: openeverest.io
   group: monitoring
   kind: MonitoringClass
@@ -120,7 +127,6 @@ resources:
   version: v1
 - api:
     crdVersion: v1
-    namespaced: false
   domain: openeverest.io
   group: backup
   kind: BackupStorageClass

@@ -83,7 +83,7 @@ func (c *converter) checkPodSchedulingPolicy() {
 	}
 	var components []string
 	for _, component := range slices.Sorted(maps.Keys(c.spec.Components)) {
-		if p := c.spec.Components[component].SchedulingPolicy; p != nil && p.Affinity != nil {
+		if c.policyAffinity(component) != nil {
 			components = append(components, component)
 		}
 	}
@@ -107,8 +107,7 @@ func (c *converter) checkPodSchedulingPolicy() {
 	}[c.db.Engine]
 	keys := map[string]string{componentEngine: "engine", componentProxy: "proxy", componentConfigServer: "configServer"}
 	for _, component := range slices.Sorted(maps.Keys(keys)) {
-		spec, ok := c.spec.Components[component]
-		if !ok {
+		if _, ok := c.spec.Components[component]; !ok {
 			continue
 		}
 		key := keys[component]
@@ -118,12 +117,19 @@ func (c *converter) checkPodSchedulingPolicy() {
 			c.changedf(ref, field, "can't be read (%v): components[%s] keeps the affinity the cluster runs with", err, component)
 			continue
 		}
-		var live *corev1.Affinity
-		if spec.SchedulingPolicy != nil {
-			live = spec.SchedulingPolicy.Affinity
-		}
-		if !equality.Semantic.DeepEqual(want, live) {
+		if live := c.policyAffinity(component); !equality.Semantic.DeepEqual(want, live) {
 			c.changedf(ref, field, "differs from the affinity the cluster runs with, which components[%s] keeps", component)
 		}
 	}
+}
+
+// policyAffinity returns the affinity of a component the custom resource
+// sets, which v1 copies from the PodSchedulingPolicy: nil for one that
+// writes out the operator's default anti-affinity.
+func (c *converter) policyAffinity(component string) *corev1.Affinity {
+	p := c.spec.Components[component].SchedulingPolicy
+	if p == nil || c.operatorAffinity[component] {
+		return nil
+	}
+	return p.Affinity
 }

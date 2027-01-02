@@ -18,12 +18,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/blang/semver/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -34,6 +35,7 @@ import (
 	structuraldefaulting "k8s.io/apiextensions-apiserver/pkg/apiserver/schema/defaulting"
 	apiextensionsvalidation "k8s.io/apiextensions-apiserver/pkg/apiserver/validation"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
@@ -54,7 +56,9 @@ import (
 // rendersLive renders the Instance into the fields of the custom resource the
 // conversion copies, as each provider's Sync does in the release the Provider
 // fixture comes from (testdata/README.md), and asserts the cluster has them
-// already, once the operator's defaults apply to both. A change to one of the
+// already, once the operator's defaults apply to both. Affinities are compared
+// as the pods get them: the operator turns an anti-affinity topology key into
+// a required anti-affinity among the component's pods. A change to one of the
 // providers' Sync for these fields needs the same change here.
 
 // percona-server-mongodb's default replica set configuration.
@@ -139,13 +143,16 @@ func renderedDifferences(t *testing.T, in Input, res *Result, skip ...string) ([
 	live, rendered = normalized(t, live), normalized(t, rendered)
 	effective(live, inst.Name)
 	effective(rendered, inst.Name)
-	copies := make(map[string]string)
+	// A Secret may be copied to more names than the provider renders: v1's
+	// users to v2's name and to v1's, for releases before v2's name.
+	copies := make(map[string][]string)
 	for _, c := range res.SecretCopies {
-		copies[c.Source] = c.Target
+		copies[c.Source] = append(copies[c.Source], c.Target)
 	}
 	for _, path := range secrets {
-		if v, ok := lookup(live, path).(string); ok && copies[v] != "" {
-			set(live, path, copies[v])
+		v, ok := lookup(live, path).(string)
+		if r, _ := lookup(rendered, path).(string); ok && slices.Contains(copies[v], r) {
+			set(live, path, r)
 		}
 	}
 
@@ -241,7 +248,7 @@ func renderPXC(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider, live m
 			"volumeSpec":    map[string]any{"persistentVolumeClaim": pvc},
 			"configuration": configuration,
 			"expose":        exposeOf(engine.Service),
-			"affinity":      perconaAffinityOf(engine.SchedulingPolicy, corev1.LabelHostname),
+			"affinity":      pxcAffinityOf(t, p, engine.SchedulingPolicy, corev1.LabelHostname, pxcLabels(in.Name, "pxc")),
 			"image":         image,
 		},
 		proxy.Type: map[string]any{
@@ -251,9 +258,9 @@ func renderPXC(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider, live m
 			"image":         proxyImage,
 			"configuration": configurationOf(t, proxy),
 			expose:          exposeOf(proxy.Service),
-			"affinity":      perconaAffinityOf(proxy.SchedulingPolicy, affinityOff),
+			"affinity":      pxcAffinityOf(t, p, proxy.SchedulingPolicy, affinityOff, pxcLabels(in.Name, proxy.Type)),
 		},
-		"secretsName":           usersSecretName(in.Name),
+		"secretsName":           usersSecretName(string(inventory.EnginePXC), in.Name),
 		"sslSecretName":         tls.CertificateSecretName,
 		"sslInternalSecretName": cmp.Or(tls.InternalCertificateSecretName, in.Name+"-ssl-internal"),
 		"tls":                   map[string]any{"enabled": enabled, "issuerConf": issuer, "SANs": names},
@@ -319,7 +326,7 @@ func effectivePXC(spec map[string]any, name string) {
 	})
 	defaultIssuerGroup(spec, "tls.issuerConf")
 	for _, component := range []string{"pxc", pxcHAProxy, pxcProxySQL} {
-		effectiveAffinity(spec, component+".affinity")
+		podAffinity(spec, component+".affinity", pxcLabels(name, component))
 	}
 }
 
@@ -367,6 +374,10 @@ func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[
 	tls := tlsOf(t, in)
 
 	replset := func(name string, component oecorev1.ComponentSpec, expose bool, svc *oecorev1.Service) map[string]any {
+		labels := psmdbLabels(in.Name, name, "mongod")
+		if name == "cfg" {
+			labels = psmdbLabels(in.Name, name, "cfg")
+		}
 		return map[string]any{
 			"name":          name,
 			"size":          replicasOr(component.Replicas, 3),
@@ -374,7 +385,7 @@ func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[
 			"resources":     onlyCPUAndMemory(component.Resources),
 			"volumeSpec":    map[string]any{"persistentVolumeClaim": mongodVolume(component.Storage)},
 			"expose":        withEnabled(mongoExpose(svc), expose),
-			"affinity":      perconaAffinityOf(component.SchedulingPolicy, corev1.LabelHostname),
+			"affinity":      psmdbAffinityOf(t, p, component.SchedulingPolicy, corev1.LabelHostname, labels),
 		}
 	}
 	shards := int32(1)
@@ -395,7 +406,7 @@ func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[
 			"size":      replicasOr(proxy.Replicas, 3),
 			"resources": onlyCPUAndMemory(proxy.Resources),
 			"expose":    mongoExpose(proxy.Service),
-			"affinity":  perconaAffinityOf(proxy.SchedulingPolicy, affinityOff),
+			"affinity":  psmdbAffinityOf(t, p, proxy.SchedulingPolicy, affinityOff, psmdbLabels(in.Name, "", "mongos")),
 		}
 		if c := configurationOf(t, proxy); c != "" {
 			mongos["configuration"] = c
@@ -404,14 +415,14 @@ func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[
 		sharding["mongos"] = mongos
 	}
 
-	agent := components[componentBackupAgent]
-	backupResources := &corev1.ResourceRequirements{Limits: corev1.ResourceList{
-		corev1.ResourceMemory: resource.MustParse("1G"),
-		corev1.ResourceCPU:    resource.MustParse("300m"),
-	}}
-	if r := onlyCPUAndMemory(agent.Resources); r != nil {
-		maps.Copy(backupResources.Limits, r.Limits)
-		backupResources.Requests = r.Requests
+	// The backup agent's resources are atomic: unset gets 300m and 1G of
+	// limits, and a set group is never completed from them.
+	backupResources := onlyCPUAndMemory(components[componentBackupAgent].Resources)
+	if backupResources == nil {
+		backupResources = &corev1.ResourceRequirements{Limits: corev1.ResourceList{
+			corev1.ResourceMemory: resource.MustParse("1G"),
+			corev1.ResourceCPU:    resource.MustParse("300m"),
+		}}
 	}
 
 	tlsSpec := map[string]any{"mode": cmp.Or(tls.Mode, "preferTLS")}
@@ -432,7 +443,7 @@ func renderPSMDB(t *testing.T, in *oecorev1.Instance, p *oecorev1.Provider) map[
 			"resources": backupResources,
 		},
 		"secrets": map[string]any{
-			"users":         usersSecretName(in.Name),
+			"users":         usersSecretName(string(inventory.EnginePSMDB), in.Name),
 			"encryptionKey": in.Name + "-mongodb-encryption-key",
 			"ssl":           tls.CertificateSecretName,
 			"sslInternal":   cmp.Or(tls.InternalCertificateSecretName, in.Name+"-ssl-internal"),
@@ -456,12 +467,13 @@ func effectivePSMDB(spec map[string]any, name string) {
 	defaultIssuerGroup(spec, "tls.issuerConf")
 	if replsets, ok := lookup(spec, "replsets").([]any); ok {
 		for i := range replsets {
-			effectiveAffinity(spec, fmt.Sprintf("replsets[%d].affinity", i))
+			rs, _ := lookup(spec, fmt.Sprintf("replsets[%d].name", i)).(string)
+			podAffinity(spec, fmt.Sprintf("replsets[%d].affinity", i), psmdbLabels(name, rs, "mongod"))
 			defaults(spec, map[string]any{fmt.Sprintf("replsets[%d].expose.type", i): string(corev1.ServiceTypeClusterIP)})
 		}
 	}
-	effectiveAffinity(spec, "sharding.configsvrReplSet.affinity")
-	effectiveAffinity(spec, "sharding.mongos.affinity")
+	podAffinity(spec, "sharding.configsvrReplSet.affinity", psmdbLabels(name, "cfg", "cfg"))
+	podAffinity(spec, "sharding.mongos.affinity", psmdbLabels(name, "", "mongos"))
 }
 
 func pgFields(*oecorev1.Instance) []string {
@@ -754,8 +766,8 @@ func onlyCPUAndMemory(resources *corev1.ResourceRequirements) *corev1.ResourceRe
 }
 
 // perconaAffinityOf renders a scheduling policy's affinity as the PXC and
-// MongoDB providers do: the advanced affinity, else the anti-affinity
-// topology key def.
+// MongoDB providers do before their GA releases: the advanced affinity, else
+// the anti-affinity topology key def.
 func perconaAffinityOf(policy *commonv1.SchedulingPolicy, def string) map[string]any {
 	if policy != nil && policy.Affinity != nil {
 		return map[string]any{"advanced": policy.Affinity}
@@ -763,16 +775,153 @@ func perconaAffinityOf(policy *commonv1.SchedulingPolicy, def string) map[string
 	return map[string]any{"antiAffinityTopologyKey": def}
 }
 
-// effectiveAffinity applies the PXC and MongoDB operators' affinity default,
-// kubernetes.io/hostname, and their precedence of advanced over the key.
-func effectiveAffinity(spec map[string]any, path string) {
-	affinity, _ := lookup(spec, path).(map[string]any)
-	switch {
-	case affinity["advanced"] != nil:
-		set(spec, path, map[string]any{"advanced": affinity["advanced"]})
-	case affinity["antiAffinityTopologyKey"] == nil && lookup(spec, path[:strings.LastIndex(path, ".")]) != nil:
-		set(spec, path, map[string]any{"antiAffinityTopologyKey": corev1.LabelHostname})
+// pxcAffinityOf renders a scheduling policy's affinity as the PXC provider's
+// applyScheduling (scheduling.go) does. From 0.7.0
+// (provider-percona-xtradb-cluster#114): unset, a preferred anti-affinity
+// among the component's pods, podLabels; set, its affinity as it is, or none.
+func pxcAffinityOf(t *testing.T, p *oecorev1.Provider, policy *commonv1.SchedulingPolicy, def string, podLabels map[string]string) map[string]any {
+	t.Helper()
+	if !releasedFrom(t, p, "0.7.0") {
+		return perconaAffinityOf(policy, def)
 	}
+	switch {
+	case policy == nil:
+		return map[string]any{"advanced": preferredAntiAffinity(podLabels)}
+	case policy.Affinity != nil:
+		return map[string]any{"advanced": policy.Affinity}
+	default:
+		return map[string]any{"antiAffinityTopologyKey": affinityOff}
+	}
+}
+
+// psmdbAffinityOf renders a scheduling policy's affinity as the MongoDB
+// provider's scheduleMultiAZ (scheduling.go) does. From 0.8.0
+// (provider-percona-server-mongodb#222): unset is a preferred anti-affinity,
+// a policy without an affinity is none, and every term without a label
+// selector selects the component's pods, podLabels.
+func psmdbAffinityOf(t *testing.T, p *oecorev1.Provider, policy *commonv1.SchedulingPolicy, def string, podLabels map[string]string) map[string]any {
+	t.Helper()
+	if !releasedFrom(t, p, "0.8.0") {
+		return perconaAffinityOf(policy, def)
+	}
+	if policy == nil {
+		policy = &commonv1.SchedulingPolicy{Affinity: preferredAntiAffinity(nil)}
+	}
+	if policy.Affinity == nil {
+		return map[string]any{"antiAffinityTopologyKey": affinityOff}
+	}
+	out := policy.Affinity.DeepCopy()
+	fill := func(term *corev1.PodAffinityTerm) {
+		if term.LabelSelector == nil {
+			term.LabelSelector = &metav1.LabelSelector{MatchLabels: podLabels}
+		}
+	}
+	for _, a := range []*corev1.PodAntiAffinity{out.PodAntiAffinity} {
+		if a == nil {
+			continue
+		}
+		for i := range a.RequiredDuringSchedulingIgnoredDuringExecution {
+			fill(&a.RequiredDuringSchedulingIgnoredDuringExecution[i])
+		}
+		for i := range a.PreferredDuringSchedulingIgnoredDuringExecution {
+			fill(&a.PreferredDuringSchedulingIgnoredDuringExecution[i].PodAffinityTerm)
+		}
+	}
+	if a := out.PodAffinity; a != nil {
+		for i := range a.RequiredDuringSchedulingIgnoredDuringExecution {
+			fill(&a.RequiredDuringSchedulingIgnoredDuringExecution[i])
+		}
+		for i := range a.PreferredDuringSchedulingIgnoredDuringExecution {
+			fill(&a.PreferredDuringSchedulingIgnoredDuringExecution[i].PodAffinityTerm)
+		}
+	}
+	return map[string]any{"advanced": out}
+}
+
+// preferredAntiAffinity is the GA providers' default affinity: v1's default
+// PodSchedulingPolicy, preferring one pod of the component per node.
+func preferredAntiAffinity(podLabels map[string]string) *corev1.Affinity {
+	term := corev1.PodAffinityTerm{TopologyKey: corev1.LabelHostname}
+	if podLabels != nil {
+		term.LabelSelector = &metav1.LabelSelector{MatchLabels: podLabels}
+	}
+	return &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+		PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{Weight: 1, PodAffinityTerm: term}},
+	}}
+}
+
+// releasedFrom reports whether the Provider is of release since or later.
+func releasedFrom(t *testing.T, p *oecorev1.Provider, since string) bool {
+	t.Helper()
+	require.NotNil(t, p.Spec.Release, "the Provider fixture names its release")
+	v, err := semver.ParseTolerant(p.Spec.Release.Version)
+	require.NoError(t, err)
+	return v.GTE(semver.MustParse(since))
+}
+
+// pxcLabels are the labels the Percona Operator for MySQL gives the pods of
+// a component of cluster name (naming.LabelsPXC and the like).
+func pxcLabels(name, component string) map[string]string {
+	return map[string]string{
+		"app.kubernetes.io/name":       "percona-xtradb-cluster",
+		"app.kubernetes.io/part-of":    "percona-xtradb-cluster",
+		"app.kubernetes.io/instance":   name,
+		"app.kubernetes.io/managed-by": "percona-xtradb-cluster-operator",
+		"app.kubernetes.io/component":  component,
+	}
+}
+
+// psmdbLabels are the labels the Percona Operator for MongoDB gives the pods
+// of a component of cluster name, in replica set replset unless it is empty
+// (naming.MongodLabels, MongosLabels).
+func psmdbLabels(name, replset, component string) map[string]string {
+	out := map[string]string{
+		"app.kubernetes.io/name":       "percona-server-mongodb",
+		"app.kubernetes.io/part-of":    "percona-server-mongodb",
+		"app.kubernetes.io/instance":   name,
+		"app.kubernetes.io/managed-by": "percona-server-mongodb-operator",
+		"app.kubernetes.io/component":  component,
+	}
+	if replset != "" {
+		out["app.kubernetes.io/replset"] = replset
+	}
+	return out
+}
+
+// podAffinity replaces the affinity at path with the one the PXC and MongoDB
+// operators give the pods (PodAffinity), labelled podLabels: the advanced
+// affinity; else for the anti-affinity topology key, kubernetes.io/hostname
+// unless set to one they take, a required anti-affinity among the pods, or
+// none for "none".
+func podAffinity(spec map[string]any, path string, podLabels map[string]string) {
+	if lookup(spec, path[:strings.LastIndex(path, ".")]) == nil {
+		return
+	}
+	affinity, _ := lookup(spec, path).(map[string]any)
+	if advanced := affinity["advanced"]; advanced != nil {
+		set(spec, path, advanced)
+		return
+	}
+	key, _ := affinity["antiAffinityTopologyKey"].(string)
+	switch key {
+	case affinityOff:
+		set(spec, path, nil)
+		return
+	case corev1.LabelHostname, corev1.LabelTopologyZone, corev1.LabelTopologyRegion:
+	default:
+		key = corev1.LabelHostname
+	}
+	// As normalized decodes a corev1.Affinity.
+	labels := make(map[string]any, len(podLabels))
+	for k, v := range podLabels {
+		labels[k] = v
+	}
+	set(spec, path, map[string]any{"podAntiAffinity": map[string]any{
+		"requiredDuringSchedulingIgnoredDuringExecution": []any{map[string]any{
+			"labelSelector": map[string]any{"matchLabels": labels},
+			"topologyKey":   key,
+		}},
+	}})
 }
 
 func defaultIssuerGroup(spec map[string]any, path string) {

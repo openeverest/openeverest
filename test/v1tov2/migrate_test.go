@@ -98,13 +98,12 @@ func migrationTool(t *testing.T) *framework.Tool {
 // and a single-node PXC can take most of that to recover from the roll.
 const adoptToolTimeout = 40 * time.Minute
 
-// pgProviderVersion is the PostgreSQL provider release the migration
-// lanes pin with --provider: E2E_PG_PROVIDER, by default 0.8.0. Provider
-// selection refuses every PostgreSQL release until one fixes
-// provider-percona-postgresql#152 (see pgSchemaIssue); bump this with the
-// floor that fix raises.
+// pgProviderVersion is the PostgreSQL provider release the lanes pin with
+// --provider: E2E_PG_PROVIDER, by default 0.10.0. The pin keeps every lane
+// on the same release whichever the Plugin Hub index offers, and lets
+// E2E_PG_PROVIDER test a build of the provider.
 func pgProviderVersion() string {
-	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.8.0")
+	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.10.0")
 }
 
 // providerPins returns the --provider flags of the plan: the PostgreSQL
@@ -395,7 +394,7 @@ func TestMigrate(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
-	verifyWrites(ctx, t, installation.Databases, stats)
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, installation.Databases, readAdoptReport(t, tool), replaced)
 
 	t.Run("finalize", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
@@ -508,7 +507,7 @@ func TestMigrateEngines(t *testing.T) {
 			stats := writers.Stop()
 			replaced := watcher.Stop()
 			checkAdoptOutages(ctx, t, tool, dbs, stats)
-			verifyWrites(ctx, t, dbs, stats)
+			require.NoError(t, framework.VerifyWrites(ctx, cluster, dbs, stats))
 			report := readAdoptReport(t, tool)
 			maps.Copy(reports, report)
 			checkAdopted(ctx, t, dbs, report, replaced)
@@ -526,7 +525,7 @@ func TestMigrateEngines(t *testing.T) {
 	})
 	// Then the restores of v1's backups, each into a database of its own,
 	// deleted once checked: before point-in-time recovery, whose PXC
-	// restore leaves the database down while #97 is open.
+	// restore the provider refuses (#97).
 	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
 		for _, d := range installation.Databases {
 			if d.BackupStorage != "" {
@@ -603,7 +602,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
-	verifyWrites(ctx, t, installation.Databases, stats)
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 
 	instancesReady(ctx, t, installation.Databases)
@@ -780,10 +779,27 @@ func checkNeverRejected(ctx context.Context, t *testing.T, d *framework.Database
 	}
 }
 
+// maxReplacements returns how many times adopt may replace pod, given as
+// <namespace>/<name>: once, for the provider's first apply, and once more
+// for a pod of a PostgreSQL database. Its provider moves v1's pgBackRest
+// repo to a new slot rather than rewrite a repo WAL is archived to
+// (provider-percona-postgresql#173), and retires v1's slot once the new
+// one has a backup, which rolls the pods again.
+func maxReplacements(dbs []*framework.Database, pod string) int {
+	ns, name, _ := strings.Cut(pod, "/")
+	for _, d := range dbs {
+		if d.Engine == framework.PostgreSQL && d.Namespace == ns && strings.HasPrefix(name, d.Name+"-") {
+			return 2
+		}
+	}
+	return 1
+}
+
 // checkAdopted checks the databases dbs after their adoption: their
-// identity, credentials and rows kept, each pod replaced at most once, the
-// Instance Ready and controlling the cluster, the connection details
-// working, their first v2 backup taken and their v1 backups converted.
+// identity, credentials and rows kept, each pod replaced at most once
+// (twice for PostgreSQL, see maxReplacements), the Instance Ready and
+// controlling the cluster, the connection details working, their first v2
+// backup taken and their v1 backups converted.
 // reports is what adopt reported, nil when adopt ran more than once.
 func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, reports map[string]adopt.Result, replaced map[string]int) {
 	t.Helper()
@@ -801,7 +817,7 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 	})
 	assert.Empty(t, diffs)
 	for pod, n := range replaced {
-		assert.LessOrEqual(t, n, 1, "pod %s was replaced %d times", pod, n)
+		assert.LessOrEqual(t, n, maxReplacements(dbs, pod), "pod %s was replaced %d times", pod, n)
 	}
 	for _, d := range dbs {
 		in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
@@ -820,8 +836,9 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		checkNeverRejected(ctx, t, d)
 		checkNoV2Imports(ctx, t, []*framework.Database{d})
 		checkConnectionDetails(ctx, t, d, in)
+		checkCredentialsCopied(ctx, t, d)
 		if d.Engine == framework.PostgreSQL {
-			expectFailure(t, pgSchemaIssue, errSchema, func() error { return checkPGSchema(ctx, d) })
+			require.NoError(t, checkPGSchema(ctx, d), d.Key())
 		}
 		if r, ok := reports[d.Key()]; ok {
 			assert.Equal(t, "adopted", string(r.State), d.Key())
@@ -871,6 +888,42 @@ func checkConverted(ctx context.Context, t *testing.T, d *framework.Database, r 
 	}
 }
 
+// checkCredentialsCopied checks that v1's users Secret of the adopted
+// database d is copied to v2's name, which its cluster reads once its
+// provider names it: by adopt for MySQL and MongoDB, with the same
+// credentials, and by the operator for PostgreSQL, with the same password.
+// The PMM token may differ: the provider removes it from the Secret its
+// cluster reads when the database is unmonitored under v2.
+func checkCredentialsCopied(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	target := names.CredentialsSecret(string(d.Engine), d.Name)
+	reads, err := d.ReadUsersSecret(ctx, cluster.Client)
+	require.NoError(t, err, d.Key())
+	if reads != target {
+		t.Logf("%s: its cluster reads %s, as its provider names it, not v2's %s", d.Key(), reads, target)
+	}
+	v1 := &corev1.Secret{}
+	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, v1), d.Key())
+	v2 := &corev1.Secret{}
+	err = cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: target}, v2)
+	if d.Engine == framework.PostgreSQL {
+		if reads != target {
+			return // the operator copies the password once the cluster reads it
+		}
+		require.NoError(t, err, d.Key())
+		assert.Equal(t, string(v1.Data["password"]), string(v2.Data["password"]), "%s: the postgres user's password in %s isn't v1's", d.Key(), target)
+		return
+	}
+	require.NoError(t, err, "%s: adopt copies v1's %s to %s", d.Key(), d.UsersSecret(), target)
+	assert.Equal(t, d.UsersSecret(), v2.Annotations[adopt.CopiedFromAnnotation], d.Key())
+	for _, k := range slices.Sorted(maps.Keys(v1.Data)) {
+		if slices.Contains(pmmTokenKeys, k) {
+			continue
+		}
+		assert.Equal(t, string(v1.Data[k]), string(v2.Data[k]), "%s: key %s of %s isn't v1's", d.Key(), k, target)
+	}
+}
+
 // checkConnectionDetails checks that the Instance's connection details
 // hold a password of the database's users Secret.
 func checkConnectionDetails(ctx context.Context, t *testing.T, d *framework.Database, in *unstructured.Unstructured) {
@@ -892,8 +945,9 @@ func checkConnectionDetails(ctx context.Context, t *testing.T, d *framework.Data
 
 // checkV1Restore restores the v1 backup of d that adopt converted into a
 // new database, as the plan tells users to (P1 d): PG can't restore into
-// the database itself (provider-percona-postgresql#153), and PXC's prepare
-// job runs out of memory at v1's 1G (provider-percona-xtradb-cluster#97).
+// the database itself (provider-percona-postgresql#153), and PXC refuses a
+// restore at v1's 1G, as its prepare job would run out of memory
+// (provider-percona-xtradb-cluster#97).
 // The restored database must hold the row written before the backup and
 // not one written after it.
 // It runs as a subtest, so that the new database is deleted once checked.
@@ -904,8 +958,9 @@ func checkV1Restore(ctx context.Context, t *testing.T, d *framework.Database) {
 	})
 }
 
-// pxcRestoreIssue is the provider bug that fails a PXC restore at v1's
-// memory: its prepare job is OOMKilled.
+// pxcRestoreIssue is the provider bug that had a PXC restore at v1's memory
+// OOMKilled, and the database left paused: the provider now refuses such a
+// restore up front.
 const pxcRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/97"
 
 // proxyRestoreIssue is the provider bug that leaves the ProxySQL of a PXC
@@ -1072,8 +1127,8 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 // openeverest.io/definition=user, with the database users of d: those of
 // its v1 backups.
 func restoreUsers(ctx context.Context, d *framework.Database, name string) (*corev1.Secret, error) {
-	src := &corev1.Secret{}
-	if err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, src); err != nil {
+	data, err := (&framework.Workload{Cluster: cluster}).Credentials(ctx, d)
+	if err != nil {
 		return nil, fmt.Errorf("read the users of %s: %w", d.Key(), err)
 	}
 	users := &corev1.Secret{
@@ -1084,7 +1139,7 @@ func restoreUsers(ctx context.Context, d *framework.Database, name string) (*cor
 		},
 		Data: make(map[string][]byte),
 	}
-	for k, v := range src.Data {
+	for k, v := range data {
 		if strings.HasPrefix(k, "MONGODB_") {
 			users.Data[k] = v
 		}
@@ -1211,6 +1266,9 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 		v1 := slices.ContainsFunc(v1ChartPrefixes, func(p string) bool { return strings.HasPrefix(r.Chart, p) })
 		assert.False(t, v1, "the v1 Helm release %s/%s (%s) remains", r.Namespace, r.Name, r.Chart)
 	}
+	for _, d := range installation.Databases {
+		checkV1CredentialsGone(ctx, t, d)
+	}
 	ns := &corev1.Namespace{}
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: framework.SystemNamespace}, ns))
 	assert.Equal(t, baselineSystemNamespaceUID, ns.UID, "the system namespace was re-created")
@@ -1231,6 +1289,23 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: name}, ns))
 		assert.Equal(t, common.ManagedNamespaceValue, ns.Labels[common.ManagedNamespaceLabel], "v2 manages the DB namespace %s", name)
 	}
+}
+
+// checkV1CredentialsGone checks finalize deleted v1's users Secret of d,
+// everest-secrets-<db>, once its cluster reads v2's, and kept it while
+// its cluster still reads it.
+func checkV1CredentialsGone(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	v1 := names.V1CredentialsSecret(d.Name)
+	reads, err := d.ReadUsersSecret(ctx, cluster.Client)
+	require.NoError(t, err, d.Key())
+	err = cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: v1}, &corev1.Secret{})
+	if reads == v1 {
+		require.NoError(t, err, "%s: finalize deleted %s, which its cluster reads", d.Key(), v1)
+		t.Logf("%s: kept %s: its provider still names it", d.Key(), v1)
+		return
+	}
+	assert.True(t, apierrors.IsNotFound(err), "%s: v1's %s remains, while its cluster reads %s", d.Key(), v1, reads)
 }
 
 // v1ChartPrefixes are the charts of v1 releases, with their version as

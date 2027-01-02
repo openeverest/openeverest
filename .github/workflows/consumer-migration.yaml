@@ -1,0 +1,72 @@
+---
+# Runs provider-sdk migrate, from this checkout, on the providers and
+# integrations provider-sdk/hack/migrate-consumers/consumers.yaml lists, at
+# the head of their main branch, against this checkout's modules, then builds
+# each of them, compiles its tests and vets it. A consumer fails when migrate
+# leaves something to fix by hand that the list doesn't expect, when a second
+# run changes anything, or when one of those steps fails where migrate didn't
+# say it would. See provider-sdk/hack/migrate-consumers/main.go.
+#
+# It is not part of CI OK, and not required, on purpose: it tests other
+# repositories' main branches, which change without a pull request here, so
+# it can turn red for a reason no pull request here caused. A required check
+# that does that blocks every merge until someone fixes another repository.
+# This is a workflow of its own, not a job of ci.yaml, because ci.yaml must
+# not use paths filters, and every job of ci.yaml is gated by CI OK.
+#
+# Pull requests that change a module the consumers build against run it, so
+# their author sees what the change does to them; the nightly run catches
+# what changed in the consumers; dispatch it to check a branch on demand.
+# Only public repositories are checked out, without credentials.
+name: Consumer migration
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'api/**'
+      - 'backupstorageclasses/**'
+      - 'client/**'
+      - 'provider-runtime/**'
+      - 'provider-sdk/**'
+      - '.github/workflows/consumer-migration.yaml'
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Migrate consumers
+    timeout-minutes: 30
+    runs-on: cncf-ubuntu-8-32-x86
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'provider-sdk/go.mod'
+          cache: true
+          # The consumers' dependencies end up in the cache too.
+          cache-dependency-path: |
+            provider-sdk/go.sum
+            provider-sdk/hack/migrate-consumers/consumers.yaml
+
+      - name: Migrate, build and vet the consumers
+        run: |
+          # setup-go's problem matcher would turn every build error the run
+          # prints, those expected included, into a failure annotation; the
+          # run annotates what fails a consumer itself.
+          echo "::remove-matcher owner=go::"
+          make -C provider-sdk migrate-consumers

@@ -9,7 +9,7 @@
 //   node npm-packages.mjs list                     their names, dependencies first
 //   node npm-packages.mjs check                    fail if a final version is older than npm's latest
 //   node npm-packages.mjs pack <dir> [name...]     install, build and pack them (or the named ones) into <dir>
-//   node npm-packages.mjs publish <dir> [--dry-run]
+//   node npm-packages.mjs publish <dir> [--dry-run] [--tag <dist-tag>]
 //                                                  publish what pack wrote to <dir>
 //
 // publish skips a version npm has already, so a re-run publishes only what
@@ -17,7 +17,9 @@
 // build), so "latest" stays on the newest final release. A release of an
 // older line than the tag holds goes to "release-X.Y" (for latest),
 // "next-X.Y" or "dev-X.Y" and leaves the tag alone (pickDistTag; tests in
-// npm-packages.test.mjs).
+// npm-packages.test.mjs). --tag chooses the dist-tag by hand instead, such
+// as next to publish a final version without moving latest
+// (checkDistTag).
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
@@ -183,8 +185,45 @@ export function pickDistTag(version, distTags = {}) {
   return `${tag === 'latest' ? 'release' : tag}-${m[1]}.${m[2]}`;
 }
 
-function distTag(name, version) {
-  return pickDistTag(version, npmView(name, 'dist-tags') ?? {});
+// A dist-tag npm accepts: it starts with a letter, holds only letters,
+// digits, ".", "_" and "-", and isn't a SemVer range, which npm refuses as
+// a tag (such as "v2", "x" or "2.x").
+const distTagSyntax = /^[A-Za-z][A-Za-z0-9._-]*$/;
+const rangeLike = /^[v=]?((\d+|[xX*])(\.(\d+|[xX*])){0,2}|\d+\.\d+\.\d+-[0-9A-Za-z.-]+)$/;
+
+// Checks the name of a dist-tag chosen by hand.
+export function checkDistTagName(tag) {
+  if (!distTagSyntax.test(tag)) {
+    throw new Error(`dist-tag "${tag}" must start with a letter and hold only letters, digits, ".", "_" and "-"`);
+  }
+  if (rangeLike.test(tag)) throw new Error(`dist-tag "${tag}" reads as a SemVer range, which npm refuses as a tag`);
+}
+
+// Checks a dist-tag chosen by hand for version, given the package's
+// dist-tags on npm, and returns it.
+export function checkDistTag(tag, version, distTags = {}) {
+  checkDistTagName(tag);
+  const m = semver.exec(version);
+  if (!m) throw new Error(`"${version}" is not a SemVer 2.0.0 version`);
+  const latest = distTags.latest && semver.exec(distTags.latest);
+  if (tag === 'latest' && latest && !latest[4]) {
+    const order = compareFinal(version.split(/[-+]/)[0], distTags.latest.split('+')[0]);
+    // A pre-release of the version on latest is older than it too.
+    if (order < 0 || (order === 0 && m[4])) {
+      throw new Error(`${version} is older than ${distTags.latest}, npm's latest: it can't take the latest dist-tag`);
+    }
+  }
+  return tag;
+}
+
+function distTag(name, version, override) {
+  const tags = npmView(name, 'dist-tags') ?? {};
+  if (override === undefined) return pickDistTag(version, tags);
+  try {
+    return checkDistTag(override, version, tags);
+  } catch (err) {
+    fail(`${name}@${version}: ${err.message}`);
+  }
 }
 
 // A final version older than npm's latest is a forgotten bump: publishing
@@ -206,19 +245,26 @@ function check() {
   if (problems.length) fail(problems.join('\n'));
 }
 
-function publish(dir, dryRun) {
+function publish(dir, dryRun, override) {
+  if (override !== undefined) {
+    try {
+      checkDistTagName(override);
+    } catch (err) {
+      fail(err.message);
+    }
+  }
   const manifest = JSON.parse(readFileSync(join(dir, manifestFile), 'utf8'));
   for (const { name, version, file } of manifest) {
     if (npmView(`${name}@${version}`, 'version') === version) {
       console.log(`::notice::${name}@${version} is on npm already: skipping it.`);
       continue;
     }
-    const tag = distTag(name, version);
+    const tag = distTag(name, version, override);
     const args = ['publish', resolve(dir, file), '--access', 'public', '--tag', tag];
     // npm attests a trusted publish without being asked; --provenance makes
     // the publish fail instead of going out without an attestation.
     args.push(...(dryRun ? ['--dry-run'] : ['--provenance']));
-    console.log(`${dryRun ? 'Dry run: ' : ''}publishing ${name}@${version} with dist-tag ${tag}`);
+    console.log(`${dryRun ? 'Dry run: ' : ''}publishing ${name}@${version} with dist-tag ${tag}${override ? ' (chosen by hand)' : ''}`);
     run('npm', args);
   }
 }
@@ -230,7 +276,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
 
 function main([cmd, ...args]) {
   const usage =
-    'usage: npm-packages.mjs list | check | pack <dir> [name...] | publish <dir> [--dry-run]';
+    'usage: npm-packages.mjs list | check | pack <dir> [name...] | publish <dir> [--dry-run] [--tag <dist-tag>]';
   switch (cmd) {
     case 'list':
       for (const p of published()) console.log(p.json.name);
@@ -242,10 +288,19 @@ function main([cmd, ...args]) {
       if (args.length < 1) fail(usage);
       pack(resolve(args[0]), args.slice(1));
       break;
-    case 'publish':
-      if (args.length < 1 || args.length > 2 || (args[1] && args[1] !== '--dry-run')) fail(usage);
-      publish(args[0], args[1] === '--dry-run');
+    case 'publish': {
+      const [dir, ...flags] = args;
+      if (!dir || dir.startsWith('--')) fail(usage);
+      let dryRun = false;
+      let tag;
+      for (let i = 0; i < flags.length; i++) {
+        if (flags[i] === '--dry-run') dryRun = true;
+        else if (flags[i] === '--tag' && flags[i + 1] !== undefined) tag = flags[++i];
+        else fail(usage);
+      }
+      publish(dir, dryRun, tag);
       break;
+    }
     default:
       fail(usage);
   }

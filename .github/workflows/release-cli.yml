@@ -64,14 +64,14 @@ jobs:
           fi
 
       - name: Check out the tag
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.repository || github.repository }}
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -124,9 +124,12 @@ jobs:
     name: Publish openeverest
     needs: build-cli
     runs-on: ubuntu-latest
-    # Every job that attaches assets to a release runs in this group, the
-    # Release workflow's publish-v1-to-v2 too, so only one of them can find
-    # no release and create the draft: two drafts for one tag could exist.
+    # Dispatched by hand, it may find no release and create the draft, so it
+    # runs in the group of the Release workflow's create-release: only one of
+    # them can create it, or two drafts for one tag could exist. Called by
+    # the Release workflow, it needs create-release, which has made the
+    # release already, so the two are never queued in the group together:
+    # GitHub would cancel the pending one when the other queued (#4401).
     concurrency:
       group: release-assets-${{ inputs.release || inputs.tag }}
       cancel-in-progress: false

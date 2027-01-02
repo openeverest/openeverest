@@ -512,16 +512,15 @@ type migrationArgs struct {
 var migration migrationArgs
 
 // planFor returns the arguments that plan and prepare the migration of
-// the installation as the switch lanes do: PostgreSQL on the release
-// pinned below the adoption floor (wantPinned), until
-// provider-percona-postgresql#152. It first deletes the databases no
-// provider release takes over yet.
+// the installation as the switch lanes do, with the releases of
+// wantPinned. It first deletes the databases no provider release takes
+// over yet.
 func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationArgs {
 	t.Helper()
 	var m migrationArgs
-	var pins map[inventory.Engine]string
-	pins, m.pins = planPins(ctx, t, tool)
-	if engines := unplannable(pins); len(engines) > 0 {
+	var pins, refused map[inventory.Engine]string
+	pins, m.pins, refused = planPins(ctx, t, tool)
+	if engines := unplannable(pins, refused); len(engines) > 0 {
 		removeDatabases(ctx, t, engines)
 	}
 	require.NotEmpty(t, installation.Databases)

@@ -47,9 +47,12 @@ func (h *rbacHandler) instanceReferencesAuthorized(ctx context.Context, cluster,
 
 // userSecretReadable is a hook of createInstance from a preset. The preset
 // vouches for the references it pins, but not for the user secret: whose
-// credentials to seed is the requester's own choice.
+// credentials to seed is the requester's own choice, so the requester needs
+// use on it, see ensureUserSecretUsable. The hook's name predates that rule
+// and is kept: hook names are in http-api.yaml, which the contract
+// fingerprint covers, so renaming it would change the contract version.
 func (h *rbacHandler) userSecretReadable(ctx context.Context, cluster, namespace string, instance *oecorev1.Instance) error {
-	return h.ensureUserSecretReadable(ctx, cluster, namespace, nil, instance.Spec)
+	return h.ensureUserSecretUsable(ctx, cluster, namespace, nil, instance.Spec)
 }
 
 // copiesPreset is a hook of createInstance from a preset: the instance must
@@ -262,7 +265,7 @@ func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 	if err := denied.add(h.ensureStorageClassesReadable(ctx, cluster, current.Components, spec.Components)); err != nil {
 		return err
 	}
-	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, namespace, current, spec)); err != nil {
+	if err := denied.add(h.ensureUserSecretUsable(ctx, cluster, namespace, current, spec)); err != nil {
 		return err
 	}
 	if err := denied.add(h.ensureInstanceBackupAuthorized(ctx, cluster, namespace, name, current.Backup, spec.Backup, requireBackupAndRestoreCreate)); err != nil {
@@ -309,10 +312,14 @@ func storageClassOf(component oecorev1.ComponentSpec) string {
 	return *component.Storage.StorageClass
 }
 
-// ensureUserSecretReadable checks the caller may read a user secret the
-// instance newly references, so they cannot seed it with credentials they
-// could not otherwise see.
-func (h *rbacHandler) ensureUserSecretReadable(ctx context.Context, cluster, namespace string, current *oecorev1.InstanceSpec, spec oecorev1.InstanceSpec) error {
+// ensureUserSecretUsable requires use on a user secret the instance newly
+// references, as for a Secret a BackupStorage or MonitoringDestination
+// names: the engine is seeded with the Secret's credentials, so naming it
+// uses its contents. read is not enough, since it returns no Secret data
+// and is granted as harmless. A reference the stored instance already has
+// needs no new check: the field is immutable once set, and the rest of the
+// spec does not move the credentials anywhere new.
+func (h *rbacHandler) ensureUserSecretUsable(ctx context.Context, cluster, namespace string, current *oecorev1.InstanceSpec, spec oecorev1.InstanceSpec) error {
 	secret := spec.UserSecretRef
 	if secret == nil {
 		return nil
@@ -320,8 +327,8 @@ func (h *rbacHandler) ensureUserSecretReadable(ctx context.Context, cluster, nam
 	if current != nil && current.UserSecretRef != nil && current.UserSecretRef.Name == secret.Name {
 		return nil
 	}
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, secret.Name)
-	return h.requireRef(ctx, "spec.userSecretRef.name", rbac.ResourceSecrets, rbac.ActionRead, object)
+	refs := []secretRef{{field: "spec.userSecretRef.name", name: secret.Name}}
+	return h.enforceUseSecrets(ctx, cluster, namespace, refs, refs)
 }
 
 // ensureInstanceBackupAuthorized checks the backup class and storages the

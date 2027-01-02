@@ -113,7 +113,7 @@ Every package under `packages/` whose `package.json` isn't `private` is publishe
 node --test npm-packages.test.mjs
 node npm-packages.mjs check
 node npm-packages.mjs pack /tmp/npm
-node npm-packages.mjs publish /tmp/npm --dry-run
+node npm-packages.mjs publish /tmp/npm --dry-run   # --tag <dist-tag> to choose the tag
 ```
 
 CI runs the same on every pull request that touches `ui/` or the workflows.

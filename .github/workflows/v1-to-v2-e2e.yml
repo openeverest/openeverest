@@ -68,9 +68,12 @@ permissions:
   contents: read
 
 env:
-  # openeverest/hub at 2026-12-24: monitoring-pmm 0.1.2, the first release
-  # that takes v1's PMM 3 monitoring over.
-  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/1e6fb74218d347673e78566e8c808707e1eca8b9/index/index.json
+  # openeverest/hub at 2026-12-30, after hub#246: the releases built for
+  # OpenEverest 2.0.0-rc.1, provider-percona-postgresql 0.10.0,
+  # provider-percona-server-mongodb 0.8.0, provider-percona-xtradb-cluster
+  # 0.7.0 and monitoring-pmm 0.2.0. Every older release was built for an
+  # older OpenEverest, which a core of contract 2.0.0-rc.1 refuses.
+  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/17e5a405f93da67f01e0ccb7ffb71b66a45a2721/index/index.json
   # The live index: the tool's providers.DefaultIndexURL.
   LIVE_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/main/index/index.json
   NIGHTLY_ISSUE: "openeverest-v1-to-v2 nightly e2e is failing"
@@ -206,12 +209,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out openeverest
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
           cache: true
@@ -307,12 +310,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out openeverest
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
           cache: true

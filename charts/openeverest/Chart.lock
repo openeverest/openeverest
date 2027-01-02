@@ -1,6 +1,6 @@
 dependencies:
 - name: plugin-hub
   repository: oci://ghcr.io/openeverest/charts
-  version: 0.4.0
-digest: sha256:7e87266ce330e8907c12171a102ab12598bce593ccd40bd0b06b916cde90dcbc
-generated: "2026-12-29T19:09:17.105873Z"
+  version: 0.5.1
+digest: sha256:1b0733ce276067b10eafd7eb390188098aaf2de5aa601f0339440ca96badf441
+generated: "2026-12-31T13:35:51.466104Z"

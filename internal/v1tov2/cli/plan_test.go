@@ -84,7 +84,7 @@ func migratable(t *testing.T) []client.Object {
 	for _, db := range []string{"mig-pxc", "mig-pg"} {
 		objs = append(objs, v1Backup(t, db+"-recent", db, "Succeeded", testNow.Add(-time.Hour)))
 	}
-	return objs
+	return append(objs, v1test.UsersSecrets()[0])
 }
 
 // v1Backup returns a DatabaseClusterBackup of database to the storage
@@ -154,9 +154,9 @@ func coreChart(t *testing.T) string {
 }
 
 // planArgs are the arguments of plan in the tests. They pin
-// provider-percona-postgresql 0.8.0, below the floor until
-// provider-percona-postgresql#152 is fixed, as a user who accepts the risk
-// does. The core chart is the last argument.
+// provider-percona-postgresql 0.8.0, the fixtures' newest release, below
+// the floor of 0.8.1 (provider-percona-postgresql#152), as a user who
+// accepts the risk does. The core chart is the last argument.
 func planArgs(t *testing.T, workdir string) []string {
 	t.Helper()
 	return []string{

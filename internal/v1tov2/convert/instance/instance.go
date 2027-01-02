@@ -152,6 +152,10 @@ type converter struct {
 	// path in the ComponentSpec, to the field of the custom resource it came
 	// from.
 	sources map[string]map[string]string
+	// operatorAffinity are the components whose schedulingPolicy writes out
+	// the anti-affinity the operator gives the pods by default, which no
+	// PodSchedulingPolicy set.
+	operatorAffinity map[string]bool
 	// images are the images the cluster runs, by component.
 	images []liveImage
 	res    *Result
@@ -184,18 +188,19 @@ func newConverter(in Input) (*converter, error) {
 		return nil, fmt.Errorf("convert DatabaseCluster %s: its custom resource is a %s, not a %s", db.Key(), got, gvk)
 	}
 	return &converter{
-		db:             db,
-		provider:       in.Provider,
-		lbc:            in.LoadBalancerConfig,
-		psp:            in.PodSchedulingPolicy,
-		cr:             cr.Object,
-		crRef:          objectRef(gvk.Kind, db.Namespace, db.Name),
-		dcRef:          objectRef(inventory.DatabaseClusterGVK().Kind, db.Namespace, db.Name),
-		instanceParams: make(map[string]any),
-		topologyParams: make(map[string]any),
-		params:         make(map[string]map[string]any),
-		sources:        make(map[string]map[string]string),
-		res:            &Result{},
+		db:               db,
+		provider:         in.Provider,
+		lbc:              in.LoadBalancerConfig,
+		psp:              in.PodSchedulingPolicy,
+		cr:               cr.Object,
+		crRef:            objectRef(gvk.Kind, db.Namespace, db.Name),
+		dcRef:            objectRef(inventory.DatabaseClusterGVK().Kind, db.Namespace, db.Name),
+		instanceParams:   make(map[string]any),
+		topologyParams:   make(map[string]any),
+		params:           make(map[string]map[string]any),
+		sources:          make(map[string]map[string]string),
+		operatorAffinity: make(map[string]bool),
+		res:              &Result{},
 	}, nil
 }
 

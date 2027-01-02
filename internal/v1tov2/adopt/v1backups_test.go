@@ -311,7 +311,8 @@ func TestConvertBackupsReportsWhatItCant(t *testing.T) {
 	d := newDatabase("orders")
 	d.Plan.Engine = string(inventory.EnginePostgreSQL)
 	pg := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"backupName": "20261221-135600F", "backupType": "full"}}}
-	pg.SetGroupVersionKind(pgBackupGVK())
+	gvk, _ := operatorBackupGVK(inventory.EnginePostgreSQL)
+	pg.SetGroupVersionKind(gvk)
 	pg.SetNamespace(testNS)
 	pg.SetName("orders-b1")
 	noTimes := v1BackupObject("orders-b3", "orders", "s3-main", "Succeeded", "s3://bucket-1/orders/dc/backup/db/20261221-145600F")

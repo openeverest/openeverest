@@ -422,16 +422,28 @@ func TestRBAC_Instance(t *testing.T) {
 			wantErr error
 		}{
 			{
-				desc:    "create instance and read secret",
+				desc:    "create instance and use secret",
+				cluster: "prod",
+				policy: newPolicy(
+					"p, role:test, instances, create, prod/ns1/db1",
+					"p, role:test, secrets, use, prod/ns1/my-secret",
+					"g, bob, role:test",
+				),
+			},
+			{
+				// read returns no Secret data, so it is not enough to seed
+				// the instance's credentials from the Secret.
+				desc:    "create instance and read secret without use",
 				cluster: "prod",
 				policy: newPolicy(
 					"p, role:test, instances, create, prod/ns1/db1",
 					"p, role:test, secrets, read, prod/ns1/my-secret",
 					"g, bob, role:test",
 				),
+				wantErr: ErrInsufficientPermissions,
 			},
 			{
-				desc:    "create instance but no secret read permission",
+				desc:    "create instance but no secret permission",
 				cluster: "prod",
 				policy: newPolicy(
 					"p, role:test, instances, create, prod/ns1/db1",
@@ -1932,13 +1944,14 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 			}{
 				{desc: "pinned storage and storage class need no grant"},
 				{desc: "user secret still checked", secret: &apicommon.SecretRef{Name: "creds"}, wantDeny: true},
+				{desc: "readable but unusable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, read, prod/ns1/creds"}, wantDeny: true},
 				// openeverest#3890: with every grant but the secret's, the
 				// create checks allow the instance outright but not the copy.
 				{desc: "user secret still checked with every other grant", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{
 					"p, role:deployer, backups, create, prod/ns1/*",
 					"p, role:deployer, restores, create, prod/ns1/*",
 				}, wantDeny: true},
-				{desc: "readable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, read, prod/ns1/creds"}},
+				{desc: "usable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, use, prod/ns1/creds"}},
 				{desc: "data source still checked", source: fromBackup, wantDeny: true},
 				{desc: "data source without read-connection on the source", source: fromBackup, policy: []string{"p, role:deployer, backups, read, prod/ns1/source-db"}, wantDeny: true},
 				{desc: "readable data source", source: fromBackup, policy: []string{
@@ -2016,5 +2029,112 @@ func matchesPatchIgnoringPin(sent string) func([]byte) bool {
 			}
 		}
 		return reflect.DeepEqual(got, want)
+	}
+}
+
+// Naming a user secret on an instance needs secrets:use on it, as naming a
+// Secret on a backup storage or a monitoring destination does: read returns
+// no Secret data, so it does not allow seeding an instance's credentials
+// from the Secret. A reference the stored instance already has is not
+// checked again.
+func TestRBAC_InstanceUserSecretUse(t *testing.T) {
+	t.Parallel()
+
+	const (
+		basePolicy = "p, role:test, instances, *, prod/ns1/db1\np, role:test, providers, read, prod/mysql\ng, bob, role:test"
+		readUsers  = "p, role:test, secrets, read, prod/ns1/dba-users"
+		useUsers   = "p, role:test, secrets, use, prod/ns1/dba-users"
+		readAll    = "p, role:test, secrets, read, prod/ns1/*"
+		useAll     = "p, role:test, secrets, use, prod/ns1/*"
+	)
+	usersRef := func(name string) *apicommon.SecretRef { return &apicommon.SecretRef{Name: name} }
+	instanceWith := func(secret *apicommon.SecretRef) *oecorev1.Instance {
+		return &oecorev1.Instance{
+			ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1", ResourceVersion: "42"},
+			Spec: oecorev1.InstanceSpec{
+				ProviderRef:   apicommon.ObjectRef{Name: "mysql"},
+				Version:       "8.0",
+				UserSecretRef: secret,
+			},
+		}
+	}
+	// newHandler returns the handler for policy, whose next stores stored.
+	newHandler := func(t *testing.T, stored *oecorev1.Instance, policy ...string) (*replayHandler, context.Context) {
+		t.Helper()
+		next := &handlers.MockHandler{}
+		next.On("GetInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
+		next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
+		next.On("UpdateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
+		next.On("PatchInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
+		return newDenialHandler(t, newPolicy(append([]string{basePolicy}, policy...)...), next, rbac.User{Subject: "bob"})
+	}
+	useDenied := []handlers.Cause{{
+		Reason:   handlers.ReasonReferenceNotPermitted,
+		Message:  "missing secrets:use:prod/ns1/dba-users",
+		Field:    "spec.userSecretRef.name",
+		Required: requirement(rbac.ResourceSecrets, rbac.ActionUse, "prod/ns1/dba-users"),
+	}}
+
+	testCases := []struct {
+		desc string
+		// stored is the instance before the write; nil for a create.
+		stored *oecorev1.Instance
+		// write is the create or update body, or the patch when patch is set.
+		write  *oecorev1.Instance
+		patch  string
+		policy []string
+		// want are the causes of the denial; nil when the write is allowed.
+		want []handlers.Cause
+	}{
+		{desc: "create: no user secret needs no secret grant", write: instanceWith(nil)},
+		{desc: "create: read without use is refused", write: instanceWith(usersRef("dba-users")), policy: []string{readUsers}, want: useDenied},
+		{desc: "create: read on every Secret without use is refused", write: instanceWith(usersRef("dba-users")), policy: []string{readAll}, want: useDenied},
+		{desc: "create: no grant is refused", write: instanceWith(usersRef("dba-users")), want: useDenied},
+		{desc: "create: use is allowed", write: instanceWith(usersRef("dba-users")), policy: []string{useUsers}},
+		{desc: "create: use on every Secret is allowed", write: instanceWith(usersRef("dba-users")), policy: []string{useAll}},
+
+		{
+			desc:   "update: an unchanged reference is not checked again",
+			stored: instanceWith(usersRef("dba-users")),
+			write: func() *oecorev1.Instance {
+				i := instanceWith(usersRef("dba-users"))
+				i.Spec.Version = "8.4"
+				return i
+			}(),
+		},
+		{desc: "update: setting a reference with read without use is refused", stored: instanceWith(nil), write: instanceWith(usersRef("dba-users")), policy: []string{readUsers}, want: useDenied},
+		{desc: "update: setting a reference with use is allowed", stored: instanceWith(nil), write: instanceWith(usersRef("dba-users")), policy: []string{useUsers}},
+		{desc: "update: changing the reference checks the new Secret", stored: instanceWith(usersRef("own-users")), write: instanceWith(usersRef("dba-users")), policy: []string{readUsers}, want: useDenied},
+
+		// A patch is checked on the instance it produces.
+		{desc: "patch: a patch that keeps the stored reference is not checked", stored: instanceWith(usersRef("dba-users")), patch: `{"spec":{"version":"8.4"}}`},
+		{desc: "patch: restating the stored reference is not checked", stored: instanceWith(usersRef("dba-users")), patch: `{"spec":{"userSecretRef":{"name":"dba-users"}}}`},
+		{desc: "patch: setting a reference with read without use is refused", stored: instanceWith(nil), patch: `{"spec":{"userSecretRef":{"name":"dba-users"}}}`, policy: []string{readUsers}, want: useDenied},
+		{desc: "patch: setting a reference with use is allowed", stored: instanceWith(nil), patch: `{"spec":{"userSecretRef":{"name":"dba-users"}}}`, policy: []string{useUsers}},
+		{desc: "patch: changing the reference checks the merged instance", stored: instanceWith(usersRef("own-users")), patch: `{"spec":{"userSecretRef":{"name":"dba-users"}}}`, policy: []string{readUsers}, want: useDenied},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			stored := tc.stored
+			if stored == nil {
+				stored = instanceWith(nil)
+			}
+			h, ctx := newHandler(t, stored, tc.policy...)
+			var err error
+			switch {
+			case tc.patch != "":
+				_, err = h.PatchInstance(ctx, "prod", "ns1", "db1", []byte(tc.patch))
+			case tc.stored != nil:
+				_, err = h.UpdateInstance(ctx, "prod", tc.write)
+			default:
+				_, err = h.CreateInstance(ctx, "prod", tc.write)
+			}
+			if tc.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			assert.Equal(t, tc.want, denialCauses(t, err))
+		})
 	}
 }

@@ -120,7 +120,7 @@ jobs:
           echo "GH_TAG=v$VERSION" >> $GITHUB_ENV
 
       - name: Check out
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.ROBOT_TOKEN }}
           # A re-run tags the commit that recorded the release, which it finds
@@ -145,7 +145,7 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -369,13 +369,13 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Check out main
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           token: ${{ secrets.ROBOT_TOKEN }}
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -531,7 +531,7 @@ jobs:
           echo "OS=$(uname | awk '{print tolower($0)}')" >> $GITHUB_ENV
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -543,13 +543,13 @@ jobs:
       # The images are built from the tag, the commit the module tags name,
       # not from the release branch, whose head restores the replaces.
       - name: Everest - check out the release tag
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/v${{ github.event.inputs.version }}
           token: ${{ secrets.ROBOT_TOKEN }}
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -560,7 +560,7 @@ jobs:
           version: 9.4.0
 
       - name: Everest UI - run with Node 20
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20.x
           cache: "pnpm"
@@ -642,7 +642,7 @@ jobs:
           push-to-registry: true
 
       - name: Everest - generate SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}@${{ steps.everest_push.outputs.digest }}
           format: spdx-json
@@ -667,7 +667,7 @@ jobs:
 
       - name: Everest - generate source SBOM
         if: matrix.arch == 'amd64'
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           format: spdx-json
           output-file: everest-source-sbom.spdx.json
@@ -714,7 +714,7 @@ jobs:
           echo "FLOATING_TAG=$floating_tag" >> $GITHUB_ENV
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -764,13 +764,56 @@ jobs:
           subject-digest: ${{ steps.manifest_digest.outputs.everest_digest }}
           push-to-registry: true
 
+  # Creates the GitHub release of the tag as a draft, for the release manager
+  # to publish, unless it exists already. The jobs that attach assets to it,
+  # publish-cli (release-cli.yml), publish-v1-to-v2 and attach-chart, all
+  # need this one, so they find it and upload in parallel: no two of them can
+  # find no release and create two drafts for one tag. It is the one job of
+  # the run in the release-assets group, which publish-cli shares when it is
+  # dispatched by hand: GitHub keeps a single pending job per group and
+  # cancels it when another one queues, so a group with several jobs of one
+  # run cancels one of them (#4401).
+  create-release:
+    name: Create the draft release
+    needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-assets-v${{ github.event.inputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      GH_TAG: v${{ github.event.inputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if draft=$(gh release view "$GH_TAG" --json isDraft --jq .isDraft 2>&1); then
+            echo "The release $GH_TAG exists already (draft: $draft)."
+          elif [[ $draft == "release not found" ]]; then
+            flags=(--draft --verify-tag)
+            if [[ $VERSION == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$GH_TAG" "${flags[@]}"
+          else
+            echo "::error::Could not look up the release $GH_TAG: $draft"
+            exit 1
+          fi
+
   # openeverest, the CLI, is released with core under core's version, by its
   # own workflow so that it can move to its own repository unchanged (#4144):
   # binaries for every platform in CLI_PLATFORMS, with their checksums and
   # provenance, attached to the GitHub release of the tag.
   release-cli:
     name: Release openeverest
-    needs: setup-release-branch
+    needs: [setup-release-branch, create-release]
     if: github.event.inputs.dry_run != 'true'
     permissions:
       contents: write
@@ -799,13 +842,13 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Check out the release tag
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/v${{ github.event.inputs.version }}
           persist-credentials: false
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -849,19 +892,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Attaches the binaries to the GitHub release of the tag, with their SHA-256
-  # checksums and their build provenance attestation, which is also stored
-  # with the repository's attestations. With no release for the tag yet, it
-  # creates a draft for the release manager to publish.
+  # Attaches the binaries to the GitHub release of the tag, which
+  # create-release made, with their SHA-256 checksums and their build
+  # provenance attestation, which is also stored with the repository's
+  # attestations.
   publish-v1-to-v2:
     name: Publish openeverest-v1-to-v2
-    needs: build-v1-to-v2
+    needs: [build-v1-to-v2, create-release]
     runs-on: ubuntu-latest
-    # Shared with release-cli.yml's publish-cli, which attaches the CLI to
-    # the same release: only one of them may create its draft.
-    concurrency:
-      group: release-assets-v${{ github.event.inputs.version }}
-      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -918,13 +956,8 @@ jobs:
               # are there.
               gh release upload "$GH_TAG" "${assets[@]}"
             fi
-          elif [[ $draft == "release not found" ]]; then
-            flags=(--draft --verify-tag)
-            if [[ $VERSION == *-* ]]; then
-              flags+=(--prerelease)
-            fi
-            gh release create "$GH_TAG" "${assets[@]}" "${flags[@]}"
           else
+            # create-release made it, so it is never missing.
             echo "::error::Could not look up the release $GH_TAG: $draft"
             exit 1
           fi
@@ -950,18 +983,18 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Check out the release tag
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/v${{ github.event.inputs.version }}
           persist-credentials: false
 
       - name: Install Helm
-        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v3.17.0
 
       - name: Set up Go release
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -1047,7 +1080,7 @@ jobs:
           path: dist
 
       - name: Install Helm
-        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v3.17.0
 
@@ -1155,7 +1188,7 @@ jobs:
       attestations: write
     steps:
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -1169,20 +1202,15 @@ jobs:
           push-to-registry: true
 
   # Attaches the charts the registry holds to the GitHub release of the tag,
-  # with publish-v1-to-v2's rules: with no release yet it creates a draft, and
-  # it never replaces the assets of a published release. Their provenance is
-  # stored with the repository's attestations:
+  # which create-release made, with publish-v1-to-v2's rules: it never
+  # replaces the assets of a published release. Their provenance is stored
+  # with the repository's attestations:
   # gh attestation verify <chart>-<version>.tgz --repo openeverest/openeverest
   #   --signer-workflow openeverest/openeverest/.github/workflows/release.yml
   attach-chart:
     name: Attach the chart to the release
-    needs: push-chart
+    needs: [push-chart, create-release]
     runs-on: ubuntu-latest
-    # Every job that attaches assets to a release runs in this group, so
-    # only one of them can find no release and create the draft.
-    concurrency:
-      group: release-assets-v${{ github.event.inputs.version }}
-      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -1229,13 +1257,8 @@ jobs:
               # are there.
               gh release upload "$GH_TAG" "${assets[@]}"
             fi
-          elif [[ $draft == "release not found" ]]; then
-            flags=(--draft --verify-tag)
-            if [[ $VERSION == *-* ]]; then
-              flags+=(--prerelease)
-            fi
-            gh release create "$GH_TAG" "${assets[@]}" "${flags[@]}"
           else
+            # create-release made it, so it is never missing.
             echo "::error::Could not look up the release $GH_TAG: $draft"
             exit 1
           fi
