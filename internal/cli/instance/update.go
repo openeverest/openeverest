@@ -203,7 +203,8 @@ type specChange struct {
 }
 
 // changedPaths pairs every leaf of the patch with the instance's current value at
-// the same path. A list is a leaf: a merge patch replaces one wholesale.
+// the same path. A list is a leaf: a merge patch replaces one wholesale. So is an
+// empty object where the instance has no object: a merge patch creates it.
 func changedPaths(current, patch map[string]any, prefix string) []specChange {
 	keys := make([]string, 0, len(patch))
 	for k := range patch {
@@ -219,9 +220,11 @@ func changedPaths(current, patch map[string]any, prefix string) []specChange {
 		}
 		cur, present := current[k]
 		if child, isObject := patch[k].(map[string]any); isObject {
-			curChild, _ := cur.(map[string]any) // a missing or scalar current reads as empty
-			changes = append(changes, changedPaths(curChild, child, path)...)
-			continue
+			curChild, curIsObject := cur.(map[string]any) // a missing or scalar current reads as empty
+			if len(child) > 0 || curIsObject {
+				changes = append(changes, changedPaths(curChild, child, path)...)
+				continue
+			}
 		}
 		changes = append(changes, specChange{path: path, from: formatValue(cur, present), to: formatValue(patch[k], true)})
 	}

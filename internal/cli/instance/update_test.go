@@ -422,3 +422,38 @@ func TestChangedPaths_ListIsOneLeaf(t *testing.T) {
 		{path: "backup.storages", from: `["a","b"]`, to: `["a"]`},
 	}, changedPaths(current, patch, ""))
 }
+
+// An empty object has no leaves, but a merge patch still creates the object
+// where there is none, so it is a change like any other: schedulingPolicy {}
+// drops the provider's default placement.
+func TestChangedPaths_EmptyObject(t *testing.T) {
+	t.Parallel()
+
+	patch := map[string]any{"schedulingPolicy": map[string]any{}}
+	tests := []struct {
+		name    string
+		current map[string]any
+		want    []specChange
+	}{
+		{
+			name:    "creates a missing object",
+			current: map[string]any{},
+			want:    []specChange{{path: "schedulingPolicy", from: "<unset>", to: "{}"}},
+		},
+		{
+			name:    "replaces a value that is not an object",
+			current: map[string]any{"schedulingPolicy": "none"},
+			want:    []specChange{{path: "schedulingPolicy", from: "none", to: "{}"}},
+		},
+		{
+			name:    "leaves an existing object as it is",
+			current: map[string]any{"schedulingPolicy": map[string]any{"nodeSelector": map[string]any{"disk": "ssd"}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, changedPaths(tt.current, patch, ""))
+		})
+	}
+}
